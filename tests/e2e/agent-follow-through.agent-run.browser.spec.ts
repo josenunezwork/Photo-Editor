@@ -7,6 +7,7 @@ import { AGENT_RUN_STREAM_COPY } from '@/ui/automation/agentRun/run/agentRunStre
 import { AGENT_INSTANT_ADMISSION_REFUSAL_DETAIL_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import {
   askHost,
+  clickStartMoreOption,
   collectBrowserErrors,
   endAskAndOpenLegacyAgentRun,
   expectHitTarget,
@@ -94,7 +95,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 720 
     expect((await getStatus(page)).document).toBeNull();
     await expect(page.locator('[data-agent-instant-window="live"]')).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas', exact: true }).click();
+    await clickStartMoreOption(page);
     await expect(workspace).toBeVisible();
     await expect(goal).toHaveValue('Set the active layer opacity to 50%.');
     await expect(workspace.locator('[data-agent-run-pace="dont-stop"]')).toBeChecked();

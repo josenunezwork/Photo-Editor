@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 
-import { collectBrowserErrors, getStatus, openFreshEditor } from './helpers';
+import { clickStartMoreOption, collectBrowserErrors, getStatus, openFreshEditor } from './helpers';
 
 test('a canvas tool shortcut reveals the selected rail button without taking focus from the canvas', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await page.setViewportSize({ height: 720, width: 1280 });
   await openFreshEditor(page);
-  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(1600);
 
   await page.getByRole('button', {

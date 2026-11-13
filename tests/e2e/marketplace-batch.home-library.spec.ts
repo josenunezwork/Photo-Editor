@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { validateMarketplaceReport } from '@/lib/marketplace/report';
 import { COPY, RULE_LABELS, SHADOW_LABELS, SKIP_LABELS } from '@/ui/projects/marketplace-batch-lazy/marketplaceBatchCopy';
-import { collectBrowserErrors, expectProjectHub } from './helpers';
+import { clickStartMoreOption, collectBrowserErrors, expectProjectHub } from './helpers';
 
 function fixture(kind: 'disk' | 'tiny' | 'opaque'): Buffer {
   const side = kind === 'disk' ? 1200 : kind === 'tiny' ? 400 : 300;
@@ -31,7 +31,7 @@ test('runs cutout images offline and reviews failures before downloading passing
   await expect.poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation))).toBe(true);
   await expectProjectHub(page);
   await page.locator('#project-hub').getByRole('button', { name: 'Start', exact: true }).first().click();
-  await page.getByRole('button', { name: COPY.title, exact: true }).click();
+  await clickStartMoreOption(page, COPY.title);
   const dialog = page.getByRole('dialog', { name: COPY.title });
   await expect(dialog).toBeVisible();
   await dialog.locator('input[type="file"]').setInputFiles([
@@ -118,7 +118,7 @@ test('stops with focused Stop, announces partial completion and downloads its pl
   await page.goto('/');
   await expectProjectHub(page);
   await page.locator('#project-hub').getByRole('button', { name: 'Start', exact: true }).first().click();
-  await page.getByRole('button', { name: COPY.title, exact: true }).click();
+  await clickStartMoreOption(page, COPY.title);
   const dialog = page.getByRole('dialog', { name: COPY.title });
   await dialog.locator('input[type="file"]').setInputFiles(Array.from({ length: 10 }, (_, i) => ({ name: `tiny-${i}.png`, mimeType: 'image/png', buffer: fixture('tiny') })));
   await expect(dialog.getByText(COPY.runsHere, { exact: true })).toHaveCount(10);

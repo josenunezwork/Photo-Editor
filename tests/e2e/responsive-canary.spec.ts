@@ -136,13 +136,16 @@ async function expectCriticalStatusVisible(
   page: Page,
   documentName: string,
 ): Promise<void> {
+  // Each fact is shown once: the zoom in the canvas view bar, the document name on its tab and
+  // the save state in the status bar.
   const status = page.locator('footer[aria-label="Editor status"]');
-  // Measure the visible zoom wrapper and the save-details action, not the clipped speech node.
-  const zoom = status.getByText(/^Viewport zoom /).locator('xpath=..');
+  const zoom = page.getByRole('textbox', { name: 'Canvas zoom percentage' });
+  const documentTab = page.locator('[data-document-tab-active="true"]').getByRole('tab');
   const saveState = status.getByRole('button', { name: /^Document save state: / });
 
-  await expect(status).toContainText(documentName);
-  await expectWithinViewport(page, zoom, 'status zoom');
+  await expect(documentTab).toContainText(documentName);
+  await expectWithinViewport(page, zoom, 'view bar zoom');
+  await expectWithinViewport(page, documentTab, 'active document tab');
   await expectWithinViewport(page, saveState, 'document save state');
 }
 

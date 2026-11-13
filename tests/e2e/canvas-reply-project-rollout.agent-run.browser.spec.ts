@@ -27,6 +27,7 @@ import { AGENT_CANVAS_REPLY_VERB_KEEP_COPY } from '@/ui/automation/agentRun/work
 import { rehearsalBeforeControlLabelV1, rehearsalExcludeLabelV1, rehearsalIncludeLabelV1 } from '@/ui/automation/agentRun/project/RehearsalSheet';
 
 import {
+  clickStartMoreOption,
   collectBrowserErrors,
   libraryApi,
   openFreshEditor,
@@ -70,11 +71,7 @@ async function openProjectWithThreePhotos(
   await openFreshEditor(page);
   const api = libraryApi(page);
   await page.locator('[data-hub-nav="start"]').click();
-  await page
-    .getByRole('button', {
-      name: 'Create a quick 1600 by 1000 pixel transparent canvas',
-    })
-    .click();
+  await clickStartMoreOption(page);
   await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
     editor.useEditorStore.getState().setExperienceMode('pro');

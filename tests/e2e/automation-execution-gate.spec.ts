@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import type { LayerOpacityToken } from '@/state/layerOpacityDraft';
 
-import { collectBrowserErrors, getStatus, libraryApi, mainCanvas, openFreshEditor } from './helpers';
+import { clickStartMoreOption, collectBrowserErrors, getStatus, libraryApi, mainCanvas, openFreshEditor } from './helpers';
 
 const AUTOMATION_LOCK_NAME = 'gimpshop-automation-execution';
 const ONE_PIXEL_PNG = Buffer.from(
@@ -312,7 +312,7 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
 
   const api = libraryApi(page);
   await page.locator('[data-hub-nav="start"]').click();
-  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.width ?? null).toBe(1600);
 
   await api.runEditorCommand('editor.window.toggle-project-panel');
@@ -437,9 +437,7 @@ test('mounted Adaptive Batch Treatment stays local through inspect, canary, appr
 test('keeps a queued ordinary open from discarding a document draft started while it waits', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page
-    .getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' })
-    .click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.name ?? null).toBe('Untitled');
   await installHeldAutomationLock(page);
 
@@ -495,9 +493,7 @@ test('keeps a queued ordinary open from discarding a document draft started whil
 test('keeps a queued ordinary open from discarding an inline text edit started while it waits', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page
-    .getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' })
-    .click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.name ?? null).toBe('Untitled');
   await installHeldAutomationLock(page);
 
@@ -552,9 +548,7 @@ test('keeps a queued ordinary open from discarding an inline text edit started w
 test('refuses Place as Layer when a draft starts while it waits for the execution gate', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page
-    .getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' })
-    .click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.name ?? null).toBe('Untitled');
   await installHeldAutomationLock(page);
 
@@ -623,9 +617,7 @@ test('refuses Place as Layer when a draft starts while it waits for the executio
 test('serializes Place as Layer and refuses to publish a decoded layer when a draft starts', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page
-    .getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' })
-    .click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.name ?? null).toBe('Untitled');
   await page.evaluate(() => {
     const testWindow = window as OrdinaryOpenRaceWindow;

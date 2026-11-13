@@ -56,6 +56,7 @@ import {
 } from '@/ui/automation/agentRun/workspace/copy';
 
 import {
+  clickStartMoreOption,
   collectBrowserErrors,
   getStatus,
   libraryApi,
@@ -193,11 +194,7 @@ async function openInstantEligibleAgentRun(page: Page, name: string): Promise<vo
   await openFreshEditor(page);
   const api = libraryApi(page);
   await page.locator('[data-hub-nav="start"]').click();
-  await page
-    .getByRole('button', {
-      name: 'Create a quick 1600 by 1000 pixel transparent canvas',
-    })
-    .click();
+  await clickStartMoreOption(page);
   await api.runEditorCommand('editor.window.toggle-project-panel');
   const project = await api.createProject(name);
   await page.locator(`[data-project-add-document="${project.id}"]`).click();

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  clickStartMoreOption,
   collectBrowserErrors,
   expectProjectHub,
   getStatus,
@@ -23,10 +24,6 @@ import {
 // would match no project at all and silently never run.)
 
 const PROJECT_HUB_COMMAND = 'editor.window.project-hub';
-
-// Accessible name shared with the other library specs; kept as a file-local
-// literal per the documented no-cross-import convention.
-const QUICK_CANVAS_LABEL = 'Create a quick 1600 by 1000 pixel transparent canvas';
 
 // Boot a fresh Essentials hub with cleared localStorage. IndexedDB is left
 // untouched — each Playwright test gets its own browser context, so the library
@@ -76,7 +73,7 @@ test('surfaces the Projects section from the hub and the Project Hub command ret
   // no live document). The Start section is the fresh-boot adaptive landing (empty
   // library), so the Quick canvas tile is zero-click reachable.
   await expect(page.locator('[data-hub-section="start"]')).toBeVisible();
-  await page.getByRole('button', { name: QUICK_CANVAS_LABEL }).click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(1600);
   await expect(page.locator('#project-hub')).toBeHidden();
   await expect(mainCanvas(page)).toBeVisible();

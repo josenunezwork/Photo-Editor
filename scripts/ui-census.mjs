@@ -718,6 +718,10 @@ async function runContext(browser, key, config, report) {
   }
   await page.locator('#project-hub').getByRole('button', { name: 'Start', exact: true }).first().click();
   await settle(page);
+  // The marketplace flow lives inside the Start screen's "More starting options" disclosure,
+  // closed by default; the Start probe above measures it closed.
+  const moreStartingOptions = page.locator('button[aria-controls="empty-start-more-options"]');
+  if (await moreStartingOptions.getAttribute('aria-expanded') !== 'true') await moreStartingOptions.click();
   await page.getByRole('button', { name: 'Make Marketplace-Ready Images', exact: true }).click();
   const marketplaceDialog = page.getByRole('dialog', { name: 'Make Marketplace-Ready Images', exact: true });
   await marketplaceDialog.waitFor({ state: 'visible' });

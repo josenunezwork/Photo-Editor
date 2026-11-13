@@ -42,13 +42,14 @@ import {
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import {
+  clickStartMoreOption,
   collectBrowserErrors,
   getStatus,
   openFreshEditor,
   openLayeredSample,
   openLegacyAgentRunWorkspace,
-  settleRender,
   selectAgentIntakePace,
+  settleRender,
 } from './helpers';
 import { EDITOR_GUARD_COPY_V1 } from '@/ui/canvas/editor-coach-lazy/EditorGuardLine.copy';
 import {
@@ -1386,11 +1387,7 @@ test('applies exact opacity to a fresh transparent Quick Canvas without inventin
   await page.setViewportSize({ height: 720, width: 390 });
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page
-    .getByRole('button', {
-      name: 'Create a quick 1600 by 1000 pixel transparent canvas',
-    })
-    .click();
+  await clickStartMoreOption(page);
   await expect(page.locator('#project-hub')).toBeHidden();
   await settleRender(page);
   const initial = await page.evaluate(async () => {
@@ -1615,11 +1612,7 @@ test('stops one unavailable image-dependent check truthfully on a transparent Qu
   await page.setViewportSize({ height: 720, width: 390 });
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page
-    .getByRole('button', {
-      name: 'Create a quick 1600 by 1000 pixel transparent canvas',
-    })
-    .click();
+  await clickStartMoreOption(page);
   await expect(page.locator('#project-hub')).toBeHidden();
   await settleRender(page);
 
@@ -3055,11 +3048,7 @@ test('renders and releases one exact unplanned keyless strength on the displayed
 }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page
-    .getByRole('button', {
-      name: 'Create a quick 1600 by 1000 pixel transparent canvas',
-    })
-    .click();
+  await clickStartMoreOption(page);
   await expect(page.locator('#project-hub')).toBeHidden();
   await settleRender(page);
 

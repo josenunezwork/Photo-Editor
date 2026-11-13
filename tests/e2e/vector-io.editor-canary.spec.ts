@@ -30,6 +30,7 @@ import { LAYERED_EXPORT_DIALOG_COPY } from '@/ui/dialogs/layeredExportCopy';
 
 import {
   canvasArtifact,
+  clickStartMoreOption,
   collectBrowserErrors,
   expectCanvasArtifactsEqual,
   getStatus,
@@ -41,7 +42,7 @@ import {
 test('built-in image brush tip paints through the real picker and undo restores exactly', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('Untitled');
   await page.keyboard.press('b');
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
@@ -78,7 +79,7 @@ test('built-in image brush tip paints through the real picker and undo restores 
 test('radial symmetry paints one real brush drag into deterministic rotational copies', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
-  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('Untitled');
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(1600);
 

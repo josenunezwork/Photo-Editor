@@ -3,15 +3,14 @@ import { expect, test, type Page } from '@playwright/test';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 
-import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } from './helpers';
+import { clickStartMoreOption, collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } from './helpers';
 
 const NEW_DOCUMENT_SETUP_LABEL = 'Open New Document setup to choose canvas size, DPI, and fill';
-const QUICK_CANVAS_LABEL = 'Create a quick 1600 by 1000 pixel transparent canvas';
 
 test.use({ viewport: { height: 1000, width: 1440 } });
 
 async function createQuickCanvas(page: Page): Promise<void> {
-  await page.getByRole('button', { name: QUICK_CANVAS_LABEL }).click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => {
     const document = (await getStatus(page)).document;
     return document ? document.width.toString() + 'x' + document.height.toString() : null;

@@ -3,11 +3,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { RECOVERY_REVIEW_COPY, RECOVERY_SELECTED_DELETE_COPY } from '@/ui/canvas/recoverySessionCopy';
 
-import { collectBrowserErrors, expectProjectHub, getStatus, mainCanvas } from './helpers';
+import { clickStartMoreOption, collectBrowserErrors, expectProjectHub, getStatus, mainCanvas } from './helpers';
 
-// Accessible name shared with ux-intuitiveness.spec.ts; kept as a literal so the
-// two specs stay independent (no cross-spec imports).
-const QUICK_CANVAS_LABEL = 'Create a quick 1600 by 1000 pixel transparent canvas';
 const EXPERIENCE_MODE_STORAGE_KEY = 'gimpshop:experienceMode';
 
 // The additive, document-agnostic library surface the automation bridge exposes.
@@ -74,7 +71,7 @@ async function bootProHub(page: Page): Promise<void> {
 // landing then becomes the Projects section).
 async function enterEditorViaQuickCanvas(page: Page): Promise<void> {
   await page.locator('[data-hub-nav="start"]').click();
-  await page.getByRole('button', { name: QUICK_CANVAS_LABEL }).click();
+  await clickStartMoreOption(page);
   await expect(page.locator('#project-hub')).toBeHidden();
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
 }
@@ -122,7 +119,7 @@ test('Project Hub renders with zero documents and yields to the canvas on Quick 
   // Creating a document leaves the hub (`hubOpen` → false): the hub layer hides
   // and the effect-comparison canary canvas is the visible surface, with the
   // editor chrome restored (`data-hub-open="false"`).
-  await page.getByRole('button', { name: QUICK_CANVAS_LABEL }).click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(1600);
   await expect(page.locator('#project-hub')).toBeHidden();
   await expect(mainCanvas(page)).toBeVisible();

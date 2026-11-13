@@ -7,10 +7,10 @@ import {
   LUT_IMPORT_UNAVAILABLE_TOOLTIP,
 } from '@/ui/panels/properties/addPickerCopy';
 
-import { collectBrowserErrors, getStatus, openFreshEditor, settleRender } from './helpers';
+import { clickStartMoreOption, collectBrowserErrors, getStatus, openFreshEditor, settleRender } from './helpers';
 
 async function seedInspectorDocument(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await clickStartMoreOption(page);
   await expect.poll(async () => {
     const document = (await getStatus(page)).document;
     return document ? document.width.toString() + 'x' + document.height.toString() : null;

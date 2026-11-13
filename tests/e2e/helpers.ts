@@ -648,6 +648,28 @@ export async function openColorPanelMore(page: Page): Promise<void> {
   await expect(more).toHaveAttribute('data-color-panel-more', 'open');
 }
 
+/** The Start screen's Quick Canvas button: a 1600 × 1000 px transparent document, created at once. */
+export const QUICK_CANVAS_BUTTON_NAME = 'Create a quick 1600 by 1000 pixel transparent canvas';
+
+/**
+ * Opens the Start screen's **More starting options** disclosure when it is closed. Import Folder,
+ * Quick Canvas, the marketplace and image-size flows, sample tours and canvas presets live inside
+ * it; it is closed by default and remembered per device, so a test cannot assume either state.
+ * The Start section must already be showing.
+ */
+export async function openStartMoreOptions(page: Page): Promise<void> {
+  const toggle = page.locator('button[aria-controls="empty-start-more-options"]');
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** Clicks a Start-screen action inside **More starting options**, opening the disclosure first. */
+export async function clickStartMoreOption(page: Page, name: string = QUICK_CANVAS_BUTTON_NAME): Promise<void> {
+  await openStartMoreOptions(page);
+  await page.locator('#empty-start-more-options').getByRole('button', { exact: true, name }).click();
+}
+
 export async function revealAskOptions(host: Locator): Promise<void> {
   for (const selector of ['details[data-ask-header-options="true"]', 'details[data-ask-advanced="true"]']) {
     const details = host.locator(selector);

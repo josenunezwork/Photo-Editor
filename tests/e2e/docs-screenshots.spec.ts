@@ -171,9 +171,12 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
     name: 'Open an image or GIMPshop project from disk',
     exact: true,
   })).toBeVisible();
+  // Folder import sits inside the closed "More starting options" disclosure; the canonical
+  // Start screenshot shows that default, closed state.
+  await expect(page.locator('button[aria-controls="empty-start-more-options"]')).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('button', {
     name: /^(?:Import a folder of images|Select multiple images)$/u,
-  })).toBeVisible();
+  })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Open the layered sample document' })).toBeVisible();
   await settleRender(page);
   await assertNoViewportOverflow(page);

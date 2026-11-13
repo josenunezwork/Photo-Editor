@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { createMountedEvidenceArtifactV1 } from '../../scripts/agent-run-mounted-evidence';
-import { libraryApi, openFreshEditor, openLegacyAgentRunWorkspace } from './helpers';
+import { clickStartMoreOption, libraryApi, openFreshEditor, openLegacyAgentRunWorkspace } from './helpers';
 
 const LOCAL_AI_PREFIX = '/__gimpshop/local-ai/';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -120,7 +120,7 @@ test('mounted evidence R4 records local two-target adaptive receipts with decisi
   await openFreshEditor(page);
   const api = libraryApi(page);
   await page.locator('[data-hub-nav="start"]').click();
-  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await clickStartMoreOption(page);
   await api.runEditorCommand('editor.window.toggle-project-panel');
   const project = await api.createProject('Mounted adaptive evidence');
   await page.locator(`[data-project-add-document="${project.id}"]`).click();
