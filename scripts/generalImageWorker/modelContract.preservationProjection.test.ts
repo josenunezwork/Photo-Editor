@@ -15,6 +15,16 @@ describe('preservation regression issue projection',()=>{
  it('keeps the typed regression verdict without inventing blockers from neutral or positive observations',()=>{
   const proposal=validateGeneralImageModelProposal({proposal:critique},request);expect(proposal).toMatchObject({kind:'critique',verdict:'revise',issues:['Source comparison reports a preservation regression.'],metRequirementIds:['req-1'],unmetRequirementIds:[]});expect(JSON.stringify(proposal)).not.toContain(difference);expect(JSON.stringify(proposal)).not.toContain('The mailbox flag remains intact.');
  });
+ it.each([
+  {verdict:'revise',uncertainReason:null,kept:true},
+  {verdict:'reject',uncertainReason:null,kept:true},
+  {verdict:'accept',uncertainReason:null,kept:false},
+  {verdict:'uncertain',uncertainReason:'ambiguous-result',kept:false},
+ ])('keeps the critic\'s own summary over a regression only when it said revise or reject (from $verdict)',({kept,...actual})=>{
+  const summary='A thin red-orange fringe of the source colour remains along the outer contour.';
+  const proposal=validateGeneralImageModelProposal({proposal:{...critique,...actual,summary,issues:['Source-colour fringe on the outer contour.']}},request);
+  expect(proposal).toMatchObject({verdict:'revise',summary:kept?summary:'Source comparison identifies a preservation regression.',issues:['Source-colour fringe on the outer contour.'],metRequirementIds:['req-1']});
+ });
  it('retains explicit blocking issues separately from unclassified source-comparison differences',()=>{
   expect(validateGeneralImageModelProposal({proposal:{...critique,issues:['The source cap is missing from the result.']}},request)).toMatchObject({verdict:'revise',issues:['The source cap is missing from the result.']});
  });

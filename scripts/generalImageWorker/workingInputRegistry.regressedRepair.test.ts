@@ -43,7 +43,8 @@ describe('a regressed REVISE remains a working repair input', () => {
     const { proposal, settled, output } = await regressedSettlement('regressed');
     expect(settled.workingAcceptedReview).toBeNull();
     expect(settled.workingRepairReview).not.toBeNull();
-    expect(proposal).toMatchObject({ kind: 'critique', verdict: 'revise', summary: 'Source comparison identifies a preservation regression.', metRequirementIds: ids.slice(0, 4), unmetRequirementIds: ['req-5'] });
+    // The critic's own revise summary names the defect and is kept; only the verdict and IDs are projected.
+    expect(proposal).toMatchObject({ kind: 'critique', verdict: 'revise', summary: 'The rim is gone but a white remnant was introduced at the hip.', metRequirementIds: ids.slice(0, 4), unmetRequirementIds: ['req-5'] });
     expect(settled.workingRepairReview).toMatchObject({ verdict: 'revise', outputId: output.outputId });
   });
 
