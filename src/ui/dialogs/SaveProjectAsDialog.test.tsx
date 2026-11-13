@@ -193,13 +193,23 @@ describe('SaveProjectAsDialog', () => {
   it('warns before the gesture that a copy is a download and ends in-place saving', () => {
     renderDialog();
 
-    const archiveNote = screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.archiveNote);
+    // One sentence, both consequences.
     const copyNote = screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.copyNote);
+    expect(copyNote.textContent).toContain('downloads a copy');
+    expect(copyNote.textContent).toContain('Save stops updating');
+  });
 
-    // One bordered block, not a second one: the dialog's height barely moves at
-    // a phone width, and the two sentences read as one note.
-    expect(copyNote.parentElement).toBe(archiveNote.parentElement);
-    expect(archiveNote.parentElement?.className).toContain('border-border');
+  it('shows the download name only when it differs from the typed name', () => {
+    renderDialog({ fileName: 'Retouch.gimpshop' });
+    const field = screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName });
+    expect(screen.queryByText('Downloads as Retouch.gimpshop')).toBeNull();
+    expect(field.getAttribute('aria-describedby')).toBeNull();
+    cleanup();
+
+    renderDialog({ fileName: 'Hero: edit?' });
+    expect(screen.getByText('Downloads as Hero_ edit_.gimpshop')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName }).getAttribute('aria-describedby'))
+      .toBe('save-project-file-name-preview');
   });
 
   it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
