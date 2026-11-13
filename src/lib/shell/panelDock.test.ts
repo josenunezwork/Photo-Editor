@@ -154,6 +154,14 @@ describe('adaptive panel dock geometry', () => {
     expect(clampProPanelDockSplitPercent(Number.NaN)).toBe(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
   });
 
+  it('gives the Inspector group at least 40% of a 1280x720 or 1440x900 dock by default', () => {
+    // Dock heights measured in Chromium; the split handle is 24px on a fine pointer.
+    for (const dock of [612, 792]) {
+      const inspector = ((100 - PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT) / 100) * (dock - 24);
+      expect(inspector / dock).toBeGreaterThanOrEqual(0.4);
+    }
+  });
+
   it('loads and persists the sanitized Pro dock split', () => {
     withStorageMock(createStorageMock(() => '57', () => undefined), () => {
       expect(loadProPanelDockSplitPercent()).toBe(57);

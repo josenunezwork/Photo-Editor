@@ -64,20 +64,19 @@ describe('Pro panel dock responsive controls', () => {
 
 describe('Pro panel dock stack floor', () => {
   // jsdom has no layout, so the measured behaviour these assertions stand in for
-  // was taken in a real browser against the shipped dock's exact nesting
-  // (grid → flex group → Radix scroll viewport → Panel → LayersPanel flex
-  // column). The Layers list is never *compressed* — it renders all seven rows —
-  // it is *clipped* by the stack group's scroll viewport, which the 46/54 split
-  // sizes at 291px on a 1280x720 window. With the floor the same group measures
-  // 398px; at a 780px-tall dock it measures the full 542px and six rows clear
-  // the viewport. Below a ~440px dock the clamp collapses the floor entirely and
-  // the split behaves exactly as it did before.
+  // was taken in Chromium against the shipped dock (layered seven-layer sample,
+  // 2026-11-13, UX13 lane A). The old six-row floor (542px, held against a fixed
+  // 240px Inspector reserve) outweighed the split at every percentage below
+  // ~70% on a 792px dock, so dragging the divider did nothing and the Inspector
+  // group stayed 240px at 1440x900 and 1280x720. The floor is now two layer rows
+  // (270px of chrome + 2 x 53px), and it never takes the Inspector group below
+  // 40% of the dock: measured 445/323px at 1440x900 and 343/245px at 1280x720.
   const stackTrack = () => {
     const dock = document.querySelector('[data-pro-panel-dock="split"]');
     return dock?.getAttribute('style') ?? '';
   };
 
-  it('floors the stack group at six layer rows, clamped so the Inspector keeps a usable height', () => {
+  it('floors the stack group at two layer rows, clamped so the Inspector keeps 40% of the dock', () => {
     useEditorStore.setState({
       experienceMode: 'pro',
       collapsedPanels: { ...useEditorStore.getState().collapsedPanels, layers: false },
@@ -85,9 +84,8 @@ describe('Pro panel dock stack floor', () => {
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
     const track = stackTrack();
-    // 254px of chrome sits above the list before a row is drawn; 6 x 48px rows
-    // is the floor the accordion may not compress past.
-    expect(track).toContain('minmax(max(0px, min(542px, 100% - 240px - var(--pro-dock-split-handle-size)))');
+    expect(track).toContain('minmax(max(0px, min(376px, 60% - var(--pro-dock-split-handle-size)))');
+    expect(track).not.toContain('542px');
     // The floor only raises the minimum — the fr split, and therefore the
     // separator's drag/keyboard range, is untouched.
     expect(track).toMatch(/fr\) var\(--pro-dock-split-handle-size\) minmax\(0, \d+fr\)/);
@@ -97,12 +95,34 @@ describe('Pro panel dock stack floor', () => {
   it('claims no floor for a Layers section the person collapsed', () => {
     useEditorStore.setState({
       experienceMode: 'pro',
-      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, layers: true },
+      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, history: false, layers: true },
     });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
     expect(stackTrack()).toContain('minmax(0px,');
-    expect(stackTrack()).not.toContain('542px');
+    expect(stackTrack()).not.toContain('376px');
+    cleanup();
+  });
+
+  it('sizes a group whose panels are all collapsed to its header rows and gives the other group the rest', () => {
+    useEditorStore.setState({
+      experienceMode: 'pro',
+      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, color: true, history: true, layers: true },
+    });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+
+    expect(stackTrack()).toContain('grid-template-rows: auto var(--pro-dock-split-handle-size) minmax(0, 1fr)');
+    cleanup();
+
+    // Automation starts collapsed (no stored preference), so collapsing the
+    // Inspector collapses the whole Inspector group.
+    useEditorStore.setState({
+      experienceMode: 'pro',
+      collapsedPanels: { ...useEditorStore.getState().collapsedPanels, layers: false, properties: true },
+    });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+
+    expect(stackTrack()).toContain('grid-template-rows: minmax(0, 1fr) var(--pro-dock-split-handle-size) auto');
     cleanup();
   });
 });

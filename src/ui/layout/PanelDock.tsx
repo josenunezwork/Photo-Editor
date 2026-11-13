@@ -134,26 +134,24 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
 // 1280x720 Pro screenshot, a seven-layer document rendered five rows of controls
 // and exactly ONE layer row.
 //
-// The floor below is the height the stack group needs for six rows:
+// The floor below is the stack group's useful minimum, two whole layer rows
+// (measured in Chromium, layered sample, 2026-11-13):
 //   28  group header (h-7)
-//  +37  Layers panel header (h-9 + 1px rule)
-//  +187 the Layers panel's own chrome (blend/opacity, selected-layer strip,
-//       search, the four-chip stats grid, the colour filter row, gaps, padding)
+//  +202 Layers panel header and its chrome above the first row
+//  +38  the sticky Layers footer, which covers the list's last visible row
 //  +2   the list container's border
 //  ---
-//   254 before a single row is drawn
-const PRO_DOCK_LAYER_ROW_PX = 48;
-const PRO_DOCK_LAYER_ROW_FLOOR = 6;
-const PRO_DOCK_STACK_CHROME_PX = 254;
+//   270 before a single row is drawn; each row is 53px.
+// It is a minimum, not a size: the old six-row floor (542px) outweighed the
+// split at every percentage up to ~70%, so a person's drag did nothing.
+const PRO_DOCK_LAYER_ROW_PX = 53;
+const PRO_DOCK_LAYER_ROW_FLOOR = 2;
+const PRO_DOCK_STACK_CHROME_PX = 270;
 const PRO_DOCK_STACK_FLOOR_PX =
   PRO_DOCK_STACK_CHROME_PX + PRO_DOCK_LAYER_ROW_FLOOR * PRO_DOCK_LAYER_ROW_PX;
-// …but a floor that overflows a short window is worse than the bug it fixes, so
-// the Inspector group — which has its own scroll and can absorb the difference —
-// keeps this much before the floor is allowed to take anything. `max(0px, …)`
-// keeps the track valid on a dock shorter than the reserve itself, where the
-// clamp collapses the floor and the plain fr split takes over unchanged.
-const PRO_DOCK_INSPECTOR_RESERVE_PX = 240;
-const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 100% - ${PRO_DOCK_INSPECTOR_RESERVE_PX}px - var(--pro-dock-split-handle-size)))`;
+// …and the floor never takes the Inspector group below 40% of the dock.
+// `max(0px, …)` keeps the track valid on a dock too short for any floor.
+const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 60% - var(--pro-dock-split-handle-size)))`;
 
 function canFocusPanelDockTarget(target: HTMLButtonElement | null | undefined): target is HTMLButtonElement {
   return Boolean(
@@ -559,10 +557,17 @@ export function PanelDock({
       tabIndex={-1}
       style={{
         // A collapsed section stays collapsed and claims nothing: the floor is
-        // the layer *list's* floor, so it only applies while Layers is open.
-        gridTemplateRows: `minmax(${
-          collapsedPanels.layers ? '0px' : PRO_DOCK_STACK_MIN_TRACK
-        }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
+        // the layer *list's* floor, so it only applies while Layers is open. A
+        // group whose panels are all collapsed is only header rows, so it takes
+        // their height (`auto`) and the other group gets the rest.
+        gridTemplateRows: collapsedPanels.layers && collapsedPanels.history && collapsedPanels.color
+          ? 'auto var(--pro-dock-split-handle-size) minmax(0, 1fr)'
+          : collapsedPanels.properties && automationCollapsed && collapsedPanels.scopes
+            && collapsedPanels.navigator && collapsedPanels.channels && collapsedPanels.project
+            ? 'minmax(0, 1fr) var(--pro-dock-split-handle-size) auto'
+            : `minmax(${
+              collapsedPanels.layers ? '0px' : PRO_DOCK_STACK_MIN_TRACK
+            }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
       <ProDockGroup
