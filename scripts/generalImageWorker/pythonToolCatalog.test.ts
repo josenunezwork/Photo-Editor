@@ -89,9 +89,22 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
 
   it('describes recolour edge refinement as the default with a switch back to v4', () => {
     const recolor = catalog.recolorToTarget!;
-    expect(recolor.call).toContain('grow_px=2, refine_edges=True) [global]');
+    expect(recolor.call).toContain('grow_px=2, refine_edges=True, ');
     expect(generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME)).toContain('grow_px=2,\n                      refine_edges=True, protect_mask=None):');
     expect(recolor.inputs).toContain('grow_px=0 with refine_edges=False changes nothing outside edit_mask');
     expect(recolor.returns).toContain('edgesRefined');
+  });
+
+  it('tells the planner to pass the kept details as protect_mask instead of cutting them out of the mask by hand', () => {
+    const recolor = catalog.recolorToTarget!;
+    expect(recolor.revision).toBe('recolor-to-target-v6');
+    expect(recolor.call).toContain('refine_edges=True, protect_mask=None) [global]');
+    expect(recolor.useWhen).toContain('the parts to keep (a label, logo, handles, piping, legs) as protect_mask, rather than thresholding colours or cutting kept parts out of the mask by hand');
+    expect(recolor.useWhen).toContain('Leave refine_edges and grow_px at their defaults unless a measurement shows a problem.');
+    expect(recolor.inputs).toContain('protect_mask: one HxW mask or a list of up to 4');
+    expect(recolor.returns).toContain('protectedPixels, protectEdgeUnmixed');
+    const source = generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME);
+    for (const key of ['protectedPixels', 'protectEdgeUnmixed']) expect(source).toContain(`"${key}":`);
+    expect(source).toContain('if not 1 <= len(masks) <= 4:');
   });
 });
