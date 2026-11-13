@@ -155,6 +155,8 @@ import {
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { markServiceWorkerUpdateReady, useServiceWorkerUpdateStore } from '@/lib/platform/swUpdate';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { consumeEngineOfferFromLocation } from '@/lib/shell/engineOffer';
+import { ASK_MANUAL_STRIP_WIDTH } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState, type Command } from '@/state/history';
 import {
@@ -998,6 +1000,44 @@ describe('AppShell agent sheet peek', () => {
     expect(document.querySelector<HTMLElement>('#canvas-workspace')?.closest('[inert]')).toBeNull();
   });
 
+  it('UX10 F1: moves the Next strip past the manual Ask card only while the card stands on the corner', async () => {
+    // The 1440 defect: the "needs your answer / Open Ask" card sat on the left
+    // third of the contextual strip. The card publishes no height inset there
+    // (it does not reach the right edge), so the strip's `sm:` left edge reads
+    // this clearance instead — and with no card it is `0px`, the old position.
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ editorPanelsVisible: true, open: true });
+    render(<AppShell />);
+
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    const chrome = document.querySelector<HTMLElement>('.app-chrome');
+    expect(chrome?.style.getPropertyValue('--agent-manual-strip-clearance')).toBe('0px');
+
+    fireEvent.click(harnessButton(shell, 'Request peek'));
+    await waitFor(() => {
+      expect(chrome?.style.getPropertyValue('--agent-manual-strip-clearance')).toBe(ASK_MANUAL_STRIP_WIDTH);
+    });
+
+    fireEvent.click(harnessButton(shell, 'Request review'));
+    await waitFor(() => {
+      expect(chrome?.style.getPropertyValue('--agent-manual-strip-clearance')).toBe('0px');
+    });
+  });
+
+  it('UX10 F1: leaves the strip in place for the sheet peek, which is not at the toolbar edge', async () => {
+    setViewportWidth(720);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ open: true });
+    render(<AppShell />);
+
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    fireEvent.click(harnessButton(shell, 'Request peek'));
+    await waitFor(() => expect(shell.dataset.sheetMode).toBe('peek'));
+    const chrome = document.querySelector<HTMLElement>('.app-chrome');
+    expect(chrome?.style.getPropertyValue('--agent-manual-strip-clearance')).toBe('0px');
+  });
+
   it('ignores a standing peek request on a wide viewport and clears the inset', async () => {
     setViewportWidth(720);
     useEditorStore.setState({ hubOpen: false, zenMode: false });
@@ -1021,6 +1061,34 @@ describe('AppShell agent sheet peek', () => {
  * browser canary then proves is that a press at the New-tab button's own centre
  * reaches the New-tab button.
  */
+describe('AppShell engine link entry (UX10 F2, ADR 0097)', () => {
+  it('lands an #engine= arrival in Ask, off the Start screen, once', async () => {
+    window.history.replaceState(null, '', '/#engine=' + '0a'.repeat(32));
+    expect(consumeEngineOfferFromLocation()).toBe(true);
+    useEditorStore.setState({ hubOpen: true, zenMode: false });
+    const first = render(<AppShell />);
+
+    await screen.findByTestId('mock-agent-workspace-shell');
+    expect(useEditorStore.getState().hubOpen).toBe(false);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask' });
+    // The arrival is spent: the next mount (a remount, a second shell) does not reopen Ask.
+    first.unmount();
+    useAgentWorkspaceStore.setState({ open: false, surface: 'legacy' });
+    useEditorStore.setState({ hubOpen: true });
+    render(<AppShell />);
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(useAgentWorkspaceStore.getState().open).toBe(false);
+    sessionStorage.clear();
+  });
+
+  it('leaves the Start screen alone on an ordinary load', () => {
+    useEditorStore.setState({ hubOpen: true, zenMode: false });
+    render(<AppShell />);
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(useAgentWorkspaceStore.getState().open).toBe(false);
+  });
+});
+
 describe('AppShell floating dock buttons clear the document tab strip', () => {
   const dockDefaults = {
     panelWidth: useEditorStore.getState().panelWidth,

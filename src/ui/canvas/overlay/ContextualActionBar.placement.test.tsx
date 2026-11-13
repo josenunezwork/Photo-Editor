@@ -72,8 +72,9 @@ describe('contextual action bar placement', () => {
   });
 
   it('sits above the Jobs launcher on the phone tier of the same corner stack', () => {
-    // 11.5rem = the launcher's 8.25rem plus a 44px control (2.75rem) and air.
-    expect(placementClass(false)).toContain('bottom-[calc(var(--statusbar-h)+11.5rem)]');
+    // 11.5rem = the launcher's 8.25rem plus a 44px control (2.75rem) and air,
+    // lifted by the same peek inset that lifts the launcher (UX10 F1).
+    expect(placementClass(false)).toContain('bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
     expect(placementClass(false)).not.toContain('+96px)');
   });
 

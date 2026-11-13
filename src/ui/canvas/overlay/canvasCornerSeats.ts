@@ -136,8 +136,32 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  *
  * Both disclosure states MUST carry the identical string; a test pins that,
  * because the strip visibly jumps when they drift.
+ *
+ * UX10 F1 — Ask's manual strip (the "needs your answer / Open Ask" card shown
+ * with the editor panels) is `fixed` at the toolbar edge over this corner. On
+ * the phone tier it spans the width and publishes the peek inset, so seat 4
+ * lifts by that inset like seats 1–3 beneath it. At `sm` and wider it is
+ * `ASK_MANUAL_STRIP_WIDTH` wide and publishes no inset, so the strip's left
+ * edge starts after it instead: AppShell publishes
+ * `--agent-manual-strip-clearance` as that width while the card is up and
+ * `0px` otherwise, which leaves the strip exactly where it was.
  */
-export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem)] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-14 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)] sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
+export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-14 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+var(--agent-manual-strip-clearance,0px)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)] sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
+
+/** The custom property AppShell publishes on `.app-chrome` for the strip's `sm:` left edge. */
+export const ASK_MANUAL_STRIP_CLEARANCE_VARIABLE = '--agent-manual-strip-clearance';
+
+/**
+ * The width of Ask's manual strip, mirrored from its own class in
+ * `AgentWorkspaceShell` (`w-[min(420px,calc(100vw-var(--toolbar-w)))]`); the
+ * seats test reads that file so the two cannot drift.
+ */
+export const ASK_MANUAL_STRIP_WIDTH = 'min(420px, calc(100vw - var(--toolbar-w)))';
+
+/** What AppShell publishes: the card's width while it stands on the corner, `0px` otherwise. */
+export function askManualStripClearance(cardPresent: boolean): string {
+  return cardPresent ? ASK_MANUAL_STRIP_WIDTH : '0px';
+}
 
 /**
  * The bottom-LEFT corner's one positioned member: the Pro selection HUD
