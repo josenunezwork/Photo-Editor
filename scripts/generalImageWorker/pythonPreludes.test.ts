@@ -1,7 +1,7 @@
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PYTHON_HELPER_NAMES, generalImageDefringeHelperSource, generalImagePythonHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
+import { GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PYTHON_HELPER_NAMES, generalImageDefringeHelperSource, generalImagePythonHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
 
 function shipped(prelude: string): { name: string; source: string } {
   const packed = /b64decode\('([A-Za-z0-9+/=]+)'\)/.exec(prelude)![1]!;
@@ -46,22 +46,32 @@ describe('host-shipped Python helper preludes', () => {
     expect(programLineWithoutPrelude(4, 0)).toBe(4);
   });
 
-  it('ships the product-frame file once for both of its helpers, and the recolour helper on its own', () => {
+  it('ships the product-frame file once for both of its helpers, and the recolour helper with its edge refiner', () => {
     const both = prepareGeneralImageProgram('def edit(images, context):\n    m = images["mask"][..., 3] > 0\n    before = measure_product_frame(images["source"], m)\n    return fit_product_to_frame(images["source"], m)\n')!;
     expect(both.lineOffset).toBe(1);
     expect(shipped(both.program.split('\n')[0]!)).toEqual({ name: 'measure_product_frame', source: generalImagePythonHelperSource('fit_product_to_frame') });
     const fitOnly = prepareGeneralImageProgram('def edit(images, context):\n    return fit_product_to_frame(images["source"], images["mask"][..., 3] > 0)\n')!;
     expect(fitOnly.program.split('\n')[0]).toBe(both.program.split('\n')[0]);
     const recolor = prepareGeneralImageProgram('def edit(images, context):\n    return recolor_to_target(images["source"], images["mask"][..., 3] > 0, (1, 2, 3))\n')!;
-    expect(recolor.lineOffset).toBe(1);
-    expect(shipped(recolor.program.split('\n')[0]!).source).toContain('def recolor_to_target(');
-    // The three new helpers together leave most of the program budget.
+    // recolor_to_target calls refine_mask_edges, so both ship, in registry order, though the program names one.
+    expect(recolor.lineOffset).toBe(2);
+    expect(recolor.program.split('\n').slice(0, 2).map(shipped)).toEqual([
+      { name: GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, source: generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME) },
+      { name: GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, source: generalImagePythonHelperSource(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME) },
+    ]);
+    expect(generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME)).toContain('refine_mask_edges(image, weight, radius_px=3)');
+    const refineOnly = prepareGeneralImageProgram('def edit(images, context):\n    a = refine_mask_edges(images["source"], images["mask"][..., 3] > 0)\n')!;
+    expect(refineOnly.lineOffset).toBe(1);
+    expect(shipped(refineOnly.program.split('\n')[0]!).name).toBe(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME);
+    expect(prepareGeneralImageProgram('# recolor_to_target refine_mask_edges\n')!.lineOffset).toBe(2);
+    // The four product helpers together leave most of the program budget.
     const three = prepareGeneralImageProgram('# measure_product_frame fit_product_to_frame recolor_to_target\n')!;
-    expect(three.lineOffset).toBe(2);
-    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - three.program.length).toBeGreaterThan(20_000);
+    expect(three.lineOffset).toBe(3);
+    // refine_mask_edges (about 2.7k characters packed) rides with recolor_to_target.
+    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - three.program.length).toBeGreaterThan(18_000);
   });
   it('ships each named helper once, in registry order, one line per helper', () => {
-    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target']);
+    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target', 'refine_mask_edges']);
     const program = 'def edit(images, context):\n    m = images["mask"][..., 3] > 0\n    r = add_contact_shadow(images["source"], m)\n    r = harmonize_subject_to_scene(r["pixels"], m)\n    r = add_contact_shadow(r["pixels"], m)\n    return r\n';
     const prepared = prepareGeneralImageProgram(program)!;
     expect(prepared.lineOffset).toBe(2);
@@ -96,7 +106,14 @@ describe('host-shipped Python helper preludes', () => {
     expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v3');
     expect(shadow).toContain('ground_mask=None, edit_mask=None, components="all"):');
     expect(shadow).toContain('measurements (<= 18 keys');
-    for (const source of [harmonize, shadow]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
+    const refine = generalImagePythonHelperSource(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME);
+    expect(refine).toContain(`REFINE_MASK_EDGES_REVISION = "${GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION}"`);
+    expect(refine).toContain('def refine_mask_edges(image_rgba, mask, *, radius_px=3):');
+    const recolorSource = generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME);
+    expect(recolorSource).toContain(`RECOLOR_TO_TARGET_REVISION = "${GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION}"`);
+    expect(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION).toBe('recolor-to-target-v5');
+    expect(recolorSource).toContain('keep_details=True, grow_px=2,\n                      refine_edges=True):');
+    for (const source of [harmonize, shadow, refine, recolorSource]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
   });
 
   it('checks the combined length of every shipped prelude, not each one alone', () => {

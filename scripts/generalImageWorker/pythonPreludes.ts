@@ -19,10 +19,13 @@ export const GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME = 'add_contact_shadow' as 
 export const GENERAL_IMAGE_PRODUCT_FRAME_HELPER_REVISION = 'product-frame-v2' as const;
 export const GENERAL_IMAGE_MEASURE_PRODUCT_FRAME_HELPER_NAME = 'measure_product_frame' as const;
 export const GENERAL_IMAGE_FIT_PRODUCT_TO_FRAME_HELPER_NAME = 'fit_product_to_frame' as const;
-export const GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION = 'recolor-to-target-v4' as const;
+export const GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION = 'recolor-to-target-v5' as const;
 export const GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME = 'recolor_to_target' as const;
+export const GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION = 'refine-mask-edges-v1' as const;
+export const GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME = 'refine_mask_edges' as const;
 export type GeneralImagePythonHelperName = typeof GENERAL_IMAGE_DEFRINGE_HELPER_NAME | typeof GENERAL_IMAGE_HARMONIZE_HELPER_NAME | typeof GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME
-  | typeof GENERAL_IMAGE_MEASURE_PRODUCT_FRAME_HELPER_NAME | typeof GENERAL_IMAGE_FIT_PRODUCT_TO_FRAME_HELPER_NAME | typeof GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME;
+  | typeof GENERAL_IMAGE_MEASURE_PRODUCT_FRAME_HELPER_NAME | typeof GENERAL_IMAGE_FIT_PRODUCT_TO_FRAME_HELPER_NAME | typeof GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME
+  | typeof GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME;
 
 /** Injection order is registry order, so the prepared program is deterministic for a given set of named helpers. */
 const HELPER_SOURCES: Readonly<Record<GeneralImagePythonHelperName, string>> = {
@@ -32,8 +35,13 @@ const HELPER_SOURCES: Readonly<Record<GeneralImagePythonHelperName, string>> = {
   [GENERAL_IMAGE_MEASURE_PRODUCT_FRAME_HELPER_NAME]: 'productFrame.py',
   [GENERAL_IMAGE_FIT_PRODUCT_TO_FRAME_HELPER_NAME]: 'productFrame.py',
   [GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME]: 'recolorToTarget.py',
+  [GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME]: 'refineMaskEdges.py',
 };
 export const GENERAL_IMAGE_PYTHON_HELPER_NAMES = Object.keys(HELPER_SOURCES) as readonly GeneralImagePythonHelperName[];
+/** A helper whose source calls another shipped helper names it here, so a program that names only the first still gets both. */
+const HELPER_DEPENDENCIES: Readonly<Partial<Record<GeneralImagePythonHelperName, readonly GeneralImagePythonHelperName[]>>> = {
+  [GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME]: [GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME],
+};
 const USES = new Map(GENERAL_IMAGE_PYTHON_HELPER_NAMES.map(name => [name, new RegExp(`\\b${name}\\b`)]));
 /** Keyed by source file: two helpers defined in one file share one prelude. */
 const preludes = new Map<string, string>();
@@ -64,7 +72,9 @@ export interface GeneralImagePreparedProgram { readonly program: string; readonl
 
 /** Returns null when the referenced helper preludes together would push the program past the worker's character limit. */
 export function prepareGeneralImageProgram(program: string): GeneralImagePreparedProgram | null {
-  const used = GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => USES.get(name)!.test(program));
+  const named = GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => USES.get(name)!.test(program));
+  const needed = new Set([...named, ...named.flatMap(name => HELPER_DEPENDENCIES[name] ?? [])]);
+  const used = GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => needed.has(name));
   if (used.length === 0) return { program, lineOffset: 0 };
   const shipped = [...new Set(used.map(helperPrelude))];
   const combined = shipped.join('') + program;

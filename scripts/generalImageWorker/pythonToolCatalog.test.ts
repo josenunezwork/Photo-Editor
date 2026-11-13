@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION } from './pythonPreludes';
-import { describeGeneralImagePythonTools } from './pythonToolCatalog';
+import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION } from './pythonPreludes';
+import { describeGeneralImagePythonToolOverview, describeGeneralImagePythonTools } from './pythonToolCatalog';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
 const imageId = 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81';
@@ -71,5 +71,27 @@ describe('add_contact_shadow and harmonize_subject_to_scene catalog entries', ()
     expect(catalog.addContactShadow!.inputs).toContain('pass the union of every product or person mask in one call');
     expect(catalog.addContactShadow!.returns).toContain('ringSharpness (mean added vertical L* gradient on pixels darkened by more than 10 L*');
     expect(generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME)).toContain('"ringSharpness": _shd_ring_sharpness(');
+  });
+});
+
+describe('refine_mask_edges and recolor_to_target catalog entries', () => {
+  const catalog = describeGeneralImagePythonTools(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION })) as unknown as Record<string, Record<string, string>>;
+
+  it('offers the edge refiner after segmentation and before a recolour, cut-out or shadow mask, with its shipped signature', () => {
+    const refine = catalog.refineMaskEdges!;
+    expect(refine.revision).toBe(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION);
+    expect(refine.call).toBe('refine_mask_edges(image_rgba, mask, *, radius_px=3) [global]');
+    expect(generalImagePythonHelperSource(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME)).toContain('def refine_mask_edges(image_rgba, mask, *, radius_px=3):');
+    expect(refine.useWhen).toMatch(/^After segmentation and before a mask drives a recolour, a cut-out or a shadow/);
+    expect(refine.handoff).toContain('may lose up to a third of its width');
+    expect(describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }))).toHaveProperty('refineMaskEdges');
+  });
+
+  it('describes recolour edge refinement as the default with a switch back to v4', () => {
+    const recolor = catalog.recolorToTarget!;
+    expect(recolor.call).toContain('grow_px=2, refine_edges=True) [global]');
+    expect(generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME)).toContain('grow_px=2,\n                      refine_edges=True):');
+    expect(recolor.inputs).toContain('grow_px=0 with refine_edges=False changes nothing outside edit_mask');
+    expect(recolor.returns).toContain('edgesRefined');
   });
 });

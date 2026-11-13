@@ -84,6 +84,39 @@ mixed with fragments of the product — and even an unguarded cleanup leaves the
 them; the next candidate or a point prompt can (their point masks clean to 7.6, 9.0 and 14.5). On abo-0104's point mask
 the removed parts include detached fragments of a thin tote strap that SAM had already broken off the subject.
 
+**Item 5, edge refinement** (`refine_mask_edges`, radius 3, applied to the cleaned mask). Gradient = mean sRGB-luma
+gradient magnitude (σ 1 px) on the pixels either side of the alpha = 0.5 contour.
+
+| Photo | Prompt | Boundary cleaned → refined (SAM 2.1) | Contour gradient | Area change |
+|---|---|---|---|---|
+| truck | box / point | 6.2 → 6.3 (6.1) / 6.4 → 6.4 (14.7) | +17.9 % / +23.2 % | +0.07 % / +0.07 % |
+| groceries | box / point | 9.7 → 8.9 (10.6) / 4.9 → 5.1 (4.8) | +24.3 % / +22.9 % | −0.38 % / −1.28 % |
+| cars | box / point | 6.0 → 6.0 (5.8) / 6.7 → 6.6 (6.6) | +24.7 % / +21.8 % | +0.04 % / +0.04 % |
+| abo-0058 | box / point | 5.4 → 5.4 (5.5) / 7.5 → 7.4 (8.3) | +14.8 % / +17.2 % | +0.14 % / +0.16 % |
+| abo-0104 | box / point | 9.6 → 10.0 (11.6) / 12.4 → 10.4 (6.0) | +6.8 % / +14.7 % | +0.13 % / +0.20 % |
+| abo-0138 | box / point | 15.2 → 15.4 (16.1) / 14.1 → 14.6 (14.6) | +6.9 % / +5.8 % | −0.73 % / −0.58 % |
+| abo-0266 | box (guarded) / point | 71.9 → 49.1 (13.4) / 7.6 → 6.8 (7.0) | +11.6 % / +25.8 % | +0.47 % / +0.31 % |
+| abo-0306 | box (guarded) / point | 93.1 → 50.5 (28.1) / 9.0 → 8.5 (10.3) | **−13.0 %** / +11.6 % | −0.36 % / +0.05 % |
+| abo-0448 | box / point | 8.0 → 6.9 (7.6) / 12.8 → 11.9 (9.6) | +19.4 % / +45.8 % | +0.17 % / +0.30 % |
+| abo-0474 | box (guarded) / point | 60.8 → 33.2 (23.0) / 14.5 → 13.4 (15.8) | +25.7 % / +12.1 % | −0.73 % / −0.26 % |
+| abo-0500 | box / point | 11.7 → 11.4 (12.5) / 11.8 → 11.4 (11.1) | +12.0 % / +15.0 % | +0.41 % / +0.69 % |
+
+On the 19 usable masks the contour gradient rises on every one (mean +18 %, least +5.8 %), the area moves at most
+1.28 %, and the mean boundary goes 11.07 raw → 9.45 cleaned → 9.10 refined (SAM 2.1: 9.72). Six masks gain a little
+boundary (at most 0.5) where the edge now follows photo texture. On the guarded abo-0306 box mask, a wrong mask, the
+gradient falls 13 %: refinement cannot make a wrong mask follow the object.
+
+Choices behind the numbers. sRGB luma beat linear luminance slightly at every eps (plain filter, mean gradient +15.4 % against +14.5 %
+at eps 1e-3) and eps 1e-3 was best among 1e-4–1e-2. The spec's plain guided filter could not meet two of its own
+tests: with a window equal to the band it moved a 2 px-displaced edge only 0.8 px (window radius + 2 gives 0.43 px), and
+on an edge-free photo it erased a 3 px bar (38 % of its area left) and rounded corners. The fit is therefore mixed into
+the mask by the window's edge evidence, var / (var + 3e-4), and changes under 0.05 are dropped as regularisation tail
+(otherwise an aligned mask tints the backdrop by about 1 %). Known limit: a 3 px bar 10–20 of 255 levels from its
+background keeps about 72 % of its area, 87 % at 40 levels and at least 96 % at 80 or more. `recolor_to_target` with
+`refine_edges=False` is byte-identical to v4 on all six fixtures, and with refinement its grow-and-feather seam fixture
+is unchanged pixel for pixel; on two real product recolours `gamutClippedFraction` rose (0.008 → 0.040 on abo-0104)
+because pale mixed edge pixels now take part of the colour.
+
 **Item 6, contact shadow.** Seven of the eight product photos (abo-0266's masks give no ground contact), with the
 cleaned SAM 3.1 box mask, or the candidate closest to SAM 2.1 where the guard kept a wrong mask. Peak = the largest drop
 in L* (CIE lightness) under the base, relative to the ground; mean = mean L* drop where the shadow field exceeds 0.05;
@@ -95,7 +128,7 @@ ring = the helper's ringSharpness (soft < 9, painted outline > 25).
 | 0.50 (new) | 24.8–30.0 % | 50 %, 30.5 % | 10.2–12.8 % | 0.14–0.23 | −0.8–7.7 |
 | 0.55 | 28.0–34.1 % | 56 %, 34.8 % | 11.1–14.2 % | 0.15–0.25 | 0.1–9.2 |
 | 0.60 | 31.5–38.1 % | 58 %, 39.3 % | 12.1–15.6 % | 0.16–0.27 | 1.8–10.7 |
-| 0.70 | 39.6–49.2 % | 70 %, 50.0 % | 14.1–18.7 % | 0.18–0.30 | 4.3–14.0 |
+| 0.70 | 39.6–49.2 % | 70 %, 50.0 % | 14.1–18.7 % | 0.19–0.31 | 4.3–14.0 |
 
 The peak in *linear* luminance equals contact_strength (45 % at 0.45), so 12–35 % is only reachable read as lightness;
 the spec's range is applied in L*. 0.50 is the default: every white-ground peak is inside 12–35 % and every ring

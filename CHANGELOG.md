@@ -29,6 +29,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **`npm run engine` can offer the named helpers.** With `docker-image` set, `qualified-python-tools installed` reads
   the image id from the container runtime, writes the qualification to an owner-only temporary file for the run and
   says so; the startup check gains a **Named helpers** line. The raw worker script is unchanged.
+- **SAM 3.1 masks arrive without specks (rough edges, Lane 2).** Selection and task-region masks lose isolated specks
+  and pinholes smaller than 0.2 % of the subject (at least 24 px) before anything measures them; a mask that this would
+  change by more than 5 % is returned as the model produced it. Scores are unchanged.
+- **Recolours follow the object's own edge.** A new planner helper, `refine_mask_edges`, moves a hard mask's edge onto
+  the photo's edge within a few pixels and leaves everything else as it was; `recolor_to_target` uses it by default
+  (`refine_edges=False` gives the previous result exactly).
+- **Contact shadows are a little darker by default.** `add_contact_shadow` now defaults to `contact_strength=0.5`
+  (was 0.45): on a white ground the darkest point under the base sits about 25–30 % below the ground in lightness.
 
 - **Engine tasks started from the app no longer fail at the second step (live run, 2026-11-12).** Once a region
   existed, the planner's schema carried a native-adjustment branch using `uniqueItems`, which the provider's strict

@@ -2,14 +2,18 @@
 
 Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/recolorToTarget_test.py
 """
+import hashlib
 import os
 import unittest
 
 import numpy as np
 
-HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recolorToTarget.py")
+HERE = os.path.dirname(os.path.abspath(__file__))
 NS = {}
-exec(compile(open(HELPER, encoding="utf-8").read(), HELPER, "exec"), NS)
+# The host ships refine_mask_edges with this helper (pythonPreludes HELPER_DEPENDENCIES), in the same globals.
+for name in ("refineMaskEdges.py", "recolorToTarget.py"):
+    path = os.path.join(HERE, name)
+    exec(compile(open(path, encoding="utf-8").read(), path, "exec"), NS)
 recolor, de2000, lab = NS["recolor_to_target"], NS["_rct_de2000"], NS["_rct_lab"]
 
 H, W = 120, 160
@@ -93,9 +97,50 @@ class RecolorToTarget(unittest.TestCase):
         self.assertTrue(blue[panel].all(), "the rim and the hole are recoloured too")
         self.assertTrue((pixels[~panel] == image[~panel]).all(), "the backdrop is not the surface colour and is untouched")
         self.assertEqual(result["measurements"]["grownPixels"], int(panel.sum() - short.sum()))
-        strict = recolor(image, short, (30, 70, 160), grow_px=0)
+        # Refinement and growth agree on this seam: with the default feather the refined result is the unrefined one.
+        seam = recolor(image, short, (30, 70, 160))["pixels"]
+        self.assertTrue((seam == recolor(image, short, (30, 70, 160), refine_edges=False)["pixels"]).all())
+        strict = recolor(image, short, (30, 70, 160), grow_px=0, refine_edges=False)
         self.assertTrue((strict["pixels"][~short] == image[~short]).all())
         self.assertEqual(strict["measurements"]["grownPixels"], 0)
+
+    def test_refined_edges_reach_the_surface_edge_without_growth_and_stay_near_the_mask(self):
+        image, panel = surface()
+        short = np.zeros((H, W), bool)
+        short[22:98, 32:128] = True  # two pixels short of the panel on every side
+        blue = lambda r: r["pixels"][..., 2].astype(int) > r["pixels"][..., 0].astype(int)
+        rim = panel & ~short
+        refined = recolor(image, short, (30, 70, 160), grow_px=0, feather_px=0.0)
+        self.assertEqual(refined["measurements"]["edgesRefined"], 1)
+        self.assertGreater(float(blue(refined)[rim].mean()), 0.9, "the edge moved onto the panel's own edge")
+        self.assertTrue((refined["pixels"][~panel] == image[~panel]).all(), "the backdrop is untouched")
+        plain = recolor(image, short, (30, 70, 160), grow_px=0, feather_px=0.0, refine_edges=False)
+        self.assertFalse(blue(plain)[rim].any())
+        self.assertEqual(plain["measurements"]["edgesRefined"], 0)
+        # A soft mask is used as given.
+        self.assertEqual(recolor(image, short.astype(np.float32) * 0.9, (30, 70, 160))["measurements"]["edgesRefined"], 0)
+
+    def test_refine_edges_false_is_recolor_to_target_v4(self):
+        # sha256(pixels)[:24] of recolor-to-target-v4 on these fixtures, NumPy 1.26.4 / SciPy 1.13.1.
+        image, mask = surface()
+        short = np.zeros((H, W), bool)
+        short[22:98, 32:128] = True
+        short[50:56, 60:66] = False
+        detailed = image.copy()
+        detailed[40:52, 50:90, :3] = (245, 245, 242)
+        detailed[44:48, 55:85, :3] = (20, 20, 22)
+        detailed[70:76, 100:106, :3] = (150, 152, 155)
+        cases = [
+            ("e7e534031885af4ac0f6f155", image, mask, {}),
+            ("650b4ac0276c792132e841f5", image, mask, dict(match_lightness=False)),
+            ("62ac074927c759b4d4f43bdd", image, short, {}),
+            ("532430b01cdc9d31a81350db", image, short, dict(feather_px=0.0)),
+            ("529146658aa2e9f13beb4e6e", detailed, mask, {}),
+            ("c75a6632b1fe0caf05c46e73", image, mask.astype(np.float32) * 0.9, dict(strength=0.7, feather_px=2.5)),
+        ]
+        for want, img, m, args in cases:
+            got = recolor(img, m, (30, 70, 160), refine_edges=False, **args)["pixels"]
+            self.assertEqual(hashlib.sha256(got.tobytes()).hexdigest()[:24], want, args)
 
     def test_recolours_all_of_a_neutral_surface(self):
         image, mask = surface()
@@ -115,6 +160,7 @@ class RecolorToTarget(unittest.TestCase):
             lambda: recolor(image, mask, (0, 0, 300)),
             lambda: recolor(image, mask, (0, 0, 0), strength=2),
             lambda: recolor(image, mask, (0, 0, 0), grow_px=9),
+            lambda: recolor(image, mask, (0, 0, 0), refine_edges=1),
         ):
             self.assertRaises(ValueError, call)
 

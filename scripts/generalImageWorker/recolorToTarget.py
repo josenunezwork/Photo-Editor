@@ -3,7 +3,7 @@
 Shading is treated as what it physically is, a multiplier on the surface colour: every pixel becomes the target colour
 scaled by that pixel's luminance relative to the region's median luminance. A pixel at the median becomes the swatch
 exactly, darker and brighter pixels stay darker and brighter by the same ratio, and nothing is pushed out of gamut unless
-the surface is brighter than the swatch can be. Nothing outside the mask changes, the alpha channel is the source's, and
+the surface is brighter than the swatch can be. Nothing beyond the mask's refined edge and its surface-coloured rim changes, the alpha channel is the source's, and
 the result carries CIEDE2000 distances to the target before and after, so "matches the swatch" is a number.
 
 Details that are not the surface's own colour (white labels, dark lettering, chrome fittings) are left as they are: a
@@ -13,7 +13,7 @@ neutral details stay and shaded or highlighted surface is still recoloured. A pa
 import numpy as _rct_np
 from scipy import ndimage as _rct_ndi
 
-RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v4"
+RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v5"
 _rct_MAX_PIXELS = 4_194_304
 _rct_MIN_PIXELS = 16
 _rct_SAMPLE = 200_000
@@ -77,15 +77,19 @@ def _rct_chromaticity(linear):
     return linear / _rct_np.maximum(linear.sum(axis=-1, keepdims=True), 1e-6)
 
 
-def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=True, strength=1.0, feather_px=1.0, keep_details=True, grow_px=2):
+def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=True, strength=1.0, feather_px=1.0, keep_details=True, grow_px=2,
+                      refine_edges=True):
     """Recolours the masked region to target_srgb (three values 0-255), keeping its shading as a luminance ratio.
 
     match_lightness=False keeps each pixel's own luminance and takes only the swatch's hue and chroma. strength (0-1)
     scales the change. keep_details=False recolours every masked pixel, including labels, lettering and fittings.
     grow_px (0-6, default 2) lets the mask reach that many pixels further, and fills holes in it, but only into pixels that are
     plainly the surface's own colour: a segmentation mask usually stops a pixel or two short of the edge and would leave a rim
-    of the old colour. grow_px=0 changes nothing outside edit_mask.
+    of the old colour. grow_px=0 with refine_edges=False changes nothing outside edit_mask.
     feather_px (0-4) softens the inner edge of the mask; the weight never exceeds the mask, so outside pixels are untouched.
+    refine_edges (default True) first moves a hard mask's edge onto the photo's own edge within 3 px (refine_mask_edges,
+    shipped with this helper); grow and feather then work from that edge. A soft mask is used as given, and
+    refine_edges=False reproduces recolor-to-target-v4 exactly.
     """
     image = _rct_np.asarray(image_rgba)
     if image.dtype != _rct_np.uint8 or image.ndim != 3 or image.shape[2] != 4:
@@ -111,6 +115,13 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         raise ValueError("keep_details must be True or False")
     if isinstance(feather_px, bool) or not isinstance(feather_px, (int, float)) or not 0.0 <= feather_px <= 4.0:
         raise ValueError("feather_px must be between 0 and 4")
+    if not isinstance(refine_edges, bool):
+        raise ValueError("refine_edges must be True or False")
+    # Only a hard mask has a stepped edge to move; a soft mask's own ramp is kept.
+    refined = refine_edges and bool(_rct_np.isin(weight, (0.0, 1.0)).all())
+    given = weight > 0.5
+    if refined:
+        weight = refine_mask_edges(image, weight, radius_px=3)
     # Fully transparent source pixels carry no colour to measure or move.
     inside = (weight > 0.5) & (image[..., 3] > 0)
     count = int(inside.sum())
@@ -141,7 +152,9 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     grown = 0
     if grow_px > 0 and float(_rct_np.linalg.norm(axis)) >= _rct_MIN_SURFACE:
         solid = inside
-        reach = (_rct_ndi.binary_dilation(solid, structure=_rct_np.ones((3, 3), bool), iterations=grow_px) | _rct_ndi.binary_fill_holes(solid)) & ~solid & (image[..., 3] > 0)
+        # A refined edge pixel inside the mask but short of full weight may join too, so the rim reaches 1 wherever it is surface.
+        open_ = (weight < 1.0) if refined else ~solid
+        reach = (_rct_ndi.binary_dilation(solid, structure=_rct_np.ones((3, 3), bool), iterations=grow_px) | _rct_ndi.binary_fill_holes(solid)) & open_ & (image[..., 3] > 0)
         candidates = _rct_np.flatnonzero(reach.ravel())
         if candidates.size:
             offset = _rct_chromaticity(_rct_linear(flat_rgb[candidates])) - 1.0 / 3.0
@@ -149,7 +162,8 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             off_axis = _rct_np.linalg.norm(offset - saturation[..., None] * axis, axis=-1)
             joined = candidates[(saturation >= _rct_GROW_SATURATION) & (off_axis <= _rct_GROW_HUE)]
             weight.ravel()[joined] = 1.0
-            grown = int(joined.size)
+            # Counted against the caller's mask: a refined edge pixel lifted to full weight was already the caller's.
+            grown = int((~given.ravel()[joined]).sum())
     # The feather softens the edge of the final mask, after it has grown, and never reaches past it.
     if feather_px > 0:
         weight = _rct_np.minimum(_rct_ndi.gaussian_filter(weight, feather_px), weight)
@@ -198,5 +212,6 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             "detailPixelsKept": int(round((1.0 - float(surface.mean())) * count)),
             "gamutClippedFraction": round(clipped_count / active_index.size, 6) if active_index.size else 0.0,
             "lightnessMatched": int(bool(match_lightness)),
+            "edgesRefined": int(refined),
         },
     }
