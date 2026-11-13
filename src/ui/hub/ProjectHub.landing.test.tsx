@@ -14,11 +14,11 @@ import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 function props(): ProjectHubProps {
   return {
     projectsSlot: null, continueTabs: [], onActivateTab: vi.fn(), hasLiveDocument: false,
-    experienceMode: 'essentials', newMeta: emptyCanvasActionMeta('new'), openMeta: emptyCanvasActionMeta('open'),
+    newMeta: emptyCanvasActionMeta('new'), openMeta: emptyCanvasActionMeta('open'),
     pasteMeta: emptyCanvasActionMeta('paste'), sampleMeta: emptyCanvasActionMeta('sample'),
-    sampleTourItems: [], showMoreStartOptions: false,
+    sampleTourItems: [],
     quickCanvasRequest: { width: 100, height: 100, dpi: 72, fill: 'transparent' },
-    onToggleMoreStartOptions: vi.fn(), onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(),
+    onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(),
     onImportFolder: vi.fn(), onPasteImage: vi.fn(), onCreateSample: vi.fn(), onCreateNewDocument: vi.fn(),
     onOpenSampleTour: vi.fn(), recentPreview: [], recentAssets: {}, onOpenRecent: vi.fn(),
   };

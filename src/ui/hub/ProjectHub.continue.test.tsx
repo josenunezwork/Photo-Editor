@@ -20,11 +20,11 @@ const tabs: DocumentTabSummary[] = [
 function props(onActivateTab: ProjectHubProps['onActivateTab']): ProjectHubProps {
   return {
     activeTabId: 'first', continueTabs: tabs, onActivateTab, hasLiveDocument: true,
-    projectsSlot: null, experienceMode: 'essentials', newMeta: emptyCanvasActionMeta('new'),
+    projectsSlot: null, newMeta: emptyCanvasActionMeta('new'),
     openMeta: emptyCanvasActionMeta('open'), pasteMeta: emptyCanvasActionMeta('paste'),
-    sampleMeta: emptyCanvasActionMeta('sample'), sampleTourItems: [], showMoreStartOptions: false,
+    sampleMeta: emptyCanvasActionMeta('sample'), sampleTourItems: [],
     quickCanvasRequest: { width: 100, height: 100, dpi: 72, fill: 'transparent' },
-    onToggleMoreStartOptions: vi.fn(), onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(),
+    onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(),
     onImportFolder: vi.fn(), onPasteImage: vi.fn(), onCreateSample: vi.fn(),
     onCreateNewDocument: vi.fn(), onOpenSampleTour: vi.fn(), recentPreview: [], recentAssets: {},
     onOpenRecent: vi.fn(),

@@ -28,6 +28,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ContinueStrip } from './ContinueStrip';
 import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
 import { RECOVERY_REVIEW_LABEL } from '@/ui/canvas/recoverySessionCopy';
+import { readRecoveryInventory } from '@/lib/platform/sessionRecovery';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
@@ -119,6 +120,32 @@ export interface ProjectHubProps
 }
 
 /**
+ * Whether the hub's Review Recovery Checkpoints button has something to offer: a stored checkpoint
+ * for a tab that is not open, or an inventory that could not be confirmed (a failed read is shown,
+ * never hidden). No IndexedDB means no checkpoints. Rereads when the open tabs change.
+ */
+export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly DocumentTabSummary[]): boolean {
+  const [waiting, setWaiting] = useState(false);
+  const tabKey = tabs.map((tab) => tab.id).join('\n');
+
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    const open = new Set(tabKey.split('\n'));
+    readRecoveryInventory().then(
+      (result) => {
+        if (live) setWaiting(result.status === 'unconfirmed'
+          || (result.status === 'read' && result.sessions.some((session) => !open.has(session.tabId ?? 'current'))));
+      },
+      () => { if (live) setWaiting(true); },
+    );
+    return () => { live = false; };
+  }, [enabled, tabKey]);
+
+  return enabled && waiting;
+}
+
+/**
  * `ProjectHub` — the IMP8 PM-first landing surface. A route-free, full-bleed
  * layer rendered as a sibling of the WebGL canvas inside the always-mounted
  * `#canvas-workspace` section (so the GL branch never unmounts). It inverts the
@@ -155,6 +182,7 @@ export function ProjectHub(props: ProjectHubProps) {
   // the search surface is pointless against a provably-empty corpus. Both are pure
   // predicates (hubModel) so the boot-gating rules are unit-tested, not eyeballed.
   const searchVisible = showHubSearch(projectCount, props.recentPreview.length);
+  const recoverable = useRecoveryCheckpointsWaiting(props.onReviewRecovery !== undefined, props.continueTabs);
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
   // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
@@ -854,7 +882,7 @@ export function ProjectHub(props: ProjectHubProps) {
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1">
             <DocumentNavigator activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
               onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
-            {props.onReviewRecovery ? <button className="focus-ring min-h-9 rounded border border-control bg-input px-3 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            {props.onReviewRecovery && recoverable ? <button className="focus-ring min-h-9 rounded border border-control bg-input px-3 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
               onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button> : null}
           </div>
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={continueTabs} />
@@ -883,7 +911,6 @@ export function ProjectHub(props: ProjectHubProps) {
           ) : (
             <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="start">
               <StartSection
-                experienceMode={props.experienceMode}
                 newMeta={props.newMeta}
                 onCreateNewDocument={props.onCreateNewDocument}
                 onCreateSample={props.onCreateSample}
@@ -893,14 +920,12 @@ export function ProjectHub(props: ProjectHubProps) {
                 onOpenProjects={() => navigate('projects')}
                 onOpenSampleTour={props.onOpenSampleTour}
                 onPasteImage={props.onPasteImage}
-                onToggleMoreStartOptions={props.onToggleMoreStartOptions}
                 openMeta={props.openMeta}
                 pasteMeta={props.pasteMeta}
                 projectCount={projectCount}
                 quickCanvasRequest={props.quickCanvasRequest}
                 sampleMeta={props.sampleMeta}
                 sampleTourItems={props.sampleTourItems}
-                showMoreStartOptions={props.showMoreStartOptions}
               />
             </div>
           )}
