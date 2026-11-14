@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
-import { creativeAssignmentFollowUpV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
+import { creativeAssignmentFollowUpV1, creativeAssignmentGraphsLookAlikeV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 type Input = CreativeAssignmentStageRequestV1 & { text: string; conversation?: CreativeAssignmentConversationV1 | null };
@@ -71,5 +71,31 @@ describe('MAGIC1 L2 item 1: conversational words at a clause edge never change w
     // A submission that is nothing but filler stays one unmet clause, answered rather than dropped.
     expect(clauses('ok')).toEqual([['ok', 'unsupported']]);
     expect(clauses('thanks')).toEqual([['thanks', 'unsupported']]);
+  });
+});
+
+describe('MAGIC1 L2 item 3: whether two graphs make the same photo', () => {
+  const op = (value: object, instanceId = 'owned-1') => ({ ...value, instanceId, scope: { kind: 'whole-photo' as const } }) as CreativeAssignmentGraphV1['operations'][number];
+  const graph = (...operations: CreativeAssignmentGraphV1['operations']) => ({ ...EMPTY, operations });
+  it('reads an absent treatment as neutral and ignores shape at zero amount', () => {
+    expect(creativeAssignmentGraphsLookAlikeV1(EMPTY, graph(op({ kind: 'temperature', temperaturePermille: 0, tintPermille: 0 })))).toBe(true);
+    expect(creativeAssignmentGraphsLookAlikeV1(EMPTY, graph(op({ kind: 'clarity', amountPermille: 0, radiusPixels: 30 })))).toBe(true);
+    expect(creativeAssignmentGraphsLookAlikeV1(graph(op({ kind: 'clarity', amountPermille: 0, radiusPixels: 3 })), graph(op({ kind: 'clarity', amountPermille: 0, radiusPixels: 30 }, 'other')))).toBe(true);
+  });
+  it('tells apart a different amount, and a different shape where the treatment does something', () => {
+    expect(creativeAssignmentGraphsLookAlikeV1(EMPTY, graph(op({ kind: 'temperature', temperaturePermille: 1, tintPermille: 0 })))).toBe(false);
+    expect(creativeAssignmentGraphsLookAlikeV1(graph(op({ kind: 'clarity', amountPermille: 150, radiusPixels: 8 })), graph(op({ kind: 'clarity', amountPermille: 150, radiusPixels: 30 })))).toBe(false);
+    expect(creativeAssignmentGraphsLookAlikeV1(graph(op({ kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 900, thresholdPermille: 0 })),
+      graph(op({ kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 900, thresholdPermille: 20 })))).toBe(false);
+  });
+});
+
+describe('MAGIC1 L2 item 3: bindings Keep records are never alike', () => {
+  it('tells apart a graph that only adds a protection or a region binding', () => {
+    const region = creativeAssignmentRegionFixtureV1();
+    const withRegion = { ...EMPTY, regions: [region] };
+    expect(creativeAssignmentGraphsLookAlikeV1(EMPTY, withRegion)).toBe(false);
+    expect(creativeAssignmentGraphsLookAlikeV1(withRegion, { ...withRegion, protection: { regionId: region.regionId, referenceBranchId: 'branch-1', referenceFrameId: 'frame-1', referenceGraphDigest: 'c'.repeat(64) } })).toBe(false);
+    expect(creativeAssignmentGraphsLookAlikeV1(withRegion, { ...withRegion })).toBe(true);
   });
 });

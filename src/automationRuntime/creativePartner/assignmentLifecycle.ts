@@ -6,6 +6,7 @@ import type {
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { isAssignmentStageActiveV1 } from './assignmentScheduling';
 import { eligibleTasteCoordinatesV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
+import { creativeAssignmentGraphsLookAlikeV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 
 export type AssignmentWorkInputV1 = Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>;
 
@@ -21,6 +22,11 @@ export interface AssignmentLifecycleV1 {
   readonly disposed: boolean;
   readonly tasteAvailable: boolean;
   readonly contextCurrent: boolean;
+  /**
+   * MAGIC1 L2 item 3: the graph of the photo as last kept (or admitted). A draft that makes the same
+   * photo offers nothing to keep, so Keep is refused for it. Absent: no such rule (older callers).
+   */
+  readonly keptGraph?: CreativeAssignmentGraphV1 | null;
 }
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
@@ -84,7 +90,10 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
     if (id === 'keep') return view.publicationReview !== null && view.currentDraft !== null && view.displayedFrame?.quality === 'exact'
       && view.presentation === 'exact-draft' && view.publication !== 'committed'
       && (!view.decision || view.decision.kind === 'keep-review' || view.decision.kind === 'partial')
-      ? { enabled: true } : refused('proof-unavailable');
+      // MAGIC1 L2 item 3: "undo that" back to the photo, or a strength of 0 %: the draft is the photo,
+      // so there is nothing to keep. Checked last, so every earlier reason keeps its own word.
+      ? state.keptGraph && creativeAssignmentGraphsLookAlikeV1(view.currentDraft!.graph, state.keptGraph) ? refused('invalid-input') : { enabled: true }
+      : refused('proof-unavailable');
     if (id === 'choose-direction' && state.tasteAvailable && view.decision?.kind === 'taste' && !view.decision.delegatedResolutionAllowed) return refused('needs-clarification');
     if (id === 'choose-direction') return view.decision && (view.decision.kind === 'meaningful-local' || view.decision.kind === 'revision-choice' || view.decision.kind === 'taste')
       ? { enabled: true } : refused('needs-clarification');

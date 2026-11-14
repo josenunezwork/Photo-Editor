@@ -19,8 +19,18 @@ export type CreativeAssignmentReplyPartV1 = Readonly<{ quality: string; directio
  * (`replyLine.ts` holds all of it); a surface shows it as given.
  */
 export type CreativeAssignmentReplyV1 =
-  | Readonly<{ kind: 'draft'; text: string; parts: readonly CreativeAssignmentReplyPartV1[] }>
-  | Readonly<{ kind: 'hint'; reason: 'no-last-change' | 'nothing-to-undo' | 'already-kept' | 'which-quality' | 'look-elsewhere' | 'not-understood'; text: string }>;
+  /**
+   * MAGIC1 L2: `skipped` lists, in the person's words, the parts of a partly understood request that
+   * Ask did not do; the text already names them. Absent when everything asked for was done.
+   */
+  | Readonly<{ kind: 'draft'; text: string; parts: readonly CreativeAssignmentReplyPartV1[]; skipped?: readonly string[] }>
+  /**
+   * A hint means the request changed nothing: the draft on the photo (if any) is still shown and
+   * still keepable, and no decision was raised. MAGIC1 L2 adds `needs-area`, `unclear` (nothing could
+   * be done), `at-limit` and `already-there` (understood, but the draft would not move).
+   */
+  | Readonly<{ kind: 'hint'; reason: 'no-last-change' | 'nothing-to-undo' | 'already-kept' | 'which-quality' | 'look-elsewhere' | 'not-understood'
+    | 'needs-area' | 'unclear' | 'at-limit' | 'already-there'; text: string }>;
 export type CreativeAssignmentActionAvailabilityV1 = Readonly<{ enabled: true }> | Readonly<{ enabled: false; reason: CreativeAssignmentRefusalV1 }>;
 export interface CreativeAssignmentViewV1 {
   readonly sessionId: string;

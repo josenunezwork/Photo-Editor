@@ -378,8 +378,10 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.propose).not.toHaveBeenCalled();
   });
 
+  // MAGIC1 L2: on the device a request that leaves the graph as it was is answered with a reply hint and
+  // never reaches propose (`assignmentCoordinator.magic1l2.test.ts`); model-routed work keeps its question stage.
   it('leaves a genuinely ambiguous clause to its clarification question', async () => {
-    const f = fixture();
+    const f = fixture(false, { getOrigin: () => 'model' });
     f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted', graph: request.graph,
       brief: { ...request.brief, clauses: [unservedClause('Make it warmer or cooler', 'clause-1', 'needs-clarification')] } }));
     f.send('Make it warmer or cooler');
@@ -1421,7 +1423,8 @@ describe('Creative Partner carried clauses, host preview and protection proof', 
   });
 
   it('answers for its own unmet clause and only its own when the same request is repeated', async () => {
-    const f = local();
+    // MAGIC1 L2: routed to a model; on the device the same request is a hinted no-op instead.
+    const f = local({ getOrigin: () => 'model' });
     f.send('Brighten the sky');
     await finished(f.controller);
     const first = clauseOf(f.controller, 'Brighten the sky');
@@ -1439,7 +1442,8 @@ describe('Creative Partner carried clauses, host preview and protection proof', 
   });
 
   it('keeps a clause this submission re-addressed as its own unresolved work', async () => {
-    const f = fixture();
+    // MAGIC1 L2: routed to a model; on the device an unmoved graph is a hinted no-op instead.
+    const f = fixture(false, { getOrigin: () => 'model' });
     const unmet = unservedClause('Make it warmer or cooler', 'clause-1', 'needs-clarification');
     const exposure = { instanceId: 'exposure', scope: { kind: 'whole-photo' as const }, kind: 'exposure' as const, exposureMilliEv: 250 };
     const executable = { clauseId: 'clause-2', wording: 'Make it brighter', required: true, acceptanceMethod: 'mechanical' as const,
@@ -1464,7 +1468,8 @@ describe('Creative Partner carried clauses, host preview and protection proof', 
   });
 
   it('keeps the earlier gate when a submission produced nothing that can be told from the carry', async () => {
-    const f = fixture();
+    // MAGIC1 L2: routed to a model; on the device an unmoved graph is a hinted no-op instead.
+    const f = fixture(false, { getOrigin: () => 'model' });
     const unmet = unservedClause('Make it warmer or cooler', 'clause-1', 'needs-clarification');
     f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted', graph: request.graph,
       brief: { ...request.brief, clauses: [unmet] } }));

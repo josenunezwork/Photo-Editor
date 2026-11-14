@@ -103,7 +103,8 @@ describe('MAGIC1 L1: follow-ups through the coordinator', () => {
     expect(f.warmth()).toBe(480);
     await f.say('undo that');
     expect(f.warmth()).toBe(0);
-    expect(f.view().reply?.text).toBe('Took back “Make it warmer”');
+    // MAGIC1 L2 item 3: the draft is the photo again, so it says so and offers nothing to keep.
+    expect(f.view().reply?.text).toBe('Back to your photo.');
     // Nothing left to step back: a one-line hint, the draft untouched, and no new render.
     const renders = f.stages.render.mock.calls.length;
     const before = f.view().currentDraft;
@@ -172,6 +173,11 @@ describe('MAGIC1 L2: the strength input', () => {
     expect(f.view().actions.keep.enabled).toBe(false);
     expect(f.view().publication).toBe('none');
     expect(f.view().reply?.kind).toBe('draft');
+    if (percent === 0) {
+      // MAGIC1 L2 item 3: 0 % is the photo itself; Keep stays refused even with a prepared review.
+      expect(f.view().reply?.text).toBe('Back to your photo.');
+      return;
+    }
     f.keep();
     expect(f.view().publication).toBe('committed');
   });

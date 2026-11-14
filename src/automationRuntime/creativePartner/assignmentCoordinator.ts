@@ -30,10 +30,13 @@ import {
 import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import {
-  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentSubmittedClauseIdsV1, scaleCreativeAssignmentChangeV1,
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentGraphsLookAlikeV1, creativeAssignmentSubmittedClauseIdsV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import {
+  describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
+  describeCreativeAssignmentHintV1, describeCreativeAssignmentUnchangedHintV1,
+} from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { decideCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDraftV1, seekCreativeAssignmentRevisionV1 } from '@/lib/automation/agent/creativePartner/assignmentRevisionPolicy';
@@ -174,6 +177,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   let pendingStrength: number | null = null;
   let activeMode: RunModeV1 = TEXT_RUN;
   let lastMode: RunModeV1 = TEXT_RUN;
+  /**
+   * MAGIC1 L2 item 2: the prepared Keep review that stood when the current typed request began. A
+   * request that changes nothing gives it back, so the draft on the photo stays keepable: the host
+   * still holds that exact review for that exact frame and does not prepare one twice.
+   */
+  let reviewBeforeWork: Readonly<{ review: NonNullable<CreativeAssignmentViewV1['publicationReview']>; publication: CreativeAssignmentViewV1['publication'] }> | null = null;
   const unkeptStep = (): DraftStep | null => steps.length > keptDepth ? steps[steps.length - 1]! : null;
   const strengthView = () => { const step = unkeptStep(); return step ? Object.freeze({ percent: step.percent }) : null; };
   function conversation(): CreativeAssignmentConversationV1 {
@@ -191,7 +200,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   function update(view: Partial<CreativeAssignmentViewV1>, internal: Partial<Omit<AssignmentLifecycleV1, 'view'>> = {}): void {
     if (view.presentation !== undefined) ownPresentation = view.presentation;
     state = refreshAssignmentLifecycleV1({
-      ...state, ...internal,
+      ...state, ...internal, keptGraph: baselineGraph,
       view: Object.freeze({ ...state.view, ...view, viewRevision: state.view.viewRevision + 1 }),
     });
     // A listener may issue a new intent. No subsequent stage may rely on the pre-notification state.
@@ -292,6 +301,20 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         ...withdrawAssignmentPublicationReviewV1(state.view.publication) } : {}),
       ...(sourceInvalid ? { sourceStatus: 'changed' as const, allowance: options.coverage.getSnapshot() } : {}),
       announcement: announce(reason === 'stale-source' ? 'source-changed' : 'idle') });
+  }
+  /**
+   * MAGIC1 L2 item 2: a typed request that changes nothing — none of it could be done, or what was
+   * understood would not move the draft — is answered with a reply hint and is otherwise a no-op. The
+   * draft stays on the photo with its Keep review, nothing is rendered and no decision is raised.
+   * `refusal` still carries the reason ('needs-target' offers Mark Area, 'unsupported' the engine).
+   */
+  function answerWithoutChange(reply: NonNullable<CreativeAssignmentViewV1['reply']>, reason: CreativeAssignmentRefusalV1 | null): void {
+    const held = reviewBeforeWork; reviewBeforeWork = null;
+    const draft = state.view.currentDraft, frame = state.view.displayedFrame, live = state.view.source;
+    const restore = held && draft && frame && live && state.view.presentation === 'exact-draft'
+      && held.review.branchId === draft.branchId && held.review.graphDigest === draft.graphDigest && held.review.finalFrameId === frame.frameId
+      && assignmentSourcesMatchV1(held.review.source, live) ? { publicationReview: held.review, publication: held.publication } : {};
+    update({ execution: 'idle', decision: null, refusal: reason, reply, ...restore, announcement: announce('idle') });
   }
   function covered(attempt: CreativeAssignmentAttemptV1, stage: 'interpret' | 'propose' | 'evaluate'): boolean {
     if (attempt.origin === 'local') return true;
@@ -514,9 +537,18 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // A follow-up with nothing to refer to, a look Ask cannot draft, words it cannot read: when Ask
       // has its own answer, the draft on screen stays as it is — no re-render of an unchanged graph and
       // no "no change" question standing in front of Keep.
-      if (hint) {
-        const unmet = ownClauses.find((clause) => clause.support === 'needs-clarification' || clause.support === 'needs-target');
-        stageRefused(unmet ? unmet.support as 'needs-clarification' | 'needs-target' : 'unsupported'); return;
+      const unmet = ownClauses.find((clause) => clause.support === 'needs-clarification' || clause.support === 'needs-target');
+      const unmetReason = unmet ? unmet.support as 'needs-clarification' | 'needs-target' : 'unsupported';
+      if (hint) { answerWithoutChange(hint, unmetReason); return; }
+      // MAGIC1 L2 items 2 and 4: on the device, a typed request that leaves the graph exactly as it was
+      // never reaches propose, where re-rendering the unchanged draft raised a "no change" decision in
+      // front of Keep. Either none of it could be done, or what was understood would not move the draft
+      // ("more" at the edge of its range). Model-routed work keeps its own question stage.
+      if (talk && attempt.origin === 'local' && !directGraph && ownClauses.length > 0
+        && canonicalStableJson(interpretedGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(startGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
+        if (ownExecutable.length === 0) answerWithoutChange(describeCreativeAssignmentFallbackHintV1(ownClauses), unmetReason);
+        else answerWithoutChange(describeCreativeAssignmentUnchangedHintV1(ownExecutable.flatMap((clause) => clause.operation ? [clause.operation] : [])), null);
+        return;
       }
       const contextConflicts = creativeAssignmentContextConflictClauseIdsV1(decidingBrief);
       if (contextConflicts.length > 0) {
@@ -767,7 +799,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             steps.push(Object.freeze({ basis, before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
           }
-          reply = describeCreativeAssignmentDraftReplyV1({ text: input.text, before: startGraph, after: settledGraph });
+          // MAGIC1 L2 item 2: a partly understood request names what it skipped.
+          const skipped = ownClauses.filter((clause) => clause.support !== 'executable').map((clause) => clause.wording);
+          reply = describeCreativeAssignmentDraftReplyV1({ text: input.text, before: startGraph, after: settledGraph, skipped });
         }
       } else if (mode.kind === 'strength') {
         const step = unkeptStep();
@@ -776,6 +810,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: step.before, after: settledGraph });
         }
       } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
+      // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
+      if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph)) reply = describeCreativeAssignmentBackToPhotoReplyV1();
       const advised = finalEvaluation.disposition === 'ask' ? finalEvaluation.decision : null;
       const decision = advised && !canDelegateAssignmentDecisionV1(advised, state.view.involvement.effective) ? advised
         : selection.status === 'needs-choice' && state.view.involvement.effective !== 'finish-draft'
@@ -1003,6 +1039,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     presentationDismissed = false;
     lastDirectGraph = directGraph; lastDirectParent = directParent; pendingDemonstration = null;
     activeMode = mode; lastMode = mode;
+    reviewBeforeWork = mode.kind === 'text' && state.view.publicationReview ? Object.freeze({ review: state.view.publicationReview, publication: state.view.publication }) : null;
     update({ execution: 'interpreting', successor: null, decision: null, publicationReview: null, refusal: null,
       publication: 'none', announcement: announce('working'), ...mode.kind === 'strength' ? {} : { reply: null },
       inputContext: Object.freeze({ sourceDigest: attempt.source.sourceDigest, intentRevision: attempt.intentRevision,
