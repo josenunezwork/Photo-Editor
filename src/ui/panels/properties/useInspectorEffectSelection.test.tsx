@@ -64,3 +64,18 @@ it('does not carry a deferred selection into a replacement or after unmount', ()
   flush();
   expect(useEditorStore.getState().selectedEffectId).toBeNull();
 });
+
+it('cancels a pending frame on unmount and skips layers without effects or with a chosen effect', () => {
+  const { document, layer } = fixture();
+  const token = useEditorStore.getState().acquireDocumentTransition();
+  try {
+    useEditorStore.getState().setDocument(document, { transitionToken: token });
+    const hook = renderHook(() => useInspectorEffectSelection(document, layer, null));
+    expect(frames.size).toBe(1);
+    hook.unmount();
+    expect(frames.size).toBe(0);
+    renderHook(() => useInspectorEffectSelection(document, layer, 'chosen'));
+    renderHook(() => useInspectorEffectSelection(document, { ...layer, effects: [] }, null));
+    expect(frames.size).toBe(0);
+  } finally { useEditorStore.getState().releaseDocumentTransition(token); }
+});

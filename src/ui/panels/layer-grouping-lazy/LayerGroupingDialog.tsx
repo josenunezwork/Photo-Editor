@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 
 import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
@@ -26,6 +26,15 @@ const BUTTON = 'focus-ring min-h-11 rounded border border-control bg-input px-3 
 export function LayerGroupingDialog({ review, reviewToken, documentName, phase, message, bindContent, onPresent, onApply, onRefresh, onClose }: LayerGroupingDialogProps) {
   const [draft, setDraft] = useState({ token: reviewToken, name: review.suggestedName });
   const inputRef = useRef<HTMLInputElement>(null);
+  const successCloseRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = successCloseRef.current;
+    if (phase !== 'applied' || !button) return;
+    const dom = button.ownerDocument;
+    if (dom.activeElement === dom.body || button.closest('[data-layer-grouping-dialog]')?.contains(dom.activeElement)) {
+      button.focus({ preventScroll: true });
+    }
+  }, [phase]);
   const fieldId = useId();
   const name = draft.token === reviewToken ? draft.name : review.suggestedName;
   const enabled = phase === 'ready' && !review.reason;
@@ -38,7 +47,8 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           if (onPresent()) {
-            if (enabled) { inputRef.current?.focus({ preventScroll: true }); inputRef.current?.select(); }
+            if (phase === 'applied') successCloseRef.current?.focus({ preventScroll: true });
+            else if (enabled) { inputRef.current?.focus({ preventScroll: true }); inputRef.current?.select(); }
             else if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true });
           }
         }}
@@ -52,7 +62,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
         </div>
         {phase === 'applied' ? <div className={DIALOG_BODY_CLASS + ' space-y-4'}>
           <DialogPrimitive.Description className="text-[13px] leading-5 text-primary" role="status">{message}</DialogPrimitive.Description>
-          <button className={BUTTON} onClick={onClose} type="button">{COPY.done}</button>
+          <button className={BUTTON} onClick={onClose} ref={successCloseRef} type="button">{COPY.done}</button>
         </div> : <div className={DIALOG_BODY_CLASS + ' space-y-4'}>
           <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.description}</DialogPrimitive.Description>
           <div className="space-y-2">

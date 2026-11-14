@@ -43,8 +43,11 @@ it('shows meaningful consequences before Details and keeps creation refused when
 });
 it('replaces only confirmed success with a compact visible result; uncertainty retains review', () => {
   const fixture = props(), message = LAYER_GROUPING_WORKFLOW_COPY.applied('Retouch group');
-  const view = render(<LayerGroupingDialog {...fixture} phase="applied" message={message} />);
+  const view = render(<LayerGroupingDialog {...fixture} />);
+  screen.getByRole('button', { name: COPY.apply }).focus();
+  view.rerender(<LayerGroupingDialog {...fixture} phase="applied" message={message} />);
   expect(screen.getByRole('status').textContent).toBe(message);
+  expect(document.activeElement).toBe(screen.getAllByRole('button', { name: COPY.done })[1]);
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
   fireEvent.click(screen.getAllByRole('button', { name: COPY.done })[0]!);
