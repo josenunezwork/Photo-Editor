@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "684823c83bd265d276daa42634c263d8f1954164",
-  "editorRevision": "684823c83bd265d276daa42634c263d8f1954164",
+  "qualifiedBase": "39fcdaf8f544ab1c4537c270bddc8e0598eb1d79",
+  "editorRevision": "39fcdaf8f544ab1c4537c270bddc8e0598eb1d79",
   "files": [
     {
       "path": "index.html",
@@ -741,8 +741,8 @@
     },
     {
       "path": "scripts/check-ui-contract.ts",
-      "sha256": "bea0e5b65cb84d319f6b29c06f27e236c6d9d9a2402ee311c335be4285775998",
-      "bytes": 82900
+      "sha256": "8e5e942f32c6aa0971ea7fadf2d30a93c4fd22fa16388382cec6ae3a893c5961",
+      "bytes": 83046
     },
     {
       "path": "scripts/check-vendor-bundle-digest.ts",
@@ -3181,8 +3181,8 @@
     },
     {
       "path": "src/engine/ops/programPreparation.ts",
-      "sha256": "41e69f2e6d25b4d3cd7fdcf4818119e318396fca0d10d976401f6cf54251e6ca",
-      "bytes": 7518
+      "sha256": "2d16364fc690523eb3d77dad44787c8ebe7b9e8d094bf6092da071019f4bda84",
+      "bytes": 7542
     },
     {
       "path": "src/engine/ops/registry.ts",
