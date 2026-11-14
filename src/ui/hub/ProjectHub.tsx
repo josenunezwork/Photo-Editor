@@ -1,5 +1,5 @@
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import {
-  lazy,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -53,9 +53,9 @@ const sectionIcons: readonly (typeof FolderKanban)[] = [
 /** Ties the refused Ask button to the sr-only sentence naming what is blocking it. */
 const ASK_ENTRY_BUSY_DESCRIPTION_ID = 'project-hub-ask-busy';
 
-const AgentReviewInboxPanel = lazy(
+const AgentReviewInboxPanel = retryableSurface(
   () => import('@/ui/automation/agentRun/AgentReviewInboxPanel'),
-);
+  'Review Inbox', 'inline');
 
 /** DOM id of the search results listbox — referenced by the combobox's `aria-controls`. */
 const HUB_SEARCH_LIST_ID = 'hub-search-results';

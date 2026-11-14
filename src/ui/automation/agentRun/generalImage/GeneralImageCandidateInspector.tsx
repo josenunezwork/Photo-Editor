@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Suspense, useEffect, useState } from 'react';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { GENERAL_IMAGE_INSPECTOR_COPY as COPY } from './generalImageInspectorCopy';
 
-const InspectorDialog = lazy(() => import('./GeneralImageInspectorDialog').then(module => ({ default: module.GeneralImageInspectorDialog })));
+const InspectorDialog = retryableSurface(async () => ({ default: (await import('./GeneralImageInspectorDialog')).GeneralImageInspectorDialog }), 'Candidate Inspector', 'inline');
 
 export interface GeneralImageCandidateInspectorProps {
   readonly taskId: string | null;

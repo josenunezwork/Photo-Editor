@@ -1,4 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -159,32 +160,9 @@ import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImpo
 
 // ── 1. Lazy Brief and Disabled Controls ───────────────────────────────────────
 
-function AgentProjectBriefLoadFailure(_props: Readonly<{
-  consentCopy: string;
-  project: Pick<LibraryProject, 'brief' | 'decisions' | 'id' | 'name'>;
-}>) {
-  return (
-    <p
-      className="border-t border-danger bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary"
-      role="alert"
-    >
-      {PROJECT_BRIEF_LOAD_FAILURE_COPY}
-    </p>
-  );
-}
+const AgentProjectBriefEditor = retryableSurface(async () => (await import('@/ui/projects/agentProjectBriefEditorLazyEntry')).loadAgentProjectBriefEditorV1(), 'Project Brief', 'inline');
 
-const AgentProjectBriefEditor = lazy(() =>
-  import('@/ui/projects/agentProjectBriefEditorLazyEntry')
-    .then((module) => module.loadAgentProjectBriefEditorV1())
-    .catch(() => ({ default: AgentProjectBriefLoadFailure })),
-);
-
-function ProjectContextLoadFailure() {
-  return <p role="alert" className="p-3 text-[12px] text-primary">{PROJECT_CONTEXT_RETURN_COPY.unavailable}</p>;
-}
-const ProjectContextReturnMount = lazy(() => import('@/ui/projects/projectContextReturnMountLazyEntry')
-  .then(module => module.loadProjectContextReturnMountV1())
-  .catch(() => ({ default: ProjectContextLoadFailure })));
+const ProjectContextReturnMount = retryableSurface(async () => (await import('@/ui/projects/projectContextReturnMountLazyEntry')).loadProjectContextReturnMountV1(), 'Project Context', 'inline');
 
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
@@ -208,7 +186,6 @@ export const PROJECT_AUTOMATION_LAUNCH_LABEL = 'AI & Automation';
 export const PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME = 'Open AI and automation for this project';
 export const PROJECT_AUTOMATION_LAUNCH_TOOLTIP = 'Choose an AI treatment, planning-only project request, local region treatment, or reusable recipe';
 export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorage;
-export const PROJECT_BRIEF_LOAD_FAILURE_COPY = 'The standing brief editor is not available offline. Reconnect and reload GIMPshop Web to edit it.';
 
 /**
  * Project automation snapshots the selected project documents for its review

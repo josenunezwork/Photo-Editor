@@ -9,7 +9,6 @@ export const ASK_ENTRY_COPY = Object.freeze({
   draftOnly: 'Draft only',
   draftKeyboardHint: 'Enter to draft in Ask',
   searchTitle: 'Search Commands',
-  searchLoadFailure: 'Search Commands could not load. The menus still run every command and your document stays open. Reloading restores search and discards unsaved changes.',
   // Agent-disabled builds (`GIMPSHOP_AGENT_RUNS=0`) have no Ask surface at all —
   // `ProjectHub`, `MenuBar` and `AutomationPanel` all drop their entries — so the
   // palette description must not advertise one. The base sentence ships in every

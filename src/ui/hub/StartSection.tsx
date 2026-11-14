@@ -1,5 +1,6 @@
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { ChevronDown, ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Layers3, Sparkles, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/document/documentPresets';
@@ -20,8 +21,7 @@ import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { showStartProjectsCta } from './hubModel';
 import { START_SECTION_COPY } from './startSectionCopy';
 
-const MarketplaceBatchDialog = lazy(() => import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')
-  .then(m => ({ default: m.MarketplaceBatchDialog })));
+const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'inline');
 
 const sampleTourIcons: Record<EmptyCanvasSampleTourId, typeof Type> = {
   'editable-type': Type,

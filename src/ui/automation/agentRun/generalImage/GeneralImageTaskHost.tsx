@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -12,7 +13,7 @@ import { readGeneralImageAsset } from './generalImageAsset';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { createAskPhotoPreviewUrl } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 
-const CollectionTask = lazy(() => import('./collection/CollectionTask').then(module => ({ default: module.CollectionTask })));
+const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
 
 export interface GeneralImageTaskHostProps {
   readonly initialGoal: string;

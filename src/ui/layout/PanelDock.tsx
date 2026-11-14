@@ -1,3 +1,4 @@
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import * as Tabs from '@radix-ui/react-tabs';
@@ -11,7 +12,6 @@ import {
 } from 'lucide-react';
 import {
   Suspense,
-  lazy,
   useCallback,
   useEffect,
   useId,
@@ -77,21 +77,15 @@ import { Panel, Tooltip } from '@/ui/primitives';
 // keeps that code out of the eager main chunk: Rollup emits it as its own dynamic
 // chunk that is fetched only when the (default-collapsed) Automation panel is first
 // expanded. Mirrors the HostedAccessGate lazy() pattern used for @supabase.
-const AutomationPanel = lazy(() =>
-  import('@/ui/panels/AutomationPanel').then((module) => ({
-    default: module.AutomationPanel,
-  })),
-);
+const AutomationPanel = retryableSurface(async () => ({ default: (await import('@/ui/panels/AutomationPanel')).AutomationPanel }),
+  'Automation', 'inline');
 
 // The Pro-only ProjectPanel pulls in the IMP6 library layer (libraryStore +
 // IndexedDB helpers). It is loaded lazily behind a fixed-size placeholder for the
 // same reason the AutomationPanel is: keep the library code out of the eager main
 // chunk and avoid a layout shift that could disturb the Playwright canary suite.
-const ProjectPanel = lazy(() =>
-  import('@/ui/panels/ProjectPanel').then((module) => ({
-    default: module.ProjectPanel,
-  })),
-);
+const ProjectPanel = retryableSurface(async () => ({ default: (await import('@/ui/panels/ProjectPanel')).ProjectPanel }),
+  'Project', 'inline');
 
 // Fallback shown while the AutomationPanel chunk loads. It matches the panel body's
 // padding/typography so there is no layout shift that could disturb screenshots or

@@ -1,4 +1,5 @@
-import { Component, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
+import { retryableLazy } from '@/lib/platform/retryableLazy';
+import { Component, Suspense, useMemo, useState, type ReactNode } from 'react';
 
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import type { ProjectMissionWorkspaceProps } from './ProjectMissionWorkspace';
@@ -42,7 +43,7 @@ export function LazyProjectMissionWorkspace(props: ProjectMissionWorkspaceProps)
     // The attempt is a behavior-bearing invalidation token: a rejected lazy
     // import caches its rejection, so retry must mint a fresh lazy payload.
     void attempt;
-    return lazy(async () => ({
+    return retryableLazy(async () => ({
       default: (await import('./ProjectMissionWorkspace')).ProjectMissionWorkspace,
     }));
   }, [attempt]);

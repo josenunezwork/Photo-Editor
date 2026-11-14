@@ -18,7 +18,7 @@ const read = (path: string) => readFile(resolve(root, path), 'utf8');
 describe('Circle It segmentation seam', () => {
   it('is reached from the eager canvas only by dynamic import, through the pinned host', async () => {
     const canvas = await read('src/ui/canvas/CanvasView.tsx');
-    expect(canvas).toContain("import('./segmentation-lazy/LocalSegmentationSelectionHost').then((module) => ({ default: module.CircleItCandidateHost }))");
+    expect(canvas).toContain("(await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CircleItCandidateHost");
     // Every other reach would form a second chunk or an eager edge.
     expect(canvas).not.toContain("from './segmentation-lazy/CircleItCandidateHost'");
     expect(canvas).not.toContain("import('./segmentation-lazy/CircleItCandidateHost')");

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -19,7 +20,7 @@ interface HostProps {
 
 type TaskHost = ComponentType<HostProps>;
 
-const PhotoWarmup = lazy(() => import('./GeneralImagePhotoWarmup').then(module => ({ default: module.GeneralImagePhotoWarmup })));
+const PhotoWarmup = retryableSurface(async () => ({ default: (await import('./GeneralImagePhotoWarmup')).GeneralImagePhotoWarmup }), 'Photo Preview', 'inline');
 
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
 

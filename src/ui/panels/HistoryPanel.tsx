@@ -1,3 +1,4 @@
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import {
   Bookmark,
   BookmarkPlus,
@@ -21,7 +22,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
-  lazy,
   memo,
   Suspense,
   useCallback,
@@ -92,9 +92,9 @@ import { Dialog, SearchInput, Select, Tooltip } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
-const ClearHistoryDialog = lazy(async () => ({
+const ClearHistoryDialog = retryableSurface(async () => ({
   default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
-}));
+}), 'Clear History', 'inline');
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import {
@@ -1265,11 +1265,13 @@ export function HistoryPanel() {
         </div>
       ) : null}
       {clearHistoryWorkflow.review ? (
-        <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
-          <Suspense fallback={null}>
-            <ClearHistoryDialog workflow={clearHistoryWorkflow} />
-          </Suspense>
-        </HistoryClearLoadBoundary>
+        <div data-history-clear-visit={clearHistoryWorkflow.focusId}>
+          <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
+            <Suspense fallback={null}>
+              <ClearHistoryDialog workflow={clearHistoryWorkflow} onLoadClose={() => { if (clearHistoryWorkflow.review) clearHistoryWorkflow.close(clearHistoryWorkflow.review.visit); }} />
+            </Suspense>
+          </HistoryClearLoadBoundary>
+        </div>
       ) : null}
       {clearHistoryWorkflow.loadFailure ? (
         <HistoryClearLoadFailureNotice

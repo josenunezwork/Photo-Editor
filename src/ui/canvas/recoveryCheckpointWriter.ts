@@ -1,0 +1,47 @@
+import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
+import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions } from '@/lib/platform/sessionRecovery';
+import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
+import { useEditorStore } from '@/state/editorStore';
+
+type Pixels = Pick<SaveTiledRecoverySessionOptions, 'readLayerPixels' | 'readMaskPixels'>;
+type ReadSession = (id: string) => DocumentTabSession['session'];
+
+/** A tab is protected only while its document and saved selections still match the stored write. */
+async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixels: Pixels) {
+  const session = tab.session;
+  if (!session?.document || !session.dirty) {
+    void clearRecoverySession(tab.id);
+    return { tab, saved: false, current: () => !readSession(tab.id)?.dirty };
+  }
+  const document = session.document;
+  const selections = () => useEditorStore.getState().savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS;
+  const savedSelections = selections();
+  const current = () => {
+    const latest = readSession(tab.id);
+    return latest?.dirty === true && latest.document === document && selections() === savedSelections;
+  };
+  try {
+    const result = await saveTiledRecoverySession({
+      document, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport, ...pixels,
+    });
+    if (result.status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);
+    return { tab, saved: result.status === 'saved' || result.status === 'unchanged', current };
+  } catch {
+    return { tab, saved: false, current };
+  }
+}
+
+export async function writeRecoveryCheckpointTabs(readTabs: () => readonly DocumentTabSession[], readSession: ReadSession, pixels: Pixels): Promise<RecoveryCheckpointResult> {
+  const results = [];
+  for (const tab of readTabs()) results.push(await writeTab(tab, readSession, pixels));
+  const failed: string[] = [];
+  let saved = 0;
+  for (const tab of readTabs()) {
+    if (!tab.session?.dirty) continue;
+    const result = results.find((entry) => entry.tab.id === tab.id);
+    if (result?.saved && result.current()) saved += 1;
+    else failed.push(tab.title);
+  }
+  return { ok: failed.length === 0, saved, failed };
+}
