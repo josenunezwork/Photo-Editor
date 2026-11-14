@@ -383,8 +383,11 @@ export function rankPaletteCommands(
   }
 
   const queryChord = shortcutChord(trimmed);
+  const normalizedQuery = trimmed.toLowerCase().replace(/\s+/g, ' ');
   const matches: Array<{
     command: PaletteCommand;
+    /** The query is this command's whole title: no alias, group or keyword hit may rank above it. */
+    exactTitle: boolean;
     hint?: PaletteCommandMatchHint;
     index: number;
     ranges: MatchRange[];
@@ -442,6 +445,7 @@ export function rankPaletteCommands(
 
     matches.push({
       command,
+      exactTitle: titleMatch !== null && command.title.trim().toLowerCase().replace(/\s+/g, ' ') === normalizedQuery,
       hint: strongest.hint,
       score: strongest.score + recentScore,
       ranges: strongest.ranges,
@@ -450,7 +454,7 @@ export function rankPaletteCommands(
   });
 
   return matches
-    .sort((a, b) => byEnabledThen(a, b, b.score - a.score))
+    .sort((a, b) => byEnabledThen(a, b, Number(b.exactTitle) - Number(a.exactTitle) || b.score - a.score))
     .slice(0, limit)
     .map(({ command, hint, score, ranges }) => ({
       command,
@@ -919,4 +923,18 @@ export function commandPaletteRecentCommandItems(
   }
 
   return items;
+}
+
+/**
+ * MAGIC2 P4: whether running a row changes the document at once. Read from the command's own automation
+ * metadata — its side-effect class, and whether it asks for input first — so the badge cannot disagree with what
+ * the agent contract already says about the same command. Look, layer-effect and type-style presets apply when
+ * chosen. Selection commands change what is selected, not the photo, and a row that opens a dialog changes
+ * nothing until that dialog is confirmed; neither is marked.
+ */
+export function commandPaletteRowAppliesAtOnce(command: PaletteCommand): boolean {
+  if (command.id.startsWith('preset:')) return true;
+  const automation = command.automation;
+  if (!automation || automation.requiresInput || command.group === 'Select') return false;
+  return automation.sideEffect === 'reversible-edit' || automation.sideEffect === 'destructive';
 }

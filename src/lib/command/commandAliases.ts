@@ -51,7 +51,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   'copy history summary': 'history timeline undo redo states commands memory handoff copy clipboard',
   'copy active layer status': 'active layer status state summary geometry opacity blend effects styles handoff copy clipboard',
   'copy selection status': 'selection status bounds feather coverage mask handoff copy clipboard',
-  'free transform': 'scale rotate skew distort resize warp',
+  'free transform': 'scale rotate skew distort resize warp straighten level horizon',
   preferences: 'settings options configuration config',
 
   // Image — auto enhance
@@ -62,6 +62,8 @@ const COMMAND_ALIASES: Record<string, string> = {
 
   // Image — geometry
   'image size': 'resize scale resample dimensions resolution dpi shrink enlarge',
+  'prepare image sizes': 'social instagram facebook pinterest web email platform sizes size pack batch',
+  'make marketplace-ready images': 'marketplace amazon etsy ebay walmart shopify product listing catalog packshot white background batch',
   'canvas size': 'resize extend border dimensions padding',
   'flip horizontal': 'mirror reflect',
   'flip vertical': 'mirror reflect',
@@ -191,7 +193,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   'content-aware fill': 'remove selected object erase selected object heal selection inpaint cleanup unwanted content',
 
   // Blur / Sharpen
-  'gaussian blur': 'soften smooth defocus blur',
+  'gaussian blur': 'soften smooth defocus blur the background',
   'box blur': 'soften smooth blur fast',
   'motion blur': 'directional speed streak blur',
   'tilt-shift': 'miniature depth of field bokeh blur',
@@ -259,6 +261,13 @@ const COMMAND_ALIASES: Record<string, string> = {
   'save selection': 'store keep remember named selection channel park stash reuse selection library save to channel',
   'load selection': 'restore recall reuse stored saved selection channel replace add subtract intersect invert combine from channel',
   'delete saved selection': 'remove discard drop stored saved selection channel free slot purge selection library',
+  // MAGIC2 P2: request phrases that name a command. "remove the background" is Select > Subject (its review
+  // offers Remove Background…) or Select > Background; "blur the background" is Gaussian Blur. A word added here
+  // also matches on its own ("blur" would list Background), so each was checked against the ordinary searches
+  // pinned in `commandPaletteRanking.magic2.test.ts`.
+  subject: 'select the subject person people product object foreground main cut out cutout isolate remove the background',
+  background: 'select the background behind backdrop remove the background replace background',
+  sky: 'select the sky replace the sky',
 
   // View
   'zoom in': 'magnify enlarge closer',
@@ -300,7 +309,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   lasso: 'freehand select draw remove object remove selected object select object first isolate unwanted object',
   'magnetic lasso': 'intelligent scissors edge snap magnetic livewire trace outline subject cut out select object',
   'magic wand': 'select similar contiguous wand auto',
-  crop: 'trim cut frame crop photo reframe straighten composition',
+  crop: 'trim cut frame crop photo reframe straighten level horizon composition',
   brush: 'paint draw stroke',
   pencil: 'paint draw hard edge stroke',
   eraser: 'delete remove rub clear',
