@@ -371,6 +371,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import { CanvasViewBar } from './overlay/CanvasViewBar';
+import { InstantEffectPill } from './overlay/InstantEffectPill';
 import { CropActionStrip, type CropPreviewCompletion } from './overlay/CropActionStrip';
 import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
@@ -10366,6 +10367,7 @@ export function CanvasView() {
       ) : null}
       <SelectionRefinementMount workflow={selectionRefinement} />
       <CanvasViewBar onZoomReadout={showZoomReadout} guideEditIsActive={guideWorkflowEditIsActive} />
+      <InstantEffectPill />
       {circleItRegion ? (
         <CircleItReviewMount
           announce={setTransientDocumentPreviewAnnouncement}

@@ -153,6 +153,26 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
 export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-14 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
 
 /**
+ * The strip's own height, at most: one row of chips (`p-1.5`, a `py-1.5`
+ * chip, two borders) measured 43 px (2.69 rem) at 1440×900 and 1280×720, and
+ * the collapsed disclosure takes the 44 px (2.75 rem) floor on a coarse
+ * pointer. Anything seated above the strip clears this plus air.
+ */
+export const CONTEXTUAL_ACTION_BAR_ROW_REM = 2.75;
+
+/**
+ * MAGIC2 I3 — the instant-effect pill (`InstantEffectPill`), the seat directly
+ * ABOVE seat 4. It shares the strip's portal (so it is hidden with it while
+ * Ask's manual card is up) and the strip's horizontal span, which already
+ * leaves the bell's and the Jobs launcher's column free, and centres in it.
+ * Vertically each tier is the strip's tier plus {@link CONTEXTUAL_ACTION_BAR_ROW_REM}
+ * plus at least 0.25 rem of air: 3.5 → 6.75 rem fine, 4.5 → 7.75 rem coarse,
+ * 11.5 → 14.75 rem on the phone tier. Measured at 1440×900: pill 732–765,
+ * strip 774–817, Jobs launcher x 1092 (pill right edge 717).
+ */
+export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+14.75rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-[6.75rem] sm:[@media(pointer:coarse)]:bottom-[7.75rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
+
+/**
  * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card
  * measures it to decide whether it stands under seat 1 and so owes the peek
  * inset (`AgentWorkspaceShell`); the census finds the bar by the same marker.
