@@ -925,16 +925,22 @@ export function commandPaletteRecentCommandItems(
   return items;
 }
 
+/** Edit-menu commands that change pixels; the rest of Edit moves History, swatches or a transform mode. */
+const EDIT_COMMANDS_THAT_CHANGE_PIXELS = /^editor\.edit\.(?:content-aware-fill|cut-pixels|remove-red-eye|smooth-fill)/;
+
 /**
  * MAGIC2 P4: whether running a row changes the document at once. Read from the command's own automation
  * metadata — its side-effect class, and whether it asks for input first — so the badge cannot disagree with what
- * the agent contract already says about the same command. Look, layer-effect and type-style presets apply when
- * chosen. Selection commands change what is selected, not the photo, and a row that opens a dialog changes
- * nothing until that dialog is confirmed; neither is marked.
+ * the agent contract already says about the same command. Image, Filter and Layer commands that run without a
+ * dialog apply; so do the Edit commands that change pixels, and look, layer-effect and type-style presets. A row
+ * that opens a dialog changes nothing until that dialog is confirmed, and selection, view, window, swatch and
+ * History commands do not change the photo; none of them is marked.
  */
 export function commandPaletteRowAppliesAtOnce(command: PaletteCommand): boolean {
   if (command.id.startsWith('preset:')) return true;
   const automation = command.automation;
-  if (!automation || automation.requiresInput || command.group === 'Select') return false;
-  return automation.sideEffect === 'reversible-edit' || automation.sideEffect === 'destructive';
+  if (!automation || automation.requiresInput) return false;
+  if (automation.sideEffect !== 'reversible-edit' && automation.sideEffect !== 'destructive') return false;
+  return command.group === 'Image' || command.group === 'Filter' || command.group === 'Layer'
+    || (command.group === 'Edit' && EDIT_COMMANDS_THAT_CHANGE_PIXELS.test(automation.id));
 }

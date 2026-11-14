@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { COMMAND_PALETTE_EFFECT_COPY } from '@/lib/command/commandPaletteCopy';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 
 import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
@@ -16,6 +17,11 @@ import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
  * planner". So the eviction this spec guards got STRICTER, not looser: the
  * preflight module must be fetched ZERO times by the palette, on any keystroke,
  * and the offer row must still render.
+ *
+ * MAGIC2 P1 then let the palette ask the on-device planner (`commandPaletteRequestProbe.ts`, in the Agent chunk)
+ * whether typed words are a request this device serves. That is a different module from the goal preflight, and
+ * it loads only for words that could be a request, so the preflight boundary below is unchanged; a served
+ * request now shows as its own first row ("Warmer, +48 %"), and an unserved one keeps the draft-only offer.
  *
  * This spec asserts the boundary in both directions, mirroring
  * `whole-layer-filters.editor-canary.spec.ts`:
@@ -119,13 +125,13 @@ test.describe('the palette agent offer loads its verdict on first use', () => {
       'a prefix-matching command query must not fetch the agent goal preflight',
     ).toEqual([]);
 
-    // Direction 2: an outcome sentence renders the offer row — and since CP17
-    // it renders WITHOUT the deferred preflight. `make the photo warmer` is an
-    // outcome, not a command title, so the candidate heuristic admits it;
-    // `commandPaletteAskDraftGoal` then accepts the draft on length alone,
-    // because Ask judges capability after the request arrives, not in the
-    // palette. The row therefore has to appear with zero preflight fetches.
-    await palette.fill('make the photo warmer');
+    // Direction 2: an outcome sentence the device cannot draft renders the
+    // draft-only offer row — and since CP17 it renders WITHOUT the deferred
+    // preflight. It is an outcome, not a command title, so the candidate
+    // heuristic admits it; `commandPaletteAskDraftGoal` accepts the draft on
+    // length alone, and the planner does not serve it, so Ask decides.
+    const outcome = 'make the photo feel like a quiet autumn morning';
+    await palette.fill(outcome);
 
     await expect(
       offerRow(page),
@@ -141,7 +147,21 @@ test.describe('the palette agent offer loads its verdict on first use', () => {
     // proof it is bound to THIS query and not to a stale verdict from an
     // earlier keystroke.
     await expect(offerRow(page)).toContainText(ASK_ENTRY_COPY.offer);
-    await expect(offerRow(page)).toContainText('make the photo warmer');
+    await expect(offerRow(page)).toContainText(outcome);
+    await expect(offerRow(page)).not.toHaveAttribute('data-command-palette-ask-served', 'true');
+
+    // Direction 3 (MAGIC2 P1): words the on-device planner serves are the first
+    // row, titled by its reply line and marked Draft — still with no preflight.
+    await palette.fill('make the photo warmer');
+    const served = page.locator('[data-command-palette-ask-served="true"]');
+    await expect(served).toBeVisible();
+    await expect(served).toContainText('Warmer, +48 %');
+    await expect(served).toContainText(COMMAND_PALETTE_EFFECT_COPY.draft);
+    await expect(dialog.getByRole('option').first()).toHaveAttribute('data-command-palette-ask-served', 'true');
+    expect(
+      requests.urls().filter((url) => url.includes(PREFLIGHT_MODULE)),
+      'the served-request verdict must not import the agent goal preflight either',
+    ).toEqual([]);
 
     errors.assertClean();
   });

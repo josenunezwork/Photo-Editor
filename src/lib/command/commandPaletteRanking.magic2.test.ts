@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { commandAliasKeywords } from './commandAliases';
-import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
+import { commandPaletteRowAppliesAtOnce, rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
 /**
  * MAGIC2 P2 — the palette's real menu corpus (the pinned Pro-with-a-document menu tree, every leaf, with its
@@ -220,3 +220,29 @@ describe('MAGIC2 P2: request phrases find the command first', () => {
   });
 });
 
+
+describe('MAGIC2 P4: which rows say Applies', () => {
+  const meta = (id: string, sideEffect: 'reversible-edit' | 'destructive' | 'view' | 'external', requiresInput = false) =>
+    ({ id, requiresConfirmation: false, requiresInput, sideEffect, sideEffectSource: 'declared' as const });
+  const row = (group: string, id: string, sideEffect: Parameters<typeof meta>[1], requiresInput = false): PaletteCommand =>
+    ({ id, title: id, group, enabled: true, run: () => {}, automation: meta(id, sideEffect, requiresInput) });
+
+  it('marks commands that change the photo the moment they run', () => {
+    expect(commandPaletteRowAppliesAtOnce(row('Image', 'editor.image.auto-contrast', 'reversible-edit'))).toBe(true);
+    expect(commandPaletteRowAppliesAtOnce(row('Filter', 'editor.filter.sharpen', 'reversible-edit'))).toBe(true);
+    expect(commandPaletteRowAppliesAtOnce(row('Layer', 'editor.layer.flatten-image', 'destructive'))).toBe(true);
+    expect(commandPaletteRowAppliesAtOnce(row('Edit', 'editor.edit.content-aware-fill', 'reversible-edit'))).toBe(true);
+    expect(commandPaletteRowAppliesAtOnce({ id: 'preset:look:vivid', title: 'Vivid', group: 'Look Presets', enabled: true, run: () => {} })).toBe(true);
+  });
+
+  it('leaves dialogs, selection, swatches, History, view and file rows unmarked', () => {
+    expect(commandPaletteRowAppliesAtOnce(row('Image', 'editor.image.levels', 'reversible-edit', true))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('Select', 'editor.select.all', 'reversible-edit'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('Edit', 'editor.edit.set-readable-foreground', 'reversible-edit'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('Edit', 'editor.edit.undo', 'reversible-edit'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('View', 'editor.view.clear-guides', 'destructive'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('File', 'editor.file.close-document', 'destructive'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('Image', 'editor.image.copy-status', 'external'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce({ id: 'tool:crop', title: 'Crop', group: 'Tools', enabled: true, run: () => {} })).toBe(false);
+  });
+});
