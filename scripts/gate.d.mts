@@ -24,3 +24,4 @@ export function planGroups(options: { full?: boolean; only?: string }, changed: 
 export function competingJobs(output: string, pid: number): { pid: number; ppid: number; command: string }[];
 export function testSteps(groups: string[]): { name: string; command: string; args: string[]; env: Record<string, string> }[];
 export function browserWorkers(maximum: number, environment?: Record<string, string | undefined>): number;
+export function unitGroups(value?: string): string[];

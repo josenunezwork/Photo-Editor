@@ -178,6 +178,17 @@ export function assertClassified(files) {
   for (const file of files.filter(file => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file))) classifyUnitTest(file);
 }
 
+/** An unset or blank selector retains the complete canonical corpus.
+ * @param {string | undefined} value
+ */
+export function unitGroups(value) {
+  const allowed = TEST_GROUPS.filter(group => group.kind === 'unit').map(group => group.id);
+  if (!value?.trim()) return allowed;
+  const selected = value.split(',').map(id => id.trim());
+  if (selected.some(id => !allowed.includes(id))) throw new Error('GATE_UNIT_GROUPS contains an unknown unit group.');
+  return [...new Set(selected)];
+}
+
 /** @param {string[]} selected @param {string[]} files */
 export function excludedUnitTests(selected, files) {
   assertClassified(files);

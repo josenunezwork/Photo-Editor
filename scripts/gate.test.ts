@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, LEGACY_AGENT_SPECS, assertClassified, changedFiles,
+  unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, LEGACY_AGENT_SPECS, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, testSteps,
 } from './gate.mjs';
@@ -211,4 +211,23 @@ it('retains complete nightly unit discovery and both browser partitions', () => 
   expect(workflow).toContain('run: npm run test:e2e -- ${{ matrix.args }}');
   expect(workflow).toContain('run: npm run test:e2e:agent-run -- --project=chromium-agent-run --project=chromium-agent-run-legacy ${{ matrix.args }}');
   expect(workflow).not.toContain('--only');
+});
+
+
+it('defaults blank unit selectors to the full corpus and rejects unknown or empty members', () => {
+  const all = TEST_GROUPS.filter(group => group.kind === 'unit').map(group => group.id);
+  for (const value of [undefined, '', '   ']) expect(unitGroups(value)).toEqual(all);
+  expect(unitGroups('engine-worker, engine-worker')).toEqual(['engine-worker']);
+  for (const value of ['unknown', 'ask-engine', 'editor-unit,', ',']) expect(() => unitGroups(value)).toThrow();
+});
+
+it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual parallel config preserves the selected file union for %j', value => {
+  const raw = execFileSync(process.execPath, [
+    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
+    '--file-parallelism', '--filesOnly', '--json',
+  ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env: { ...process.env, GATE_UNIT_GROUPS: value } });
+  const discovered = (JSON.parse(raw) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
+  const expected = [...listFiles(), ...listFiles(undefined, 'src'), 'tests/e2e/agent-run-live-score.test.ts']
+    .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
+  expect(discovered).toEqual(expected);
 });
