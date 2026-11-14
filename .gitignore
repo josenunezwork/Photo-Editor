@@ -32,3 +32,4 @@ ai-treatment-runs/
 # Supabase CLI local artifacts
 supabase/.temp/
 dist-agentic
+__pycache__/
