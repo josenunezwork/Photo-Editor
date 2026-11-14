@@ -1,3 +1,6 @@
+import { resolve } from 'node:path';
+import type { Plugin } from 'vite';
+
 /*
  * Service-worker build helpers.
  *
@@ -585,4 +588,28 @@ export function isOnDemandLibraryVersionReviewAssetPath(path: string): boolean {
 export function isOnDemandSavedSelectionManagementAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('saved-selection-management-lazy/');
+}
+
+/** Keep Vite's preload implementation, but admit its complete closure before any request. */
+export function offlinePreloadPlugin(): Plugin {
+  return {
+    name: 'gimpshop-offline-preload',
+    apply: 'build',
+    enforce: 'post',
+    transform(source, id) {
+      if (id !== '\0vite/preload-helper.js') return;
+      const declaration = 'export const __vitePreload =';
+      if (!source.includes(declaration)) throw new Error('Vite preload helper changed');
+      return {
+        code: `import { requireCachedPreload } from ${JSON.stringify(resolve(import.meta.dirname, '../src/lib/platform/swPreload.ts'))};\n`
+          + source.replace(declaration, 'const vitePreload =')
+          + `;export const __vitePreload = (load, deps, importer) => {
+  if (navigator.onLine !== false) return vitePreload(load, deps, importer);
+  return requireCachedPreload((deps || []).map(dep => new URL(assetsURL(dep, importer), document.baseURI).href))
+    .then(() => vitePreload(load, deps, importer));
+};`,
+        map: null,
+      };
+    },
+  };
 }
