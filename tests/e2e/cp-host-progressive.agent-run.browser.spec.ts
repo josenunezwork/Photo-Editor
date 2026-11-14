@@ -59,7 +59,7 @@ test('CP19 public Ask: a displayed draft is labelled and unkeepable until the ex
   // The exact frame is the flip: the bar stops checking, Ask says the draft is here, Keep is offered.
   await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]')).toHaveCount(0);
   await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="draft"]')).toBeVisible();
-  await expect(host.getByText(ASK_COPY.replyDraft, { exact: true })).toBeVisible();
+  await expect(host.locator('[data-ask-reply="true"]')).toBeVisible();
   const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
 

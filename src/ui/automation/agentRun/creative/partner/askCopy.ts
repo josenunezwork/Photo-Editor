@@ -1,4 +1,4 @@
-import type { CreativeAssignmentAssessmentV1, CreativeAssignmentClauseV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
@@ -56,7 +56,7 @@ export const ASK_COPY = Object.freeze({
   withdraw: 'Remove',
   draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'Ready for your next direction.',
   progressiveShown: 'A draft preview is showing while this draft is checked.',
-  kept: 'Kept', keptReceipt: 'Kept.', keptChanges: 'What Changed', undoKeep: 'Undo',
+  kept: 'Kept', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
   keepPartialDetail: 'Keep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
@@ -80,7 +80,12 @@ export const ASK_COPY = Object.freeze({
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
   draftBar: 'Draft on your photo', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
   beforeHeld: 'Showing the photo before this draft. Release to keep it.', beforeShown: 'The photo before this draft',
-  replyDraft: 'Here’s a draft.', replyUndone: 'Undone. The photo is back to how it was.',
+  replyUndone: 'Undone. The photo is back to how it was.',
+  // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
+  strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',
+  strengthValue: (percent: number) => `${percent.toString()} %`,
+  samePhoto: 'Same as your photo: nothing to keep', followUps: 'Next words',
+  keepOnPhoto: 'Keep is on the bar over the photo.',
   conversationEmptyBody: `Ask works with ${ASK_TREATMENT_LIST}. It prepares a draft on your photo and checks it; nothing changes your document until you choose Keep.`,
   conversationEmptyExample: 'For example: “warm this up and lift the shadows a little.”',
 });
@@ -195,16 +200,6 @@ export function askCanvasStatusLine(view: CreativeAssignmentViewV1, canAdmitCurr
 }
 
 /**
- * The changes a kept version actually made, taken from the brief the person wrote —
- * never from witness, proof or resource accounting (CP1 §11).
- */
-export function askKeptChanges(view: CreativeAssignmentViewV1): readonly CreativeAssignmentClauseV1[] {
-  return view.brief?.clauses.filter(clause => clause.support === 'executable'
-    && (clause.assessment === 'mechanically-verified' || clause.assessment === 'visually-supported'
-      || clause.assessment === 'human-confirmed')) ?? [];
-}
-
-/**
  * CP1 §8 / R70: whether the *kept* result is Partial. "Partial Draft" is the disposition the
  * runtime reported for one request, never a count of the clauses on screen — a clause carried in
  * from an earlier submission stays listed without making this result partial.
@@ -256,6 +251,16 @@ export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'contrast', label: 'More Contrast', text: 'Increase contrast' }),
   Object.freeze({ id: 'vivid', label: 'More Vivid', text: 'Increase vibrance' }),
   Object.freeze({ id: 'sharper', label: 'Sharper', text: 'Sharpen it' }),
+]);
+
+/**
+ * MAGIC1 A2: the likely next words after a draft. A chip sends its words through the box's own path, so what it does is
+ * exactly what typing them does (the language lane's follow-up reader decides).
+ */
+export const ASK_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
+  Object.freeze({ id: 'more', label: 'A bit more', text: 'A bit more' }),
+  Object.freeze({ id: 'less', label: 'A bit less', text: 'A bit less' }),
+  Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
 ]);
 
 /** Requests for the image engine; offered only while it is connected, because the on-device edits cannot serve them. */
