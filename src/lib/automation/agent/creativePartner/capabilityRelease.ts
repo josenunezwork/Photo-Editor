@@ -77,6 +77,8 @@ export interface CreativeAssignmentReleaseProfileV1 {
     evidenceCommit: string;
     caseCount: number;
   }>;
+  /** S4's immutable layered baseline has its own native publication evidence. */
+  readonly layeredEvidence?: CreativeAssignmentReleaseProfileV1['nativeEvidence'];
 }
 
 const precisionModes = Object.freeze(['rgba16f', 'rgba8'] as const);
@@ -134,11 +136,12 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 9, height: 5, precisionModes, evidenceCommit: '1d81bac5', caseCount: 2 }),
   }),
   'whole-photo-seven-v1': Object.freeze({
-    profileId: 'whole-photo-seven-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S1', 'S2', 'S3'] as const),
+    profileId: 'whole-photo-seven-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S1', 'S2', 'S3', 'S4'] as const),
     wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: Object.freeze([]),
     maximumRegionBindings: 0, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: 3_000_000,
     streamedTierQualification: CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1, admission: 'native-and-resource-qualified',
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 2000, height: 1500, precisionModes, evidenceCommit: '7da9302a', caseCount: 6 }),
+    layeredEvidence: Object.freeze({ boundary: 'factory', width: 2000, height: 1500, precisionModes, evidenceCommit: 'cbd6a64d8', caseCount: 30 }),
   }),
   /**
    * CP2 §1: a row may advertise only a complete chain. Every link this row needs is now measured on

@@ -4,6 +4,7 @@ import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { getOpDefinition } from '@/engine/ops/registry';
 import { classifyCreativePartnerExistingGraphV1, CREATIVE_PARTNER_EXISTING_PARAMS_V1 } from './existingGraphAdmission';
+import { layeredBackdropFixture } from './layeredBackdrop.testFixture';
 
 function source(count = 1) {
   return createDocument({ id: 'source', name: 'Edited photo', width: 5, height: 3,
@@ -13,6 +14,25 @@ function source(count = 1) {
 const exposure = (id: string): AdjustmentNode => ({ id, type: 'exposure', enabled: true, params: { exposure: 0.75, blackLevel: 0.02 } });
 
 describe('existing graph structural admission', () => {
+  it('admits all seven baseline layers without claiming their composite is opaque', () => {
+    const doc = layeredBackdropFixture(), before = structuredClone(doc);
+    expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({
+      code: 'topology-supported', tier: 'S4', strategy: 'top-level-backdrop-adjustment',
+      baselineLayerIds: doc.layers.map(layer => layer.id),
+      requiredRasterLayerIds: ['base', 'screen', 'soft', 'text', 'masked', 'hidden'],
+      requiredMaskLayerIds: ['masked'], opaqueRasterLayerIds: [], scopes: ['whole-photo'],
+    });
+    expect(doc).toEqual(before);
+    doc.layers.forEach(layer => { layer.locked = true; });
+    expect(classifyCreativePartnerExistingGraphV1(doc).code).toBe('refused');
+  });
+
+  it('never uses S4 to hide duplicate baseline identities or malformed metadata', () => {
+    const duplicate = layeredBackdropFixture(); duplicate.layers[6]!.id = 'base';
+    expect(classifyCreativePartnerExistingGraphV1(duplicate)).toMatchObject({ reason: 'duplicate-id' });
+    const bad = layeredBackdropFixture(); bad.layers[4]!.opacity = Number.NaN;
+    expect(classifyCreativePartnerExistingGraphV1(bad).code).toBe('refused');
+  });
   it('classifies zero through eight existing nodes without claiming native opacity or size qualification', () => {
     for (const count of [0, 1, 8]) {
       const doc = source();
@@ -53,7 +73,7 @@ describe('existing graph structural admission', () => {
     });
   });
 
-  it.each([0, 3])('rejects %i layers without flattening', (count) => {
+  it.each([0])('rejects %i layers without flattening', (count) => {
     expect(classifyCreativePartnerExistingGraphV1(source(count))).toMatchObject({ code: 'refused', reason: 'layer-count' });
   });
 
@@ -73,25 +93,26 @@ describe('existing graph structural admission', () => {
     ['source size', (layer) => { layer.sourceSize.h = 2; }],
     ['bad opacity', (layer) => { layer.opacity = Number.NaN; }],
   ];
-  it.each(invalidLayers)('rejects %s metadata in either raster position', (_, alter) => {
+  it.each(invalidLayers)('keeps invalid %s refused or admits it only as an immutable S4 baseline', (name, alter) => {
     for (const index of [0, 1]) {
       const doc = source(2);
       alter(doc.layers[index]);
       const before = structuredClone(doc);
-      expect(classifyCreativePartnerExistingGraphV1(doc).code).toBe('refused');
+      expect(classifyCreativePartnerExistingGraphV1(doc).code).toBe((['bad opacity', 'parent'].includes(name) || name === 'clipping' && index === 0) ? 'refused' : 'topology-supported');
+      if (!(['bad opacity', 'parent'].includes(name) || name === 'clipping' && index === 0)) expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({ tier: 'S4', scopes: ['whole-photo'] });
       expect(doc).toEqual(before);
     }
   });
 
-  it('rejects masked or partially opaque base metadata, but never deduces pixel alpha from opacity=1', () => {
+  it('defers masked or partially opaque baselines to composite opacity proof', () => {
     for (const count of [1, 2]) {
       const doc = source(count);
       doc.layers[0].opacity = 0.99;
-      expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'refused', reason: 'base-coverage' });
+      expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'topology-supported', tier: 'S4', opaqueRasterLayerIds: [] });
       doc.layers[0].opacity = 1;
       doc.layers[0].hasMask = true;
       doc.layers[0].maskEnabled = false;
-      expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'refused', reason: 'base-coverage' });
+      expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'topology-supported', tier: 'S4', opaqueRasterLayerIds: [] });
     }
   });
 
@@ -109,13 +130,13 @@ describe('existing graph structural admission', () => {
     doc.layers[1].effects = Array.from({ length: 4 }, (_, index) => ({ ...exposure(`top-${index}`), enabled: false }));
     expect(classifyCreativePartnerExistingGraphV1(doc).code).toBe('topology-supported');
     doc.layers[1].effects.push(exposure('ninth'));
-    expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'refused', reason: 'effect-count' });
+    expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'topology-supported', tier: 'S4' });
   });
 
-  it.each(['gaussian-blur', 'clarity', '3d-lut', 'curves'] as const)('refuses existing %s even when disabled', (type) => {
+  it.each(['gaussian-blur', 'clarity', '3d-lut', 'curves'] as const)('preserves existing %s as an S4 baseline even when disabled', (type) => {
     const doc = source();
     doc.layers[0].effects = [{ id: 'foreign', type, params: {}, enabled: false }];
-    expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'refused', reason: 'effect-type' });
+    expect(classifyCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'topology-supported', tier: 'S4' });
   });
 
   it('rejects duplicate IDs, invalid parameter values, unknown parameter names and invalid effect opacity', () => {

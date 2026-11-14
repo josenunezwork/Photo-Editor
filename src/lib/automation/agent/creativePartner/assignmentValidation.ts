@@ -53,7 +53,7 @@ function source(value: unknown): boolean {
   return fields(value, 'documentId revision replacementEpoch historyEpoch resourceGeneration rendererGeneration width height sourceDigest sourceDigestAlgorithm sourceTier')
     && id(value.documentId) && ['revision', 'replacementEpoch', 'historyEpoch', 'resourceGeneration', 'rendererGeneration'].every(key => integer(value[key]))
     && integer(value.width, 1, 65536) && integer(value.height, 1, 65536) && digest(value.sourceDigest)
-    && value.sourceDigestAlgorithm === 'sha256-native-source-v1' && oneOf(value.sourceTier, 'S0|S1|S2|S3');
+    && value.sourceDigestAlgorithm === 'sha256-native-source-v1' && oneOf(value.sourceTier, 'S0|S1|S2|S3|S4');
 }
 function scope(value: unknown): boolean { return fields(value, 'kind') && value.kind === 'whole-photo' || fields(value, 'kind regionId') && value.kind === 'region' && id(value.regionId); }
 type FieldRanges = Readonly<Record<string, readonly (readonly [string, number, number])[]>>;
