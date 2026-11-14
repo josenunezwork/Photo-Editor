@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ASK_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
 import { askCanvasStatus, attachCpEvidence, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, expectHitTarget, openFreshEditor, openLayeredSample } from './helpers';
+import { collectBrowserErrors, expectHitTarget, getStatus, openFreshEditor } from './helpers';
 
 /**
  * CP1 §3 and §12: Ask has to stay operable across the shell's real breakpoints
@@ -542,23 +542,81 @@ test('Ask and the dock share a row while the panel button toggles only the dock'
   await expect(composer).toHaveValue('Keep these words');
 });
 
-test('the draft bar fits the canvas with Ask and the editor dock both shown', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const errors = collectBrowserErrors(page);
-  await openFreshEditor(page);
-  await openLayeredSample(page);
-  const host = await openPublicAsk(page);
-  await expect(page.locator('#editor-panel-dock')).toBeVisible();
-  // Warmer always drafts; Enhance may honestly answer that the photo is already balanced.
-  await host.getByRole('button', { name: ASK_STARTERS.find(starter => starter.id === 'warmer')!.label, exact: true }).click();
-  const bar = page.locator('[data-ask-draft-bar="true"]');
-  await expect(bar.locator('[data-ask-keep="bar"]')).toBeEnabled();
-  const canvas = await page.locator('#canvas-workspace').boundingBox();
-  const draft = await bar.boundingBox();
-  expect(canvas).not.toBeNull(); expect(draft).not.toBeNull();
-  expect(draft!.x).toBeGreaterThanOrEqual(canvas!.x + 16);
-  expect(draft!.x + draft!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width - 16);
-  await expectHitTarget(bar.locator('[data-ask-keep="bar"]'));
-  await attachCpEvidence(testInfo, 'draft-bar-canvas-fit.json', JSON.stringify({ canvas, draft }), 'application/json');
-  errors.assertClean();
-});
+for (const screen of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+  for (const photo of [{ name: 'portrait', width: 800, height: 1200 }, { name: 'landscape', width: 1600, height: 1067 }, { name: 'square', width: 1000, height: 1000 }]) {
+    for (const dock of screen.width >= 1440 ? [true, false] : [false]) {
+      test(`the draft bar fits the canvas: ${screen.width} × ${screen.height}, ${photo.name}, dock ${dock}`, async ({ page }, testInfo) => {
+        await page.setViewportSize(screen);
+        const errors = collectBrowserErrors(page);
+        await openFreshEditor(page);
+        const bytes = await page.evaluate(async ({ width, height }) => {
+          const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+          const context = canvas.getContext('2d')!;
+          const sky = context.createLinearGradient(0, 0, 0, height);
+          sky.addColorStop(0, '#548dc6'); sky.addColorStop(0.5, '#eacfa5'); sky.addColorStop(1, '#244932');
+          context.fillStyle = sky; context.fillRect(0, 0, width, height);
+          const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!)));
+          return Array.from(new Uint8Array(await blob.arrayBuffer()));
+        }, photo);
+        await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({
+          name: `${photo.name}.png`, mimeType: 'image/png', buffer: Buffer.from(bytes),
+        });
+        await expect.poll(async () => (await getStatus(page)).document?.width).toBe(photo.width);
+        const host = await openPublicAsk(page);
+        if (dock && !await page.locator('#editor-panel-dock').isVisible()) await host.getByRole('button', { name: ASK_COPY.showPanels, exact: true }).click();
+        if (!dock && await page.locator('#editor-panel-dock').isVisible()) await host.getByRole('button', { name: ASK_COPY.hidePanels, exact: true }).click();
+        if (dock) await expect(page.locator('#editor-panel-dock')).toBeVisible();
+        else await expect(page.locator('#editor-panel-dock')).toBeHidden();
+        const settled = async () => {
+          await expect.poll(() => page.evaluate(async () => {
+            const { useEditorStore } = await import('/src/state/editorStore.ts');
+            const { canvasFitInsets } = await import('/src/lib/shell/canvasFitInsets.ts');
+            const state = useEditorStore.getState();
+            const canvas = document.querySelector('#canvas-workspace')!.getBoundingClientRect();
+            const bar = document.querySelector('[data-ask-draft-bar]');
+            const seats = [...document.querySelectorAll('[data-contextual-action-bar], [data-contextual-action-bar-collapsed], [data-instant-effect-pill], [data-canvas-bottom-controls]')]
+              .filter(element => element.getClientRects().length > 0).map(element => element.getBoundingClientRect());
+            const expected = canvasFitInsets(canvas, bar ? [bar.getBoundingClientRect()] : [], seats);
+            return state.canvasSize.fitInsets?.top === expected.top && state.canvasSize.fitInsets?.bottom === expected.bottom;
+          })).toBe(true);
+        };
+        await settled();
+        const before = await getStatus(page);
+        await host.getByRole('button', { name: ASK_STARTERS.find(starter => starter.id === 'warmer')!.label, exact: true }).click();
+        const bar = page.locator('[data-ask-draft-bar="true"]');
+        await expect(bar.locator('[data-ask-keep="bar"]')).toBeEnabled();
+        await settled();
+        const after = await getStatus(page);
+        const canvas = (await page.locator('#canvas-workspace').boundingBox())!;
+        const draft = (await bar.boundingBox())!;
+        const image = { x: canvas.x + after.viewport.panX, y: canvas.y + after.viewport.panY,
+          width: photo.width * after.viewport.zoom, height: photo.height * after.viewport.zoom };
+        expect(draft.x).toBeGreaterThanOrEqual(canvas.x + 16);
+        expect(draft.x + draft.width).toBeLessThanOrEqual(canvas.x + canvas.width - 16);
+        expect(image.y).toBeGreaterThanOrEqual(draft.y + draft.height + 7);
+        expect(image.y + image.height).toBeLessThanOrEqual(canvas.y + canvas.height - 50);
+        expect(after.history).toEqual(before.history);
+        expect(after.document).toEqual(before.document);
+        await expect(page.locator('[data-canvas-bottom-controls] input')).toHaveValue(Math.round(after.viewport.zoom * 100).toString());
+        await expectHitTarget(bar.locator('[data-ask-keep="bar"]'));
+        await attachCpEvidence(testInfo, 'draft-bar-canvas-fit.json', JSON.stringify({ canvas, draft, image, before: before.viewport, after: after.viewport }), 'application/json');
+        await attachCpEvidence(testInfo, 'draft-bar-canvas-fit.png', await page.screenshot(), 'image/png');
+        await bar.getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+        await expect(bar).toBeHidden(); await settled();
+        expect((await getStatus(page)).viewport).toEqual(before.viewport);
+        if (screen.width === 1440 && photo.name === 'portrait' && dock) {
+          await host.locator('[data-ask-composer]').fill('Make it warmer');
+          await host.locator('form button[type="submit"]').click();
+          await expect(bar.locator('[data-ask-keep="bar"]')).toBeEnabled(); await settled();
+          await page.evaluate(async () => { const { useEditorStore } = await import('/src/state/editorStore.ts'); useEditorStore.getState().zoomTo(1.2); });
+          const manual = (await getStatus(page)).viewport;
+          await bar.getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+          await expect(bar).toBeHidden(); await settled();
+          expect((await getStatus(page)).viewport).toEqual(manual);
+        }
+        expect((await getStatus(page)).history).toEqual(before.history);
+        errors.assertClean();
+      });
+    }
+  }
+}
