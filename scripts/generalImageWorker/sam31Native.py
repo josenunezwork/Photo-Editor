@@ -27,14 +27,26 @@ def source_image(source):
     return np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)[:, :, [2, 1, 0]]
 
 def encode(context, image, cache, cache_key):
-    if cache.get('key') == cache_key and cache.get('context') is context:
+    # Both contexts encode with the same shared image encoder and projection (muggled_sam's detector calls the interactive
+    # encode_image on the same modules), so one encoding serves a box and a name on the same photo: a labelled box's
+    # name cross-check no longer encodes the photo a second time.
+    if cache.get('key') == cache_key:
         return cache['encoded'], 0.0
     cache.clear()
     synchronize()
     started = time.perf_counter()
     encoded = context.encode_image(image, max_side_length=MAX_SIDE, use_square_sizing=True)
-    cache.update({'key': cache_key, 'context': context, 'encoded': encoded})
+    cache.update({'key': cache_key, 'encoded': encoded})
     return encoded, elapsed(started)
+
+def warm(detector, interactive):
+    # The first encode, box decode and text detection on MPS each pay a one-time kernel build (about 4.5 s in a live task,
+    # against 0.6-0.8 s warm). Paying it before the ready line moves it off the first person's request.
+    image = np.full((64, 64, 3), 127, dtype=np.uint8)
+    encoded = interactive.encode_image(image, max_side_length=MAX_SIDE, use_square_sizing=True)
+    interactive.generate_masks(encoded, interactive.encode_prompts([[[[0.25, 0.25], [0.75, 0.75]]]], [[0.5, 0.5]], []))
+    detector.generate_detections(encoded, detector.encode_exemplars(encoded, text='object'))
+    synchronize()
 
 def alpha(mask, height, width):
     full = torch.nn.functional.interpolate(mask[None, None], size=(height, width), mode='bilinear', align_corners=False)[0, 0] > 0
@@ -56,7 +68,7 @@ def main():
     core.to(device='mps', dtype=torch.float16)
     detector, interactive = core.get_detector_context(), core.get_interactive_context()
     cache = {}
-    synchronize()
+    warm(detector, interactive)
     print(json.dumps(ready(), separators=(',', ':')), flush=True)
     for line in sys.stdin:
         request = json.loads(line)

@@ -11,10 +11,16 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralI
 export const GENERAL_IMAGE_DOCKER_IMAGE = 'gimpshop/general-image-worker:1' as const;
 export const GENERAL_IMAGE_DOCKER_SOCKET = '/var/run/docker.sock' as const;
 export const GENERAL_IMAGE_DOCKER_LIMITS = Object.freeze({ cpuCount: 1, memoryBytes: 512 * 1024 * 1024, outputBytes: 24 * 1024 * 1024, pids: 32, scratchBytes: 64 * 1024 * 1024 });
-const LABEL = 'gimpshop.general-image-worker=1';
+const LABEL_KEY = 'gimpshop.general-image-worker';
 const CLI_TIMEOUT = 10_000;
 export type GeneralImageSpawn = (command: string, arguments_: readonly string[]) => ChildProcessWithoutNullStreams;
-export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: string; readonly dockerSocket?: string; readonly image?: string; readonly spawn?: GeneralImageSpawn; readonly pythonToolQualification?: GeneralImagePythonToolQualification }
+export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: string; readonly dockerSocket?: string; readonly image?: string; readonly spawn?: GeneralImageSpawn; readonly pythonToolQualification?: GeneralImagePythonToolQualification;
+  /**
+   * Which containers this runner owns and reconciles at startup ('1', the worker's, by default). A second runner on the
+   * same Docker daemon (the live-task tool beside a running engine) takes its own value, so neither removes the other's
+   * running container as an orphan.
+   */
+  readonly namespace?: string }
 export class GeneralImageRuntimeUnavailableError extends Error { constructor() { super('The isolated image-compute runtime is unavailable.'); this.name = 'GeneralImageRuntimeUnavailableError'; } }
 export class GeneralImageExperimentCancelledError extends Error { constructor() { super('The image experiment was cancelled.'); this.name = 'GeneralImageExperimentCancelledError'; } }
 interface RunningJob {
@@ -36,7 +42,11 @@ export class GeneralImageDockerRunner {
   private resolvedImage: string | null = null;
   private quarantined = false;
   private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
+  private readonly label: string;
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
+    const namespace = options.namespace ?? '1';
+    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(namespace)) throw new TypeError('Invalid container namespace.');
+    this.label = `${LABEL_KEY}=${namespace}`;
     this.pythonToolQualification = options.pythonToolQualification === undefined ? null : parseGeneralImagePythonToolQualification(options.pythonToolQualification);
     if (options.pythonToolQualification !== undefined && !this.pythonToolQualification) throw new TypeError('Invalid Python tool qualification.');
     this.dockerCommand = options.dockerCommand ?? 'docker';
@@ -65,7 +75,7 @@ export class GeneralImageDockerRunner {
     const image = (await this.command(['image', 'inspect', '--format', '{{.Id}}', this.image])).stdout.trim();
     if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw new GeneralImageRuntimeUnavailableError();
     // The CLI claims its fixed listening port before initialization; only this worker namespace is reconciled.
-    const orphans = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', `label=${LABEL}`]);
+    const orphans = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', `label=${this.label}`]);
     for (const id of orphans.stdout.trim().split(/\s+/).filter(Boolean)) {
       if (!/^[a-f0-9]{64}$/.test(id)) throw new GeneralImageRuntimeUnavailableError();
       await this.remove(id);
@@ -164,7 +174,7 @@ export class GeneralImageDockerRunner {
     if (remaining.stdout.trim()) throw new Error('The container remained after removal.');
   }
   private createArguments(name: string, image: string): readonly string[] {
-    return ['create', '--name', name, '--pull', 'never', '--label', LABEL, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes), '--memory-swap', String(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes), '--cpus', '1', '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1', '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1', '--entrypoint', 'python', '--interactive', image, '/opt/gimpshop/bootstrap.py'];
+    return ['create', '--name', name, '--pull', 'never', '--label', this.label, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes), '--memory-swap', String(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes), '--cpus', '1', '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1', '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1', '--entrypoint', 'python', '--interactive', image, '/opt/gimpshop/bootstrap.py'];
   }
   private async verifyContainer(id: string, image: string): Promise<void> {
     const value: unknown = JSON.parse((await this.command(['container', 'inspect', id])).stdout);

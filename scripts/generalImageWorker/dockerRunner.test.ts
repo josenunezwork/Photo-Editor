@@ -43,6 +43,15 @@ describe('isolated Docker lifecycle', () => {
     expect(fake.calls.at(-1)).toEqual(expect.arrayContaining(['ps', `id=${container}`]));
     await runner.available(); expect(fake.calls.filter(call => call.includes('image'))).toHaveLength(1);
   });
+  it('labels and reconciles only its own namespace, so a second runner never removes the worker\'s containers', async () => {
+    const worker = fakeDocker(); await new GeneralImageDockerRunner({ spawn: worker.spawn }).experiment(input, new AbortController().signal);
+    expect(worker.calls.find(call => call.includes('--filter') && call.some(part => part.startsWith('label=')))).toContain('label=gimpshop.general-image-worker=1');
+    expect(worker.calls.find(call => call.includes('create'))).toEqual(expect.arrayContaining(['--label', 'gimpshop.general-image-worker=1']));
+    const second = fakeDocker(); await new GeneralImageDockerRunner({ spawn: second.spawn, namespace: 'live-task' }).experiment(input, new AbortController().signal);
+    expect(second.calls.find(call => call.includes('--filter') && call.some(part => part.startsWith('label=')))).toContain('label=gimpshop.general-image-worker=live-task');
+    expect(second.calls.find(call => call.includes('create'))).toEqual(expect.arrayContaining(['--label', 'gimpshop.general-image-worker=live-task']));
+    for (const bad of ['', 'Live', 'a=b', 'x'.repeat(33)]) expect(() => new GeneralImageDockerRunner({ namespace: bad })).toThrow('namespace');
+  });
   it('discovers only explicitly qualified immutable images after initialization', async () => {
     const fake = fakeDocker();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, pythonToolQualification: { imageId: image, revision } });

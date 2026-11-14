@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, refusedRequest } from './liveTask';
+import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTimelineGaps, providerUsage, refusedRequest } from './liveTask';
 
 const base = ['--allow-live', '--image', '/tmp/photo.png', '--goal', 'Ground the product.', '--out', '/tmp/run'];
 
@@ -45,5 +45,24 @@ describe('live task options', () => {
     expect(refusedRequest(JSON.stringify({ taskId: 't', intentEpoch: 0, program: 'secret program', assets: [{ rgbaBase64: 'AAAA' }], maskRegionIds: ['region_1_1'], operation: { kind: 'derive', operation: 'dilate' } }))).toEqual({ intentEpoch: 0, maskRegionIds: ['region_1_1'], operation: { kind: 'derive', operation: 'dilate' } });
     expect(refusedRequest('{')).toBeNull();
     expect(refusedRequest(undefined)).toBeNull();
+  });
+
+  it('serves on 48732 unless another port is named, so it can run beside a running engine', () => {
+    expect(liveTaskOptions(base).port).toBe(48732);
+    expect(liveTaskOptions([...base, '--port', '48799']).port).toBe(48799);
+    for (const bad of ['80', '70000', 'x']) expect(() => liveTaskOptions([...base, '--port', bad])).toThrow('--port');
+  });
+
+  it('ranks the wall time no step covers, counting overlapping steps once', () => {
+    const result = liveTimelineGaps([{ startMs: 100, endMs: 400 }, { startMs: 200, endMs: 300 }, { startMs: 900, endMs: 1000 }, { startMs: -50, endMs: 20 }], 1200);
+    expect(result.coveredMs).toBe(20 + 300 + 100);
+    expect(result.gaps).toEqual([{ startMs: 400, ms: 500 }, { startMs: 1000, ms: 200 }, { startMs: 20, ms: 80 }]);
+  });
+
+  it('reads token counts from a provider body and nothing else', () => {
+    expect(providerUsage(JSON.stringify({ model: 'm', output_text: 'secret', usage: { input_tokens: 10, output_tokens: 5, input_tokens_details: { cached_tokens: 2 }, output_tokens_details: { reasoning_tokens: 3 } } })))
+      .toEqual({ model: 'm', inputTokens: 10, outputTokens: 5, cachedTokens: 2, reasoningTokens: 3 });
+    expect(providerUsage(JSON.stringify({ input_tokens: 7 }))).toEqual({ inputTokens: 7 });
+    expect(providerUsage('{')).toBeNull();
   });
 });
