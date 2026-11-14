@@ -107,8 +107,9 @@ describe('Ask optional workspace load recovery', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it.each([true, false])('retries only a same-origin failed module URL (%s)', async (sameOrigin) => {
+  it.each([{ sameOrigin: true, online: true }, { sameOrigin: false, online: true }, { sameOrigin: true, online: false }])('retries a failed module URL only on the same origin while online (%j)', async ({ sameOrigin, online }) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online);
     const origin = sameOrigin ? window.location.origin : 'https://foreign.test';
     const load = vi.fn().mockRejectedValue(new TypeError(`Failed to fetch dynamically imported module: ${origin}/agent-lazy/ask.js`));
     const recover = vi.fn().mockResolvedValue({ default: () => <p>Recovered module</p> });
@@ -117,9 +118,9 @@ describe('Ask optional workspace load recovery', () => {
       <Suspense fallback={<p>Loading</p>}><Workspace /></Suspense>
     </AskWorkspaceLoadBoundary>);
     fireEvent.click(await screen.findByRole('button', { name: COPY.retry }));
-    if (sameOrigin) {
+    if (sameOrigin && online) {
       expect(await screen.findByText('Recovered module')).toBeTruthy();
-      expect(recover).toHaveBeenCalledWith(`${origin}/agent-lazy/ask.js?ask-retry=1`);
+      expect(recover).toHaveBeenCalledWith(`${origin}/agent-lazy/ask.js#ask-retry=1`);
       expect(load).toHaveBeenCalledOnce();
     } else {
       await screen.findByRole('alert');

@@ -9,7 +9,7 @@ import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autop
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
-import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
+import { ASK_WORKSPACE_RETRY_COPY as ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AUTOMATION_JOB_LATE_CANCEL_COPY } from '@/ui/automation/jobs/automationJobsViewModel';
 import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
 
@@ -514,42 +514,47 @@ test('works offline after first Agent Run open and reports the honest first-open
   // offline degraded to a blank page on any host sending `Vary: Origin`.
   expectMergedArtifact();
 
-  // The honest-degradation half is asserted FIRST so it keeps running while the
-  // warm half is blocked by the defect above.
-  const coldContext: BrowserContext = await browser.newContext();
+  const coldContext: BrowserContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const coldPage = await coldContext.newPage();
   await prepareProLayeredDocument(coldPage);
+  await expectServiceWorkerControlled(coldPage);
+  const before = await shippedStatus(coldPage);
+  const documentToken = await coldPage.evaluate(() => performance.timeOrigin);
   await coldContext.setOffline(true);
   await askShortcut(coldPage).click();
-  // Cold and uncached, the on-demand segment simply cannot arrive, so this half
-  // may only demand honesty — never a composer the artifact could not load.
-  // ASK6: Ask is what is opening, so its loading sheet says "Loading Ask…".
-  await expect(coldPage.getByText(/Loading Ask|Could Not Load|reload/i).first()).toBeVisible();
-  await expect(askComposer(coldPage)).toHaveCount(0);
-  // The Ask-local load boundary is mounted now: `AppShell` wraps the workspace
-  // Suspense in `AskWorkspaceLoadBoundary`, so the failure stops inside the
-  // workspace host instead of escalating to the app-wide preload boundary that
-  // replaces the whole editor. This half therefore pins what CP17's note asked
-  // for once the boundary shipped — the editor and its document survive.
   const recovery = coldPage.getByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
   await expect(recovery).toBeVisible();
-  await expect(recovery).toContainText(ASK_WORKSPACE_LOAD_COPY.message);
-  // A module-scope `React.lazy` caches its rejection, so a Retry that cannot
-  // retry — or a reload that would discard the open document — would be a lie.
-  await expect(recovery.getByRole('button', { name: /reload|retry|try again/iu })).toHaveCount(0);
+  await expect(recovery).toContainText(ASK_WORKSPACE_LOAD_COPY.offline);
+  const retry = recovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry, exact: true });
+  await expect(retry).toBeFocused();
+  await expect(askComposer(coldPage)).toHaveCount(0);
   await expect(coldPage.locator('[data-lazy-boundary="preload-failed"]')).toHaveCount(0);
-  // Outside the boundary: the editor, the seven-layer document and the shipped
-  // automation bridge that reads it are all still there.
   await expect(coldPage.locator('#canvas-workspace')).toBeVisible();
-  expect((await shippedStatus(coldPage)).structure.layerCount).toBe(7);
-  // Back to Editor is the offered recovery, and it takes it.
-  const back = recovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor, exact: true });
-  await expect(back).toBeFocused();
-  await back.click();
+  expect(await shippedStatus(coldPage)).toMatchObject({ document: before.document, history: before.history, structure: before.structure });
+  // A manual offline retry remains recoverable; reconnect then retries the same document.
+  await retry.click();
+  await expect(recovery).toContainText(ASK_WORKSPACE_LOAD_COPY.offline);
+  await coldContext.setOffline(false);
+  await expect(askComposer(coldPage)).toBeVisible();
   await expect(recovery).toHaveCount(0);
-  await expect(coldPage.locator('#canvas-workspace')).toBeVisible();
-  expect((await shippedStatus(coldPage)).structure.layerCount).toBe(7);
+  expect(await coldPage.evaluate(() => performance.timeOrigin)).toBe(documentToken);
+  expect(await shippedStatus(coldPage)).toMatchObject({ document: before.document, history: before.history, structure: before.structure });
   await coldContext.close();
+
+  const networkContext = await browser.newContext();
+  const networkPage = await networkContext.newPage();
+  await prepareProLayeredDocument(networkPage);
+  const networkBefore = await shippedStatus(networkPage);
+  let refuseAsk = true;
+  await networkPage.route('**/agent-lazy/*.js', (route) => refuseAsk ? route.abort('failed') : route.continue());
+  await askShortcut(networkPage).click();
+  const networkRecovery = networkPage.getByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
+  await expect(networkRecovery).toContainText(ASK_WORKSPACE_LOAD_COPY.message);
+  refuseAsk = false;
+  await networkRecovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry }).click();
+  await expect(askComposer(networkPage)).toBeVisible();
+  expect(await shippedStatus(networkPage)).toMatchObject({ document: networkBefore.document, history: networkBefore.history, structure: networkBefore.structure });
+  await networkContext.close();
 
   const warmContext = await browser.newContext();
   const warmPage = await warmContext.newPage();

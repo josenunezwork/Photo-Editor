@@ -30,9 +30,10 @@ export function retryableLazy<Props extends object>(load: () => Promise<{ defaul
   const makeLazy = () => lazy(async () => {
     let module: { default: ComponentType<Props> };
     try {
-      if (failedUrl && recover) {
+      if (failedUrl && recover && navigator.onLine !== false) {
         const url = new URL(failedUrl);
-        url.searchParams.set('ask-retry', String(++attempt));
+        // A fragment resets the module identity without changing the worker cache key.
+        url.hash = `ask-retry=${++attempt}`;
         module = await recover(url.href);
       } else {
         module = await load();
@@ -116,7 +117,7 @@ function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, re
   // recovery: it is a second failure on top of the first.
   return <section className={presentation === 'sheet'
     ? 'grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-4 text-[12px] text-primary'
-    : 'grid min-h-0 gap-3 overflow-y-auto border border-border bg-panel p-4 text-[12px] text-primary'}
+    : 'grid min-h-0 content-start gap-3 overflow-y-auto border border-border bg-panel p-4 text-[12px] text-primary'}
     aria-label={presentation === 'sheet' ? undefined : COPY.title}
     onKeyDown={(event) => {
       if (presentation !== 'sheet' || event.key !== 'Escape') return;
