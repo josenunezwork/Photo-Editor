@@ -50,7 +50,10 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         const result = await ports.cutout(held, rgba, abort.signal);
         if (!isCurrent()) return;
         if (!result || !regionMaskIsAdmittedV1(result, held.width, held.height)) { status = 'no-subject'; return; }
-        const alpha = result.slice();
+        const alpha = held.width <= 256 && held.height <= 256
+          ? Uint8Array.from(featherSelection(createSelectionFromNormalizedMask(held.width, held.height,
+            Float32Array.from(result, value => value / 255)), 2).data, value => Math.round(value * 255))
+          : result.slice();
         if (!regionMaskIsAdmittedV1(alpha, held.width, held.height)) { status = 'no-subject'; return; }
         mask = alpha; status = 'ready';
       } catch { if (isCurrent()) status = 'unavailable'; }
@@ -75,3 +78,4 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     dispose() { disposed = true; invalidate(); },
   };
 }
+import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';

@@ -25,6 +25,28 @@ describe('portrait grid refinement', () => {
     expect(refined[index + 80]).toBe(0);
     expect(refined.some(value => value > 0 && value < 255)).toBe(true);
   });
+  it('estimates partial coverage instead of forcing mixed edge pixels into a class', () => {
+    const f = edge(true);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++) {
+      const alpha = Math.max(0, Math.min(1, (44 - x) / 8));
+      const value = Math.round(25 * alpha + 220 * (1 - alpha));
+      f.source.rgba.set([value, value, value, 255], (y * 96 + x) * 4);
+    }
+    const refined = refineSubjectCutout(f.source, f.coarse, f.grid);
+    expect(refined[32 * 96 + 42]).toBeGreaterThan(40);
+    expect(refined[32 * 96 + 42]).toBeLessThan(90);
+    const flat = edge(false), lowContrast = refineSubjectCutout(flat.source, flat.coarse, flat.grid);
+    expect(lowContrast[32 * 96 + 40]).toBeGreaterThan(20);
+    expect(lowContrast[32 * 96 + 40]).toBeLessThan(230);
+  });
+  it('copies native-size masks without softening existing cutouts', () => {
+    const source = { width: 2, height: 1, rgba: Uint8Array.of(20, 30, 40, 255, 60, 70, 80, 255) };
+    const mask = Uint8Array.of(255, 0), copy = refineSubjectCutout(source, mask);
+    expect(copy).toEqual(mask);
+    expect(copy).not.toBe(mask);
+    copy[0] = 0;
+    expect(mask[0]).toBe(255);
+  });
   it('does not invent subject on a uniform empty or full map', () => {
     const f = edge(true);
     expect(refineSubjectCutout(f.source, new Uint8Array(96), f.grid).every(value => value === 0)).toBe(true);
@@ -38,6 +60,10 @@ describe('portrait grid refinement', () => {
   it('keeps sub-model-size sources native and retains aspect ratio', () => {
     expect(subjectCutoutGrid(20, 12)).toEqual({ width: 20, height: 12 });
     expect(subjectCutoutGrid(3000, 2000)).toEqual({ width: 256, height: 171 });
+  });
+  it.each([0, -1, 1.5, Number.NaN])('rejects invalid source width %s', width => {
+    const f = edge(true);
+    expect(() => refineSubjectCutout({ ...f.source, width }, f.coarse, f.grid)).toThrow('Invalid subject refinement input');
   });
   it.each(['pixels', 'mask', 'grid'] as const)('rejects inconsistent %s', fault => {
     const f = edge(true);

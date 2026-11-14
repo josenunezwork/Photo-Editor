@@ -18,6 +18,7 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
     || rgba.length !== width * height * 4 || !Number.isSafeInteger(grid.width) || !Number.isSafeInteger(grid.height)
     || grid.width < 1 || grid.height < 1 || grid.width > width || grid.height > height
     || (alpha.length !== width * height && alpha.length !== grid.width * grid.height)) throw new Error('Invalid subject refinement input');
+  if (grid.width === width && grid.height === height) return alpha.slice();
   const coarse = new Uint8Array(grid.width * grid.height);
   const colors = new Uint8Array(coarse.length * 3);
   for (let y = 0; y < grid.height; y++) for (let x = 0; x < grid.width; x++) {
@@ -43,7 +44,7 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
       const index = y * width + x;
       if (smooth === 0 || smooth === 255) { output[index] = smooth; continue; }
       const pixel = index * 4, red = rgba[pixel]!, green = rgba[pixel + 1]!, blue = rgba[pixel + 2]!;
-      let weighted = 0, total = 0;
+      let weighted = 0, total = 0, fw = 0, bw = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
       for (let yy = Math.max(0, y0 - 1); yy <= Math.min(grid.height - 1, y0 + 2); yy++) {
         for (let xx = Math.max(0, x0 - 1); xx <= Math.min(grid.width - 1, x0 + 2); xx++) {
           const sample = yy * grid.width + xx, color = sample * 3;
@@ -52,9 +53,21 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
           const weight = rangeWeights[Math.min(6099, (dr * dr + dg * dg + db * db) >>> 5)]!
             * spatialWeights[Math.min(32, Math.round(spatial * 2))]!;
           total += weight; weighted += weight * coarse[sample]!;
+          const foreground = weight * coarse[sample]! / 255, background = weight - foreground;
+          fw += foreground; bw += background;
+          fr += foreground * colors[color]!; fg += foreground * colors[color + 1]!; fb += foreground * colors[color + 2]!;
+          br += background * colors[color]!; bg += background * colors[color + 1]!; bb += background * colors[color + 2]!;
         }
       }
-      output[index] = Math.round(total > 0.00001 ? weighted / total : smooth);
+      let value = total > 0.00001 ? weighted / total : smooth;
+      if (fw > 1e-10 && bw > 1e-10) {
+        br /= bw; bg /= bw; bb /= bw;
+        const rr = fr / fw - br, gg = fg / fw - bg, bl = fb / fw - bb;
+        const contrast = rr * rr + gg * gg + bl * bl;
+        // A colour line estimates partial coverage; low contrast retains the spatial estimate.
+        if (contrast > 400) value = 255 * Math.max(0, Math.min(1, ((red - br) * rr + (green - bg) * gg + (blue - bb) * bl) / contrast));
+      }
+      output[index] = Math.round(value);
     }
   }
   return featherSubjectCutout(output, width, height);

@@ -23,7 +23,7 @@ describe('shared subject inference outcomes', () => {
     const selected = await computeSubjectCutout(source, new AbortController().signal);
     expect(selected?.method).toBe('portrait');
     expect(selected?.alpha).toEqual(refineSubjectCutout(source, alpha));
-    expect(selected?.alpha.some(value => value > 0 && value < 255)).toBe(true);
+    expect(selected?.alpha).toEqual(alpha);
     expect(alpha.every(value => value === 0 || value === 255)).toBe(true);
     runtime.alpha = null;
     const plain = { ...source, rgba: new Uint8Array(1600).fill(255) };
