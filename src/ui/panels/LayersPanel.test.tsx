@@ -357,7 +357,7 @@ describe('LayersPanel document and row presentation', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-layer-search-query') ? 0
         : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-hidden') ? 128 : 0;
-      const height = this.hasAttribute('data-layer-id') ? 53
+      const height = this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
         : this.hasAttribute('data-layer-search-query') ? 553
           : this.classList.contains('overflow-hidden') ? 371 : 384;
       return { x: 0, y: top, top, bottom: top + height, left: 0, right: 270, width: 270, height, toJSON: () => ({}) };
@@ -370,10 +370,27 @@ describe('LayersPanel document and row presentation', () => {
     </TooltipProvider></CanvasActionsProvider>);
     const scroll = screen.getByRole('treegrid', { name: 'Layers' }).closest<HTMLElement>('[data-layer-list-scroll]')!;
     const box = scroll.parentElement!;
-    expect(box.style.maxHeight).toBe('161px');
+    expect(box.style.maxHeight).toBe(workspace === 'essentials' ? '161px' : '214px');
     expect(scroll.style.scrollSnapType).toBe('y mandatory');
     expect(box.style.flexShrink).toBe('0');
-    expect(box.style.maxHeight).not.toBe('214px');
+    expect((parseFloat(box.style.maxHeight) - 2) % 53).toBe(0);
+  });
+
+  it.each([159, 371])('starts the selected row within the initial %i px list without scrolling a fitting stack', (height) => {
+    installStandardDocument();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(371);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const top = this.getAttribute('aria-selected') === 'true' ? 159 : 0;
+      return { x: 0, y: top, top, bottom: top + 53, left: 0, right: 270, width: 270, height: 53, toJSON: () => ({}) };
+    });
+    render(<CanvasActionsProvider><TooltipProvider><div data-essential-panel-scroll="layers"><LayersPanel /></div></TooltipProvider></CanvasActionsProvider>);
+    act(() => { while (frames.length) frames.shift()!(0); });
+    const scroll = screen.getByRole('treegrid', { name: 'Layers' }).closest<HTMLElement>('[data-layer-list-scroll]')!;
+    expect(scroll.scrollTop).toBe(height === 159 ? 159 : 0);
   });
 
   it('does not reveal an externally selected row while search owns focus or its group is collapsed', async () => {

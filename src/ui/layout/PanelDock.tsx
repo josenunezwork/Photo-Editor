@@ -253,7 +253,8 @@ export function PanelDock({
       if (!list || !row || !panel || !footer || !viewport) return;
       const listBox = list.closest('[data-layer-list-scroll]')?.parentElement ?? list.parentElement!;
       const chrome = listBox.getBoundingClientRect().top + 1 - dock.getBoundingClientRect().top
-        + viewport.scrollTop + panel.getBoundingClientRect().bottom - listBox.getBoundingClientRect().bottom + 1;
+        + viewport.scrollTop + footer.getBoundingClientRect().height
+        + parseFloat(getComputedStyle(panel).rowGap) + 1;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const height = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, row.getBoundingClientRect().height);
       setDefaultStackHeight(height);

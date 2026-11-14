@@ -1031,8 +1031,11 @@ export function LayersPanel() {
     const measure = () => {
       const row = list.querySelector<HTMLElement>('[data-layer-id]');
       if (!row || viewport.clientHeight === 0) return;
+      const tail = viewport.hasAttribute('data-pro-dock-scroll')
+        ? footer.getBoundingClientRect().height + (parseFloat(getComputedStyle(panel).rowGap) || 0)
+        : panel.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
       const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
-        - (panel.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom) - 2;
+        - tail - 2;
       box.style.maxHeight = `${2 + wholeLayerListHeight(available, row.getBoundingClientRect().height)}px`;
       box.style.height = `${2 + Math.min(list.getBoundingClientRect().height, wholeLayerListHeight(available, row.getBoundingClientRect().height))}px`;
       box.style.flex = '0 0 auto';
@@ -1045,7 +1048,14 @@ export function LayersPanel() {
           revealFrame = requestAnimationFrame(() => {
             if (!initialRevealRef.current.pending) return;
             initialRevealRef.current.pending = false;
-            list.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            const selected = list.querySelector<HTMLElement>('[aria-selected="true"]');
+            selected?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            if (selected) {
+              scroll.scrollTop = Math.min(
+                Math.max(0, selected.getBoundingClientRect().top - list.getBoundingClientRect().top),
+                Math.max(0, scroll.scrollHeight - scroll.clientHeight),
+              );
+            }
           });
         });
       }

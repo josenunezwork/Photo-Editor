@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
   useEditorStore,
@@ -130,6 +130,7 @@ const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tr
  * invisible sentence stops widening the page.
  */
 function StatusValue({ className, compactLabel, meta }: { className?: string; compactLabel?: string; meta: StatusBarMeta }) {
+  const descriptionId = useId();
   const hostRef = useRef<HTMLSpanElement>(null);
   const fullLabelRef = useRef<HTMLSpanElement>(null);
   const [compact, setCompact] = useState(false);
@@ -151,7 +152,7 @@ function StatusValue({ className, compactLabel, meta }: { className?: string; co
   }, [compactLabel, meta.label]);
   return (
     <Tooltip content={meta.tooltip} side="top">
-      <span className={'relative ' + (className ?? 'truncate text-secondary')} ref={hostRef}
+      <span aria-describedby={descriptionId} className={'relative ' + (className ?? 'truncate text-secondary')} ref={hostRef}
         style={compactLabel ? { width: fullWidth, minWidth: 0 } : undefined} title={meta.tooltip}>
         {compactLabel ? (
           <span aria-hidden="true" className="invisible absolute h-0 w-0 overflow-hidden">
@@ -159,7 +160,7 @@ function StatusValue({ className, compactLabel, meta }: { className?: string; co
           </span>
         ) : null}
         <span aria-hidden="true">{compact && compactLabel ? compactLabel : meta.label}</span>
-        <span className="sr-only">{meta.ariaLabel}</span>
+        <span className="sr-only" id={descriptionId}>{meta.ariaLabel}</span>
       </span>
     </Tooltip>
   );

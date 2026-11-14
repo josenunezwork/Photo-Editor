@@ -406,6 +406,7 @@ describe('active layer status width', () => {
     render(<StatusBar />);
     const spoken = expectStatusField(meta.ariaLabel, width < 258 ? layer.name : meta.label);
     expect(spoken.parentElement?.title).toBe(meta.tooltip);
+    expect(spoken.parentElement?.getAttribute('aria-describedby')).toBe(spoken.id);
     expect(spoken.textContent).toBe(meta.ariaLabel);
   });
 

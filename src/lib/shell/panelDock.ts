@@ -12,7 +12,7 @@ export const PANEL_DOCK_KEYBOARD_STEP = 16;
 export const PANEL_DOCK_KEYBOARD_LARGE_STEP = 48;
 export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 
-// The default allocates the stack first and reserves complete layer rows.
+// The default allocates the stack first; whole-row rounding gives unused pixels to the Inspector.
 export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 63;
 export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
 export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 72;
@@ -235,7 +235,7 @@ export function wholeLayerListHeight(available: number, rowHeight: number): numb
 export function defaultProPanelDockStackHeight(height: number, handle: number, chrome: number, row: number): number {
   const floor = Math.max(0, Math.min(chrome + 2 * row, height * 0.6 - handle));
   const target = Math.max(floor, (height - handle) * PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT / 100);
-  return chrome + Math.max(1, Math.ceil((floor - chrome) / row), Math.round((target - chrome) / row)) * row;
+  return Math.max(floor, Math.min(target, chrome + wholeLayerListHeight(target - chrome, row)));
 }
 
 export function hasSavedProPanelDockSplit(): boolean {
