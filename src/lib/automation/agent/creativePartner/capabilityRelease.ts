@@ -204,7 +204,8 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
 }>): CreativeAssignmentSupportV1 {
   const { operation, source, graph, scope } = input;
   if (!parseCreativeAssignmentOperationValueV1(operation) || !parseCreativeAssignmentSourceV1(source) || !parseCreativeAssignmentGraphV1(graph)) return 'unsupported';
-  const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? creativeAssignmentDefaultReleaseProfileV1(input.graph)];
+  const privateGraph = graph.regions.some(region => subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region));
+  const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? (privateGraph ? 'masked-pointwise-v1' : creativeAssignmentDefaultReleaseProfileV1(input.graph))];
   if (!profile || !profile.hostEnabled) return 'guided';
   if (profile.admission !== 'existing-bounded-release' && profile.resourceQualifiedPixels === null) return 'guided';
   // A source tier with its own streamed qualification is measured on its own row and never inherits
@@ -238,7 +239,8 @@ export function creativeAssignmentGraphSupportV1(input: Readonly<{
   profileId?: CreativeAssignmentReleaseProfileIdV1;
 }>): Readonly<{ support: CreativeAssignmentSupportV1; profileId: CreativeAssignmentReleaseProfileIdV1; nativeProofRequired: true }> {
   const graph = parseCreativeAssignmentGraphV1(input.graph), source = parseCreativeAssignmentSourceV1(input.source);
-  const profileId = input.profileId ?? (graph ? creativeAssignmentDefaultReleaseProfileV1(graph) : 'w1-local-v1');
+  const privateGraph = graph?.regions.some(region => subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region));
+  const profileId = input.profileId ?? (privateGraph ? 'masked-pointwise-v1' : graph ? creativeAssignmentDefaultReleaseProfileV1(graph) : 'w1-local-v1');
   if (!graph || !source) return { support: 'unsupported', profileId, nativeProofRequired: true };
   // Even an empty graph must meet the source, region, protection and profile envelope.
   const probe = creativeAssignmentOperationSupportV1({ operation: { kind: 'exposure', exposureMilliEv: 0 }, scope: { kind: 'whole-photo' }, graph, source, profileId });

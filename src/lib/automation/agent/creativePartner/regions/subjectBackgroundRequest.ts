@@ -23,7 +23,7 @@ export function readSubjectBackgroundRequest(
     Object.freeze({ target, operations: Object.freeze(operations.map(operation => Object.freeze(operation))) });
   if (/^(?:(?:blur|soften) (?:the )?background(?: a lot| strong)?|(?:blur|soften) (?:the )?background (?:slightly|a little))$/u.test(text)) {
     const base = size && Number.isFinite(size.width) && Number.isFinite(size.height) ? Math.max(3000, Math.min(16000, Math.round(Math.min(size.width, size.height) * 8))) : 8000;
-    const amount = Math.min(32000, Math.round(base * (/(?: a lot| strong)$/u.test(text) ? 2 : / (?:slightly|a little)$/u.test(text) ? 0.375 : 1))); 
+    const amount = Math.min(24000, Math.round(base * (/(?: a lot| strong)$/u.test(text) ? 2 : / (?:slightly|a little)$/u.test(text) ? 0.375 : 1))); 
     return Object.freeze([at('background', [{ kind: 'gaussian-blur', stdDevMilliPixels: amount }])]);
   }
   if (new RegExp(`^(?:darken|dim) ${background}$`, 'u').test(text)) {
@@ -66,11 +66,13 @@ export function interpretSubjectBackgroundRequestV1(
     if (!regions.some(region => region.regionId === binding.region.regionId)) regions.push(binding.region);
     const scope = { kind: 'region' as const, regionId: binding.region.regionId };
     for (const value of description.operations) {
-      const clauseId = `intent-${request.attempt.intentRevision}-${index}`;
+      const previous = clauses.findIndex(clause => clause.operation?.kind === value.kind && clause.scope.kind === 'region' && clause.scope.regionId === scope.regionId);
+      const clauseId = previous < 0 ? `intent-${request.attempt.intentRevision}-${index}` : clauses[previous]!.clauseId;
       const slot = operations.findIndex(operation => operation.kind === value.kind && operation.scope.kind === 'region' && operation.scope.regionId === scope.regionId);
       const operation = { ...value, scope, instanceId: slot < 0 ? `owned-${request.attempt.intentRevision}-${index}` : operations[slot]!.instanceId };
       if (slot < 0) operations.push(operation); else operations[slot] = operation;
-      clauses.push({ clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical', operation: value, scope, support: 'executable', assessment: 'unattempted', dependsOn: [], conflictsWith: [] });
+      const clause = { clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical' as const, operation: value, scope, support: 'executable' as const, assessment: 'unattempted' as const, dependsOn: [], conflictsWith: [] };
+      if (previous < 0) clauses.push(clause); else clauses[previous] = clause;
       submittedClauseIds.push(clauseId);
       index++;
     }

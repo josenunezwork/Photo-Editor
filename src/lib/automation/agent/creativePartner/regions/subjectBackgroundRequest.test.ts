@@ -53,10 +53,23 @@ describe('private local subject capability', () => {
     if (result.code !== 'interpreted') return;
     expect(creativeAssignmentGraphSupportV1({ graph: result.graph, source: attempt.source, subjectBackgroundCapability: capability!, attemptOrigin: 'local' }).support).toBe('executable');
     expect(creativeAssignmentGraphSupportV1({ graph: result.graph, source: attempt.source, subjectBackgroundCapability: capability!, attemptOrigin: 'model' }).support).not.toBe('executable');
+    const repeated = interpretSubjectBackgroundRequestV1({ ...request, graph: result.graph, brief: result.brief, text: 'soften the background' }, binding);
+    expect(repeated.code).toBe('interpreted');
+    if (repeated.code === 'interpreted') {
+      expect(repeated.brief.clauses).toHaveLength(1);
+      expect(repeated.brief.clauses[0]!.clauseId).toBe(result.brief.clauses[0]!.clauseId);
+      expect(repeated.graph.operations).toHaveLength(1);
+    }
     expect(interpretSubjectBackgroundRequestV1({ ...request, subjectBackgroundCapability: { ...capability! } }, binding).code).toBe('refused');
     expect(interpretSubjectBackgroundRequestV1(request, [{ ...binding[0]!, region: { ...region, maskDigest: 'changed' } }]).code).toBe('refused');
     expect(interpretSubjectBackgroundRequestV1({ ...request, attempt: { ...attempt, origin: 'model' } }, binding).code).toBe('refused');
     expect(issueSubjectBackgroundCapabilityV1({ ...attempt, origin: 'model' }, [region])).toBeNull();
+    const layeredAttempt = { ...attempt, source: { ...attempt.source, sourceTier: 'S3' as const } };
+    const layeredRegion = { ...region, source: layeredAttempt.source };
+    const layeredTicket = issueSubjectBackgroundCapabilityV1(layeredAttempt, [layeredRegion])!;
+    const layeredGraph = { ...result.graph, regions: [layeredRegion] };
+    expect(creativeAssignmentGraphSupportV1({ graph: layeredGraph, source: layeredAttempt.source, subjectBackgroundCapability: layeredTicket, attemptOrigin: 'local' }).support).toBe('executable');
+    expect(creativeAssignmentGraphSupportV1({ graph: layeredGraph, source: layeredAttempt.source }).support).toBe('guided');
     const later = { ...attempt, source: { ...attempt.source, historyEpoch: attempt.source.historyEpoch + 1 } };
     expect(issueSubjectBackgroundCapabilityV1(later, [region])).toBeNull();
     const laterRegion = { ...region, regionId: 'region-2', source: later.source };
@@ -71,5 +84,6 @@ describe('private local subject capability', () => {
     const large = readSubjectBackgroundRequest('blur the background strong', 'local', { width: 1500, height: 2000 })![0]!.operations[0]!;
     expect(small).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 4000 });
     expect(large).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 24000 });
+    expect(readSubjectBackgroundRequest('blur the background a lot', 'local', { width: 2000, height: 1500 })![0]!.operations[0]).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 24000 });
   });
 });
