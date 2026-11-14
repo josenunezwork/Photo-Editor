@@ -117,18 +117,21 @@ export const BOOT_GZIP_BUDGET_BYTES = 700 * KB;
 // Moving bytes between families does not exempt them from their source-shape, privacy or
 // first-use requirements. The 1220 -> 1460 kB attribution: docs/plan/18-bundle-fence-history.md § 6.
 //
-// ── PRECACHED, 1460 -> 1466 kB. Feature reprice, orchestrator decision, 2026-11-13. ──
-//
-// Node 24.20.0 full verification pass: 1459.68 kB against 1460.00. The lane that makes the
-// contextual Next strip preview on hover, react to the last change and offer the assistant then
-// added 1.28 kB to the entry chunk (1461.68 kB on its base), and more small shell features the
-// owner asked for are landing: a Less/More/Undo pill after instant operations, command search that
-// understands requests, the assistant beside the panel dock. Three deletion passes already removed
-// every unread copy key and unreached member they could prove dead, so this is a feature reprice
-// following the owner's 2026-11-13 direction ("the best feeling editor that integrates AI
-// amazingly"), not headroom lost to churn. bundle-audit § 5.2's 2 kB per-lane escalation still
-// applies. No other byte ceiling, root, or source-shape guard moves.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1466 * KB;
+// Planning-session decision under the owner's delegation, 2026-11-14: 1510 kB.
+// Retryable surfaces, crop presets, the native Shadows-Highlights effect, shared
+// subject cutout and canvas fit insets add requested on-device capability since
+// the prior reprice. The planning audit finds no unreachable code to evict;
+// splitting reachable chunks relocates bytes and does not shrink this cost.
+// Node 26.12.1 / zlib 1.2.12 measures 1,456,116 bytes standalone and 1,457,739
+// agentic. The shared cap uses ceil(max(measured) * 1.03 / 10000) * 10000:
+// 1,510,000 bytes, leaving 53,884 (3.70%) and 52,261 (3.59%) respectively.
+// Keeping 1466 kB leaves only 8,261 bytes in the larger artifact. Moving the
+// 89,963-byte PSD graph would change cold-offline import, not remove bytes.
+// This prices first-install JavaScript, not just first paint or the whole PWA.
+// A raise still requires a measured argument; per-change escalation remains.
+// Measurements, rejected alternatives and prior rationale:
+// docs/plan/18-bundle-fence-history.md § 22.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1510 * KB;
 // The Agent family remains a first-use fetch with its own aggregate ceiling.
 // Per-lane escalation still applies independently of available headroom; see
 // docs/agents/bundle-audit.md § 5.2 and the attribution in the fence history.
@@ -151,72 +154,23 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 375 * KB;
 // reject the retained image engine. No other ceiling or authority changes.
 // Prior rationale and measurements: docs/plan/18-bundle-fence-history.md § 21.
 export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
-// Optional editor surfaces must remain measured even though they deliberately
-// avoid the install path. This is an aggregate (rather than a feature-size
-// exemption): a new first-use root has to be explicitly named below and pays
-// against the same fence. Raw decoder bytes retain their stricter dedicated
-// WASM gate.
-//
-// ── NON_AGENT_ON_DEMAND, 351 -> 356 kB. Owner, 2026-09-16 (FIX1 lane BUNDLE's attribution, below). ──
-//
-// Measured 346.23 kB on the Node 24 gate at 9fe658e5: 4.77 kB of headroom, the tightest of the
-// five fences. What the bytes buy the user: 132.74 kB is the LiteRT runtime's two JavaScript
-// loaders (the on-device segmentation model's only entry, SIMD and compat variants so the feature
-// works on both browser floors); 94.14 kB is the three project-automation workspaces a user
-// reaches from Jobs; 42.47 kB is Creative Studio's canvas artifact host and council; 12.80 kB is
-// the whole-layer CPU filter Worker (the 22 Image > Filters kernels); the remaining ~64 kB is
-// eleven first-use surfaces none of which exceeds 12 kB. Why they cannot be evicted: every byte
-// is already behind a reviewed first-use root — none is fetched on a cold load, and the
-// install-precache fence proves it — so the only direction left is back INTO install precache,
-// which has 15 kB and would make a cold first use of these features mandatory for every visitor;
-// the four reduction classes the attribution below measured are unavailable, and splitting
-// inside the aggregate relocates bytes without shrinking them (bundle-audit § 3). By this
-// constant's own rule (N = ceil(measured + 2.5) for hash churn) the measurement yields 349: the
-// constant was not under-sized; the aggregate grew into it. 356 = 346.23 + 2.5 churn + ~7 kB of
-// working room, about one editor-coach-sized root — the headroom the 2026-09-05 reprice had when
-// it landed. Nothing here relaxes bundle-audit § 5.2: a lane measuring above 2 kB on the shared
-// parts of this aggregate still stops and escalates, and the fence having room is not permission.
-// Prior values (201 -> 220 -> 232 -> 240 -> 348 -> 351) and their arguments, including the two
-// install-precache relocations that produced them: docs/plan/18-bundle-fence-history.md § 4.
-//
-// ── Attribution, FIX1 lane BUNDLE, 2026-09-16 (Node 24.20.0 gate, base 9fe658e5). ──
-//
-// Measured 346.23 / 351 kB: 4.77 kB of headroom, the tightest of the five fences. Where the
-// bytes are, by emitted chunk gzip: project-automation-lazy 94.14 (three workspaces —
-// AiTreatment, FullProjectRequest, LocalRegionCleanup — in one chunk), litert-wasm glue
-// 132.74 (litert_wasm_compat_internal.js 66.40 + litert_wasm_internal.js 66.34, copied
-// verbatim from @litertjs/core beside the two .wasm binaries the WASM fence prices),
-// creative-studio-lazy 42.47, worker-lazy 12.80, agent-provider-lazy 11.64,
-// segmentation-lazy 19.46, editor-coach-lazy 8.19, project-mission-lazy 6.99, then seven
-// roots under 5 kB each. The lane looked for reductions and found none it could prove; what
-// it ruled out, so the next lane does not repeat it:
-//
-//   - No duplicate dependency. Every node_modules package in the emitted sourcemaps resolves
-//     to exactly one version, and only four sources appear in more than one chunk at all
-//     (seamCarving, medianCut, color, mathUtils — the Worker build's own copies, which a
-//     separate rollup pass cannot share with the main graph, and which are why worker-lazy
-//     costs 12.80 kB rather than the delta over what install precache already holds).
-//   - Nothing dev-only ships: no test, fixture, cassette or experiment source is in any map.
-//     `runOpenAiAutomationSmoke` (openaiSmoke.ts, ~2.3 kB source) is reached only by
-//     scripts/openai-automation-smoke.ts, but openaiSmoke.ts is a dynamic-import entry, so
-//     splitting the CLI tail out would move well under 0.5 kB gzip while touching a pinned
-//     routing path — recorded, not taken.
-//   - Minifier settings are already at their useful setting. terser `compress.ecma`/
-//     `format.ecma` at 2020 measured within churn of the baseline on every fence (esbuild has
-//     already emitted modern forms by the time terser runs); `passes: 3` bought entry -0.85,
-//     boot -0.89 and install -0.67 kB but cost the Agent Run fence +1.32 kB and non-Agent only
-//     -0.08, so it trades a tight fence's headroom for a loose one's and was reverted.
-//   - Splitting project-automation-lazy per workspace relocates bytes inside this same
-//     aggregate and shrinks nothing (bundle-audit § 3), and re-routing agent-provider-lazy
-//     into the Agent family is the fetcher argument this file already answers above.
-//
-// Image size preparation and its shared processing/ZIP worker pay this
-// first-use aggregate. Mode measurements and finite reference-churn headroom
-// are recorded in docs/plan/18-bundle-fence-history.md section 19.
-export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 543 * KB;
-// Agentic optional surfaces use their separately measured aggregate while
-// retaining every source-shape, startup, worker and privacy fence.
-export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 549 * KB;
+// Optional editor surfaces remain a finite first-use aggregate. A feature or
+// new root cannot exempt itself; decoder WASM also retains its dedicated gate.
+// Planning-session decision under the owner's delegation, 2026-11-14: requested
+// retryable surfaces, crop presets, native Shadows-Highlights, shared subject
+// cutout and canvas fit insets charge the install or first-use graphs that own
+// them. The planning audit finds no unreachable code worth evicting; splitting
+// within an aggregate cannot remove its bytes. Node 26.12.1 / zlib 1.2.12
+// measures 536,971 standalone bytes. round(measured * 1.04 / 5000) * 5000 gives
+// 560,000, leaving 23,029 bytes (4.29%); keeping 543 kB leaves only 6,029.
+// A raise still requires a measured argument and per-change escalation applies.
+// Measurements, alternatives and superseded rationale:
+// docs/plan/18-bundle-fence-history.md § 22.
+export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 560 * KB;
+// The same rule independently prices agentic's measured 543,103 bytes at
+// 565,000, leaving 21,897 (4.03%); keeping 549 kB leaves only 5,897 bytes.
+// Mode selection, first-use routing, privacy and source-shape checks stay binding.
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 565 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.

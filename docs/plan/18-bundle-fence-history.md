@@ -435,7 +435,7 @@ non-Agent and WASM budgets remain unchanged. Evidence:
 ## 4. `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES` — 201 → 220 → 232 → 240 → 348 → 351 → 356 kB
 
 Historical argument (356 kB, owner 2026-09-16, FIX1 lane BUNDLE's attribution): retained in the
-gate's non-Agent attribution. What the aggregate *is* — a fence on optional editor surfaces
+superseded non-Agent attribution in § 22. What the aggregate *is* — a fence on optional editor surfaces
 rather than a per-feature exemption, with every first-use root named explicitly — also stays in the gate.
 
 ### 201 → 220 kB (2026-08-17, the aggregate's first fence)
@@ -1332,8 +1332,8 @@ prove dead. The remaining growth is features the owner asked for on 2026-11-13, 
 orchestrator repriced both fences deliberately rather than nibbling them: a feature reprice, not
 headroom lost to churn. Entry (340), boot (700), non-Agent on-demand (543), the agentic
 allowances and the WASM budgets do not move, and bundle-audit § 5.2's 2 kB per-lane escalation
-still applies. Section 21 records the later retirement reprice; the install argument remains on
-its constant.
+still applies. Section 21 records the later retirement reprice; section 22 retains the superseded
+install argument.
 
 
 ## 21. Ask-only retirement reprice — 2026-11-14
@@ -1444,3 +1444,237 @@ is part of this budget-only qualification. Logs are retained locally as
 `/tmp/cx-budget-*-build.log`, `*-before.log`, `*-restored.log`, `*-underflow.log`,
 `*-pin-mutation.log` and `cx-budget-retired-prefix-mutation.log`; the standalone artifact
 is in `dist/`, and the agentic artifact is in `node_modules/.cache/cx-budget/agentic/`.
+
+
+## 22. On-device capability install and non-Agent reprice — 2026-11-14
+
+This is a **planning-session decision under the owner's delegation**, dated
+2026-11-14. Since the preceding install reprice, the requested product gains
+retryable surfaces, crop presets, a native Shadows-Highlights effect, shared
+subject cutout and canvas fit insets. Their implemented source includes
+`src/ui/layout/LazySurfaceBoundary.tsx`, `src/tools/cropPresets.ts`,
+`src/engine/ops/shadowsHighlights.ts`,
+`src/ui/projects/marketplace-batch-lazy/subjectCutout.ts` and
+`src/ui/canvas/hooks/useCanvasFitInsets.ts`. These names identify reachable
+capability, not independently measured gzip allocations to each feature.
+
+Fresh `npm run build` and `VITE_AGENTIC_BUILD=true npm run build` artifacts use
+application source **a42b824912daadac14d1e76d291be33830369b54**, Node **26.12.1**,
+zlib **1.2.12** and the existing installed dependencies. The official checker
+classifies each built artifact. The brief's approximate standalone snapshot
+(1458.3 install, 537.5 non-Agent, 279.5 entry, 651.7 boot, 348.4 Agent kB)
+is not reproduced exactly; the following fresh measurements govern this decision.
+These policy-only edits do not change application bytes. All table values are
+**gzip bytes**, using decimal kB = 1000 bytes.
+
+| Artifact / charged set | Measured bytes | Previous cap | New cap | New headroom |
+| --- | ---: | ---: | ---: | ---: |
+| Standalone entry | 278,824 | 340,000 | 340,000 | 61,176 |
+| Standalone boot | 650,375 | 700,000 | 700,000 | 49,625 |
+| Standalone install precache | 1,456,116 | 1,466,000 | 1,510,000 | 53,884 |
+| Standalone Agent family | 347,901 | 375,000 | 375,000 | 27,099 |
+| Standalone non-Agent on-demand | 536,971 | 543,000 | 560,000 | 23,029 |
+| Agentic entry | 279,474 | 340,000 | 340,000 | 60,526 |
+| Agentic boot | 651,477 | 700,000 | 700,000 | 48,523 |
+| Agentic install precache | 1,457,739 | 1,466,000 | 1,510,000 | 52,261 |
+| Agentic Agent family | 666,298 | 730,000 | 730,000 | 63,702 |
+| Agentic non-Agent on-demand | 543,103 | 549,000 | 565,000 | 21,897 |
+
+The shared offline install ceiling uses the **larger** measured artifact:
+`ceil(1,457,739 × 1.03 / 10,000) × 10,000 = 1,510,000` bytes. Its remaining
+52,261 bytes are **3.59%** of agentic's measured install; standalone retains
+53,884 bytes (**3.70%**). Standalone alone would round to 1500 kB, but that
+would not apply the requested 3% allowance to the other offline artifact.
+The previous shared cap leaves only 8,261 bytes in agentic.
+
+Each non-Agent limit uses its own measurement:
+`round(536,971 × 1.04 / 5,000) × 5,000 = 560,000` and
+`round(543,103 × 1.04 / 5,000) × 5,000 = 565,000` bytes. Remaining headroom is
+23,029 bytes (**4.29%**) and 21,897 bytes (**4.03%**), versus 6,029 and 5,897
+under the previous limits. Hosted shares the standalone 560 kB policy; it is
+not rebuilt here. Entry **340 kB**, boot **700 kB**, and Agent **375/730 kB**
+remain fixed, as do first-use routing, privacy, consent, spending and authority.
+The 2 kB per-change escalation rule still applies; a raise still requires a
+measured argument on the executable constant.
+
+### Install cost and alternatives
+
+Install precache measures the **total JavaScript download charged to the first
+installation**, including deferred editor code. It is not the first-paint set,
+and it is not the entire PWA transfer: HTML, CSS, images and other assets sit
+outside this JavaScript-only number. Raising the ceiling from 1466 to 1510 kB
+permits **44 kB** more installation payload. At **1.5 Mbit/s**, the arithmetic is
+`44,000 bytes × 8 bits/byte ÷ 1,500,000 bits/second = 0.2347 seconds`, about
+**235 ms**, before latency and protocol overhead. This is permitted headroom,
+not 44 kB added by editing a constant; the two retained artifacts are unchanged.
+
+The delegated planning audit reports **no unreachable code worth evicting**.
+The brief describes a preceding 15-largest table, but this checkout's history
+ends with section 21 and contains no such table. The fresh standalone emitted
+inventory below supplies that missing size record; it is not a new claim that
+all source-level dead code has been exhaustively disproved.
+
+| Install chunk (content hash omitted) | Gzip bytes | Reachable role |
+| --- | ---: | --- |
+| `index` | 278,824 | Hub and canvas entry |
+| `engine` | 261,509 | Engine and shared editor graph |
+| `EditorChrome` | 224,106 | Editor chrome and panels |
+| `photoshop-vendor` | 68,724 | PSD codec dependency |
+| `vendor` | 65,519 | React and shared vendor code |
+| `ProjectDetail` | 40,111 | Library project details |
+| `AutomationJobsDialog` | 34,683 | Durable Jobs review |
+| `ExportDialog` | 33,274 | Export dialog |
+| `database` | 30,493 | Local records and witnesses |
+| `radix` | 25,459 | Accessible Radix primitives |
+| `menuBarDialogs` | 22,613 | Editor menu dialogs |
+| `photoshop-BhU` | 21,239 | PSD import and export |
+| `recipe-catalog` | 20,128 | Closed recipe catalog |
+| `AutomationRoot` | 17,186 | Automation host and coordinator |
+| `runtime-Rw` | 16,282 | Shared automation runtime |
+
+PSD's two chunks total **89,963 bytes (89.963 kB)**. `bulkIngest.ts` statically
+imports `parsePhotoshopBuffer` from the PSD module for offline file ingestion;
+removing precache coverage would alter cold-offline PSD support. It is a
+product trade requiring its own decision, not an unreachable-code deletion.
+Moving chunks between install and first-use changes who pays and when; it does
+not erase those bytes. Splitting within a charged aggregate only relocates them
+and can add framing. Holding the previous caps would leave the small margins
+above without removing any demonstrated cost. Removing the requested features
+or their retry/validation behavior is not the accepted alternative.
+
+### Superseded executable rationale
+
+The replaced comments are retained below (comment delimiters and constant
+assignments omitted); their dates and measurements are historical.
+
+```text
+── PRECACHED, 1460 -> 1466 kB. Feature reprice, orchestrator decision, 2026-11-13. ──
+
+Node 24.20.0 full verification pass: 1459.68 kB against 1460.00. The lane that makes the
+contextual Next strip preview on hover, react to the last change and offer the assistant then
+added 1.28 kB to the entry chunk (1461.68 kB on its base), and more small shell features the
+owner asked for are landing: a Less/More/Undo pill after instant operations, command search that
+understands requests, the assistant beside the panel dock. Three deletion passes already removed
+every unread copy key and unreached member they could prove dead, so this is a feature reprice
+following the owner's 2026-11-13 direction ("the best feeling editor that integrates AI
+amazingly"), not headroom lost to churn. bundle-audit § 5.2's 2 kB per-lane escalation still
+applies. No other byte ceiling, root, or source-shape guard moves.
+
+Optional editor surfaces must remain measured even though they deliberately
+avoid the install path. This is an aggregate (rather than a feature-size
+exemption): a new first-use root has to be explicitly named below and pays
+against the same fence. Raw decoder bytes retain their stricter dedicated
+WASM gate.
+
+── NON_AGENT_ON_DEMAND, 351 -> 356 kB. Owner, 2026-09-16 (FIX1 lane BUNDLE's attribution, below). ──
+
+Measured 346.23 kB on the Node 24 gate at 9fe658e5: 4.77 kB of headroom, the tightest of the
+five fences. What the bytes buy the user: 132.74 kB is the LiteRT runtime's two JavaScript
+loaders (the on-device segmentation model's only entry, SIMD and compat variants so the feature
+works on both browser floors); 94.14 kB is the three project-automation workspaces a user
+reaches from Jobs; 42.47 kB is Creative Studio's canvas artifact host and council; 12.80 kB is
+the whole-layer CPU filter Worker (the 22 Image > Filters kernels); the remaining ~64 kB is
+eleven first-use surfaces none of which exceeds 12 kB. Why they cannot be evicted: every byte
+is already behind a reviewed first-use root — none is fetched on a cold load, and the
+install-precache fence proves it — so the only direction left is back INTO install precache,
+which has 15 kB and would make a cold first use of these features mandatory for every visitor;
+the four reduction classes the attribution below measured are unavailable, and splitting
+inside the aggregate relocates bytes without shrinking them (bundle-audit § 3). By this
+constant's own rule (N = ceil(measured + 2.5) for hash churn) the measurement yields 349: the
+constant was not under-sized; the aggregate grew into it. 356 = 346.23 + 2.5 churn + ~7 kB of
+working room, about one editor-coach-sized root — the headroom the 2026-09-05 reprice had when
+it landed. Nothing here relaxes bundle-audit § 5.2: a lane measuring above 2 kB on the shared
+parts of this aggregate still stops and escalates, and the fence having room is not permission.
+Prior values (201 -> 220 -> 232 -> 240 -> 348 -> 351) and their arguments, including the two
+install-precache relocations that produced them: docs/plan/18-bundle-fence-history.md § 4.
+
+── Attribution, FIX1 lane BUNDLE, 2026-09-16 (Node 24.20.0 gate, base 9fe658e5). ──
+
+Measured 346.23 / 351 kB: 4.77 kB of headroom, the tightest of the five fences. Where the
+bytes are, by emitted chunk gzip: project-automation-lazy 94.14 (three workspaces —
+AiTreatment, FullProjectRequest, LocalRegionCleanup — in one chunk), litert-wasm glue
+132.74 (litert_wasm_compat_internal.js 66.40 + litert_wasm_internal.js 66.34, copied
+verbatim from @litertjs/core beside the two .wasm binaries the WASM fence prices),
+creative-studio-lazy 42.47, worker-lazy 12.80, agent-provider-lazy 11.64,
+segmentation-lazy 19.46, editor-coach-lazy 8.19, project-mission-lazy 6.99, then seven
+roots under 5 kB each. The lane looked for reductions and found none it could prove; what
+it ruled out, so the next lane does not repeat it:
+
+  - No duplicate dependency. Every node_modules package in the emitted sourcemaps resolves
+    to exactly one version, and only four sources appear in more than one chunk at all
+    (seamCarving, medianCut, color, mathUtils — the Worker build's own copies, which a
+    separate rollup pass cannot share with the main graph, and which are why worker-lazy
+    costs 12.80 kB rather than the delta over what install precache already holds).
+  - Nothing dev-only ships: no test, fixture, cassette or experiment source is in any map.
+    `runOpenAiAutomationSmoke` (openaiSmoke.ts, ~2.3 kB source) is reached only by
+    scripts/openai-automation-smoke.ts, but openaiSmoke.ts is a dynamic-import entry, so
+    splitting the CLI tail out would move well under 0.5 kB gzip while touching a pinned
+    routing path — recorded, not taken.
+  - Minifier settings are already at their useful setting. terser `compress.ecma`/
+    `format.ecma` at 2020 measured within churn of the baseline on every fence (esbuild has
+    already emitted modern forms by the time terser runs); `passes: 3` bought entry -0.85,
+    boot -0.89 and install -0.67 kB but cost the Agent Run fence +1.32 kB and non-Agent only
+    -0.08, so it trades a tight fence's headroom for a loose one's and was reverted.
+  - Splitting project-automation-lazy per workspace relocates bytes inside this same
+    aggregate and shrinks nothing (bundle-audit § 3), and re-routing agent-provider-lazy
+    into the Agent family is the fetcher argument this file already answers above.
+
+Image size preparation and its shared processing/ZIP worker pay this
+first-use aggregate. Mode measurements and finite reference-churn headroom
+are recorded in docs/plan/18-bundle-fence-history.md section 19.
+Agentic optional surfaces use their separately measured aggregate while
+retaining every source-shape, startup, worker and privacy fence.
+```
+
+
+### Verification
+
+Both production builds and both official checker runs pass before and after the
+policy edit. The retained artifact summaries under the final limits are:
+
+```text
+Bundle-size budget OK: entry index-Di1FL9WG.js 278.82 kB, boot 650.38 kB, install-precached 1456.12 kB, on-demand Agent Run 347.90 kB [agent-lazy 312.42 kB, agent-brief-lazy 2.17 kB, agent-review-lazy 0.63 kB, agent-project-lazy 29.99 kB, agent-learn-lazy 2.69 kB], non-Agent on-demand 536.97 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1510.00 kB, on-demand Agent Run <= 375.00 kB, non-Agent on-demand <= 560.00 kB gzip); shape guard clean.
+Bundle-size budget OK: entry index-CA77bjbL.js 279.47 kB, boot 651.48 kB, install-precached 1457.74 kB, on-demand Agent Run 666.30 kB [agent-lazy 630.76 kB, agent-brief-lazy 2.18 kB, agent-review-lazy 0.63 kB, agent-project-lazy 30.04 kB, agent-learn-lazy 2.69 kB], non-Agent on-demand 543.10 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1510.00 kB, on-demand Agent Run <= 730.00 kB, non-Agent on-demand <= 565.00 kB gzip); shape guard clean.
+```
+
+Each limit is then set independently to exactly **1,000 bytes below** that
+artifact's measured total. Every checker exits **1**, naming only the expected
+byte overage of **1.00 kB**; restoring the constants returns both artifacts to
+exit **0**.
+
+| Artifact | Mutated constant | Temporary limit (bytes) | Exit |
+| --- | --- | ---: | ---: |
+| Standalone | Install precache | 1,455,116 | 1 |
+| Standalone | Non-Agent on-demand | 535,971 | 1 |
+| Agentic | Install precache | 1,456,739 | 1 |
+| Agentic | Non-Agent on-demand | 542,103 | 1 |
+
+The focused `npx vitest run scripts/check-bundle-budget*` suite passes **99 tests
+in 2 files**, including six added cases: exact-limit acceptance and one-byte-over
+rejection for non-Agent in all three modes, install in both offline modes, and
+hosted's existing install exemption. The literal pins are updated without
+relaxing any source, privacy, routing or other budget guard. Before changing
+the constants, the updated tests fail against the old values (6 failures),
+confirming that they detect the policy change.
+
+Mutation checks independently change each install/non-Agent comparison from
+`>` to `>=`; the exact-limit tests fail (2 install cases and 3 non-Agent cases).
+Disabling each comparison instead makes its one-byte-over tests fail with the
+same counts. Every mutation is restored byte-for-byte, and the full focused
+suite then passes again. No mutation is committed.
+
+`npm run typecheck`, `npm run typecheck:scripts`, `npm run lint`,
+`npm run docs:check` and `npm run comments:check` pass. Build warnings about
+mixed static/dynamic imports and chunks above Vite's 900 kB warning threshold
+remain; the executable budget and source-shape checks pass. No `tests/e2e/**`
+file pins the changed numbers or reports, so no browser assertion needs repair.
+No hosted build, browser/viewport check, full unit corpus, full gate, deployment
+or loading-time claim is part of this policy-only qualification.
+
+Raw logs are retained as `/private/tmp/cx-budget2-standalone-build.log`,
+`cx-budget2-agentic-build.log`, `cx-budget2-*-before.log`, `cx-budget2-*-final.log`,
+`cx-budget2-*-underflow.log`, `cx-budget2-*-mutation.log`,
+`cx-budget2-tests*.log`, `cx-budget2-typecheck*.log`, `cx-budget2-lint.log`,
+`cx-budget2-docs.log` and `cx-budget2-comments.log`. The final standalone artifact
+is in this worktree's `dist/`; agentic, exact byte totals and the fresh largest
+chunk inventory are retained in `node_modules/.cache/cx-budget2/`.
