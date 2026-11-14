@@ -1,3 +1,4 @@
+import { COLOR_NEUTRAL, COLOR_FIELDS } from './colorTreatments';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
@@ -11,6 +12,15 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
  */
 type Case = Readonly<{ label: string; operation: CreativeAssignmentOperationValueV1; grey?: true; unchanged?: true }>;
 const CASES: readonly Case[] = [
+  { label: 'colour neutral', operation: { kind: 'color-range', ...COLOR_NEUTRAL }, unchanged: true },
+  { label: 'blues richer', operation: { kind: 'color-range', ...COLOR_NEUTRAL, bluesSaturationPermille: 250 } },
+  { label: 'colour lower limits', operation: { kind: 'color-range', ...COLOR_NEUTRAL, ...Object.fromEntries(COLOR_FIELDS.map(field => [field, -1000])) } },
+  { label: 'colour upper limits', operation: { kind: 'color-range', ...COLOR_NEUTRAL, ...Object.fromEntries(COLOR_FIELDS.map(field => [field, 1000])) } },
+  { label: 'teal orange', operation: { kind: 'split-tone', splitTonePermille: 400 } },
+  { label: 'orange shadows', operation: { kind: 'split-tone', splitTonePermille: -400 } },
+  { label: 'split neutral', operation: { kind: 'split-tone', splitTonePermille: 0 }, unchanged: true },
+  { label: 'split lower limit', operation: { kind: 'split-tone', splitTonePermille: -1000 } },
+  { label: 'split upper limit', operation: { kind: 'split-tone', splitTonePermille: 1000 } },
   { label: 'tone neutral', operation: { kind: 'shadows-highlights', shadowsPermille: 0, highlightsPermille: 0 }, unchanged: true },
   { label: 'shadows lifted', operation: { kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: 0 } },
   { label: 'highlights recovered', operation: { kind: 'shadows-highlights', shadowsPermille: 0, highlightsPermille: -350 } },

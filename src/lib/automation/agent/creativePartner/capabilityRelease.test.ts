@@ -21,10 +21,10 @@ describe('W1 capability release', () => {
   // R91 removed `CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1`, a standalone W1 descriptor no production
   // code read; the registry row `w1-local-v1` carries the same declaration and is the one the support
   // gate actually asks. What that descriptor asserted about the release is asserted on the row here.
-  it('declares seven compiled operations, one area and independent native proof on the W1 row', () => {
+  it('declares qualified compiled operations, one area and independent native proof on the W1 row', () => {
     const row = creativeAssignmentReleaseProfileV1('w1-local-v1');
-    expect(row.wholePhotoOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights']);
-    expect(row.localOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights']);
+    expect(row.wholePhotoOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights', 'color-range', 'split-tone']);
+    expect(row.localOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights', 'color-range', 'split-tone']);
     expect(row.sourceTiers).toEqual(['S0']);
     expect(row.maximumPolicyPixels).toBe(3_000_000);
     expect(row.maximumRegionBindings).toBe(1);
@@ -56,7 +56,7 @@ describe('W1 capability release', () => {
    */
   it('keeps native fixture evidence separate from resource qualification and runtime authority', () => {
     const whole = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1'), masked = creativeAssignmentReleaseProfileV1('masked-pointwise-v1');
-    expect(whole.wholePhotoOperations).toHaveLength(13); expect(whole.nativeEvidence).toMatchObject({ width: 2000, height: 1500, boundary: 'factory', caseCount: 6 });
+    expect(whole.wholePhotoOperations).toHaveLength(15); expect(whole.nativeEvidence).toMatchObject({ width: 2000, height: 1500, boundary: 'factory', caseCount: 6 });
     expect(whole.resourceQualifiedPixels).toBe(3_000_000); expect(whole.hostEnabled).toBe(true);
     expect(masked.nativeEvidence).toMatchObject({ boundary: 'compositor-core', caseCount: 24 });
     expect(masked.maximumRegionBindings).toBe(3); expect(masked.maximumProtectedAppearances).toBe(1);

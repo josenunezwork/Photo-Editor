@@ -1,4 +1,4 @@
-import { COLOR_RANGES } from './colorTreatments';
+import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
@@ -36,7 +36,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
   wholePhotoCorrection: 'Based on the whole photo',
-  colorRange: (range: string, change: string, amount: string) => `${range.charAt(0).toUpperCase() + range.slice(1)} ${change}, ${amount} (all ${range} in the photo)`,
+  absentColor: (range: string) => `I couldn’t find much ${range} in this photo.`,
+  colorRange: (range: string, change: string, amount: string, regional = false) => `${range.charAt(0).toUpperCase() + range.slice(1)} ${change}, ${amount} (all ${range} in ${regional ? 'this area' : 'the photo'})`,
   splitTone: (reverse: boolean, amount: string) => `${reverse ? 'Cool highlights and warm shadows' : 'Warm highlights and cool shadows'}, ${amount}`,
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
@@ -90,6 +91,7 @@ const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slic
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
 /** Rough amount in the slider's own terms: per-cent of its range, EV, or pixels. */
 function amount(change: CreativeAssignmentFieldChangeV1): string {
+  if (change.kind === 'color-range' && change.field.includes('Hue')) return `${signed(change.to * 180 / 1000, 1)}°`;
   if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights')) return `${Math.round(Math.abs(change.to) / 10)} %`;
   if (change.field === 'exposureMilliEv') return `${signed(change.to / 1000, 2).replace(/(\.\d)0$/u, '$1')} EV`;
   if (change.kind === 'gaussian-blur') return `${(change.to / 1000).toFixed(1).replace(/\.0$/u, '')} px`;
@@ -192,7 +194,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       const details = fields.map(change => {
         const label = change.field.includes('Hue') ? (change.to < 0 ? 'hue shifted cooler' : 'hue shifted warmer')
           : change.field.includes('Lightness') ? (change.to > 0 ? 'brighter' : 'darker') : change.to > 0 ? 'richer' : 'less saturated';
-        return copy.colorRange(range, label, amount(change));
+        return copy.colorRange(range, label, amount(change), change.scope.kind === 'region');
       });
       descriptions.push(...details);
     }
@@ -218,6 +220,11 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const hint = (reason: Extract<CreativeAssignmentReplyV1, { kind: 'hint' }>['reason'], text: string): CreativeAssignmentReplyV1 => Object.freeze({ kind: 'hint', reason, text });
   for (const clause of input.unserved) {
+    if (clause.support === 'unsupported' && clause.operation?.kind === 'color-range') {
+      const requested = readColorTreatment(clause.wording);
+      const range = COLOR_RANGES.find(name => Object.keys(requested?.deltas ?? {}).some(field => field.startsWith(name)));
+      if (range) return hint('not-understood', copy.absentColor(range === 'yellows' ? 'yellow or orange' : range.slice(0, -1)));
+    }
     if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
     const follow = creativeAssignmentFollowUpV1(clause.wording);
     const changesOf = (change: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null | undefined) => {

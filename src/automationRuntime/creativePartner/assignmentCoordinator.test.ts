@@ -1,3 +1,4 @@
+import { COLOR_NEUTRAL } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it, vi } from 'vitest';
 import { applyCreativeAssignmentContextV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -1600,6 +1601,7 @@ describe('ADR 0099: Ask’s numeric bounds split by origin', () => {
     });
 
   const finishing = [
+    { kind: 'color-range', ...COLOR_NEUTRAL, bluesSaturationPermille: 250 }, { kind: 'split-tone', splitTonePermille: 400 },
     { kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: -350 },
     { kind: 'vignette', vignettePermille: -350 }, { kind: 'film-grain', grainPermille: 200 },
     { kind: 'sepia', sepiaPermille: 700 }, { kind: 'glow', glowPermille: 500 }, { kind: 'invert' },

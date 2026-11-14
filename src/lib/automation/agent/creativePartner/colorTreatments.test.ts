@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import * as registry from '@/engine/ops/registry';
+import { analysePhotoStatistics } from './photoStatistics';
+import { describe, expect, it, vi } from 'vitest';
 import { COLOR_FIELDS, COLOR_NEUTRAL, COLOR_RANGES } from './colorTreatments';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { creativeAssignmentGraphWithinCp2BoundsV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { interpretCreativeAssignmentForModelV1, interpretCreativeAssignmentLocallyV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
-import { describeCreativeAssignmentDraftReplyV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentHintV1, describeCreativeAssignmentDraftReplyV1 } from './replyLine';
 
 const empty: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 function input(text: string, graph = empty, origin: 'local' | 'model' = 'local') {
@@ -34,7 +36,7 @@ describe('named colour treatments', () => {
     expect(result.graph.regions).toEqual([]);
     expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
     expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })?.text).toContain(`all ${field.replace(/(?:Hue|Saturation|Lightness)Permille/u, '')} in the photo`);
-    expect(interpretCreativeAssignmentForModelV1(input(text, empty, 'model'))).toMatchObject({ graph: empty });
+    expect(interpretCreativeAssignmentForModelV1(input(text, empty, 'model'))).toMatchObject({ graph: empty, brief: { clauses: [{ operation: null, support: 'unsupported' }] } });
   });
   it.each(['her dress bluer', 'make the car redder', 'less orange skin', 'neon', 'duotone', 'cross process', 'bluer grass', 'make the sky blue', 'richer blues except the car'])('does not approximate %s', text => {
     expect(draft(text).graph).toEqual(empty);
@@ -75,7 +77,8 @@ describe('named colour treatments', () => {
     for (const percent of [0, 50, 200]) expect(scaleCreativeAssignmentChangeV1(input('deeper blues', graph), { before: empty, reference: graph }, percent)).toMatchObject({ operations: [{ bluesSaturationPermille: 250 * percent / 100, bluesLightnessPermille: -80 * percent / 100 || 0 }] });
     expect(draft('greener grass', graph).graph.operations).toMatchObject([{ bluesSaturationPermille: 250, greensSaturationPermille: 250 }]);
     const region = creativeAssignmentRegionFixtureV1();
-    expect(interpretCreativeAssignmentLocallyV1({ ...input('bluer sky', { ...empty, regions: [region] }), scope: { kind: 'region', regionId: region.regionId } })).toMatchObject({ graph: { operations: [] } });
+    expect(interpretCreativeAssignmentLocallyV1({ ...input('bluer sky', { ...empty, regions: [region] }), scope: { kind: 'region', regionId: region.regionId } })).toMatchObject({ graph: { operations: [{ kind: 'color-range', scope: { kind: 'region', regionId: region.regionId } }] } });
+    expect(interpretCreativeAssignmentLocallyV1({ ...input('bluer sky'), scope: { kind: 'region', regionId: 'missing' } })).toMatchObject({ graph: { operations: [] } });
   });
 });
 
@@ -88,7 +91,7 @@ describe('native split toning', () => {
     const { instanceId: _id, scope: _scope, ...op } = graph.operations[0]!;
     expect(mapCreativeAssignmentTreatmentV1(op, 'native')).toMatchObject({ type: 'split-toning', params: { amount: .4, balance: 0, shadowColor: reverse ? '#f0a050' : '#208c99', highlightColor: reverse ? '#208c99' : '#f0a050' } });
     expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(graph)))).toEqual(graph);
-    expect(interpretCreativeAssignmentForModelV1(input(text, empty, 'model'))).toMatchObject({ graph: empty });
+    expect(interpretCreativeAssignmentForModelV1(input(text, empty, 'model'))).toMatchObject({ graph: empty, brief: { clauses: [{ operation: null, support: 'unsupported' }] } });
     expect(parseCreativeAssignmentCp2OperationValueV1(op)).toBeNull();
     expect(creativeAssignmentGraphWithinCp2BoundsV1(graph, graph)).toBe(true);
     expect(creativeAssignmentGraphWithinCp2BoundsV1(empty, graph)).toBe(false);
@@ -104,4 +107,61 @@ describe('native split toning', () => {
     for (const amount of [-1001, 1001, .5, NaN, Infinity]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'split-tone', splitTonePermille: amount })).toBeNull();
     expect(parseCreativeAssignmentOperationValueV1({ kind: 'split-tone', splitTonePermille: 400, balance: 1 })).toBeNull();
   });
+});
+
+
+describe('photo-aware colour presence', () => {
+  it('does not draft an absent range, but drafts without statistics or with a present range', () => {
+    const red = analysePhotoStatistics(new Uint8Array([200, 40, 40, 255]))!;
+    const blue = analysePhotoStatistics(new Uint8Array([40, 100, 200, 255]))!;
+    expect(red.colorRangeFractions).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(blue.colorRangeFractions).toEqual([0, 0, 0, 0, 1, 0]);
+    const request = input('bluer sky');
+    const absent = interpretCreativeAssignmentLocallyV1({ ...request, photoStatistics: red });
+    expect(absent).toMatchObject({ graph: empty, brief: { clauses: [{ support: 'unsupported', operation: { kind: 'color-range' } }] } });
+    if (absent.code !== 'interpreted') throw new Error(absent.reason);
+    expect(describeCreativeAssignmentHintV1({ unserved: absent.brief.clauses, conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.absentColor('blue'));
+    for (const stats of [undefined, blue, { ...red, colorRangeFractions: undefined }, { ...red, colorRangeFractions: [NaN, 0, 0, 0, 0, 0] }]) {
+      expect(interpretCreativeAssignmentLocallyV1({ ...request, photoStatistics: stats })).toMatchObject({ graph: { operations: [{ bluesSaturationPermille: 250 }] } });
+    }
+  });
+  it('uses selected coverage, excludes transparent and neutral pixels, and preserves an existing draft on absence', () => {
+    const pixels = new Uint8Array([200, 40, 40, 255, 40, 100, 200, 255, 40, 200, 40, 0]);
+    const red = analysePhotoStatistics(pixels, new Uint8Array([255, 0, 255]))!;
+    expect(red.colorRangeFractions).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(analysePhotoStatistics(new Uint8Array([128, 128, 128, 255]))?.colorRangeFractions).toEqual([0, 0, 0, 0, 0, 0]);
+    const graph = draft('warmer').graph;
+    expect(interpretCreativeAssignmentLocallyV1({ ...input('bluer sky', graph), photoStatistics: red })).toMatchObject({ graph });
+    expect(interpretCreativeAssignmentLocallyV1({ ...input('teal and orange'), photoStatistics: red })).toMatchObject({ graph: { operations: [{ kind: 'split-tone' }] } });
+  });
+});
+
+
+it('refuses colour mapping when the native array shape or range drifts', () => {
+  const original = registry.getOpDefinition;
+  for (const change of ['length', 'range'] as const) {
+    const spy = vi.spyOn(registry, 'getOpDefinition').mockImplementation(type => {
+      const definition = original(type);
+      return type !== 'hue-saturation' ? definition : { ...definition, params: definition.params.map(spec => spec.name !== 'saturation' || spec.kind !== 'slider' ? spec : {
+        ...spec, ...(change === 'length' ? { defaultValue: [0, 0] } : { max: 0.1 }),
+      }) };
+    });
+    try { expect(mapCreativeAssignmentTreatmentV1({ kind: 'color-range', ...COLOR_NEUTRAL, bluesSaturationPermille: 250 }, 'native')).toBeNull(); }
+    finally { spy.mockRestore(); }
+  }
+});
+
+
+it('admits the colour-presence threshold but refuses the amount beyond each native limit', () => {
+  const stats = analysePhotoStatistics(new Uint8Array([40, 100, 200, 255]))!;
+  for (const fraction of [0, 0.0049, 0.005, 1]) {
+    const result = interpretCreativeAssignmentLocallyV1({ ...input('bluer sky'), photoStatistics: { ...stats, colorRangeFractions: [0, 0, 0, 0, fraction, 0] } });
+    expect(result).toMatchObject({ graph: { operations: fraction < 0.005 ? [] : [{ kind: 'color-range' }] } });
+  }
+  for (const text of ['richer blues', 'less red', 'turn the blues teal', 'brighter yellows', 'teal and orange']) {
+    let graph = draft(text).graph;
+    for (let n = 0; n < 15; n++) graph = draft(text, graph).graph;
+    const same = draft(text, graph).graph;
+    expect(same.operations).toEqual(graph.operations);
+  }
 });

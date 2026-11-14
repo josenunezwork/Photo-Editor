@@ -1,4 +1,4 @@
-import { COLOR_FIELDS, COLOR_NEUTRAL, readColorTreatment } from './colorTreatments';
+import { COLOR_FIELDS, COLOR_NEUTRAL, COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { autoCorrection, autoCorrectionKind, type PhotoStatistics } from './photoStatistics';
@@ -468,7 +468,10 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     for (const [field, delta] of Object.entries(color.deltas)) values[field] = clampField('local', color.kind, field, (current[field] ?? 0) + delta);
     const operation = operationOf('local', color.kind, values);
     if (!operation) return failure('unsupported');
-    return one({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+    const fractions = (scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics)?.colorRangeFractions;
+    const absent = color.kind === 'color-range' && fractions?.length === 6 && Object.values(fractions).every(value => Number.isFinite(value) && value >= 0 && value <= 1)
+      && COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005);
+    return one({ operation, scope, support: absent ? 'unsupported' : creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
   }
   const correctionKind = autoCorrectionKind(wording);
   if (correctionKind) {
