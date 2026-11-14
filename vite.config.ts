@@ -663,7 +663,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/automationRuntime/creativeStudioArtifactController.ts' },
-  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/automationRuntime/creativeStudioAgentRunHandoff.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/contracts.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/evidence.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/presets.ts' },

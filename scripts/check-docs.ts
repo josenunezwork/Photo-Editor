@@ -1095,7 +1095,7 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/cr1-canvas-reply.md': 13,
   '.codex/cr2-numbers-are-our-job.md': 13,
   '.codex/cr3-the-handle.md': 22,
-  '.codex/cr4-undo-is-the-consent.md': 14,
+  '.codex/cr4-undo-is-the-consent.md': 15,
   '.codex/cr5-the-fan.md': 11,
   '.codex/cr6-marks-on-the-photo.md': 28,
   '.codex/cr7-circle-it.md': 10,

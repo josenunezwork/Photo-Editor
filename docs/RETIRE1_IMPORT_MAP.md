@@ -20,7 +20,8 @@ The original source inventory below was measured at `f9d5487a8` before removal.
   Jobs and AutomationMemoryDatabase keep their existing maintenance unchanged.
 - Removed 189 legacy UI modules and 156 exclusive unit-test files.
   Mixed shared tests retain their Ask, Canvas, provider, and region assertions.
-  The remaining library/runtime candidates are still queued; verified shared
+  Removed eight exclusive runtime modules and ten associated test files.
+  The remaining library candidates are still queued; verified shared
   modules remain protected.
 
 ## Original first-pass evidence

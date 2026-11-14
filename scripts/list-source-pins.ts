@@ -1811,7 +1811,26 @@ const RETIRED_SOURCE_SHA256: Readonly<Record<string, string>> = {
   'src/ui/automation/agentBrief/agentBriefAttachmentFacts.test.ts': '83b2792a4ad9f80f9f3f8035a499b321bfb6196a8b2a05f361e574cef4496e7f',
   'src/ui/automation/agentRun/plan/PlanScorecardChip.test.tsx': '35f0a6ee9ce5f5132c3a452eaaa617f28f8f89620ac11ef8fecf32bc4bb30000',
   'src/ui/automation/agentRun/workspace/CentaurTurnCard.test.tsx': '7dc8588aea2c2b962f95b4310a6978af4d73d03649cbf8f21825083e50b6c151',
-  'src/ui/automation/agentRun/workspace/centaurEditWindow.test.ts': 'f9ae249550c7e64ad28aa171a331d7ddabba523383bc99900ee8178744371d1a'
+  'src/ui/automation/agentRun/workspace/centaurEditWindow.test.ts': 'f9ae249550c7e64ad28aa171a331d7ddabba523383bc99900ee8178744371d1a',
+  'src/automationRuntime/agentAssignmentSegmentBridge.ts': '01d6b1d4f801fea71e88183a2b639d9854a7e52a9d8e1ac611fc8852e4177707',
+  'src/automationRuntime/agentInstantSurfacePort.ts': 'e10863074a111dc8ebbdb3135a996c1603f0957b63e6a388015cad855e985cd7',
+  'src/automationRuntime/agentOutputCoordinator.ts': 'c561693031ad7ba4b1f6d0fa1972b48ba811130590d345a70f0588d066935cfe',
+  'src/automationRuntime/agentRunDocumentWitness.ts': '3355ae99252114bfedf852ac54a858ac86799ea77d2fd81eed9fb9ab3304daed',
+  'src/automationRuntime/parameterCandidateCoordinator.ts': '0aff808d21f3e75c0afc8d79e540bb727ff894b9cc070aa42f828ba8f2f2d1a4',
+  'src/automationRuntime/reviewedProcedureV3RunCoordinator.ts': '66130e1ae1eaef348e247f42f1f6fb5b1201e83871f94b8cfcd1dc803b4c9a71',
+  'src/automationRuntime/interactiveAgentRunRecoveryBridge.ts': 'b2a09c417332865b5744f71bed9b8f8973e57bf70fbbc69064d136d91aa13ae7',
+  'src/automationRuntime/creativeStudioAgentRunHandoff.ts': '278f75fd41cd9fe79502e747eb1513f96c334c8419a246a40f97feb7afa60dcb',
+  'src/automationRuntime/agentAssignmentSegmentBridge.test.ts': '42b8e42d7bd88e423d22fb408b7626b0dacfcdbf096d762a9dbef99e269681ef',
+  'src/automationRuntime/agentInstantSurfacePort.test.ts': '6b6a4595a81995ec476a286111d34783ac69a0ddb0ee04caa208abb63c88376e',
+  'src/automationRuntime/agentOutputCoordinator.test.ts': 'eae92507d944f1c3d6a486109844789deb51f73bd07052dbd8900b89c2780959',
+  'src/automationRuntime/agentRunDocumentWitness.retention.test.ts': 'ee948a0836a48745dee683ccead6410121277c47fd1338a2c6bc669dd3dfe82e',
+  'src/automationRuntime/agentRunDocumentWitness.test.ts': '45699a7f97f12fb9dc0e35e1565e1e0f6c99f0ca1427759af1bb1f2c60f821c9',
+  'src/automationRuntime/parameterCandidateCoordinator.test.ts': 'e8eadb8a61f519555e8ce6cc3d76d093e8d4cd2a5633d259966885e5c19f051c',
+  'src/automationRuntime/reviewedProcedureV3RunCoordinator.test.ts': 'a96aa7e6121b016423ffdbf63076bc5c1d49929523b9d81a157c236df3a48c90',
+  'src/automationRuntime/interactiveAgentRunRecoveryBridge.test.ts': 'bc6c64888929115d159799ddf22aae65ad4e6d21f14ea2bf53769c82c158b412',
+  'src/automationRuntime/creativeStudioAgentRunHandoffWiring.test.ts': 'd1d4946bd6f4be11854a3b428fac12caa404436ba67d3cdd6e0522dc129126d6',
+  'src/automationRuntime/creativeStudioAgentRunHandoff.test.ts': '4273f8e79bf7304853a1e4ab925da7cfe18c2d9e9a7d5f823e8b5e0273093d71'
+
 };
 
 export function retiredSourceExists(path: string, repositoryRoot: string): boolean {
