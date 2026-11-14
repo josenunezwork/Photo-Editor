@@ -1,6 +1,7 @@
+import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_TREATMENT_COPY } from './askCopy';
+import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_TREATMENT_COPY } from './askCopy';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 
@@ -27,7 +28,7 @@ describe('Ask first-run copy policy', () => {
   });
 
   it('keeps the engine and image-service starters short and distinct from each other and the on-device ones', () => {
-    const all = [...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS];
+    const all = [...ASK_STARTERS, ...ASK_SUBJECT_STARTERS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS];
     expect(new Set(all.map(starter => starter.id)).size).toBe(all.length);
     expect(new Set(all.map(starter => starter.label)).size).toBe(all.length);
     for (const starter of [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS]) {
@@ -52,4 +53,11 @@ describe('Ask first-run copy policy', () => {
     // The engine's starters are a separate list and share no id with them.
     expect(ASK_ENGINE_STARTERS.some(starter => ASK_STARTERS.some(quick => quick.id === starter.id))).toBe(false);
   });
+});
+
+it('offers subject starter wording understood locally, without provider interpretation', () => {
+  for (const starter of ASK_SUBJECT_STARTERS) {
+    expect(readSubjectBackgroundRequest(starter.text, 'local')).not.toBeNull();
+    expect(readSubjectBackgroundRequest(starter.text, 'model')).toBeNull();
+  }
 });

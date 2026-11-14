@@ -16,7 +16,7 @@ import { useAskKeep } from './useAskKeep';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
@@ -24,7 +24,7 @@ import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -262,7 +262,7 @@ export function AskExperience(props: AskExperienceProps) {
     openedEngineFor.current = sendCount;
     onOpenEngine?.(engineWords);
   }, [subjectBackgroundFailure, hasTools, engineReply, engineWords, onOpenEngine, sendCount]);
-  const engineStarters = onSendToEngine ? [...ASK_ENGINE_STARTERS, ...(engineImageServiceAllowed ? ASK_IMAGE_STARTERS : [])] : [];
+  const engineStarters = onSendToEngine && props.onOpenEngineStarter ? [...ASK_ENGINE_STARTERS, ...(engineImageServiceAllowed ? ASK_IMAGE_STARTERS : [])] : [];
   const selectedAreaView = selectedArea?.getView();
   const areaStarters = view.scope.kind === 'region' || selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything');
@@ -271,10 +271,10 @@ export function AskExperience(props: AskExperienceProps) {
   const markAnswers = view.refusal === 'needs-target';
   const markOffered = showMarkArea && markedEligible;
   const writeStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
-  // MAGIC1 A1 item 1: an on-device starting point acts. Hover auditions its draft (render-only), a click shows it at
-  // once through the same submit Show Me sends. Focus alone does nothing; Enter or Space is the click. An engine
-  // starting point still only writes the box: sending to a model stays the person's own send (ADR 0097).
-  const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS].map(starter => starter.id));
+  // Local chips draft on click; only mask-free treatments audition on hover. Engine chips open the send card,
+  // where sharing still requires the person's own send (ADR 0097).
+  const auditionStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS].map(starter => starter.id));
+  const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS].map(starter => starter.id));
   const starterTimer = useRef<number | null>(null);
   const cancelStarterHover = () => { if (starterTimer.current !== null) { window.clearTimeout(starterTimer.current); starterTimer.current = null; } };
   useEffect(() => () => cancelStarterHover(), []);
@@ -282,6 +282,7 @@ export function AskExperience(props: AskExperienceProps) {
     && (unboundAdmission || view.sourceStatus === 'current') && view.publication !== 'uncertain' && action === 'submit';
   const chooseStarter = (starter: AskStarter) => {
     cancelStarterHover();
+    if (!onDeviceStarterIds.has(starter.id) && props.onOpenEngineStarter) { props.onOpenEngineStarter(starter.text); return; }
     if (!onDeviceStarterIds.has(starter.id) || !starterSendable || draft.text.length > 0) { writeStarter(starter.text); return; }
     photo?.endAudition();
     setSentOnce(true); setSendCount(count => count + 1);
@@ -293,12 +294,12 @@ export function AskExperience(props: AskExperienceProps) {
   canAuditionStarter.current = view.currentDraft === null && progressive === null && !areaStarters;
   const hoverStarter = (starter: AskStarter) => {
     cancelStarterHover();
-    if (!photo || !onDeviceStarterIds.has(starter.id) || view.currentDraft !== null || progressive !== null
+    if (!photo || !auditionStarterIds.has(starter.id) || view.currentDraft !== null || progressive !== null
       || areaStarters) return;
     starterTimer.current = window.setTimeout(() => { starterTimer.current = null; if (canAuditionStarter.current) photo.audition(starter.text); }, ASK_STARTER_HOVER_MS);
   };
   const leaveStarter = () => { cancelStarterHover(); photo?.endAudition(); };
-  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring inline-flex min-h-8 min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-1 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
+  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring inline-flex min-h-6 min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onBlur={leaveStarter}
     onClick={() => chooseStarter(starter)}>{starter.label}</button>;
@@ -446,7 +447,7 @@ export function AskExperience(props: AskExperienceProps) {
       taskWorkspaceActive={taskWorkspaceActive}
       titleId={`${id}-title`} />}
     body={<>
-      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 pt-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}>
+      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} `}>
         {/* MAGIC1 A1: a routine stage (a draft showing, checking, checked, ready) is said by the photo and the bar, so the
             line leaves the view; it stays for assistive technology and for the composer's reason. */}
         <p id={stageId} className={subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
@@ -492,6 +493,9 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
+        {!taskWorkspaceActive && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
+          subjectBackground={props.subjectBackgroundEligible} engineStarters={engineStarters}
+          measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={<>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{props.getEditorCommands ? <AskEditorTools commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine)} /> : null}</>} /> : null}
         {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
@@ -552,8 +556,10 @@ export function AskExperience(props: AskExperienceProps) {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
-      {simplifiedEmpty && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
-        engineStarters={engineStarters} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} /> : null}
+      {simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="border-t border-border px-3 pt-3">
+        <AskStartingPoints area={areaStarters} introduced={false} subjectBackground={props.subjectBackgroundEligible}
+          engineStarters={engineStarters} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} />
+      </div> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
         disabledReason={duplicateReason ? null : disabledReason}

@@ -1,3 +1,4 @@
+import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
@@ -783,6 +784,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
         onComposerCompositionChange={changeComposerComposition} draftFocusHandoff={draftFocusHandoff}
         progressive={progressive}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
+        subjectBackgroundEligible={askSubjectStartersEligible(currentDocumentRevision)}
+        onOpenEngineStarter={engineOffered && engineSetup !== null ? text => setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })) : undefined}
         onKeep={async review => {
           const live = sessionRef.current;
           if (!live) return;

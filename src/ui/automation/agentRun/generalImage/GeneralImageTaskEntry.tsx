@@ -16,6 +16,7 @@ interface HostProps {
   readonly express?: boolean;
   readonly revealAddress?: boolean;
   readonly confirmFromAsk?: boolean;
+  readonly reviewBeforeSend?: boolean;
   readonly projectId: string | null;
   readonly projects: readonly Readonly<{ id: string; name: string }>[];
   readonly actions: CanvasActions | null;
@@ -30,7 +31,7 @@ const PhotoWarmup = retryableSurface(async () => ({ default: (await import('./Ge
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk'> & Readonly<{ onOpenChange?: (open: boolean) => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend'> & Readonly<{ onOpenChange?: (open: boolean) => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
@@ -107,7 +108,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' ? RESULT_COPY.kept : RESULT_COPY.discarded}
     {completion.outcome === 'kept' && keptUndo.available ? <button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button> : null}
   </p> : null;
-  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} onComplete={complete} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
+  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} onComplete={complete} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<Suspense fallback={null}>{setup && actions?.generalImage ? <PhotoWarmup pairingAddress={setup.pairingAddress} enabled={!opening.current}
     capture={signal => actions.generalImage!.capture(signal, { selection: 'ignore' })} /> : null}</Suspense><section className="grid gap-1 border-b border-border pb-3" aria-label={COPY.launch}>
     {setup || offered ? <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : 'offered'}>{setup ? COPY.engineReady : COPY.engineOffered}</p>

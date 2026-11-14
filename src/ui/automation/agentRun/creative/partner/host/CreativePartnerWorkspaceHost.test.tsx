@@ -17,7 +17,7 @@ import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
-import { askSourceRefusalCopy, ASK_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -1189,4 +1189,20 @@ it('requires a fresh interaction for a later automatically opened photo', async 
   expect(session.prepareSource).not.toHaveBeenCalled();
   fireEvent.click(composer);
   expect(session.prepareSource).toHaveBeenCalledOnce();
+});
+
+it('opens a send card from a connected engine starter even with remembered sharing choices', async () => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  const { dispatch } = sessionFixture();
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+  generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,
+    pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    fireEvent.click(await screen.findByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label }));
+    const task = await screen.findByTestId('engine-task');
+    expect(task.dataset.express).toBe('false');
+    expect(task.textContent).toBe(ASK_ENGINE_STARTERS[0]!.text);
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally { generalImageSessionSetup.clear(); }
 });

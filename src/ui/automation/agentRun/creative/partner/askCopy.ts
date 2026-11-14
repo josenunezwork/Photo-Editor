@@ -42,7 +42,9 @@ export const ASK_COPY = Object.freeze({
   moreOptions: 'More Options',
   dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
   starters: 'Starting points', fixes: 'Quick fixes', moods: 'Moods', finishing: 'Finishing touches', moreMoods: 'More Moods',
-  areaStarters: 'These edits stay inside your selected area.',
+  firstScreen: 'Say what you’d like, or start here; nothing changes until you choose Keep.',
+  areaStarters: 'Say what you’d like for your selected area, or start here; nothing changes until you choose Keep.',
+  subjectBackground: 'Subject and background', withEngine: 'With the image engine',
   followUpHint: 'Try: more · less · undo that · with grain',
   quickEditsCan: `Ask’s quick edits can change ${ASK_TREATMENT_LIST}. Try one of these, or reword your request.`,
   // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
@@ -253,7 +255,7 @@ export function askComposerLabel(continuation: boolean): string {
   return continuation ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel;
 }
 
-/** First-request starters for the empty state: a chip writes its sentence into the composer and sends nothing. */
+/** First-request wording; local chips draft on click and engine chips open a send card. */
 export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing'; property?: CreativeAssignmentPropertyV1; look?: string }>;
 
 /**
@@ -273,6 +275,12 @@ export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
   { id: 'grain', label: 'Grain', text: 'grain', group: 'finishing', property: 'grain' },
   { id: 'glow', label: 'Glow', text: 'glow', group: 'finishing', property: 'glow' },
   { id: 'sepia', label: 'Sepia', text: 'sepia', group: 'finishing', property: 'sepia' },
+]);
+
+export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
+  { id: 'blur-background', label: 'Blur background', text: 'Blur the background' },
+  { id: 'darken-background', label: 'Darken background', text: 'Darken the background' },
+  { id: 'colour-pop', label: 'Colour pop', text: 'Colour pop' },
 ]);
 
 export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([

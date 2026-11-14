@@ -69,6 +69,8 @@ export interface GeneralImageTaskPanelProps {
    * for the form until the person sends or chooses More Options.
    */
   readonly confirmFromAsk?: boolean;
+  /** A starter opens review even when this tab remembers its sharing choices. */
+  readonly reviewBeforeSend?: boolean;
   /** An on-device picture of the open photo for that card; display only, it goes nowhere. */
   readonly previewPhoto?: () => string | null;
 }
@@ -122,7 +124,7 @@ function writeTaskDetailsOpen(open: boolean): void {
   try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(TASK_DETAILS_KEY, open ? 'open' : 'closed'); } catch { /* Storage is a convenience; the disclosure still works for this visit. */ }
 }
 
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, confirmFromAsk = false, previewPhoto }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto }: GeneralImageTaskPanelProps) {
   const [dismissed, setDismissed] = useState(false);
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
@@ -167,10 +169,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [goal, setGoal] = useState(initialGoal);
   const [individualCriteria, setIndividualCriteria] = useState(() => individualSource?.context.visualRequirements.map(requirement => requirement.text).join('\n') ?? '');
   // Express mode reuses exactly what this person's own last Start used; without a remembered setup it is the ordinary form.
-  // MAGIC1 E1: words carried from Ask with choices already kept for this tab go straight through, as ASK2's express does;
-  // the card is only for the first request, which has no kept choice yet.
+  // Typed requests reuse remembered choices; a starter always waits at the send card.
   const [expressSetup] = useState(() => express || (confirmFromAsk && !collectionHandoff && initialGoal.trim() !== '') ? generalImageSessionSetup.get() : null);
-  const [expressActive, setExpressActive] = useState(expressSetup !== null);
+  const [expressActive, setExpressActive] = useState(expressSetup !== null && !reviewBeforeSend);
   const expressStep = useRef<'pair' | 'capture' | 'start' | 'done'>('pair');
   // ADR 0097: the connection kept for this tab, or a token offered by the worker's own link, prefills pairing and checks
   // the worker once; it chooses nothing else. A kept connection that fails that check is forgotten, as in express.
@@ -179,7 +180,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [pairingAddress, setPairingAddress] = useState(expressSetup?.pairingAddress ?? offeredAddress ?? initialPairingAddress);
   // MAGIC1 E1: the card shows only for words carried from Ask to a kept or offered engine; More Options or any failure
   // hands the person the ordinary form with the same words and choices.
-  const [cardActive, setCardActive] = useState(() => confirmFromAsk && !express && expressSetup === null && !collectionHandoff && offeredAddress !== null && initialGoal.trim() !== '');
+  const [cardActive, setCardActive] = useState(() => confirmFromAsk && !express && !collectionHandoff && initialGoal.trim() !== '' && (offeredAddress !== null || reviewBeforeSend && expressSetup !== null));
   const [cardPhotoUrl, setCardPhotoUrl] = useState<string | null>(null);
   // A send button (the card's, or Let It See the Photo and Try Again): capture now, then start once the capture lands.
   const [launching, setLaunching] = useState(false);
@@ -408,6 +409,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       if (request.signal.aborted || !mounted.current) { paired?.controller.dispose(); return null; }
       if (!paired) { setError(COPY.unavailable); return false; }
       paired.controller.setPace(pace);
+      if (reviewBeforeSend && expressSetup?.allowImageServices && generalImageServiceName(paired.status) !== expressSetup.imageServiceName) {
+        setAllowImageServices(false); setMaxCostMicros(0); setExpressNotice(COPY.expressImageServiceChanged); setCardActive(false);
+      }
       setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(),
         error: paired.status.runtime === 'ready' && paired.status.providerReady ? null : COPY.unavailable });
       return true;
@@ -664,9 +668,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }
   // Deferred one tick and cancelled by cleanup: a development double-mount would otherwise abort the only attempt.
   useEffect(() => {
-    if (!offeredAddress) return undefined;
+    if (!offeredAddress && !(reviewBeforeSend && expressSetup)) return undefined;
+    const retainedAddress = keptAddress ?? (reviewBeforeSend ? expressSetup?.pairingAddress ?? null : null);
     const timer = window.setTimeout(() => { void pair().then(paired => {
-      if (paired === false && keptAddress !== null && generalImageSessionSetup.get()?.pairingAddress === keptAddress) generalImageSessionSetup.clear();
+      if (paired === false && retainedAddress !== null && generalImageSessionSetup.get()?.pairingAddress === retainedAddress) generalImageSessionSetup.clear();
     }); }, 0);
     return () => window.clearTimeout(timer);
   // Once per mount, for the offered or kept address only.
@@ -801,6 +806,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {settingUp && cardActive ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
+            imageServiceDisclosure={allowImageServices && state.worker?.imageService ? `${SETUP_COPY.imageServiceConsentMeaning(generalImageServiceName(state.worker)!)} ${costDisclosure}` : null}
             sending={launching || starting || loadingAsset} blockedReason={cardBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
           {settingUp && !cardActive ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
