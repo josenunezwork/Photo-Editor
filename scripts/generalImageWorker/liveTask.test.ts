@@ -47,6 +47,10 @@ describe('live task options', () => {
     expect(refusedRequest(undefined)).toBeNull();
   });
 
+  it('warms the supplied photo only when requested', () => {
+    expect(liveTaskOptions(base).prewarmPhoto).toBe(false);
+    expect(liveTaskOptions([...base, '--prewarm-photo']).prewarmPhoto).toBe(true);
+  });
   it('serves on 48732 unless another port is named, so it can run beside a running engine', () => {
     expect(liveTaskOptions(base).port).toBe(48732);
     expect(liveTaskOptions([...base, '--port', '48799']).port).toBe(48799);

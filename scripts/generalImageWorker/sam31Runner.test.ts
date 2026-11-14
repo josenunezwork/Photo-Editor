@@ -20,6 +20,39 @@ function request(mode: 'interactive' | 'text' = 'interactive'): Sam31Request {
 function response(input: Sam31Request) { return { version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width: 1, height: 1, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks: [{ alpha8Base64: '/w==', score: .7, scoreKind: input.mode === 'text' ? 'detector-confidence' : 'predicted-iou' }], detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }; }
 async function turn(): Promise<void> { await new Promise(resolve => setTimeout(resolve, 0)); }
 describe('SAM 3.1 native runner lifecycle', () => {
+  it('prewarms one exact photo and reuses its encoding without creating another child request', async () => {
+    const { runner, child } = fixture();
+    const warming = runner.warmup(new AbortController().signal); await turn(); ready(child); await warming;
+    const sent: Sam31Request[] = [];
+    child.stdin.on('data', (chunk: Buffer) => { sent.push(JSON.parse(chunk.toString()) as Sam31Request); });
+    const caller = new AbortController();
+    const first = runner.prewarmPhoto(request().source, caller.signal); await turn();
+    caller.abort(); expect(child.killed).toBe(false);
+    child.stdout.write(JSON.stringify(response(sent[0]!)) + '\n'); await first;
+    await runner.prewarmPhoto(request().source, new AbortController().signal);
+    expect(sent).toHaveLength(1);
+    const next = { ...request().source, rgbaBase64: 'AQID/w==', sha256: createHash('sha256').update(Buffer.from('AQID/w==', 'base64')).digest('hex') };
+    const second = runner.prewarmPhoto(next, new AbortController().signal); await turn();
+    expect(sent).toHaveLength(2);
+    child.stdout.write(JSON.stringify(response(sent[1]!)) + '\n'); await second;
+    const close = runner.close(); child.emit('close', null); await close;
+  });
+  it('lets worker shutdown interrupt photo preparation', async () => {
+    const { runner, child } = fixture();
+    const warming = runner.warmup(new AbortController().signal); await turn(); ready(child); await warming;
+    const shutdown = new AbortController();
+    const pending = runner.prewarmPhoto(request().source, new AbortController().signal, shutdown.signal);
+    const refused = expect(pending).rejects.toThrow('sam31-cancelled');
+    await turn(); shutdown.abort(); await turn(); expect(child.killed).toBe(true);
+    child.emit('close', null); await refused; await runner.close();
+  });
+  it('refuses a changed digest or pre-cancelled photo before native startup', async () => {
+    const { runner, spawn } = fixture(); const caller = new AbortController(); caller.abort();
+    await expect(runner.prewarmPhoto(request().source, caller.signal)).rejects.toThrow();
+    await expect(runner.prewarmPhoto({ ...request().source, sha256: 'f'.repeat(64) }, new AbortController().signal)).rejects.toThrow('sam31-invalid-source');
+    expect(spawn).not.toHaveBeenCalled(); await runner.close();
+  });
+
   it('status cancellation cannot initialize or kill worker warmup or inference', async () => {
     const { runner, child, spawn } = fixture(); const caller = new AbortController();
     caller.abort(); await expect(runner.status(caller.signal)).resolves.toMatchObject({ state: 'unavailable', backend: null });
