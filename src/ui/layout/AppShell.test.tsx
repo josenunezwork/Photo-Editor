@@ -9,6 +9,8 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as photoOpening from '@/lib/shell/askPhotoOpen';
+import { createBlankDocument } from '@/model/Document';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal(
@@ -1770,4 +1772,63 @@ it('keeps a closed Ask mounted with its words while returning the row to the doc
   act(() => useAgentWorkspaceStore.getState().openWorkspace());
   expect(screen.getByRole('textbox', { name: 'Agent Run goal' })).toBe(composer);
   expect((composer as HTMLTextAreaElement).value).toBe('Keep the unsubmitted direction');
+});
+
+describe('automatic photo presentation', () => {
+  it.each(['success', 'offline', 'replaced', 'hub', 'closed'] as const)('reveals only a current photo after %s', async outcome => {
+    setViewportWidth(1440);
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+    const photo = createBlankDocument(100, 100, 'Imported photo');
+    useEditorStore.setState({ document: photo, hubOpen: false, zenMode: false, showPanels: true, panelWidth: 288 });
+    useAgentWorkspaceStore.setState({ surface: 'ask', showAskOnPhotoOpen: true, pendingPhotoId: photo.id });
+    let finish: ((available: boolean) => void) | undefined;
+    const cancel = vi.fn();
+    const load = vi.spyOn(photoOpening, 'loadAskAtIdle').mockImplementation((_load, settled) => { finish = settled; return cancel; });
+    try {
+      render(<AppShell />);
+      expect(finish).toBeDefined();
+      expect(useAgentWorkspaceStore.getState().open).toBe(false);
+      if (outcome === 'replaced') act(() => useEditorStore.setState({ document: createBlankDocument(100, 100) }));
+      if (outcome === 'hub') act(() => useEditorStore.setState({ hubOpen: true }));
+      if (outcome === 'closed') act(() => useAgentWorkspaceStore.getState().closeWorkspace());
+      act(() => finish!(outcome !== 'offline'));
+      expect(useAgentWorkspaceStore.getState().open).toBe(outcome === 'success');
+      expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBeNull();
+      if (outcome === 'hub') {
+        act(() => useEditorStore.setState({ hubOpen: false }));
+        expect(useAgentWorkspaceStore.getState().open).toBe(false);
+      }
+      if (outcome === 'success') await screen.findByTestId('mock-agent-workspace-shell');
+      else expect(screen.queryByTestId('mock-agent-workspace-shell')).toBeNull();
+    } finally { load.mockRestore(); }
+  });
+
+  it.each(['narrow', 'short', 'panels-hidden', 'dock-hidden'] as const)('does not fetch or open for %s', mode => {
+    setViewportWidth(mode === 'narrow' ? 1279 : 1440);
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: mode === 'short' ? 640 : 900 });
+    const photo = createBlankDocument(100, 100, 'Imported photo');
+    useEditorStore.setState({ document: photo, hubOpen: false, zenMode: false, showPanels: mode !== 'panels-hidden', panelWidth: 288 });
+    useAgentWorkspaceStore.setState({ surface: 'ask', pendingPhotoId: photo.id, showAskOnPhotoOpen: true, dockBesideAsk: mode !== 'dock-hidden' });
+    const load = vi.spyOn(photoOpening, 'loadAskAtIdle');
+    try {
+      render(<AppShell />);
+      expect(load).not.toHaveBeenCalled();
+      expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, pendingPhotoId: null });
+    } finally { load.mockRestore(); }
+  });
+});
+
+it('rechecks live navigation before a chunk completes in the same event', async () => {
+  setViewportWidth(1440);
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+  const photo = createBlankDocument(100, 100);
+  useEditorStore.setState({ document: photo, hubOpen: false, zenMode: false, showPanels: true, panelWidth: 288 });
+  useAgentWorkspaceStore.setState({ surface: 'ask', showAskOnPhotoOpen: true, pendingPhotoId: photo.id });
+  let finish: ((available: boolean) => void) | undefined;
+  const load = vi.spyOn(photoOpening, 'loadAskAtIdle').mockImplementation((_load, settled) => { finish = settled; return vi.fn(); });
+  try {
+    render(<AppShell />);
+    act(() => { useEditorStore.setState({ hubOpen: true }); finish!(true); });
+    expect(useAgentWorkspaceStore.getState().open).toBe(false);
+  } finally { load.mockRestore(); }
 });

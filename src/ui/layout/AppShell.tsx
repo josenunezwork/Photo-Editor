@@ -548,11 +548,11 @@ export function AppShell() {
     if (photoDocumentId !== pendingPhotoId || hubOpen) {
       queueMicrotask(() => {
         if (useAgentWorkspaceStore.getState().pendingPhotoId === pendingPhotoId
-          && (useEditorStore.getState().document?.id !== pendingPhotoId || useEditorStore.getState().hubOpen)) state.reservePhoto(null);
+          && useEditorStore.getState().document?.id !== pendingPhotoId) state.reservePhoto(null);
       });
       return;
     }
-    return loadAskAtIdle(importAskWorkspace, available => {
+    const cancel = loadAskAtIdle(importAskWorkspace, available => {
       const editor = useEditorStore.getState();
       const ask = useAgentWorkspaceStore.getState();
       if (available && editor.document?.id === pendingPhotoId && !editor.hubOpen && !editor.zenMode
@@ -562,6 +562,12 @@ export function AppShell() {
           toolbarWidth: editor.experienceMode === 'pro' ? 88 : 52, dockWidth: editor.panelWidth }) !== null) ask.revealPhoto(pendingPhotoId);
       else if (ask.pendingPhotoId === pendingPhotoId) ask.reservePhoto(null);
     });
+    return () => {
+      cancel();
+      const editor = useEditorStore.getState();
+      if (useAgentWorkspaceStore.getState().pendingPhotoId === pendingPhotoId
+        && (editor.hubOpen || editor.document?.id !== pendingPhotoId)) state.reservePhoto(null);
+    };
   }, [pendingPhotoId, photoEligible, photoDocumentId, hubOpen, creativeStudioOpen]);
   const AgentWorkspaceMountedVisible = agentWorkspaceOpen || photoReserved;
   const agentWorkspaceActive =
