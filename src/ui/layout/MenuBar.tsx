@@ -41,7 +41,7 @@ import {
   contextualActionBarVisibilityMeta,
   runContextualActionBarSuggestion,
 } from '@/lib/shell/contextualActionBar';
-import { resolveContextualCommands } from '@/lib/shell/contextualCommands';
+import { resolveContextualCommands, selectionCoversWholeCanvas } from '@/lib/shell/contextualCommands';
 import {
   colorContrastCopyText,
   colorContrastCssTokensText,
@@ -139,7 +139,7 @@ import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisa
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
-import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
+import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -3681,6 +3681,16 @@ export function MenuBar() {
     [hubScopedPaletteCommands],
   );
 
+  // MAGIC2 N1 — the newest change, read off History (the top entry, only while
+  // it produced the document on screen), so a suggestion just run is not
+  // offered again until an undo or another edit; and whether the selection
+  // leaves nothing to sample from, so a fill that would refuse is not offered.
+  const newestChangeLabel = useEditorStore((state) => {
+    const newest = state.history.undoStack[state.history.undoStack.length - 1];
+    return newest && commandPublishedForDocument(state.document) === newest ? newest.label : null;
+  });
+  const documentSelection = document?.selection;
+  const selectionCoversCanvas = useMemo(() => selectionCoversWholeCanvas(documentSelection), [documentSelection]);
   // Also memoized: it scans the whole ~330-command list, and a fresh array
   // every render would make the suggestion strip re-render for nothing.
   const contextualSuggestions = useMemo(() => (experienceMode === 'essentials'
@@ -3691,8 +3701,13 @@ export function MenuBar() {
         hasDocument,
         hasSelection,
         isFreshBlankCanvas: documentStartContext === 'blank-canvas',
+        newestChangeLabel,
+        selectionCoversCanvas,
       }, hubScopedPaletteCommands)
-    : []), [activeLayer, dirty, documentStartContext, experienceMode, hasDocument, hasSelection, hubScopedPaletteCommands]);
+    : []), [
+    activeLayer, dirty, documentStartContext, experienceMode, hasDocument, hasSelection, hubScopedPaletteCommands,
+    newestChangeLabel, selectionCoversCanvas,
+  ]);
   const contextualActionBarVisible = contextualActionBarVisibilityMeta({
     activeTool,
     commandCenterOpen: commandPaletteOpen,

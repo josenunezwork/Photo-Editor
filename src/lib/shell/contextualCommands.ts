@@ -1,4 +1,5 @@
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import type { Selection } from '@/model/Selection';
 
 /** The normalized layer kinds the contextual command surface cares about. */
 export type ContextualActiveLayerType = 'adjustment' | 'group' | 'raster' | 'text';
@@ -18,20 +19,47 @@ export interface ContextualEditorContext {
   readonly hasSelection: boolean;
   /** A just-created canvas that has not received its first authored content. */
   readonly isFreshBlankCanvas: boolean;
+  /**
+   * The History label of the newest change, read from the undo stack's top
+   * entry only while that entry produced the document on screen; `null` when
+   * there is none. A suggestion whose own History label this is was just run,
+   * so it is not offered again until something else becomes the newest change
+   * (an undo, another edit). Read from state, not from a timer.
+   */
+  readonly newestChangeLabel?: string | null;
+  /** The selection leaves no unselected pixel on the canvas (Select All). */
+  readonly selectionCoversCanvas?: boolean;
 }
+
+/**
+ * How a suggestion that changes the photo can be auditioned on the canvas
+ * without writing History: a look through the canvas's render-only look slot,
+ * or an auto correction whose values are computed from the layer's histogram
+ * and then shown through that same slot. Anything else does not preview.
+ */
+export type ContextualSuggestionPreview =
+  | { readonly kind: 'look'; readonly presetId: string }
+  | { readonly kind: 'auto-contrast' };
 
 /** A live command from the canonical palette plus concise, contextual guidance. */
 export interface ContextualCommandSuggestion {
   readonly command: PaletteCommand;
   /** Optional outcome-first copy for the compact canvas surface. */
   readonly label?: string;
+  /** Present only for a suggestion that can be auditioned on the canvas. */
+  readonly preview?: ContextualSuggestionPreview;
   readonly rationale: string;
 }
 
 interface Candidate {
   readonly id: string;
   readonly label?: string;
+  /** The History label this command writes, so "just run" is read off the undo stack. */
+  readonly historyLabel?: string;
+  readonly preview?: ContextualSuggestionPreview;
   readonly rationale: string;
+  /** True when running it now would refuse with a message instead of acting. */
+  readonly wouldFail?: (context: ContextualEditorContext) => boolean;
 }
 
 export const MAX_CONTEXTUAL_COMMANDS = 3;
@@ -75,6 +103,9 @@ const SELECTION_ON_RASTER: readonly Candidate[] = [
   {
     id: 'editor.edit.content-aware-fill',
     rationale: 'Remove the selection and rebuild its background.',
+    // The fill samples the pixels around the hole; with every pixel selected
+    // there are none, and the command refuses with a toast.
+    wouldFail: (context) => context.selectionCoversCanvas === true,
   },
   {
     id: 'editor.layer.add-mask-from-selection',
@@ -119,10 +150,14 @@ const LOCKED_LAYER: readonly Candidate[] = [
 const RASTER_LAYER: readonly Candidate[] = [
   {
     id: 'editor.image.auto-contrast',
+    historyLabel: 'Auto Contrast',
+    preview: { kind: 'auto-contrast' },
     rationale: 'Improve light and contrast non-destructively.',
   },
   {
     id: 'preset:look:vivid',
+    historyLabel: 'Apply Vivid',
+    preview: { kind: 'look', presetId: 'vivid' },
     rationale: 'Try a polished color look on this layer.',
   },
   {
@@ -273,12 +308,25 @@ export function resolveContextualCommands(
   const seenIds = new Set<string>();
   const suggestions: ContextualCommandSuggestion[] = [];
 
+  // A seat for More / Less / Undo on the newest effect belongs here, in place
+  // of the suggestion that was just run, once the instant-operations helper
+  // that steps an effect's strength exists to drive it (MAGIC2 lane I). Until
+  // then the freed slot is filled by the next candidate in the plan.
   for (const candidate of candidatePlan(context)) {
     if (seenIds.has(candidate.id)) {
       continue;
     }
 
     seenIds.add(candidate.id);
+
+    if (candidate.historyLabel !== undefined && candidate.historyLabel === context.newestChangeLabel) {
+      continue;
+    }
+
+    if (candidate.wouldFail?.(context)) {
+      continue;
+    }
+
     const command = liveCommandsById.get(candidate.id);
 
     if (!command) {
@@ -288,6 +336,7 @@ export function resolveContextualCommands(
     suggestions.push({
       command,
       ...(candidate.label ? { label: candidate.label } : {}),
+      ...(candidate.preview ? { preview: candidate.preview } : {}),
       rationale: candidate.rationale,
     });
 
@@ -297,4 +346,37 @@ export function resolveContextualCommands(
   }
 
   return suggestions;
+}
+
+/**
+ * Whether a selection leaves no pixel of the canvas unselected, at the same
+ * > 0.5 edge the selection fills use. The bounds are checked first, and the
+ * scan stops at the first unselected pixel, so an ordinary selection costs a
+ * handful of reads and only a true Select All reads the whole mask.
+ */
+export function selectionCoversWholeCanvas(selection: Selection | null | undefined): boolean {
+  const bounds = selection?.bounds;
+
+  if (!selection || !bounds) {
+    return false;
+  }
+
+  if (bounds.x > 0 || bounds.y > 0 || bounds.x + bounds.w < selection.width || bounds.y + bounds.h < selection.height) {
+    return false;
+  }
+
+  const { data } = selection;
+  const count = selection.width * selection.height;
+
+  if (count === 0 || data.length < count) {
+    return false;
+  }
+
+  for (let index = 0; index < count; index += 1) {
+    if (!((data[index] ?? 0) > 0.5)) {
+      return false;
+    }
+  }
+
+  return true;
 }

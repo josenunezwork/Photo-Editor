@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PaletteCommand } from '@/lib/command/commandPalette';
+import type { Selection } from '@/model/Selection';
+
 import {
   MAX_CONTEXTUAL_COMMANDS,
   resolveContextualCommands,
+  selectionCoversWholeCanvas,
   type ContextualEditorContext,
 } from './contextualCommands';
 
@@ -324,5 +327,82 @@ describe('resolveContextualCommands', () => {
     expect(run).not.toHaveBeenCalled();
     expect(commands).toEqual([misleadingTitle, autoContrast]);
     expect(context).toEqual(cleanRasterContext);
+  });
+});
+
+describe('MAGIC2 N1 — the strip reacts to the newest change', () => {
+  const rasterCommands = [
+    command('editor.image.auto-contrast'),
+    command('preset:look:vivid'),
+    command('editor.layer.add-text-layer'),
+    command('editor.file.export-as'),
+  ];
+
+  it('does not offer Auto Contrast again while it is the newest change, and fills the slot with the next candidate', () => {
+    expect(ids({ ...cleanRasterContext, newestChangeLabel: 'Auto Contrast' }, rasterCommands)).toEqual([
+      'preset:look:vivid',
+      'editor.layer.add-text-layer',
+      'editor.file.export-as',
+    ]);
+  });
+
+  it('offers Auto Contrast again once something else is the newest change, or nothing is', () => {
+    expect(ids({ ...cleanRasterContext, newestChangeLabel: 'Brush' }, rasterCommands)[0]).toBe('editor.image.auto-contrast');
+    expect(ids({ ...cleanRasterContext, newestChangeLabel: null }, rasterCommands)[0]).toBe('editor.image.auto-contrast');
+    expect(ids(cleanRasterContext, rasterCommands)[0]).toBe('editor.image.auto-contrast');
+  });
+
+  it('does not offer the Vivid look again while applying it is the newest change', () => {
+    const offered = ids({ ...cleanRasterContext, newestChangeLabel: 'Apply Vivid' }, rasterCommands);
+
+    expect(offered).not.toContain('preset:look:vivid');
+    expect(offered).toContain('editor.image.auto-contrast');
+  });
+
+  it('does not offer Content-Aware Fill when the selection covers the whole canvas', () => {
+    const selectionCommands = [
+      command('editor.edit.content-aware-fill'),
+      command('editor.layer.add-mask-from-selection'),
+      command('editor.image.crop-to-selection'),
+      command('editor.layer.add-text-layer'),
+    ];
+    const selected = { ...cleanRasterContext, hasSelection: true };
+
+    expect(ids({ ...selected, selectionCoversCanvas: true }, selectionCommands)).toEqual([
+      'editor.layer.add-mask-from-selection',
+      'editor.image.crop-to-selection',
+      'editor.layer.add-text-layer',
+    ]);
+    expect(ids({ ...selected, selectionCoversCanvas: false }, selectionCommands)[0]).toBe('editor.edit.content-aware-fill');
+  });
+
+  it('carries a preview only on the suggestions that can be auditioned', () => {
+    const suggestions = resolveContextualCommands(cleanRasterContext, rasterCommands);
+
+    expect(suggestions.map((suggestion) => suggestion.preview ?? null)).toEqual([
+      { kind: 'auto-contrast' },
+      { kind: 'look', presetId: 'vivid' },
+      null,
+    ]);
+  });
+});
+
+describe('selectionCoversWholeCanvas', () => {
+  function selection(width: number, height: number, values: readonly number[], bounds: Selection['bounds']): Selection {
+    return { bounds, data: Float32Array.from(values), feather: 0, height, id: 'selection', width };
+  }
+
+  it('is true only when every pixel is selected past the fill edge', () => {
+    expect(selectionCoversWholeCanvas(selection(2, 2, [1, 1, 1, 1], { h: 2, w: 2, x: 0, y: 0 }))).toBe(true);
+    expect(selectionCoversWholeCanvas(selection(2, 2, [1, 1, 1, 0.5], { h: 2, w: 2, x: 0, y: 0 }))).toBe(false);
+    expect(selectionCoversWholeCanvas(selection(2, 2, [0, 1, 1, 1], { h: 2, w: 2, x: 0, y: 0 }))).toBe(false);
+  });
+
+  it('is false for bounds short of the canvas, no bounds, or no selection', () => {
+    expect(selectionCoversWholeCanvas(selection(2, 2, [1, 1, 1, 1], { h: 2, w: 1, x: 0, y: 0 }))).toBe(false);
+    expect(selectionCoversWholeCanvas(selection(2, 2, [1, 1, 1, 1], { h: 2, w: 2, x: 1, y: 0 }))).toBe(false);
+    expect(selectionCoversWholeCanvas(selection(2, 2, [1, 1, 1, 1], null))).toBe(false);
+    expect(selectionCoversWholeCanvas(null)).toBe(false);
+    expect(selectionCoversWholeCanvas(selection(2, 2, [1, 1], { h: 2, w: 2, x: 0, y: 0 }))).toBe(false);
   });
 });
