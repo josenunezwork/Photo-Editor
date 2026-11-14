@@ -11,6 +11,7 @@ export interface GeneralImageSendCardProps {
   /** An on-device picture of the open photo; it goes nowhere. Null while none can be drawn. */
   readonly photoUrl: string | null;
   readonly maxModelCostMicros: number;
+  readonly imageServiceDisclosure?: string | null;
   /** Capturing or starting after a send button: both buttons wait. */
   readonly sending: boolean;
   /** Why the request cannot start yet, other than the photo the send button captures; null when it can. */
@@ -25,7 +26,7 @@ export interface GeneralImageSendCardProps {
  * press that captures the photo shown here (ADR 0091). What Start discloses (ADR 0092) is in the card or under its
  * What Is Shared, in the form's own sentences; the full form is one step away under More Options.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, imageServiceDisclosure = null, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
   const disabled = !connected || sending || blockedReason !== null;
@@ -39,6 +40,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     </div>
     {connected ? <p data-general-image-send-recipient="true" className="text-[12px] leading-5 text-primary">{COPY.recipient(`${worker.provider} / ${worker.model}`, generalImageModelMoney(maxModelCostMicros))}</p>
       : <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.connecting}</p>}
+    {imageServiceDisclosure ? <p className="text-[12px] leading-5 text-primary">{imageServiceDisclosure}</p> : null}
     {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
     <div className="grid gap-1">
       <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} aria-describedby={`${id}-with`} onClick={() => onSend(true)}>{sending ? COPY.sending : COPY.sendWithPhoto}</button>
@@ -46,7 +48,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     </div>
     <div className="grid gap-1">
       <button type="button" className={`${ASK_CONTROL_CLASS} w-full`} disabled={disabled} aria-describedby={`${id}-without`} onClick={() => onSend(false)}>{COPY.sendWithoutPhoto}</button>
-      <p id={`${id}-without`} className="text-[11px] leading-4 text-secondary">{COPY.sendWithoutPhotoMeaning}</p>
+      <p id={`${id}-without`} className="text-[11px] leading-4 text-secondary">{imageServiceDisclosure ? COPY.sendWithoutPreviewsWithImageService : COPY.sendWithoutPhotoMeaning}</p>
     </div>
     <p className="text-[11px] leading-4 text-secondary">{COPY.kept}</p>
     <div className="flex flex-wrap items-start gap-2 border-t border-border pt-1">
@@ -59,7 +61,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           <p>{SETUP_COPY.modelSharing}</p>
           {routing ? <p className="break-words">{routing}</p> : null}
           <p>{SETUP_COPY.previewsMeaning}</p>
-          <p>{SETUP_COPY.imageServicesOff}</p>
+          <p>{imageServiceDisclosure ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff}</p>
+          {imageServiceDisclosure ? <p>{SETUP_COPY.imageServicesMeaning}</p> : null}
           <p>{SETUP_COPY.modelCostMeaning}</p>
         </div>
       </details>

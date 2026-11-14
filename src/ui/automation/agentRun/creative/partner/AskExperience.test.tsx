@@ -1,3 +1,4 @@
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
 import { useState } from 'react';
@@ -1064,7 +1065,7 @@ it('opens every engine starter for review without sending or keeping, and remove
 it('keeps returning starting points below a balanced conversation without repeating the invitation', () => {
   const base = creativeAssignmentViewFixtureV1();
   const brief = { ...base.brief!, clauses: base.brief!.clauses.map(clause => ({ ...clause, support: 'already-satisfied' as const })) };
-  render(<AskExperience {...props({ view: { ...base, brief, reply: { kind: 'hint', reason: 'already-there', text: 'Balanced.' } },
+  render(<AskExperience {...props({ view: { ...base, brief, reply: { kind: 'hint', reason: 'already-there', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto } },
     messages: [{ id: 'request', role: 'user', text: ASK_STARTERS[0]!.text }] })} />);
   const starters = screen.getByRole('group', { name: ASK_COPY.starters });
   expect(starters.closest('[data-ask-composer-band]')).toBeTruthy();

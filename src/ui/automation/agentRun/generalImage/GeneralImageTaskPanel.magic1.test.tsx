@@ -314,3 +314,63 @@ describe('returning after a result decision', () => {
     else expect(onComplete).not.toHaveBeenCalled();
   });
 });
+
+describe('starter send review with remembered choices', () => {
+  it.each([false, true])('waits for a send click and retains the model limit (share previews: %s)', async share => {
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: !share, maxModelCostMicros: 900_000,
+      pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    const { controller } = liveController();
+    const { capture } = panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => ({ controller, status: worker })) });
+    const send = await screen.findByRole('button', { name: share ? CARD.sendWithPhoto : CARD.sendWithoutPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByText(CARD.recipient('openai / terra', '$0.90'))).toBeTruthy();
+    expect(screen.getByText(CARD.sendWithoutPhotoMeaning)).toBeTruthy();
+    expect(capture).not.toHaveBeenCalled();
+    expect(controller.start).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ sharePreviews: share, maxModelCostMicros: 900_000, maxImageCostMicros: 0 }));
+  });
+
+  it('discloses the remembered image service and its unchanged limit before sending', async () => {
+    const service = { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 250_000, executionRevision: 'gemini-image-v1' as const };
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000,
+      pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' });
+    const { controller } = liveController();
+    const { capture } = panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => ({ controller, status: { ...worker, imageService: service } })) });
+    const send = await screen.findByRole('button', { name: CARD.sendWithoutPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByText(CARD.sendWithoutPreviewsWithImageService)).toBeTruthy();
+    expect(screen.queryByText(CARD.sendWithoutPhotoMeaning)).toBeNull();
+    expect(screen.getByText(SETUP_COPY.imageServicesOn)).toBeTruthy();
+    expect(screen.queryByText(SETUP_COPY.imageServicesOff)).toBeNull();
+    expect(screen.getByText(text => text.includes(SETUP_COPY.imageServiceConsentMeaning('gemini / image-model')) && text.includes('$1.00'))).toBeTruthy();
+    expect(capture).not.toHaveBeenCalled();
+    expect(controller.start).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
+    expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ sharePreviews: false, maxModelCostMicros: 900_000, maxImageCostMicros: 1_000_000 }));
+  });
+
+  it('returns to setup without sending when the remembered image service changes', async () => {
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000,
+      pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / previous-model' });
+    const { controller } = liveController();
+    const { capture } = panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => ({ controller, status: worker })) });
+    await screen.findByText(COPY.expressImageServiceChanged);
+    expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+    expect(capture).not.toHaveBeenCalled();
+    expect(controller.start).not.toHaveBeenCalled();
+  });
+});
+
+it('forgets a failed starter connection without capturing or sending', async () => {
+  generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000,
+    pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  const { capture } = panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => null) });
+  await screen.findByText(COPY.unavailable);
+  await waitFor(() => expect(generalImageSessionSetup.get()).toBeNull());
+  expect(capture).not.toHaveBeenCalled();
+  expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+});

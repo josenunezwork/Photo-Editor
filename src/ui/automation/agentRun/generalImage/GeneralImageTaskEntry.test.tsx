@@ -11,8 +11,8 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, confirmFromAsk, onClose, onComplete }: { initialGoal: string; express?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; onClose: () => void; onComplete?: (result: GeneralImageTaskCompletion) => void }) =>
-    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
+  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete }: { initialGoal: string; express?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; reviewBeforeSend?: boolean; onClose: () => void; onComplete?: (result: GeneralImageTaskCompletion) => void }) =>
+    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
       const history = useEditorStore.getState().history;
       const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
       useEditorStore.getState().addLayer({ name: 'Engine result' });
@@ -75,6 +75,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     view.rerender(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} expressRequest={{ id: 1, goal: 'Add a shadow' }} />);
     const first = await screen.findByTestId('task-host');
     expect(first.dataset.express).toBe('true');
+    expect(first.dataset.reviewBeforeSend).toBe('false');
     expect(first.dataset.revealAddress).toBe('false');
     expect(first.querySelector('textarea')!.value).toBe('Add a shadow');
     fireEvent.click(screen.getByRole('button', { name: 'close' }));
@@ -101,6 +102,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     // MAGIC1 E1: with an engine kept or offered the panel is the send card (or, with a kept choice, goes straight through);
     // with neither it is the form, so the card is never shown before an engine exists.
     expect(first.dataset.confirm).toBe(String(engine !== 'none'));
+    expect(first.dataset.reviewBeforeSend).toBe(String(engine !== 'none'));
     expect(first.querySelector('textarea')!.value).toBe('Make the card navy');
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByRole('button', { name: 'close' }));

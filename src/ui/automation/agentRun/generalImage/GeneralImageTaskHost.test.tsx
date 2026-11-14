@@ -74,3 +74,9 @@ describe('parked collection learning host', () => {
     expect(screen.getByTestId('collection').getAttribute('data-inactive')).toBe('false');
   });
 });
+
+it.each([true, false])('forwards starter review to the task panel (%s)', reviewBeforeSend => {
+  render(<GeneralImageTaskHost initialGoal="Recolor the product" confirmFromAsk reviewBeforeSend={reviewBeforeSend}
+    projectId={null} projects={[]} actions={null} onClose={vi.fn()} />);
+  expect(mocks.panel?.reviewBeforeSend).toBe(reviewBeforeSend);
+});

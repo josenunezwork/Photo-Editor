@@ -14,6 +14,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   providerFallback: 'the model provider',
   sendWithoutPhoto: 'Send Without Showing It',
   sendWithoutPhotoMeaning: 'The photo and previews of it stay on this computer.',
+  sendWithoutPreviewsWithImageService: 'The planning model gets no photo previews; the photo still goes to the image service named above.',
   kept: 'Ask uses this choice for your next requests in this tab. Change it in Engine Options.',
   moreOptions: 'More Options',
   connecting: 'Connecting to the engine…',

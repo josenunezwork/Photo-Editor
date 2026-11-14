@@ -28,7 +28,7 @@ describe('Ask first-run copy policy', () => {
   });
 
   it('keeps the engine and image-service starters short and distinct from each other and the on-device ones', () => {
-    const all = [...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS];
+    const all = [...ASK_STARTERS, ...ASK_SUBJECT_STARTERS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS];
     expect(new Set(all.map(starter => starter.id)).size).toBe(all.length);
     expect(new Set(all.map(starter => starter.label)).size).toBe(all.length);
     for (const starter of [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS]) {
