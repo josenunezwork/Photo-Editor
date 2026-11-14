@@ -1,6 +1,6 @@
 # Agent Run retirement import map
 
-Implementation is complete on `cx/retirea`; final qualification is in progress.
+Implementation and the scoped final qualification are complete on `cx/retirea`.
 The second-pass base is `f9d5487a858bab850c1fa0a7448f195dbf9fc520`.
 The decision is [ADR 0101](adr/0101-ask-only-ai-surface.md).
 
@@ -86,17 +86,60 @@ No deletion, migration, re-keying, or new retention policy was introduced.
 
 ## Qualification record
 
-Baseline build and bundle check passed under Node 24.20.0. Five baseline gzip
-budgets: entry **280.93 kB**, boot **647.78 kB**, install **1457.40 kB**, Agent
-on-demand **758.48 kB**, other on-demand **536.92 kB**. Limits were not changed.
-Final build, after values, full verification, and desktop screenshots are pending.
+All required final commands ran under Node 24.20.0, one at a time. The
+qualification results are:
 
-The initial source-corpus run completed 19,753 passed, 32 skipped, and one stale
-critic-consumer-list assertion; the obsolete row was removed with the copy cleanup.
-The initial Ask gate completed 51 passed and one timeout after a source-test edit
-caused Vite to reload the page. The entire affected file passed in isolation
-(13/13); a settled-source gate rerun is in progress. These initial failures are
-recorded separately from final qualification rather than relabeled as passes.
+| Check | Result |
+| --- | --- |
+| `npm run verify` | Passed, including typechecks, lint, import/doc/UI/automation checks, build and comments |
+| `npx vitest run src` | 1,665 files passed; 19,754 tests passed, 32 skipped |
+| `node scripts/gate.mjs --only ask-engine` | 52 passed |
+| `node scripts/gate.mjs --only default-browser` | 225 passed |
+| Agentic main and geometry artifact journeys | 17 passed |
+| Shipped main artifact journeys | 13 passed |
+| Bundle budget and shape guard after build | Passed; limits unchanged |
+
+Baseline and final builds used the same Node and gzip versions. These are gzip
+sizes in kB; the historical Agent Run bucket name also contains retained Ask code.
+
+| Budget bucket | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Entry | 280.93 | 280.66 | -0.27 |
+| Boot | 647.78 | 642.59 | -5.19 |
+| Install-precached | 1457.40 | 1440.30 | -17.10 |
+| Agent on-demand | 758.48 | 334.23 | -424.25 |
+| Other on-demand | 536.92 | 533.06 | -3.86 |
+
+The private agentic Vite server on port 9800 was stopped after mouse-driven
+walkthroughs at 1440 × 900 and 1280 × 720. Both opened the layered sample, used
+Ask → Warmer → Less/More → Keep → Undo, routed Search Commands “make it warmer”
+to Ask, and opened all nine top-level menus. No menu exposed Agent Run or
+Autopilot. Draft and strength changes preserved the document/history, Keep added
+one undo entry, and Undo restored the original structure and matching settled
+canvas-crop bytes. Strength changed 100 → 75 → 100. The Keep target was 80 × 44 px
+at both sizes; the strength targets were 32 × 32 px and all checked targets were
+visible and reachable by mouse. Observed first draft readiness was 3,250 ms and
+3,745 ms respectively in the development server; these are observations, not a
+production latency benchmark. No browser page errors were observed. Screenshots,
+`walk.json` and the standalone Playwright script are in the requested external
+`scratchpad/cx-retirea/` directory; command logs are in `.tmp/retirea/`.
+
+Initial failures remain part of the record:
+
+- The first source-corpus run had one stale critic-consumer-list assertion. Its
+  obsolete row was removed with the deleted consumer; the full rerun passed.
+- The first Ask gate had one timeout while a source-test edit caused Vite to
+  reload. The affected file passed alone (13/13), then the full gate passed.
+- The first artifact run had two obsolete key-count expectations and one brief
+  reload race. Tests now use the existing no-key copy and wait for a real saved
+  brief readback; the original reload assertions remain and all 17 cases passed.
+- A direct whole-WebGL-element screenshot hash differed after Undo. The walk
+  switched to the repository's existing settled compositor-crop measurement,
+  excluding transient overlays; exact before/Undo hashes matched at both sizes.
+
+The complete artifact suites, offline-pipeline corpus, full gate, UI census and
+live provider journeys were not run. The required default and Ask/engine gates
+and targeted changed artifact journeys were run as recorded above.
 
 New retirement guards were mutation-probed: restoring a legacy gate entry,
 excusing a current source pin, allowing a missing current ADR link, or adding a
@@ -112,7 +155,11 @@ exclusive-source/entry ownership of this pass. A follow-up should remove the
 obsolete name while keeping the slot-renumbering warning. They are not workspace
 entry points. Current manual guidance identifies the former request vocabulary.
 
-The owner-controlled working-set pin and census baseline were not edited.
+No unresolved E2E source pin to a deleted path was found; affected mixed artifact
+and development specs were repaired. The owner-controlled working-set pin still
+lists 240 removed source/script paths (238 source modules and two live-evaluator
+scripts). It requires an orchestrator-owned refresh; its pin test was not run or
+claimed to pass. The working-set pin and census baseline were not edited.
 Offline pipeline tools belong to the other lane. No remote provider was called,
 no deployment or push was performed, and no change is qualified as image-model
 quality evidence by these local checks.
@@ -405,3 +452,5 @@ The exact test removals and mixed-test edits are recorded in the commits below.
 | `e880be529` | Remove retired run coordinators and handoff bridges |
 | `d10be1135` | Remove unused legacy run library and storage readers |
 | `f75f67fd0` | Remove orphaned legacy workspace copy |
+| `f3fa1ffff` | Record ADR 0101 and update current guidance |
+| `16c22f02c` | Repair retained artifact copy expectations and saved-brief wait |
