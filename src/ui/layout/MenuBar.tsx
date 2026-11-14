@@ -96,6 +96,7 @@ import {
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
+import { menuEffectPreviewBinding } from '@/lib/shell/menuEffectPreview';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
@@ -2039,7 +2040,7 @@ export function MenuBar() {
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
       label,
       disabled: !canAddEffect,
-      onSelect: () => addEffectToActiveLayer(type),
+      ...menuEffectPreviewBinding({ type }, label, (request) => actions?.previewLookPreset(request) ?? false, () => addEffectToActiveLayer(type)),
     });
 
     const addAdjustmentLayerItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
@@ -2572,10 +2573,10 @@ export function MenuBar() {
       {
         label: 'Image',
         items: [
-          { label: 'Auto Levels', disabled: !canAddEffect, onSelect: applyAutoLevels },
-          { label: 'Auto Color', disabled: !canAddEffect, onSelect: applyAutoColor },
-          { label: 'Auto Contrast', disabled: !canAddEffect, onSelect: applyAutoContrast },
-          { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
+          { label: 'Auto Levels', disabled: !canAddEffect, ...menuEffectPreviewBinding({ auto: 'levels' }, 'Auto Levels', (request) => actions?.previewLookPreset(request) ?? false, applyAutoLevels) },
+          { label: 'Auto Color', disabled: !canAddEffect, ...menuEffectPreviewBinding({ auto: 'color' }, 'Auto Color', (request) => actions?.previewLookPreset(request) ?? false, applyAutoColor) },
+          { label: 'Auto Contrast', disabled: !canAddEffect, ...menuEffectPreviewBinding({ auto: 'contrast' }, 'Auto Contrast', (request) => actions?.previewLookPreset(request) ?? false, applyAutoContrast) },
+          { label: 'Auto White Balance', disabled: !canAddEffect, ...menuEffectPreviewBinding({ auto: 'white-balance' }, 'Auto White Balance', (request) => actions?.previewLookPreset(request) ?? false, applyAutoWhiteBalance) },
           { label: '-' },
           ...opItemsForCategories(['Tone', 'Color']),
           { label: '-' },

@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 interface CapturedItem {
   label: string;
+  preview?: { show: () => boolean; hide: () => void };
   children?: CapturedItem[];
   checked?: boolean;
   commandId?: string;
@@ -95,6 +96,7 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
+import { OP_DEFINITIONS } from '@/engine/ops/registry';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -211,6 +213,26 @@ describe('MenuBar menu tree', () => {
       + 'it byte-identical.\n\n'
       + 'If the change is intended, regenerate and read the diff:\n  ' + REGENERATE_HINT,
     ).toBe(pinned);
+  });
+
+  it('offers preview only on the four auto corrections and registry effect commands', () => {
+    captureSurface(SURFACES[2]!);
+    const previewed: string[] = [];
+    const visit = (items: CapturedItem[]) => {
+      for (const item of items) {
+        if (item.children) visit(item.children);
+        if (!item.preview) continue;
+        expect(item.opensDialog).not.toBe(true);
+        expect(item.sideEffect).not.toBe('destructive');
+        previewed.push(item.label);
+      }
+    };
+    const menus = new Map(captured.map(menu => [menu.label, menu]));
+    for (const menu of menus.values()) visit(menu.items);
+    expect(previewed.sort()).toEqual([
+      'Auto Levels', 'Auto Color', 'Auto Contrast', 'Auto White Balance',
+      ...OP_DEFINITIONS.filter(op => op.type !== '3d-lut').map(op => op.label),
+    ].sort());
   });
 
   it('pins a tree substantial enough to be worth pinning', () => {

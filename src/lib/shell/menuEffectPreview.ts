@@ -1,0 +1,93 @@
+import { createAdjustmentNode } from '@/engine/ops/registry';
+import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
+import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
+import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
+import { updateLayer } from '@/model/Document';
+import { activeLayerOf } from '@/model/Layer';
+import type { HistogramData } from '@/model/Histogram';
+import { useEditorStore } from '@/state/editorStore';
+import type { LookPresetPreviewRequest } from './lookPresetPreview';
+
+export type MenuEffectSource = { type: AdjustmentOpType } | { auto: 'levels' | 'color' | 'contrast' | 'white-balance' };
+
+/** Explicit defaults retain procedural seeds across the audition and the click. */
+export function menuEffectPreviewPreset(
+  source: MenuEffectSource,
+  label: string,
+  captureHistogram: () => HistogramData | null | undefined,
+): OpPreset | null {
+  const node = createAdjustmentNode('type' in source ? source.type : source.auto === 'white-balance' ? 'channel-mixer' : 'levels');
+  if (node.type === '3d-lut') return null;
+  if ('auto' in source) {
+    const histogram = captureHistogram();
+    if (!histogram?.sampleCount) return null;
+    node.params = source.auto === 'white-balance'
+      ? { ...node.params, ...autoWhiteBalanceGains(histogram) }
+      : { ...node.params, levels: (source.auto === 'levels' ? autoLevelsMap : source.auto === 'color' ? autoColorMap : autoContrastMap)(histogram) };
+  }
+  return { id: 'menu-preview:' + ('type' in source ? source.type : 'auto-' + source.auto), label, nodes: [{ type: node.type, params: node.params }] };
+}
+
+/** The same source object must still own the target when the human chooses the command. */
+export function menuEffectPreviewBinding(
+  source: MenuEffectSource,
+  label: string,
+  preview: (request: LookPresetPreviewRequest) => boolean,
+  fallback: () => unknown,
+) {
+  let prepared: { state: ReturnType<typeof useEditorStore.getState>; preset: OpPreset; layerId: string } | null = null;
+  let shown = false;
+  const current = () => {
+    if (!prepared) return false;
+    const state = useEditorStore.getState();
+    return state.document === prepared.state.document && state.history === prepared.state.history
+      && state.documentReplacementEpoch === prepared.state.documentReplacementEpoch
+      && state.resourceBridge === prepared.state.resourceBridge
+      && !state.effectDraft && !state.opacityDraft && !state.automationDocumentIsolationActive
+      && !state.automationIsolationQuarantine;
+  };
+  const hide = () => {
+    if (shown && prepared) preview({ kind: 'hide', layerId: prepared.layerId, presetId: prepared.preset.id });
+    shown = false;
+  };
+  return {
+    preview: {
+      show: () => {
+        const state = useEditorStore.getState();
+        const layer = activeLayerOf(state.document);
+        if (!state.document || !layer || layer.type === 'group' || state.effectDraft || state.opacityDraft
+          || state.automationDocumentIsolationActive || state.automationIsolationQuarantine) return false;
+        if (!current()) {
+          const preset = menuEffectPreviewPreset(source, label, () => state.resourceBridge?.captureHistogram(layer));
+          if (!preset) return false;
+          prepared = { state, preset, layerId: layer.id };
+        }
+        if (!current() || !prepared) return false;
+        shown = preview({ kind: 'show', layerId: prepared.layerId, preset: prepared.preset });
+        return shown;
+      },
+      hide,
+    },
+    onSelect: () => {
+      hide();
+      if (!prepared) return fallback();
+      if (!current()) return;
+      const { state, preset, layerId } = prepared;
+      const before = state.document!;
+      const nodes = instantiateOpPresetNodes(preset, opPresetInstanceKey(before.id, before.revision, layerId, preset.id));
+      // The completed-command boundary owns the one committed revision.
+      const after = { ...updateLayer(before, layerId, (layer) => ({ ...layer, effects: [...layer.effects, ...nodes] })), revision: before.revision };
+      prepared = null;
+      const node = nodes[0]!;
+      const witness = 'type' in source ? bindHistoryRecipeMintWitnessPlanV1(createExactHistoryRecipeMintWitnessV1({
+        type: 'minted-effect-add', op: node.type, scope: 'layer',
+        params: node.params as unknown as AutomationMintedStepParams, opacityBps: 10_000,
+      }, { producer: 'operator-add-effect', parentRecipeDigest: null, parentRecipeId: null, stepIndex: null, supersedesKey: node.id }, before), before, after) : null;
+      if (state.commitDocumentChange('auto' in source ? label : 'Add ' + label, before, after, witness ? { recipeMintWitness: witness } : undefined)) {
+        state.selectEffect(nodes[nodes.length - 1]!.id);
+      }
+    },
+  };
+}

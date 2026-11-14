@@ -1,9 +1,11 @@
-import { useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronRight } from 'lucide-react';
 
 import type { EditorCommandSideEffect } from '@/lib/automation/recipe/editorCommands';
+
+import { MENU_PREVIEW_COPY } from '@/lib/shell/menuEffectPreviewCopy';
 
 import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
@@ -63,6 +65,7 @@ export interface DropdownItem {
    * body of the menu, where returning focus to the trigger is correct.
    */
   managesFocusOnClose?: boolean;
+  preview?: { show: () => boolean; hide: () => void };
   onSelect?: () => unknown | Promise<unknown>;
 }
 
@@ -87,7 +90,7 @@ function dropdownItemRole(item: DropdownItem): 'menuitem' | 'menuitemcheckbox' |
   return item.standaloneToggle ? 'menuitemcheckbox' : 'menuitemradio';
 }
 
-function DropdownItemContent({ item }: { item: DropdownItem }) {
+function DropdownItemContent({ item, previewing = false }: { item: DropdownItem; previewing?: boolean }) {
   const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
 
   return (
@@ -131,6 +134,7 @@ function DropdownItemContent({ item }: { item: DropdownItem }) {
         ) : null}
       </span>
       <span className="flex shrink-0 items-center gap-2">
+        {previewing ? <span aria-hidden="true" className="text-[10px] text-secondary">{MENU_PREVIEW_COPY.hint}</span> : null}
         {item.shortcut ? <span className="numeric text-[11px] text-secondary group-data-[disabled]:opacity-55">{item.shortcut}</span> : null}
         {item.children?.length ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
       </span>
@@ -176,26 +180,56 @@ function DropdownItems({ items, onManagedFocusSelect }: DropdownItemsProps) {
       );
     }
 
-    return (
-      <DropdownMenu.Item
-        aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}
-        aria-label={disabledMeta.ariaLabel}
-        className={MENU_ITEM_CLASS}
-        disabled={item.disabled}
-        key={`${item.label}-${index}`}
-        onSelect={item.managesFocusOnClose
-          ? () => {
-              onManagedFocusSelect();
-
-              return item.onSelect?.();
-            }
-          : item.onSelect}
-        role={dropdownItemRole(item)}
-      >
-        <DropdownItemContent item={item} />
-      </DropdownMenu.Item>
-    );
+    return <PreviewableDropdownItem item={item} key={`${item.label}-${index}`} onManagedFocusSelect={onManagedFocusSelect} />;
   });
+}
+
+function PreviewableDropdownItem({ item, onManagedFocusSelect }: { item: DropdownItem; onManagedFocusSelect: () => void }) {
+  const [previewing, setPreviewing] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const idle = useRef<number>();
+  const generation = useRef(0);
+  const end = useCallback(() => {
+    generation.current += 1;
+    clearTimeout(timer.current);
+    if (idle.current !== undefined) window.cancelIdleCallback?.(idle.current);
+    item.preview?.hide();
+    setPreviewing(false);
+  }, [item.preview]);
+  const schedule = () => {
+    end();
+    if (!item.preview || item.disabled || window.matchMedia?.('(pointer: coarse)').matches) return;
+    const ticket = generation.current;
+    timer.current = setTimeout(() => {
+      const show = () => {
+        if (ticket === generation.current) setPreviewing(item.preview?.show() ?? false);
+      };
+      // Histogram readback waits until input has yielded; stale idle work never runs.
+      if (window.requestIdleCallback) idle.current = window.requestIdleCallback(show, { timeout: 250 });
+      else timer.current = setTimeout(show, 0);
+    }, 120);
+  };
+  useEffect(() => end, [end]);
+  return (
+    <DropdownMenu.Item
+      aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}
+      aria-label={dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason).ariaLabel}
+      className={MENU_ITEM_CLASS}
+      disabled={item.disabled}
+      onBlur={end}
+      onFocus={schedule}
+      onPointerEnter={(event) => { if (event.pointerType !== 'touch') schedule(); }}
+      onPointerLeave={end}
+      onSelect={() => {
+        end();
+        if (item.managesFocusOnClose) onManagedFocusSelect();
+        return item.onSelect?.();
+      }}
+      role={dropdownItemRole(item)}
+    >
+      <DropdownItemContent item={item} previewing={previewing} />
+    </DropdownMenu.Item>
+  );
 }
 
 interface DropdownProps {
