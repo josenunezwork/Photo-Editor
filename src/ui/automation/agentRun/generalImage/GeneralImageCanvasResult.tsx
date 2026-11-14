@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -21,7 +21,7 @@ export interface GeneralImageCanvasResultProps {
   readonly onKeep: () => void;
   readonly onTryAgain: (reason: string) => void;
   readonly onDiscard: () => void;
-  /** Told which result is drawn over the photo, and null once none is; the panel stops repeating what is mounted. */
+  /** Reports the result owning canvas controls; narrow sheets leave those controls in the panel. */
   readonly onPresentedChange?: (candidateId: string | null) => void;
 }
 
@@ -43,8 +43,8 @@ function useResultUrl(pixels: GeneralImagePixels | null): string | null {
 }
 
 /**
- * Reports whether a layer is mounted over the photo. The value is what the layer itself rendered (a host, a
- * matching document, a decoded image), so a panel reading it never hides its own copy while nothing is on the photo.
+ * Reports a view’s presentation boundary and clears it on unmount. The host decides whether its controls can
+ * appear over the current document, so the panel retains a fallback when the canvas cannot own them.
  */
 function usePresentedReport<T>(value: T, idle: T, report: ((value: T) => void) | undefined): void {
   const latest = useRef(report);
@@ -126,6 +126,10 @@ export function GeneralImageCanvasProgress({ step, latest, documentId, onPresent
   </section>, host);
 }
 
+function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
+  if (!event.ctrlKey && !event.metaKey && [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) event.stopPropagation();
+}
+
 /**
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
@@ -160,7 +164,7 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keep
   const frame = generalImageCanvasResultFrame(viewport, openDocument!);
   // The photo stays in view: the actions are one compact bar at the top of the canvas area and the slider sits on the
   // image's own bottom edge. (A live run showed a card over the lower half of the photo hiding what was being judged.)
-  return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden" onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} onKeyUp={event => event.stopPropagation()}>
+  return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div className="absolute" style={frame}>
       <img alt={COPY.resultAlt} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none checkerboard" style={{ clipPath: `inset(0 0 0 ${String(before ? 100 : comparing && controlsOnPhoto ? split : 0)}%)` }} />
       {comparing && controlsOnPhoto ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
@@ -172,8 +176,8 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keep
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={before} onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); setBefore(true); }}
           onPointerUp={() => setBefore(false)} onPointerCancel={() => setBefore(false)} onLostPointerCapture={() => setBefore(false)} onBlur={() => setBefore(false)}
-          onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setBefore(true); } }}
-          onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setBefore(false); } }}>{COPY.before}</button>
+          onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); setBefore(true); } }}
+          onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); setBefore(false); } }}>{COPY.before}</button>
         <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={comparing} onClick={() => { setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
         {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={ASK_PRIMARY_CLASS} disabled={busy || before} onClick={onKeep}>{keepLabel}</button> : null}
         <button type="button" className={ASK_CONTROL_CLASS} aria-expanded={choosingReason} disabled={busy} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>

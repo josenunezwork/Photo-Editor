@@ -948,6 +948,9 @@ describe('GeneralImageTaskPanel', () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id, delivery });
     await pairTask(task.controller);
     expect(document.querySelector('[data-general-image-result-headline="best-effort"]')?.textContent).toBe(candidate.summary);
+    act(() => task.setView({ ...task.controller.getSnapshot(), candidates: [{ ...candidate, review: 'unreviewed', reviewSummary: COPY.notReviewed }] }));
+    expect(document.querySelector('[data-general-image-result-headline]')?.textContent).toBe(candidate.summary);
+    expect(within(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus })).getByText(COPY.notReviewed)).toBeTruthy();
   });
 
   it('keeps comparison, outcome, task status and review basis inside Details when nothing is over the photo', async () => {
@@ -994,6 +997,8 @@ describe('GeneralImageTaskPanel', () => {
       expect(document.getElementById(document.querySelector('[id$="-selected-candidate"]')!.id)?.textContent).toBe(`${COPY.candidate} 1`);
       fireEvent.click(within(progress).getByRole('button', { name: COPY.stop }));
       expect(task.controller.stop).toHaveBeenCalledTimes(1);
+      act(() => task.setView({ ...task.controller.getSnapshot(), phase: 'publishing' }));
+      expect(workspace.querySelector('[data-general-image-canvas-progress="checking"]')).not.toBeNull();
       // Where the layer cannot mount (another document is open), the panel shows the attempt itself.
       act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Other'), id: 'other' } }));
       await waitFor(() => expect(screen.getByLabelText(COMPARE_COPY.group)).toBeTruthy());

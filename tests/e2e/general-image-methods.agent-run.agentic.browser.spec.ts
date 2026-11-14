@@ -26,7 +26,7 @@ const invocation = { parameters: [{ name: 'strength', value: 0.5 }], referenceBi
 
 async function openTask(page: Page) {
   // The specs read the task's full record, which the panel keeps behind its remembered Details disclosure.
-  await page.addInitScript(() => { window.localStorage.clear(); window.localStorage.setItem('gimpshop.generalImage.detailsOpen', 'open'); });
+  await page.addInitScript(() => { window.localStorage.clear(); window.sessionStorage.setItem('gimpshop.generalImage.detailsOpen', 'open'); });
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
   const png = new PNG({ width: 32, height: 24 });
@@ -112,7 +112,7 @@ test('created method is independently reviewed and reused with a fresh trial and
   await panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).click();
   await panel.getByRole('checkbox', { name: SETUP_COPY.previews, exact: false }).check();
   await panel.getByRole('button', { name: COPY.start, exact: true }).click();
-  const keep = panel.getByRole('button', { name: COPY.keep, exact: true });
+  const keep = page.getByRole('button', { name: COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
   await panel.getByRole('button', { name: METHODS_COPY.open, exact: true }).click();
   await expect(panel.getByText(METHODS_COPY.status['tested-here'], { exact: false })).toBeVisible();
@@ -133,6 +133,7 @@ test('created method is independently reviewed and reused with a fresh trial and
   }
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
+  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.getByRole('textbox', { name: COPY.continuationDirection, exact: true }).fill('Apply a stronger version of the treatment.');
   await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
   await expect(keep).toBeEnabled();
@@ -144,10 +145,12 @@ test('created method is independently reviewed and reused with a fresh trial and
   const firstOutput = Buffer.from(results[0]!.rgbaBase64, 'base64');
   const freshSource = Buffer.from(experiments[1]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64');
   expect(Math.max(...freshSource.map((value, index) => Math.abs(value - firstOutput[index]!)))).toBeLessThanOrEqual(1);
+  await panel.locator('details[data-general-image-details] > summary').click();
   await expect(panel.getByText(METHODS_COPY.trials(2), { exact: false })).toBeVisible();
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(2);
   // UX10 B2: after a Keep there is nothing to lose, so New Request opens the setup with no confirmation and keeps the words.
+  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
   const prompt = panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true });
   await expect(prompt).toBeEditable();

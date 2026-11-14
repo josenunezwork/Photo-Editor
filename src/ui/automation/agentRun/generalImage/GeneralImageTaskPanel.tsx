@@ -838,7 +838,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   </div>
                 </section>
               ) : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{generalImageResultHeadline(selected.reviewSummary, selected.summary)}</p> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary)}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{undoneStep !== null && undoneStep === view.steps.length ? COPY.keptUndone : COPY.kept}</p>
@@ -854,7 +854,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
               {needsAttention(view, taskError) ? <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{spendingStopped(view) ? RESULT_COPY.spendingStopped : view.notice?.kind === 'publication-uncertain' ? RESULT_COPY.uncertain : view.phase === 'expired' ? RESULT_COPY.timeExpired : view.phase === 'unsupported' ? RESULT_COPY.unsupported : generalImageFailureCause(view) ?? (selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : RECOVERY_COPY.safeError)}</p> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
-                onPaceChange={changePace} now={Date.now} onStop={() => state.controller?.stop()} />
+                onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }} />
               <details data-general-image-details="true" open={detailsOpen} className="border-t border-border pt-1"
                 onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open);
                   // Closing it at Keep (addition C) is not the person's choice, so it is not remembered.
@@ -920,7 +920,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         </div>
       </div>
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
-      {view && sourceCapture && (view.phase === 'planning' || view.phase === 'experimenting' || view.phase === 'reviewing') ? <GeneralImageCanvasProgress
+      {view && sourceCapture && ACTIVE.has(view.phase) ? <GeneralImageCanvasProgress
         onPresentedChange={setProgressLayerShown}
         step={view.phase === 'planning' ? 'planning' : view.phase === 'experimenting' ? 'editing' : 'checking'}
         latest={view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}

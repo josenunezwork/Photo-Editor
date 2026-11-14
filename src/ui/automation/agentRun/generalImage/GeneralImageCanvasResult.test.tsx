@@ -219,3 +219,21 @@ it('hands controls back to the panel when a narrow sheet covers the photo', () =
   expect(onPresentedChange).toHaveBeenLastCalledWith('candidate-1');
   expect(screen.getByRole('button', { name: 'Keep This Result' })).toBeTruthy();
 });
+
+
+it('contains comparison keys while leaving editor shortcuts available', () => {
+  const { props, view } = show();
+  const onKeyDown = vi.fn();
+  view.rerender(<div onKeyDown={onKeyDown}><GeneralImageCanvasResult {...props} /></div>);
+  const before = screen.getByRole('button', { name: COPY.before });
+  fireEvent.keyDown(before, { key: 'z', ctrlKey: true });
+  fireEvent.keyDown(before, { key: 'z', metaKey: true });
+  expect(onKeyDown).toHaveBeenCalledTimes(2);
+  fireEvent.keyDown(before, { key: ' ', ctrlKey: true });
+  expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 0%)');
+  expect(onKeyDown).toHaveBeenCalledTimes(3);
+  fireEvent.keyDown(before, { key: ' ' });
+  fireEvent.keyDown(before, { key: 'ArrowRight' });
+  expect(onKeyDown).toHaveBeenCalledTimes(3);
+  expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 100%)');
+});
