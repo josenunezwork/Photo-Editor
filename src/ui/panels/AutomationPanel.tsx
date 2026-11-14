@@ -1623,6 +1623,12 @@ export function AutomationPanel() {
         return;
       }
 
+      if (command.command === 'correct-photo-tone') {
+        const result = await mutationExecutor.correctPhotoTone(command.policy);
+        setAgentCommandResult(JSON.stringify(result, null, 2));
+        return;
+      }
+
       if (command.command === 'run-ai-treatment-artifact') {
         const result = await mutationExecutor.runAiTreatmentArtifact(command.artifact);
         setLatestReport({

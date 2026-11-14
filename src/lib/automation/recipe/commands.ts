@@ -1,3 +1,4 @@
+import { parseTonePolicy, type TonePolicy } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './agentCommandSchema';
@@ -83,6 +84,7 @@ export type AutomationPanelCommand =
   | { command: 'get-status' }
   | { command: 'list-editor-commands'; request: AutomationEditorCommandListRequest }
   | { command: 'preview-editor-command'; request: AutomationEditorCommandRequest }
+  | { command: 'correct-photo-tone'; policy: TonePolicy }
   | { command: 'run-editor-command'; request: AutomationEditorCommandRunRequest }
   | { command: 'import-recipe-json'; json: string }
   | { command: 'list-recipes' }
@@ -712,6 +714,12 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
     case 'editor-command-run': {
       const request = editorCommandRunRequestFromUnknown(payload ?? parsed, errors);
       return { command: request && errors.length === 0 ? { command: descriptor.command, request } : null, errors };
+    }
+
+    case 'tone-policy': {
+      const policy = parseTonePolicy(payload ?? parsed.policy);
+      return policy ? { command: { command: descriptor.command, policy }, errors: [] }
+        : { command: null, errors: ['Invalid tone policy.'] };
     }
 
     case 'blank-document': {

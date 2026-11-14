@@ -35,6 +35,7 @@ export type AutomationCommandPayloadBinding =
   | 'editor-command-list'
   | 'editor-command-preview'
   | 'editor-command-run'
+  | 'tone-policy'
   | 'blank-document'
   | 'image-data-url'
   | 'creative-brief'
@@ -127,6 +128,13 @@ export const AUTOMATION_COMMAND_MANIFEST = [
     command: 'run-editor-command',
     dispatch: 'runtime-session',
     payload: 'editor-command-run',
+    transports: ALL_TRANSPORTS,
+  },
+  {
+    browserMethod: 'correctPhotoTone(policy)',
+    command: 'correct-photo-tone',
+    dispatch: 'runtime-session',
+    payload: 'tone-policy',
     transports: ALL_TRANSPORTS,
   },
   {

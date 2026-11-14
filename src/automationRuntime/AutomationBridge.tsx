@@ -1,3 +1,4 @@
+import type { TonePolicy, ToneReport } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import { useEffect, useRef } from 'react';
 
 import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
@@ -191,6 +192,7 @@ export interface GimpshopAutomationApi {
     openCount: number;
   }>;
   previewEditorCommand: (request: AutomationEditorCommandRequest) => { command: AutomationEditorCommand; status: AutomationEditorStatus };
+  correctPhotoTone: (policy: TonePolicy) => Promise<ToneReport>;
   runEditorCommand: (request: AutomationEditorCommandRunRequest) => Promise<{
     command: AutomationEditorCommand;
     outcome: 'completed' | 'invoked' | 'opened-ui';
@@ -653,6 +655,7 @@ function createAutomationBridgeInstance({
 
       return { command: found.descriptor, status: currentAutomationStatus() };
     },
+    correctPhotoTone: (policy) => executor.correctPhotoTone(policy),
     runEditorCommand: (request) => executor.runEditorCommand(request),
     getPrompt: () => automationLlmPrompt(),
     getStatus: currentAutomationStatus,
@@ -968,6 +971,7 @@ function createAutomationBridgeFacade(
     updateProjectMetadata: (projectId, patch) => api().updateProjectMetadata(projectId, patch),
     getProjectAnalytics: (projectId) => api().getProjectAnalytics(projectId),
     previewEditorCommand: (request) => api().previewEditorCommand(request),
+    correctPhotoTone: (policy) => api().correctPhotoTone(policy),
     runEditorCommand: (request) => api().runEditorCommand(request),
     getPrompt: () => api().getPrompt(),
     getStatus: () => api().getStatus(),

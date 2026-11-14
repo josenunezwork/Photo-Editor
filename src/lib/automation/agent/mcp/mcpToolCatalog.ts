@@ -155,6 +155,7 @@ const MUTATING_ANNOTATIONS: McpToolAnnotationsV1 = Object.freeze({
  * `import-recipe-json` (it persists a custom recipe) and every Library write.
  */
 const COMMAND_EFFECTS: Readonly<Record<McpToolCommandName, McpToolEffectClass>> = Object.freeze({
+  'correct-photo-tone': 'mutating',
   'create-and-run-recipe-json': 'mutating',
   'create-and-run-recipe-json-variants': 'mutating',
   'create-blank-document': 'mutating',
@@ -274,6 +275,12 @@ const OPENAI_EDIT_SCHEMA: McpJsonSchemaObjectV1 = objectSchema(
  * `oneOf`, which real MCP clients handle badly; the object form always works.
  */
 const PAYLOAD_SCHEMAS: Readonly<Record<AutomationCommandPayloadBinding, McpJsonSchemaObjectV1>> = Object.freeze({
+  'tone-policy': objectSchema({
+    allowed: { type: 'object', properties: {}, additionalProperties: true },
+    caps: { type: 'object', properties: {}, additionalProperties: true },
+    target: { type: 'object', properties: {}, additionalProperties: true },
+    holdIfUncertain: { type: 'boolean' },
+  }, ['allowed', 'caps', 'target', 'holdIfUncertain']),
   'ai-treatment-artifact': objectSchema(
     { artifact: { additionalProperties: true, description: 'A reviewed AI treatment plan artifact.', properties: {}, type: 'object' } },
     ['artifact'],
