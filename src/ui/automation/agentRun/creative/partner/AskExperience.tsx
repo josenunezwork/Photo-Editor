@@ -330,9 +330,10 @@ export function AskExperience(props: AskExperienceProps) {
   // keyboard order right after Ask's line, never a second primary button. In a sheet the slot's own Keep stays.
   const panelKeep = draftOnPhoto ? <>
     <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} data-ask-keep="panel" data-ask-keep-checking={keepControl.checking ? 'true' : undefined}
-      disabled={!keepControl.canKeep} onClick={keepControl.keep} aria-describedby={keepControl.reason ? `${id}-keep-reason` : undefined}>
+      disabled={!keepControl.canKeep} onClick={keepControl.keep} aria-describedby={`${id}-keep-reason`}>
       {keepControl.pending ? ASK_COPY.keeping : view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}</button>
-    {keepControl.reason ? <span id={`${id}-keep-reason`} className="sr-only">{keepControl.reason}</span> : null}
+    {/* The slot's reason, moved with its Keep: what a partial Keep keeps (said in view by the slot), or why Keep waits. */}
+    <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
     {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}
   </> : null;
   const replyAction = kept && !undone && keptUndo?.available
