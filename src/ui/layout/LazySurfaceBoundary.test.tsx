@@ -36,12 +36,13 @@ describe('retryable lazy surfaces', () => {
     expect(screen.getByRole('textbox')).toBe(document);
   });
 
-  it('does not load a closed dialog and closes the failed dialog with Escape', async () => {
+  it('keeps a closed latched dialog quiet and closes the active failed dialog with Escape', async () => {
     const load = vi.fn().mockRejectedValue(failure());
     const Export = retryableSurface<{ open: boolean; onOpenChange?: (open: boolean) => void }>(load, 'Export');
     const close = vi.fn();
     const view = render(<Suspense fallback={null}><Export open={false} onOpenChange={close} /></Suspense>);
-    expect(load).not.toHaveBeenCalled();
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('dialog')).toBeNull();
     view.rerender(<Suspense fallback={null}><Export open onOpenChange={close} /></Suspense>);
     await screen.findByRole('dialog');
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });

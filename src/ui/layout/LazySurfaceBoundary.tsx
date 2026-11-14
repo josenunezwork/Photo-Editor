@@ -10,6 +10,7 @@ export interface LazySurfaceBoundaryProps {
   onRetry?: () => void;
   onClose?: () => void;
   presentation?: 'dialog' | 'inline';
+  visible?: boolean;
   checkpoint?: () => Promise<boolean>;
   reload?: () => void;
 }
@@ -26,6 +27,7 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
     const { error, attempts } = this.state;
     if (!error) return this.props.children;
     if (!isModulePreloadError(error)) throw error;
+    if (this.props.visible === false) return null;
     return <LazySurfaceFailure {...this.props} onRetry={this.props.onRetry ? this.retry : undefined}
       offerReload={attempts > 0 || isStaleChunkError(error)} stale={isStaleChunkError(error)} />;
   }
@@ -55,14 +57,14 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
 
 interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }
 
-/** Closed dialog seats do not fetch; retry retains the original open props and native workflow. */
+/** Latched surfaces stay mounted on close; only the active seat displays a failed load. */
 export function retryableSurface<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>, name: string, presentation: 'dialog' | 'inline' = 'dialog') {
   const Surface = retryableLazy(load);
   return function RetryableSurface(props: Props & SurfaceControls) {
     const { loadOpen, onLoadClose, ...surfaceProps } = props;
     const controls = props as SurfaceControls & { open?: boolean; active?: boolean; onClose?: () => void; onOpenChange?: (open: boolean) => void; title?: string };
-    if (loadOpen === false || controls.open === false || controls.active === false) return null;
-    return <LazySurfaceBoundary name={controls.title ?? name} onRetry={Surface.retry} presentation={presentation}
+    const closed = loadOpen === false || controls.open === false || controls.active === false;
+    return <LazySurfaceBoundary visible={!closed} name={controls.title ?? name} onRetry={Surface.retry} presentation={presentation}
       onClose={onLoadClose ?? controls.onClose ?? (controls.onOpenChange ? () => controls.onOpenChange?.(false) : undefined)}>
       {createElement(Surface, surfaceProps as Props)}
     </LazySurfaceBoundary>;

@@ -1,6 +1,5 @@
 import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -14,6 +13,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { retryableSurface } from './LazySurfaceBoundary';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
@@ -104,10 +104,10 @@ import {
 
 // ── 1. Lazy Runtime and Chrome Boundaries ─────────────────────────────────────
 
-const AutomationWorkspaceHost = lazy(async () => ({
+const AutomationWorkspaceHost = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationWorkspaceHost'))
     .AutomationWorkspaceHost,
-}));
+}), 'Automation Workspace', 'inline');
 
 // The job coordinator and the automation bridge are invisible infrastructure —
 // neither renders UI. Importing them statically pinned the whole
@@ -118,9 +118,9 @@ const AutomationWorkspaceHost = lazy(async () => ({
 // still resume without user interaction — the deferral is a chunk boundary, not
 // a behaviour change. Every e2e path already polls for the global before using
 // it (see `openFreshEditor` in tests/e2e/helpers.ts).
-const AutomationRoot = lazy(async () => ({
+const AutomationRoot = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationRoot')).AutomationRoot,
-}));
+}), 'Automation', 'inline');
 
 // IMP13 Lane B — the editor chrome renders only when the editor is active
 // (`!hubOpen`), so the hub's cold boot should not parse it. All five lazy
@@ -145,21 +145,21 @@ const prefetchEditorChrome = (): void => {
     window.setTimeout(warm, 300);
   }
 };
-const ToolOptionsBar = lazy(async () => ({
+const ToolOptionsBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).ToolOptionsBar,
-}));
-const Toolbar = lazy(async () => ({
+}), 'Tool Options', 'inline');
+const Toolbar = retryableSurface(async () => ({
   default: (await importEditorChrome()).Toolbar,
-}));
-const DocumentTabStrip = lazy(async () => ({
+}), 'Toolbar', 'inline');
+const DocumentTabStrip = retryableSurface(async () => ({
   default: (await importEditorChrome()).DocumentTabStrip,
-}));
-const StatusBar = lazy(async () => ({
+}), 'Document Tabs', 'inline');
+const StatusBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).StatusBar,
-}));
-const PanelDock = lazy(async () => ({
+}), 'Status Bar', 'inline');
+const PanelDock = retryableSurface(async () => ({
   default: (await importEditorChrome()).PanelDock,
-}));
+}), 'Panels', 'inline');
 
 // The dedicated Agent workspace. It replaces the right column while it is open
 // and hands the column straight back on close, so it never rewrites the
@@ -178,9 +178,9 @@ const AgentWorkspaceShell = __AGENT_RUNS__
       ).AgentWorkspaceShell,
     }))
   : null;
-const CreativeStudioRoot = lazy(async () => ({
+const CreativeStudioRoot = retryableSurface(async () => ({
   default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,
-}));
+}), 'Creative Studio');
 
 // ── 2. Recovery and Isolation Primitives ──────────────────────────────────────
 

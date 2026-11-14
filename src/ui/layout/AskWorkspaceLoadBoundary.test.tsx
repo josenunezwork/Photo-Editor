@@ -85,6 +85,24 @@ describe('Ask optional workspace load recovery', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('offers reload after a second failed import without changing the editor', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const load = vi.fn().mockRejectedValue(new TypeError('Failed to fetch dynamically imported module: ask'));
+    const Workspace = retryableLazy(load);
+    const reload = vi.fn();
+    render(<><textarea aria-label="Document" defaultValue="Unsaved" />
+      <AskWorkspaceLoadBoundary onRetry={Workspace.retry} onReturnToEditor={vi.fn()} reload={reload}>
+        <Suspense fallback={null}><Workspace /></Suspense>
+      </AskWorkspaceLoadBoundary></>);
+    const document = screen.getByRole('textbox');
+    expect(screen.queryByRole('button', { name: LAZY_SURFACE_COPY.unsafeReload })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: COPY.retry }));
+    await screen.findByRole('button', { name: LAZY_SURFACE_COPY.unsafeReload });
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox')).toBe(document);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('offers only the supplied project navigation and never navigates automatically', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     function MissingModule(): never { throw new Error('Error loading dynamically imported module: /agent-lazy/ask-workspace.js'); }

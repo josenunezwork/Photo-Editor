@@ -134,6 +134,7 @@ vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { ASK_WORKSPACE_LOAD_COPY } from './askWorkspaceLoadCopy';
 import { AgentWorkspaceModalFrame } from './AgentWorkspaceModalFrame';
 import {
@@ -1346,7 +1347,7 @@ describe('AppShell optional Ask workspace load failure', () => {
     render(<AppShell />);
 
     const recovery = await screen.findByRole('dialog', { name: ASK_WORKSPACE_LOAD_COPY.title });
-    expect(within(recovery).getByRole('alert').textContent).toContain(ASK_WORKSPACE_LOAD_COPY.message);
+    expect(within(recovery).getByRole('alert').textContent).toContain(LAZY_SURFACE_COPY.message('Ask'));
     expect(within(recovery).getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry })).toBeTruthy();
     expect(screen.queryByTestId('mock-agent-workspace-shell')).toBeNull();
     // The editor is outside the boundary and stays mounted throughout.
