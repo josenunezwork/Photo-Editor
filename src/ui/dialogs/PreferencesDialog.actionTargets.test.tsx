@@ -96,7 +96,7 @@ describe('PreferencesDialog coarse-pointer targets', () => {
 
     const rows = screen.getAllByRole('checkbox').map((box) => box.closest('label'));
 
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     for (const row of rows) {
       expect(row?.className).toContain('[@media(pointer:coarse)]:min-h-11');
       // `min-h`, never `h`: `height` resolves before `min-height`, so a fixed

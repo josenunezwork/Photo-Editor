@@ -3,7 +3,8 @@
 ## Status
 
 Accepted in the 2026-11-14 planning session under the owner's delegation. The
-askdefault implementation brief assigns ADR 0105 to this decision.
+askdefault implementation brief assigns ADR 0105 to this decision. Implementation is partial:
+the preference is available, but automatic opening is not connected.
 
 ## Decision
 
@@ -39,3 +40,24 @@ The importer must identify an actual photo opening rather than infer it from a
 project's layer count. Automatic opening needs a separate focus intent from a
 manual Ask gesture. Tests and UI census tours set their desired preference
 explicitly so unrelated journeys retain their intended layout.
+
+## Implementation handoff
+
+The imported-photo signal belongs immediately before `setLoadedDocument` in
+`src/ui/canvas/hooks/useDocumentIO.ts`'s `openImage` path. The shell must reserve
+the column before publication without waiting for the optional chunk. It must
+also cancel a pending reservation on document replacement, manual navigation,
+preference change, or an ineligible viewport.
+
+`src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx` currently claims
+opening focus unconditionally. It needs an explicit automatic-open opt-out.
+`src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx`
+intentionally supplies no close action, so a real close control must be wired to
+the shell close callback before the remembered-close journey is available.
+`src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts` currently prepares source
+pixels and statistics when its session starts; automatic opening must defer that
+work until a person's click or typed input. These files are outside the assigned
+implementation ownership and were not edited.
+
+There is no persisted Ask open/closed state in this checkout to migrate. The new
+preference preserves explicit true/false values and defaults on only when absent.

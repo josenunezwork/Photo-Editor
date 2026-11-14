@@ -320,7 +320,6 @@ interface AgentWorkspaceLayoutState {
   /** Whether the dedicated agent workspace occupies the right column. */
   open: boolean;
   showAskOnPhotoOpen: boolean;
-  automaticOpen: boolean;
   /** Ask and the legacy workspace share one shell; this preference grants no work. */
   surface: 'legacy' | 'ask';
   /** Restores the manual dock without unmounting the live Ask assignment. */
@@ -425,7 +424,6 @@ function effectiveLiveRunGuard(
 export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) => ({
   open: false,
   showAskOnPhotoOpen: loadShowAskOnPhotoOpen(),
-  automaticOpen: false,
   surface: 'ask',
   editorPanelsVisible: false,
   width: loadAgentWorkspaceWidth(),
@@ -447,7 +445,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   },
   openWorkspace: () => {
     persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, 'true');
-    set((state) => ({ open: true, automaticOpen: false, showAskOnPhotoOpen: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 }));
+    set((state) => ({ open: true, showAskOnPhotoOpen: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 }));
   },
   closeWorkspace: () => {
     persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, 'false');
