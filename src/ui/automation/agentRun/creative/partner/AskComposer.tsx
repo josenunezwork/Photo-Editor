@@ -114,6 +114,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!sendable || compositionActive}>{submitLabel}</button>
       </div>
     </div>
-    {showHint ? <p id={`${id}-hint`} className="text-[11px] text-muted">{ASK_COPY.shortcut}</p> : null}
+    <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
+      className="min-h-[1.5em] text-[11px] leading-normal text-muted">{showHint ? ASK_COPY.shortcut : null}</p>
   </form>;
 }

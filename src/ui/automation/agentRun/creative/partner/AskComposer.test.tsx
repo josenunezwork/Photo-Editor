@@ -3,7 +3,6 @@ import { createRef, useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskComposer, type AskComposerProps } from './AskComposer';
-import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_COPY, askComposerLabel } from './askCopy';
 
 afterEach(cleanup);
@@ -248,7 +247,7 @@ describe('AskComposer compact presentation', () => {
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     expect(field.rows).toBe(1);
     expect(field.className).toContain('resize-none');
-    expect(field.className).not.toContain(ASK_SHORT_CHROME.inputFloor);
+    expect(field.className).toContain('min-h-[42px]');
     Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 82 });
     mounted.rerender(<AskComposer {...props({ text: 'one\ntwo\nthree' })} />);
     expect(field.style.height).toBe('82px');
@@ -274,13 +273,19 @@ describe('AskComposer compact presentation', () => {
     const mounted = render(<AskComposer {...input} />);
     const field = screen.getByRole('textbox');
     const hintId = field.getAttribute('aria-describedby')!;
-    expect(document.getElementById(hintId)?.textContent).toBe(ASK_COPY.shortcut);
+    const hint = document.getElementById(hintId)!;
+    expect(hint.textContent).toBe(ASK_COPY.shortcut);
+    expect(hint.className).toContain('min-h-[1.5em]');
+    expect(hint.getAttribute('aria-hidden')).toBeNull();
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(screen.getByText(ASK_COPY.shortcut)).toBeTruthy();
     mounted.rerender(<AskComposer {...input} canSubmit />);
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(screen.queryByText(ASK_COPY.shortcut)).toBeNull();
     expect(field.getAttribute('aria-describedby')).toBeNull();
+    expect(hint.isConnected).toBe(true);
+    expect(hint.textContent).toBe('');
+    expect(hint.getAttribute('aria-hidden')).toBe('true');
     mounted.rerender(<AskComposer {...input} text="" />);
     expect(screen.queryByText(ASK_COPY.shortcut)).toBeNull();
   });
