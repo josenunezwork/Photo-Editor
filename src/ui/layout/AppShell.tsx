@@ -99,7 +99,7 @@ import {
 //   7. Responsive Workspace Controls      — Narrow Agent and panel-dock hooks, sheets, and resize controls share viewport policy.
 //   8. Dock Resize and Restore Controls   — Wide-layout dock affordances retain one keyboard and pointer interaction contract.
 //   9. Zen Mode Chrome                    — The final canvas-only escape surface remains local to the application frame.
-// Search for "── N." to jump. Readers that parse this file as text: AppShell.test.tsx, and the eager-shell feature boundary contract in src/ui/automation/agentRun/look/.
+// Search for "── N." to jump. Readers that parse this file as text: AppShell.test.tsx.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy Runtime and Chrome Boundaries ─────────────────────────────────────

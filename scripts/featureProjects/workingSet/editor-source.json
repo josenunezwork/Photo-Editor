@@ -11521,8 +11521,8 @@
     },
     {
       "path": "src/ui/layout/AppShell.tsx",
-      "sha256": "3b0c9bb86c8ac8bfd505c73152018fd1b561b1d1aa08f2f9e39e116ad37f3021",
-      "bytes": 96750
+      "sha256": "f3963c4bb346f4bf54c525deb81b2b9dfc7a9d0a48c12b6345f7a5ae919e61fe",
+      "bytes": 96667
     },
     {
       "path": "src/ui/layout/AskWorkspaceLoadBoundary.tsx",
