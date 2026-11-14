@@ -40,7 +40,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   describeBalancedPhotoReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
-  describeCreativeAssignmentHintV1, describeCreativeAssignmentUnchangedHintV1,
+  describeCreativeAssignmentHintV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1,
 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
@@ -59,6 +59,11 @@ import { decideCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDra
 //   10. Host events — Host notifications applied to the current attempt.
 //   11. Public controller — Client and host surfaces and disposal.
 // Search for "── N." to jump. Readers that parse this file as text: none.
+
+export function preserveScopedUndoReplyV1(before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1,
+  resolve?: CreativeAssignmentCoordinatorOptionsV1['targetForSubjectBackgroundRegion']): boolean {
+  return retainedReplyTargetV1(before, after, resolve) !== null;
+}
 
 // ── 1. Options and internal types ─────────────────────────────────────
 export interface CreativeAssignmentCoordinatorOptionsV1 {
@@ -855,6 +860,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         branchId: selected.draft.branchId, clauseIds: [], evidence: [] });
       // MAGIC1 L1/L2/L5: record what this unit of work changed, and describe it.
       let reply = state.view.reply;
+      let scopedUndo = false;
       const settledGraph = selected.draft.graph;
       const selections = new Map<string, SelectionContext>();
       for (const operation of settledGraph.operations) {
@@ -869,6 +875,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const undo = creativeAssignmentFollowUpV1(input.text)?.kind === 'undo';
         if (undo && steps.length > keptDepth) {
           const undone = steps.pop()!;
+          scopedUndo = preserveScopedUndoReplyV1(undone.after, settledGraph, options.targetForSubjectBackgroundRegion);
           reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: undone.after, after: settledGraph, undone: true, targetForRegion: options.targetForSubjectBackgroundRegion });
         } else {
           if (creativeAssignmentFieldChangesV1(startGraph, settledGraph).length > 0) {
@@ -891,7 +898,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         }
       } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
       // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
-      if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph)) reply = describeCreativeAssignmentBackToPhotoReplyV1();
+      if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1();
       const advised = finalEvaluation.disposition === 'ask' ? finalEvaluation.decision : null;
       const decision = advised && !canDelegateAssignmentDecisionV1(advised, state.view.involvement.effective) ? advised
         : selection.status === 'needs-choice' && state.view.involvement.effective !== 'finish-draft'

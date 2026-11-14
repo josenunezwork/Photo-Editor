@@ -116,6 +116,15 @@ function phrases(changes: readonly CreativeAssignmentFieldChangeV1[], small: boo
   return out;
 }
 
+export function retainedReplyTargetV1(before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1,
+  targetForRegion?: (region: CreativeAssignmentRegionV1) => 'subject' | 'background' | null): 'subject' | 'background' | null {
+  const changes = creativeAssignmentFieldChangesV1(before, after);
+  const scope = changes[0]?.scope;
+  if (scope?.kind !== 'region' || !changes.every(change => change.scope.kind === 'region' && change.scope.regionId === scope.regionId)) return null;
+  const region = after.regions.find(item => item.regionId === scope.regionId) ?? before.regions.find(item => item.regionId === scope.regionId);
+  return region?.provenance === 'local-match' ? targetForRegion?.(region) ?? null : null;
+}
+
 /**
  * The reply for a settled draft: what the change from `before` to `after` does, named the way the
  * request named it — a look by its Looks name, a recipe by its label, a follow-up as a correction
@@ -146,7 +155,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const target = scope?.kind === 'region'
     && changes.every(change => change.scope.kind === 'region' && change.scope.regionId === scope.regionId)
     && region?.provenance === 'local-match'
-    ? input.targetForRegion?.(region) ?? (requests?.length === 1 ? requests[0]!.target : null) : null;
+    ? retainedReplyTargetV1(before, after, input.targetForRegion) ?? (requests?.length === 1 ? requests[0]!.target : null) : null;
   const reply = (description: string): CreativeAssignmentReplyV1 => {
     const text = target ? copy.scoped(target, description) : description;
     return Object.freeze(skipped.length > 0
