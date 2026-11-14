@@ -57,6 +57,12 @@
             "opensDialog": true
           },
           {
+            "label": "Make Marketplace-Ready Images…",
+            "commandId": "editor.file.make-marketplace-ready-images",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Open Folder…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
@@ -2395,6 +2401,12 @@
             "opensDialog": true
           },
           {
+            "label": "Make Marketplace-Ready Images…",
+            "commandId": "editor.file.make-marketplace-ready-images",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Open Folder…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
@@ -4725,6 +4737,12 @@
             "opensDialog": true
           },
           {
+            "label": "Make Marketplace-Ready Images…",
+            "commandId": "editor.file.make-marketplace-ready-images",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
             "label": "Open Folder…",
             "commandId": "editor.file.open-folder",
             "sideEffect": "external",
@@ -6980,6 +6998,12 @@
           {
             "label": "Prepare Image Sizes…",
             "commandId": "editor.file.prepare-image-sizes",
+            "sideEffect": "external",
+            "opensDialog": true
+          },
+          {
+            "label": "Make Marketplace-Ready Images…",
+            "commandId": "editor.file.make-marketplace-ready-images",
             "sideEffect": "external",
             "opensDialog": true
           },

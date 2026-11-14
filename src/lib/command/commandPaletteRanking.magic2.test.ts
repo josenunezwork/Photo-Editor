@@ -205,6 +205,8 @@ describe('MAGIC2 P2: request phrases find the command first', () => {
     // Free Transform and Image Size tie on "resize" and keep their menu order, as they did before MAGIC2.
     ['resize for', ['Edit > Free Transform', 'Image > Image Size']],
     ['instagram sizes', ['File > Prepare Image Sizes']],
+    ['marketplace', ['File > Make Marketplace-Ready Images']],
+    ['amazon listing', ['File > Make Marketplace-Ready Images']],
   ] as const)('%s lists %j first', (query, expected) => {
     expect(new Set(top(query, expected.length))).toEqual(new Set(expected));
   });
