@@ -4,14 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { createDocument } from '@/model/Document';
 import { COPY, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
-import { runMarketplaceBatchInBrowser, type MarketplaceRunResult } from './marketplaceRun';
+import { prepareMarketplaceInput, runMarketplaceBatchInBrowser, type MarketplaceRunResult } from './marketplaceRun';
+import { useEditorStore } from '@/state/editorStore';
+import { cutoutMarketplaceInput, retainMarketplaceInput } from './sourceCutout';
 import { MarketplaceBatchDialog } from './MarketplaceBatchDialog';
 vi.mock('@/state/libraryStore', () => ({ useLibraryStore: (selector: (state: { projects: never[] }) => unknown) => selector({ projects: [] }) }));
 vi.mock('@/ui/primitives/Dialog', () => ({ Dialog: ({ children, footer, title }: { children: React.ReactNode; footer?: React.ReactNode; title: string }) => <div role="dialog" aria-label={title}><div data-testid="dialog-body">{children}</div><div data-testid="dialog-footer">{footer}</div></div> }));
 vi.mock('./marketplaceRun', async importOriginal => ({
   ...await importOriginal<typeof import('./marketplaceRun')>(),
+  prepareMarketplaceInput: vi.fn((await importOriginal<typeof import('./marketplaceRun')>()).prepareMarketplaceInput),
   runMarketplaceBatchInBrowser: vi.fn(),
 }));
+vi.mock('./sourceCutout', async importOriginal => ({ ...await importOriginal<typeof import('./sourceCutout')>(), cutoutMarketplaceInput: vi.fn() }));
 beforeEach(() => { URL.createObjectURL = vi.fn(() => 'blob:marketplace-test'); URL.revokeObjectURL = vi.fn(); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('marketplace dialog', () => {
@@ -227,4 +231,153 @@ it('keeps unavailable shadows disabled and connects each to its visible reason',
 it('uses the single-photo action only for one source', () => {
   expect(COPY.run(0)).not.toBe(COPY.run(1));
   expect(COPY.run(2)).not.toBe(COPY.run(1));
+});
+
+
+it('offers one private cutout step for every opaque added file and waits for the click', async () => {
+  const sources = ['one.jpg', 'two.png'].map((name, index) => ({ id: name, name, path: name, origin: 'file' as const, load: vi.fn(async () => ({ kind: 'bytes' as const, bytes: new Uint8Array([index + 1]) })) }));
+  for (const source of sources) vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: { ...source, identity: 'test' }, route: { route: 'skip', reason: source.name.endsWith('jpg') ? 'jpeg' : 'opaque' }, size: undefined });
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: sources.map(source => new File(['source'], source.name)) } });
+  await screen.findByText(COPY.cutoutNeeded(2));
+  expect(cutoutMarketplaceInput).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: COPY.run(2) }).hasAttribute('disabled')).toBe(true);
+  let finish!: (value: Awaited<ReturnType<typeof cutoutMarketplaceInput>>) => void;
+  vi.mocked(cutoutMarketplaceInput).mockImplementationOnce((_item, _signal, progress) => { progress(COPY.cutoutLoading); return new Promise(resolve => { finish = resolve; }); });
+  const prepared = sources.map(source => ({ item: retainMarketplaceInput(source, { kind: 'bytes', bytes: new Uint8Array([9]) }), preview: new Blob(['preview']) }));
+  vi.mocked(cutoutMarketplaceInput).mockResolvedValueOnce(prepared[1]!);
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  expect(screen.getByRole('status').textContent).toBe(COPY.cutoutLoading);
+  expect((document.querySelector('input[type=file]') as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.cutout }).hasAttribute('disabled')).toBe(true);
+  await act(async () => finish(prepared[0]!));
+  await screen.findByAltText(COPY.cutoutPreview(sources[1]!.name));
+  expect(screen.getAllByText(COPY.cutoutReady)).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: COPY.cutout })).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.run(2) }).hasAttribute('disabled')).toBe(false);
+  expect(cutoutMarketplaceInput).toHaveBeenCalledTimes(2);
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(stubResult());
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(2) }));
+  await screen.findByRole('heading', { name: COPY.results });
+  const runSources = vi.mocked(runMarketplaceBatchInBrowser).mock.calls[0]![0];
+  expect(await runSources[0]!.load(new AbortController().signal)).toEqual({ kind: 'bytes', bytes: new Uint8Array([9]) });
+  expect(sources[0]!.load).not.toHaveBeenCalled();
+});
+
+it.each(['local', 'unavailable'] as const)('does not offer a cutout for %s input', async route => {
+  const source = { id: 'source', name: 'source.png', path: 'source.png', origin: 'file' as const, load: vi.fn() };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: { ...source, identity: 'test' }, route: route === 'local' ? { route } : { route: 'skip', reason: route }, size: undefined });
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('source.png');
+  expect(screen.queryByRole('button', { name: COPY.cutout })).toBeNull();
+  expect(cutoutMarketplaceInput).not.toHaveBeenCalled();
+});
+
+it('shows a retry after failure and discards a cutout stopped during inference', async () => {
+  const source = { id: 'source', name: 'source.png', path: 'source.png', origin: 'file' as const, load: vi.fn() };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: { ...source, identity: 'test' }, route: { route: 'skip', reason: 'opaque' }, size: undefined });
+  vi.mocked(cutoutMarketplaceInput).mockRejectedValueOnce(new Error(COPY.cutoutFailed));
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('source.png');
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  await screen.findByRole('alert');
+  let finish!: (value: Awaited<ReturnType<typeof cutoutMarketplaceInput>>) => void;
+  let signal!: AbortSignal;
+  vi.mocked(cutoutMarketplaceInput).mockImplementationOnce((_item, abort) => { signal = abort; return new Promise(resolve => { finish = resolve; }); });
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutoutRetry }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
+  expect(signal.aborted).toBe(true);
+  await act(async () => finish({ item: source, preview: new Blob(['preview']) }));
+  expect(screen.queryByAltText(COPY.cutoutPreview(source.name))).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.cutout })).toBeTruthy();
+});
+
+it('cuts out the exact open-photo capture without another document read or History change', async () => {
+  const source = createDocument({ name: 'Original', width: 2, height: 1 });
+  useEditorStore.setState({ document: source });
+  const before = useEditorStore.getState();
+  const snapshot = vi.fn().mockResolvedValue({ width: 2, height: 1, blob: { arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer } });
+  vi.mocked(runMarketplaceBatchInBrowser).mockImplementationOnce(async items => {
+    await items[0]!.load(new AbortController().signal);
+    return { ...stubResult(), report: { ...stubResult().report, images: [] }, skipped: [{ item: items[0]!, reason: 'opaque' }] };
+  });
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: snapshot, canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByRole('button', { name: COPY.cutout });
+  expect(snapshot).toHaveBeenCalledTimes(1);
+  vi.mocked(cutoutMarketplaceInput).mockImplementationOnce(async captured => {
+    expect(await captured.load(new AbortController().signal)).toEqual({ kind: 'bytes', bytes: new Uint8Array([1, 2, 3]) });
+    return { item: retainMarketplaceInput(captured, { kind: 'bytes', bytes: new Uint8Array([9]) }), preview: new Blob(['cutout']) };
+  });
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  await screen.findByAltText(COPY.cutoutPreview(source.name));
+  vi.mocked(runMarketplaceBatchInBrowser).mockImplementationOnce(async items => {
+    expect(await items[0]!.load(new AbortController().signal)).toEqual({ kind: 'bytes', bytes: new Uint8Array([9]) });
+    return openPhotoResult(source);
+  });
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByRole('button', { name: COPY.openResult });
+  expect(snapshot).toHaveBeenCalledTimes(1);
+  expect(useEditorStore.getState()).toBe(before);
+});
+
+it('can still process ready cutouts in a mixed batch', async () => {
+  const source = { id: 'source', name: 'source.png', path: 'source.png', origin: 'file' as const, load: vi.fn(), identity: 'test' };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: source, route: { route: 'skip', reason: 'opaque' }, size: undefined });
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: { ...source, id: 'ready', name: 'ready.png', path: 'ready.png' }, route: { route: 'local' }, size: undefined });
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('source.png');
+  expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(true);
+  await addFile('ready.png');
+  expect(screen.getByRole('button', { name: COPY.run(2) }).hasAttribute('disabled')).toBe(false);
+});
+
+it('attempts later files after a failed cutout and retries only the failures', async () => {
+  const sources = ['first.png', 'second.png'].map(name => ({ id: name, name, path: name, origin: 'file' as const, identity: 'test', load: vi.fn() }));
+  for (const source of sources) vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: source, route: { route: 'skip', reason: 'opaque' }, size: undefined });
+  vi.mocked(cutoutMarketplaceInput).mockRejectedValueOnce(new Error(COPY.cutoutFailed));
+  vi.mocked(cutoutMarketplaceInput).mockResolvedValueOnce({ item: sources[1]!, preview: new Blob(['preview']) });
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: sources.map(source => new File(['source'], source.name)) } });
+  await screen.findByText(COPY.cutoutNeeded(2));
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  await screen.findByRole('button', { name: COPY.cutoutRetry });
+  expect(screen.getByAltText(COPY.cutoutPreview(sources[1]!.name))).toBeTruthy();
+  expect(screen.queryByAltText(COPY.cutoutPreview(sources[0]!.name))).toBeNull();
+  expect(cutoutMarketplaceInput).toHaveBeenCalledTimes(2);
+  vi.mocked(cutoutMarketplaceInput).mockResolvedValueOnce({ item: sources[0]!, preview: new Blob(['preview']) });
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutoutRetry }));
+  await screen.findByAltText(COPY.cutoutPreview(sources[0]!.name));
+  expect(cutoutMarketplaceInput).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(cutoutMarketplaceInput).mock.calls[2]![0].id).toBe(sources[0]!.id);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('counts every failed cutout while leaving the original inputs available', async () => {
+  const sources = ['one.png', 'two.png'].map(name => ({ id: name, name, path: name, origin: 'file' as const, identity: 'test', load: vi.fn() }));
+  for (const source of sources) {
+    vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: source, route: { route: 'skip', reason: 'opaque' }, size: undefined });
+    vi.mocked(cutoutMarketplaceInput).mockRejectedValueOnce(new Error(COPY.cutoutFailed));
+  }
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: sources.map(source => new File(['source'], source.name)) } });
+  await screen.findByText(COPY.cutoutNeeded(2));
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  await screen.findByText(COPY.cutoutFailures(2));
+  expect(screen.queryAllByRole('img')).toHaveLength(0);
+  expect(screen.getByRole('button', { name: COPY.run(2) }).hasAttribute('disabled')).toBe(true);
+});
+
+it('does not turn a stopped failure into a retry error', async () => {
+  const source = { id: 'source', name: 'source.png', path: 'source.png', origin: 'file' as const, identity: 'test', load: vi.fn() };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: source, route: { route: 'skip', reason: 'opaque' }, size: undefined });
+  let reject!: (error: Error) => void;
+  vi.mocked(cutoutMarketplaceInput).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('source.png');
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
+  await act(async () => reject(new Error('cancelled')));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.cutout })).toBeTruthy();
 });
