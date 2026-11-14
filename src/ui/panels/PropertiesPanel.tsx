@@ -574,19 +574,34 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     }, LOOK_PRESET_HOVER_DELAY_MS);
   }, [cancelPendingLookPreview, startLookPresetPreview]);
 
+  /*
+    The look slot is shared: the contextual Next strip auditions through it too
+    (MAGIC2 N2). These two lifecycle paths end only the audition THIS panel
+    started. They used to clear the slot outright, and the canvas authority
+    republishes its identity when a preview changes tab or render state, so a
+    mounted-but-hidden Inspector wiped the strip's audition the moment it
+    appeared. Explicit resets (blur, hidden tab, Reset Workspace, Esc) still
+    clear whatever is showing.
+  */
+  const stopOwnLookPresetPreview = useCallback(() => {
+    if (previewingLookPresetIdRef.current !== null || pendingLookPresetIdRef.current !== null) {
+      stopLookPresetPreview();
+    }
+  }, [stopLookPresetPreview]);
+
   useEffect(() => {
     return () => {
       cancelPendingLookPreview();
-      actions?.previewLookPreset({ kind: 'clear' });
+      stopOwnLookPresetPreview();
     };
-  }, [actions, cancelPendingLookPreview]);
+  }, [actions, cancelPendingLookPreview, stopOwnLookPresetPreview]);
 
   useEffect(() => {
     hoveredLookPresetIdRef.current = null;
     focusedLookPresetIdRef.current = null;
     focusedLookPresetRef.current = null;
-    stopLookPresetPreview();
-  }, [active, activeLayerId, document?.id, document?.revision, stopLookPresetPreview]);
+    stopOwnLookPresetPreview();
+  }, [active, activeLayerId, document?.id, document?.revision, stopOwnLookPresetPreview]);
 
   useEffect(() => {
     setLookPresetAnnouncement('');

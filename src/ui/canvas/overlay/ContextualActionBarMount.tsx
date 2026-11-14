@@ -64,7 +64,10 @@ export function ContextualActionBarMount({
   // underneath the draft, and its audition would replace the draft's pixels.
   const draftOnPhoto = useCanvasDraftPresent();
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
-  const askAvailable = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && !state.liveRunGuard);
+  // Offered only where it opens something: not while a live run holds the
+  // workspace, and not while Ask is already open beside the photo.
+  const askAvailable = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && !state.liveRunGuard
+    && !(state.open && state.surface === 'ask'));
   const canvasActions = useCanvasActions();
   const canvasActionsRef = useRef(canvasActions);
   canvasActionsRef.current = canvasActions;

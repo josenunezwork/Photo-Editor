@@ -31,7 +31,7 @@ const COLLAPSED_STORAGE_KEY = 'gimpshop:contextualActionBarCollapsed';
 afterEach(() => {
   cleanup();
   publishCanvasDraftPresence(false);
-  useAgentWorkspaceStore.setState({ liveRunGuard: false, open: false });
+  useAgentWorkspaceStore.setState({ liveRunGuard: false, open: false, surface: 'legacy' });
   localStorage.clear();
   document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID)?.remove();
 });
@@ -205,6 +205,8 @@ describe('contextual action bar mount', () => {
 
     expect(useAgentWorkspaceStore.getState().open).toBe(true);
     expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
+    // Ask is now open beside the photo: the slot has nothing left to open.
+    expect(document.querySelector('[data-contextual-action-ask="true"]')).toBeNull();
   });
 
   it('drops the Ask slot while a live Agent Run holds the workspace', () => {
