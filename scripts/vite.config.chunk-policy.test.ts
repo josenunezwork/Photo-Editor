@@ -42,6 +42,7 @@ import {
   AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
   AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+  EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
   CULL_ON_DEMAND_CHUNK_NAMES,
   DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
@@ -177,6 +178,21 @@ const HUB_RECIPE_SOURCES = [
 ] as const;
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
+  it('co-locates only the measured editor boot sources without widening the rule', () => {
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(226);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(226);
+    for (const path of EDITOR_BOOT_COLOCATION_SOURCE_PATHS) {
+      expect(path.startsWith('src/')).toBe(true);
+      expect(BOOT_FORBIDDEN_SOURCE_PREFIXES.some(prefix => path.startsWith(prefix))).toBe(false);
+      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('editor-core');
+      }
+    }
+    expect(manualChunkForPinnedSource('/project/src/engine/CompositorExtra.ts')).toBeUndefined();
+    expect(manualChunkForPinnedSource('/project/src/ui/layout/AppShell.tsx')).toBeUndefined();
+    expect(manualChunkForPinnedSource('/project/node_modules/react/index.js')).toBeUndefined();
+  });
+
   it('keeps only the first-draft controls in the dedicated Agent chunk', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const name of ['AskStrength', 'AskBeforePreview']) {
@@ -376,14 +392,24 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manifest).toContain('./assets/document-geometry-resources-abc123.js');
     expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecutionExtra.ts'))
       .toBeUndefined();
-    expect(manualChunkForPinnedSource('/project/src/engine/agentResourceSnapshot.ts')).toBeUndefined();
+    expect(manualChunkForPinnedSource('/project/src/engine/agentResourceSnapshot.ts')).toBe('editor-core');
   });
 
-  it('keeps the first-use native text executor in the existing Agent root without pinning shared text parsing', () => {
+  it('keeps the native text executor and its Agent-only shared leaves in the existing Agent root', () => {
+    const sources = [
+      'src/lib/automation/agent/recipe/agentTextContentUpdateExecution.ts',
+      'src/lib/automation/agent/recipe/agentRecipeActionLimits.ts',
+      'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
+      'src/ui/canvas/agent/creativePartnerSelectionContext.ts',
+      'src/lib/automation/agent/agentProviderDeclarationBudget.ts',
+      'src/ui/automation/agentBrief/agentBriefOutcomeChoiceCopy.ts',
+      'src/lib/shell/projectContextHandoff.ts',
+    ];
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-      expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/recipe/agentTextContentUpdateExecution.ts', mode)).toBe('agent-run');
-      expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/recipe/agentRecipeActionLimits.ts', mode)).toBeUndefined();
-      expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/recipe/agentTextContentUpdate.ts', mode)).toBeUndefined();
+      for (const path of sources) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-run');
+        expect(manualChunkForPinnedSource(`/project/${path.replace(/\.ts$/, 'Extra.ts')}`, mode)).toBeUndefined();
+      }
     }
   });
 
@@ -655,6 +681,18 @@ describe('the pinned filter set is derived from the registry, not remembered', (
 });
 
 describe('manualChunks dispatches every source pin through the shared resolver', () => {
+  it('keeps the generated preload helper with its core dependency, without matching lookalikes', () => {
+    if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
+    const resolved = config({ command: 'build', mode: 'production' });
+    if (resolved instanceof Promise) throw new Error('Expected a synchronous Vite config');
+    const output = resolved.build?.rollupOptions?.output;
+    if (!output || Array.isArray(output) || typeof output.manualChunks !== 'function') throw new Error('Missing manual chunk callback');
+    const context = { getModuleInfo: () => null, getModuleIds: () => [][Symbol.iterator]() };
+    expect(output.manualChunks('\0vite/preload-helper.js', context)).toBe('editor-core');
+    expect(output.manualChunks('/project/src/preload-helper.js', context)).toBeUndefined();
+    expect(output.manualChunks('\0vite/preload-helper-extra.js', context)).toBeUndefined();
+  });
+
   // A resolver-only test cannot prove the inline Vite closure uses it. Keep
   // this source-level assertion independent of the pin registry so a future
   // per-root arm or a second resolver call cannot silently change precedence.
@@ -995,7 +1033,7 @@ describe('the ordered source-pin collision contract', () => {
 });
 
 /**
- * The 35 modules of the project automation workspace graph that have no static
+ * The modules of the project automation workspace graph that have no static
  * value importer outside it, and the five modules of the OpenAI provider seat.
  *
  * Written out rather than derived from the pin list, for the reason the
@@ -1003,6 +1041,16 @@ describe('the ordered source-pin collision contract', () => {
  * a deleted pin instead of failing.
  */
 const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
+  'src/lib/automation/provider/localPlanningFailure.ts',
+  'src/lib/automation/project/memory/procedureSkillRetrieval.ts',
+  'src/lib/automation/agent/local/agentLocalRegionHandoff.ts',
+  'src/lib/automation/spatial/localRegionCountBound.ts',
+  'src/lib/automation/spatial/regionSuggestionText.ts',
+  'src/ui/automation/projectMission/projectMissionModel.ts',
+  'src/ui/automation/shared/BatchTreatmentJourney.tsx',
+  'src/lib/automation/project/projectVisualAnalysis.ts',
+  'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts',
+  'src/ui/automation/jobs/automationCurrentRunCopy.ts',
   'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx',
   'src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx',
   'src/ui/automation/projectMission/OutcomeMemoryDisclosure.tsx',
@@ -1064,12 +1112,6 @@ const DELIBERATELY_PRECACHED_NEIGHBOURS: readonly string[] = [
   'src/lib/referenceImages/types.ts',
   'src/lib/referenceImages/encodedImage.ts',
   'src/lib/image/encodedDimensions.ts',
-  'src/lib/automation/provider/localPlanningFailure.ts',
-  'src/lib/automation/project/projectVisualAnalysis.ts',
-  'src/lib/automation/project/memory/procedureSkillRetrieval.ts',
-  'src/lib/automation/spatial/regionSuggestionText.ts',
-  'src/ui/automation/projectMission/projectMissionModel.ts',
-  'src/ui/automation/shared/BatchTreatmentJourney.tsx',
 ];
 
 describe('the 2026-09-05 eviction pins resolve to their roots, in order', () => {
@@ -1109,7 +1151,7 @@ describe('the 2026-09-05 eviction pins resolve to their roots, in order', () => 
     expect(manualChunkForPinnedSource('/src/ui/automation/agentRun/creative/partner/AskExperience.tsx')).toBe('agent-run');
   });
 
-  it('leaves the neighbours with a precached fetcher unpinned', () => {
+  it('keeps shared neighbours in the precached graph', () => {
     // The other half of the contract. If one of these ever resolved to
     // `project-automation`, an install-precached chunk would statically import a
     // never-warmed root and an offline reload of that surface would fail to
