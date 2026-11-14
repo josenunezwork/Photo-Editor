@@ -1,3 +1,4 @@
+import { commandPhraseRank } from './commandAliases';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
 import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY } from '@/lib/command/commandPaletteCopy';
@@ -424,6 +425,11 @@ export function rankPaletteCommands(
         ranges: [],
         score: keywordMatch.match.score - 1,
       });
+    }
+
+    const phraseRank = commandPhraseRank(command.title, trimmed);
+    if (phraseRank !== null) {
+      candidates.push({ hint: { kind: 'keyword', label: trimmed }, priority: 4, ranges: [], score: 200 - phraseRank });
     }
 
     if (queryChord && command.shortcut && shortcutChord(command.shortcut) === queryChord) {

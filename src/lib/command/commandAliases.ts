@@ -17,7 +17,7 @@ function normalizeTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-const COMMAND_ALIASES: Record<string, string> = {
+export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   // File
   new: 'new document new canvas create blank document canvas start',
   open: 'import load file browse',
@@ -30,7 +30,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   'save project': 'store gimpshop archive',
   'save project as': 'store gimpshop archive rename',
   'quick export png': 'save download image png render export for web publish share social fast',
-  'export as': 'save download render image png jpg jpeg webp export for web publish optimize quality share social',
+  'export for web': 'save download render image png jpg jpeg webp export for web publish optimize quality share social',
   'copy to clipboard': 'clipboard copy composite',
 
   // Edit
@@ -285,19 +285,19 @@ const COMMAND_ALIASES: Record<string, string> = {
   'hide panels': 'workspace docks ui',
   'show performance hud': 'run benchmark fps performance frame timing profiler overlay',
   'hide performance hud': 'run benchmark fps performance frame timing profiler overlay',
-  'compare effects': 'before after compare edit split preview preview without effects peek before original view live adjustments styles',
+  'show before/after effects': 'before after compare edit split preview preview without effects peek before original view live adjustments styles',
   'use essentials workspace': 'simple focused beginner normal easy clean minimal workspace mode experience mode',
   'use pro workspace': 'advanced expert professional full precision automation workspace mode experience mode',
 
   // Window / Help
   'focus layers panel': 'dock layer stack reveal panels',
-  'focus properties panel': 'dock inspector settings controls text handoff solo reveal panels',
+  'focus inspector panel': 'dock inspector settings controls text handoff solo reveal panels',
   'focus history panel': 'dock undo timeline edits solo reveal panels',
   'focus color panel': 'dock swatches palette colors solo reveal panels',
   'focus scopes panel': 'dock histogram waveform rgb parade vectorscope scopes analysis solo reveal panels',
   'focus navigator panel': 'dock overview preview minimap pan zoom coverage solo reveal panels',
-  'toggle scopes panel': 'dock histogram waveform rgb parade vectorscope scopes analysis show hide reveal panels',
-  'toggle navigator panel': 'dock overview preview minimap pan zoom coverage show hide reveal panels',
+  'hide scopes panel': 'dock histogram waveform rgb parade vectorscope scopes analysis show hide reveal panels',
+  'hide navigator panel': 'dock overview preview minimap pan zoom coverage show hide reveal panels',
   'copy workspace summary': 'workspace summary layout panels dock width collapsed expanded focused single panel reset drift defaults rulers pixel grid handoff copy clipboard',
   'reset workspace': 'default layout panels docks restore panel defaults scopes navigator collapse reset performance hud overlay',
   'keyboard shortcuts': 'keybindings hotkeys keys cheatsheet help',
@@ -358,10 +358,42 @@ const COMMAND_ALIASES: Record<string, string> = {
   hand: 'pan scroll grab view',
 };
 
+/** Exact requests share one preference order across Search Commands and Ask. */
+export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
+  crop: ['crop to square', 'square crop', 'crop 1:1', 'crop 16:9', 'crop for instagram'],
+  'flip horizontal': ['flip it', 'flip', 'mirror it'],
+  'flip vertical': ['flip it', 'flip', 'mirror it'],
+  'prepare image sizes': ['resize for instagram', 'resize for facebook', 'resize for web', 'resize for email'],
+  'export for web': ['export as jpeg', 'export as jpg', 'export as png', 'export as webp', 'save as jpeg', 'download as jpg'],
+  'rotate 90° ccw': ['rotate left'],
+  'rotate 90° cw': ['rotate right', 'turn it'],
+  'rotate layer 90° ccw': ['rotate left'],
+  'rotate layer 90° cw': ['rotate right', 'turn it'],
+  'add text layer': ['add text', 'write on it'],
+  'canvas size': ['add a border', 'frame it'],
+  'image size': ['make it smaller', 'shrink it'],
+  'fit on screen': ['fit to screen'],
+  'show before/after effects': ['compare', 'before and after'],
+  'hide before/after effects': ['compare', 'before and after'],
+};
+
+/** Lower ranks name the photo before its individual layers, without changing command ids. */
+export function commandPhraseRank(title: string, query: string): number | null {
+  const normalizedQuery = normalizeTitle(query);
+  const titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(normalizedQuery));
+  const rank = titles.indexOf(normalizeTitle(title));
+  return rank < 0 ? null : rank;
+}
+
 /**
  * Extra search keywords for a command title, or `undefined` when none are
  * curated. Matching is case-insensitive and whitespace-insensitive.
  */
 export function commandAliasKeywords(title: string): string | undefined {
-  return COMMAND_ALIASES[normalizeTitle(title)];
+  const key = normalizeTitle(title)
+    .replace(/^export as$/, 'export for web')
+    .replace(/^compare effects$/, 'show before/after effects')
+    .replace(/^focus properties panel$/, 'focus inspector panel')
+    .replace(/^toggle (scopes|navigator) panel$/, 'hide $1 panel');
+  return COMMAND_ALIASES[key];
 }
