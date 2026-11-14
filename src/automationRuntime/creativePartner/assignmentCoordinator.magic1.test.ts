@@ -178,6 +178,44 @@ describe('MAGIC1 L1: follow-ups through the coordinator', () => {
     expect(f.value('exposure', 'exposureMilliEv')).toBe(350);
     expect(f.view().currentDraft!.graph.operations.some(operation => operation.kind === 'vignette')).toBe(false);
   });
+  it('answers undo after discarding a draft over a kept result without undoing that result', async () => {
+    const f = fixture();
+    await f.say('warmer');
+    f.keep();
+    await f.say('more contrast');
+    f.controller.client.dispatch({ type: 'dismiss-preview' });
+    await f.say('undo that');
+    expect(f.view().reply).toMatchObject({ kind: 'hint', reason: 'nothing-to-undo' });
+    await f.say('brighter');
+    expect(f.warmth()).toBe(480);
+    expect(f.value('brightness-contrast', 'contrastPermille')).toBeUndefined();
+  });
+  it('starts words queued after Discard from the restored graph when old work settles', async () => {
+    const f = fixture();
+    let release!: () => void;
+    f.gate.next = new Promise<void>(resolve => { release = resolve; });
+    f.controller.client.dispatch({ type: 'submit', text: 'warmer', context: f.view().inputContext });
+    await until(f.controller, view => view.execution === 'rendering');
+    f.controller.client.dispatch({ type: 'dismiss-preview' });
+    expect(f.controller.client.dispatch({ type: 'submit', text: 'more contrast', context: f.view().inputContext }).code).toBe('queued');
+    release();
+    await until(f.controller, view => view.execution === 'idle' && f.value('brightness-contrast', 'contrastPermille') === 150);
+    expect(f.warmth()).toBeUndefined();
+    expect(f.view().currentDraft!.graph.operations).toHaveLength(1);
+  });
+  it('never restores an earlier photo’s kept clauses after source reconciliation', async () => {
+    const f = fixture();
+    await f.say('warmer');
+    f.keep();
+    const source = { ...f.view().source!, revision: f.view().source!.revision + 1, sourceDigest: 'c'.repeat(64) };
+    f.controller.host.notify({ type: 'source-changed', source });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source }).code).toBe('accepted');
+    await f.say('brighter');
+    f.controller.client.dispatch({ type: 'dismiss-preview' });
+    expect(f.view().brief?.clauses).toEqual([]);
+    await f.say('more contrast');
+    expect(f.warmth()).toBeUndefined();
+  });
   it('never treats "yes" as Keep', async () => {
     const f = fixture();
     await f.say('Make it warmer');
