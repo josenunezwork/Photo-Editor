@@ -404,20 +404,27 @@ describe('AutomationMemoryDatabase', () => {
   });
 
   it('bounds maintenance and measures reclamation of 200 expired outcomes', async () => {
-    database = new AutomationMemoryDatabase({ databaseName: name, indexedDb: factory, now: () => now,
-      policy: { maxOutcomeExemplarsPerSkillVersion: 512 } });
+    const skills = [];
+    for (let version = 1; version <= 7; version += 1) {
+      const saved = await database.saveProcedureSkillVersion(skillDraft(version, 6_000 + version));
+      if (saved.status !== 'created') throw new Error('expected skill');
+      skills.push(saved.skill);
+    }
     for (let index = 0; index < 200; index += 1) {
       now += 1;
-      expect((await database.recordInteractiveRunOutcome(interactiveEligibility())).status).toBe('created');
+      const skill = skills[index % skills.length]!;
+      expect((await database.recordOutcomeExemplar({
+        ...outcomeDraft(skill.artifactDigest), skillVersion: skill.version,
+      })).status).toBe('created');
     }
     const before = await database.listOutcomeExemplars();
-    const bytes = new TextEncoder().encode(JSON.stringify(before.exemplars)).byteLength - 2;
+    const bytes = before.exemplars.reduce((sum, record) => sum + new TextEncoder().encode(JSON.stringify(record)).byteLength, 0);
     now += OUTCOME_EXEMPLAR_RETENTION_MS;
     expect(await database.garbageCollect()).toEqual({ deletedExemplars: 64, failed: false });
     expect((await database.listOutcomeExemplars()).expiredCount).toBe(136);
     for (let pass = 0; pass < 3; pass += 1) await database.garbageCollect();
     expect((await database.listOutcomeExemplars()).expiredCount).toBe(0);
-    console.info(`EXEMPLAR_RETENTION records=200->0 serializedArrayPayloadBytes=${bytes}->0 passes=4`);
+    console.info(`EXEMPLAR_RETENTION records=200->0 serializedRecordBytes=${bytes}->0 passes=4`);
     expect((await database.recordInteractiveRunOutcome(interactiveEligibility())).status).toBe('created');
     expect(await database.garbageCollect()).toEqual({ deletedExemplars: 0, failed: false });
   });

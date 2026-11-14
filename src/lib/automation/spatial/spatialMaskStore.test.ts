@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SPATIAL_MASK_DB_VERSION,
   SPATIAL_MASK_MAX_COVERAGE,
+  SPATIAL_MASK_UNREFERENCED_RETENTION_MS,
+  type SpatialMaskRecord,
   SPATIAL_MASK_OBJECTS_STORE,
   SpatialMaskCorruptionError,
   SpatialMaskQuotaError,
@@ -347,4 +349,177 @@ describe('SpatialMaskStore', () => {
     });
     await expect(hanging.initialize()).rejects.toThrow(/timed out/i);
   });
+  async function seed(index: number, createdAt = now): Promise<SpatialMaskRecord> {
+    const bytes = mask(16, 16, [index]);
+    const record: SpatialMaskRecord = {
+      kind: 'alpha8-row-major-v1', sha256: await sha256SpatialMask(16, 16, bytes),
+      width: 16, height: 16, byteLength: 256, bytes, selectedPixelCount: 1, createdAt,
+      bounds: { left: index % 16, top: Math.floor(index / 16), right: index % 16 + 1, bottom: Math.floor(index / 16) + 1 },
+    };
+    await putRaw(factory, databaseName, record);
+    return record;
+  }
+
+  it('collects only masks older than 24 hours and preserves explicit and open-workspace references', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    const old = now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 1;
+    const expired = await seed(0, old);
+    const explicit = await seed(1, old);
+    const live = await seed(2, old);
+    const boundary = await seed(3, old + 1);
+    const young = await seed(4, now);
+    const workspace = new SpatialMaskStore({ databaseName, indexedDb: factory, now: () => now });
+    await workspace.garbageCollect({ referencedSha256s: [expired.sha256, explicit.sha256, live.sha256] });
+    await workspace.get(live.sha256);
+    expect(await store.garbageCollect({ referencedSha256s: [explicit.sha256] })).toEqual({
+      deletedMasks: 1, deletedBytes: 256, failed: false,
+    });
+    expect((await getAllRaw(factory, databaseName) as SpatialMaskRecord[]).map((row) => row.sha256).sort()).toEqual(
+      [explicit, live, boundary, young].map((row) => row.sha256).sort());
+    expect(await store.get(expired.sha256)).toBeNull();
+    expect(await store.delete(live.sha256, { referencedSha256s: [] })).toEqual({ status: 'referenced', deletedBytes: 0 });
+    expect(await workspace.delete(live.sha256, { referencedSha256s: [] })).toEqual({ status: 'deleted', deletedBytes: 256 });
+  });
+
+  it('runs a bounded collector on open without a Jobs pump', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    await seed(0, now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 1);
+    const reopened = new SpatialMaskStore({ databaseName, indexedDb: factory, now: () => now });
+    await reopened.initialize();
+    await vi.waitFor(async () => expect(await getAllRaw(factory, databaseName)).toHaveLength(0));
+  });
+
+  it('measures 200 expired masks and bounds each pass while leaving young masks untouched', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    for (let index = 0; index < 200; index += 1) await seed(index, now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 1);
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(200);
+    expect(await store.garbageCollect()).toEqual({ deletedMasks: 64, deletedBytes: 16_384, failed: false });
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(136);
+    for (let pass = 0; pass < 3; pass += 1) await store.garbageCollect();
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(0);
+    console.info('MASK_RETENTION records=200->0 alpha8Bytes=51200->0 passes=4');
+    await seed(0);
+    expect(await store.garbageCollect()).toEqual({ deletedMasks: 0, deletedBytes: 0, failed: false });
+  });
+
+  it('evicts oldest unreferenced masks to admit a write and refuses a referenced-only overflow atomically', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    const oldest = await seed(0, now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 3);
+    const next = await seed(1, now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 2);
+    const referenced = await seed(2, now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 4);
+    const limited = new SpatialMaskStore({ databaseName, indexedDb: factory, now: () => now, maxStoredBytes: 768 });
+    await limited.garbageCollect({ referencedSha256s: [oldest.sha256, next.sha256, referenced.sha256] });
+    const input = { width: 16, height: 16, bytes: mask(16, 16, [3]) };
+    const created = await limited.stage(input, { referencedSha256s: [referenced.sha256] });
+    expect(created.deduplicated).toBe(false);
+    const rows = await getAllRaw(factory, databaseName) as SpatialMaskRecord[];
+    expect(rows.map((row) => row.sha256)).not.toContain(oldest.sha256);
+    expect(rows.map((row) => row.sha256)).toContain(next.sha256);
+    expect(rows.map((row) => row.sha256)).toContain(referenced.sha256);
+    expect(rows.reduce((sum, row) => sum + row.byteLength, 0)).toBe(768);
+    await expect(limited.stage({ ...input, bytes: mask(16, 16, [4]) }, {
+      referencedSha256s: rows.map((row) => row.sha256),
+    })).rejects.toBeInstanceOf(SpatialMaskQuotaError);
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(3);
+    expect((await limited.stage(input)).deduplicated).toBe(true);
+  });
+
+  it('protects young masks when another tab cannot be queried', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    const young = await seed(0);
+    const navigator = globalThis.navigator;
+    vi.stubGlobal('navigator', undefined);
+    const limited = new SpatialMaskStore({ databaseName, indexedDb: factory, now: () => now, maxStoredBytes: 256 });
+    vi.stubGlobal('navigator', navigator);
+    await expect(limited.stage({ width: 16, height: 16, bytes: mask(16, 16, [1]) })).rejects.toBeInstanceOf(SpatialMaskQuotaError);
+    expect((await getAllRaw(factory, databaseName) as SpatialMaskRecord[]).map((row) => row.sha256)).toEqual([young.sha256]);
+  });
+
+  it('rolls back mid-collection failure and leaves subsequent editing available', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    const old = now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 1;
+    await seed(0, old);
+    await seed(1, old);
+    let calls = 0;
+    const failing = new SpatialMaskStore({ databaseName, indexedDb: factory, now: () => now,
+      beforeCollectionDelete: () => { if (++calls === 2) throw new Error('injected collection failure'); } });
+    expect(await failing.garbageCollect()).toEqual({ deletedMasks: 0, deletedBytes: 0, failed: true });
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(2);
+    expect((await failing.stage({ width: 4, height: 4, bytes: mask() })).deduplicated).toBe(false);
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(3);
+  });
+
+  it('rechecks verified mask identity inside the deletion transaction', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    const record = await seed(0, now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 1);
+    const changed = { ...record, createdAt: record.createdAt + 1 };
+    const racing = new SpatialMaskStore({ databaseName, indexedDb: factory, now: () => now,
+      beforeCollectionCommit: () => putRaw(factory, databaseName, changed) });
+    expect(await racing.garbageCollect()).toEqual({ deletedMasks: 0, deletedBytes: 0, failed: true });
+    expect(await getAllRaw(factory, databaseName)).toEqual([changed]);
+  });
+
+  it('does not collect corrupt bytes or allow a limit above the declared policy', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    const record = await seed(0, now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 1);
+    const corrupt = { ...record, sha256: 'f'.repeat(64) };
+    await putRaw(factory, databaseName, corrupt);
+    expect(await store.garbageCollect()).toEqual({ deletedMasks: 0, deletedBytes: 0, failed: true });
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(2);
+    for (const limit of [0, -1, 0.5, Number.NaN, 256 * 1024 * 1024 + 1]) {
+      expect(() => new SpatialMaskStore({ maxStoredBytes: limit })).toThrow();
+    }
+    expect(() => new SpatialMaskStore({ maxStoredBytes: 256 * 1024 * 1024 })).not.toThrow();
+  });
+
+  it('rolls back tentative evictions when referenced masks leave insufficient capacity', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    const records = [];
+    for (let index = 0; index < 4; index += 1) records.push(await seed(index, now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - index - 1));
+    const limited = new SpatialMaskStore({ databaseName, indexedDb: factory, now: () => now, maxStoredBytes: 512 });
+    await limited.garbageCollect({ referencedSha256s: records.map((record) => record.sha256) });
+    await expect(limited.stage({ width: 16, height: 16, bytes: mask(16, 16, [4]) }, {
+      referencedSha256s: records.slice(0, 2).map((record) => record.sha256),
+    })).rejects.toBeInstanceOf(SpatialMaskQuotaError);
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(4);
+  });
+
+  it('serializes aggregate admission across store instances', async () => {
+    const first = new SpatialMaskStore({ databaseName, indexedDb: factory, now: () => now, maxStoredBytes: 16 });
+    const second = new SpatialMaskStore({ databaseName, indexedDb: factory, now: () => now, maxStoredBytes: 16 });
+    const results = await Promise.allSettled([
+      first.stage({ width: 4, height: 4, bytes: mask(4, 4, [0]) }),
+      second.stage({ width: 4, height: 4, bytes: mask(4, 4, [1]) }),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    expect(await getAllRaw(factory, databaseName)).toHaveLength(1);
+  });
+
+  it('bounds verified mask bytes per maintenance pass', async () => {
+    await store.initialize();
+    await store.garbageCollect();
+    for (let index = 0; index < 3; index += 1) {
+      const bytes = new Uint8Array(4096 * 4096);
+      bytes[index] = 255;
+      await putRaw(factory, databaseName, {
+        kind: 'alpha8-row-major-v1', sha256: await sha256SpatialMask(4096, 4096, bytes),
+        width: 4096, height: 4096, byteLength: bytes.length, bytes, selectedPixelCount: 1,
+        createdAt: now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS - 1,
+        bounds: { left: index, top: 0, right: index + 1, bottom: 1 },
+      });
+    }
+    expect(await store.garbageCollect()).toEqual({ deletedMasks: 2, deletedBytes: 32 * 1024 * 1024, failed: false });
+    expect(await store.garbageCollect()).toEqual({ deletedMasks: 1, deletedBytes: 16 * 1024 * 1024, failed: false });
+  });
+
 });

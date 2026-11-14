@@ -1,10 +1,13 @@
+import { SpatialMaskReferences } from './spatialMaskReferences';
+
 /**
  * Local-only, content-addressed persistence for full-resolution alpha8 masks.
  *
  * This database intentionally has no relationship to Library projects, Jobs,
  * generated references, provider responses, file handles, or source pixels.
- * Callers must supply the complete set of live hashes to destructive methods;
- * references are never persisted here because an opaque reference table could
+ * Staged and loaded hashes retain workspace references until explicit deletion.
+ * Callers supply any additional plan references to destructive methods.
+ * References are never persisted here because an opaque reference table could
  * accidentally become a project/job metadata side channel.
  */
 
@@ -89,6 +92,11 @@ export interface SpatialMaskStoreOptions {
   openDatabase?: (name: string, version: number) => IDBOpenDBRequest;
   /** Test seam for deterministic quota failures without filling the origin. */
   beforeStageWrite?: () => void | Promise<void>;
+  /** Test seam for transactional rollback and post-verification races. */
+  beforeCollectionDelete?: () => void;
+  beforeCollectionCommit?: () => void | Promise<void>;
+  /** Tests may tighten, but never widen, the production byte limit. */
+  maxStoredBytes?: number;
 }
 
 interface StrictRecord {
@@ -438,10 +446,17 @@ function requestResult<T>(request: IDBRequest<T>): Promise<T> {
 
 export class SpatialMaskStore {
   private readonly options: SpatialMaskStoreOptions;
+  private readonly references: SpatialMaskReferences;
+  private openedMaintenance = false;
   private mutationQueue: Promise<void> = Promise.resolve();
 
   constructor(options: SpatialMaskStoreOptions = {}) {
     this.options = options;
+    if (options.maxStoredBytes !== undefined && (!Number.isSafeInteger(options.maxStoredBytes) || options.maxStoredBytes < 1 || options.maxStoredBytes > SPATIAL_MASK_MAX_STORED_BYTES)) {
+      throw new Error('Spatial-mask storage limit must be a positive safe integer.');
+    }
+    this.references = new SpatialMaskReferences(options.indexedDb ?? globalThis.indexedDB,
+      options.databaseName ?? SPATIAL_MASK_DB_NAME);
   }
 
   private get now(): number {
@@ -489,6 +504,10 @@ export class SpatialMaskStore {
         finish();
         request.result.onversionchange = () => request.result.close();
         resolve(request.result);
+        if (!this.openedMaintenance) {
+          this.openedMaintenance = true;
+          void this.garbageCollect();
+        }
       };
       request.onerror = () => {
         if (settled) return;
@@ -568,12 +587,79 @@ export class SpatialMaskStore {
     return raw === undefined ? null : this.verifyRecord(raw);
   }
 
+  private inventory(store: IDBObjectStore): Promise<{ sha256: string; byteLength: number; createdAt: number }[]> {
+    return new Promise((resolve, reject) => {
+      const rows: { sha256: string; byteLength: number; createdAt: number }[] = [];
+      const request = store.openCursor();
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { resolve(rows); return; }
+        const record = decodeSpatialMaskRecord(cursor.value);
+        if (!record) { reject(new SpatialMaskCorruptionError('Spatial-mask inventory is corrupt.')); return; }
+        rows.push({ sha256: record.sha256, byteLength: record.byteLength, createdAt: record.createdAt });
+        cursor.continue();
+      };
+    });
+  }
+
+  private async collectionCandidates(referenced: ReadonlySet<string>, ageOnly: boolean): Promise<SpatialMaskRecord[]> {
+    const cutoff = this.now - SPATIAL_MASK_UNREFERENCED_RETENTION_MS;
+    const rows = await this.transact('readonly', ({ store }) => this.inventory(store));
+    const eligible = rows.filter((record) => !referenced.has(record.sha256) && !this.references.has(record.sha256)
+      && (!(ageOnly || !this.references.crossTabKnown) || record.createdAt < cutoff))
+      .sort((left, right) => left.createdAt - right.createdAt || left.sha256.localeCompare(right.sha256));
+    const candidates: SpatialMaskRecord[] = [];
+    let bytes = 0;
+    for (const row of eligible) {
+      if (ageOnly && (candidates.length >= 64 || bytes + row.byteLength > 32 * 1024 * 1024)) break;
+      const record = await this.verifiedByHash(row.sha256);
+      if (record) { candidates.push(record); bytes += record.byteLength; }
+    }
+    return candidates;
+  }
+
+  private async removeVerified(store: IDBObjectStore, verified: SpatialMaskRecord): Promise<number> {
+    const raw = await requestResult(store.get(verified.sha256));
+    if (raw === undefined) return 0;
+    const current = decodeSpatialMaskRecord(raw);
+    if (!current || !recordsEqual(current, verified)) {
+      throw new SpatialMaskCorruptionError('A spatial-mask record changed after integrity verification.');
+    }
+    this.options.beforeCollectionDelete?.();
+    await requestResult(store.delete(current.sha256));
+    return current.byteLength;
+  }
+
+  async garbageCollect(references: SpatialMaskReferenceSnapshot = { referencedSha256s: [] }): Promise<{ deletedMasks: number; deletedBytes: number; failed: boolean }> {
+    this.openedMaintenance = true;
+    try {
+      const referenced = snapshotReferenceHashes(references);
+      return await this.enqueueMutation(async () => {
+        const candidates = await this.collectionCandidates(referenced, true);
+        await this.options.beforeCollectionCommit?.();
+        return this.references.withUnreferenced(candidates.map((record) => record.sha256), (available) =>
+          this.transact('readwrite', async ({ store }) => {
+            let deletedMasks = 0;
+            let deletedBytes = 0;
+            for (const record of candidates) {
+              if (!available.has(record.sha256) || referenced.has(record.sha256) || this.references.has(record.sha256)) continue;
+              const removed = await this.removeVerified(store, record);
+              if (removed) { deletedMasks += 1; deletedBytes += removed; }
+            }
+            return { deletedMasks, deletedBytes, failed: false };
+          }));
+      });
+    } catch { return { deletedMasks: 0, deletedBytes: 0, failed: true }; }
+  }
+
   async initialize(): Promise<void> {
     const db = await this.open();
     db.close();
   }
 
-  async stage(input: SpatialMaskStageInput): Promise<SpatialMaskStageResult> {
+  async stage(input: SpatialMaskStageInput, references: SpatialMaskReferenceSnapshot = { referencedSha256s: [] }): Promise<SpatialMaskStageResult> {
+    const referenced = snapshotReferenceHashes(references);
     const snapshot = snapshotStageInput(input);
     const inspection = inspectMask(snapshot.bytes, snapshot.width, snapshot.height);
     if (!inspection) {
@@ -596,45 +682,68 @@ export class SpatialMaskStore {
       createdAt: this.now,
       bytes: snapshot.bytes,
     };
-    const existingBefore = await this.verifiedByHash(sha256);
-    if (existingBefore && descriptorsCollide(existingBefore, candidate)) {
-      throw new SpatialMaskCorruptionError(
-        'An existing spatial-mask content address has a conflicting descriptor.',
-      );
-    }
-
-    return this.enqueueMutation(async () => {
-      try {
-        await this.options.beforeStageWrite?.();
-        return await this.transact('readwrite', async ({ store }) => {
-          const rawExisting = await requestResult(store.get(sha256));
-          if (rawExisting !== undefined) {
-            const existing = decodeSpatialMaskRecord(rawExisting);
-            if (!existing
-              || (existingBefore !== null && !recordsEqual(existing, existingBefore))
-              || descriptorsCollide(existing, candidate)) {
-              throw new SpatialMaskCorruptionError(
-                'A spatial-mask content address changed or collided before deduplication.',
-              );
-            }
-            return { mask: cloneRecord(existing), deduplicated: true };
-          }
-          await requestResult(store.add(candidate));
-          return { mask: cloneRecord(candidate), deduplicated: false };
-        });
-      } catch (error) {
-        if (isQuotaExceededError(error)) throw new SpatialMaskQuotaError();
-        throw error;
+    const wasReferenced = this.references.owns(sha256);
+    await this.references.retain(sha256);
+    try {
+      const existingBefore = await this.verifiedByHash(sha256);
+      if (existingBefore && descriptorsCollide(existingBefore, candidate)) {
+        throw new SpatialMaskCorruptionError(
+          'An existing spatial-mask content address has a conflicting descriptor.',
+        );
       }
-    });
+
+      return await this.enqueueMutation(async () => {
+        try {
+          await this.options.beforeStageWrite?.();
+          const candidates = await this.collectionCandidates(referenced, false);
+          await this.options.beforeCollectionCommit?.();
+          return await this.references.withUnreferenced(candidates.map((record) => record.sha256), (available) =>
+            this.transact('readwrite', async ({ store }) => {
+              const rawExisting = await requestResult(store.get(sha256));
+              if (rawExisting !== undefined) {
+                const existing = decodeSpatialMaskRecord(rawExisting);
+                if (!existing
+                  || (existingBefore !== null && !recordsEqual(existing, existingBefore))
+                  || descriptorsCollide(existing, candidate)) {
+                  throw new SpatialMaskCorruptionError(
+                    'A spatial-mask content address changed or collided before deduplication.',
+                  );
+                }
+                return { mask: cloneRecord(existing), deduplicated: true };
+              }
+              let total = (await this.inventory(store)).reduce((sum, record) => sum + record.byteLength, 0);
+              const limit = this.options.maxStoredBytes ?? SPATIAL_MASK_MAX_STORED_BYTES;
+              for (const record of candidates) {
+                if (total + candidate.byteLength <= limit) break;
+                if (!available.has(record.sha256) || referenced.has(record.sha256) || this.references.has(record.sha256)) continue;
+                total -= await this.removeVerified(store, record);
+              }
+              if (total + candidate.byteLength > limit) throw new SpatialMaskQuotaError();
+              await requestResult(store.add(candidate));
+              return { mask: cloneRecord(candidate), deduplicated: false };
+          }));
+        } catch (error) {
+          if (isQuotaExceededError(error)) throw new SpatialMaskQuotaError();
+          throw error;
+        }
+      });
+    } catch (error) {
+      if (!wasReferenced) await this.references.release(sha256);
+      throw error;
+    }
   }
 
   async get(sha256: string): Promise<SpatialMaskRecord | null> {
     if (!SHA256_PATTERN.test(sha256)) {
       throw new Error('Spatial-mask SHA-256 is invalid.');
     }
-    const record = await this.verifiedByHash(sha256);
-    return record ? cloneRecord(record) : null;
+    const wasReferenced = this.references.owns(sha256);
+    await this.references.retain(sha256);
+    try {
+      const record = await this.verifiedByHash(sha256);
+      if (!record) await this.references.release(sha256);
+      return record ? cloneRecord(record) : null;
+    } catch (error) { if (!wasReferenced) await this.references.release(sha256); throw error; }
   }
 
   async delete(
@@ -646,11 +755,14 @@ export class SpatialMaskStore {
     }
     const referenced = snapshotReferenceHashes(references);
     if (referenced.has(sha256)) return { status: 'referenced', deletedBytes: 0 };
+    await this.references.release(sha256);
+    if (this.references.has(sha256)) return { status: 'referenced', deletedBytes: 0 };
     const verified = await this.verifiedByHash(sha256);
     if (!verified) return { status: 'missing', deletedBytes: 0 };
 
-    return this.enqueueMutation(() =>
+    return this.enqueueMutation(() => this.references.withUnreferenced([sha256], (available) =>
       this.transact('readwrite', async ({ store }) => {
+        if (!available.has(sha256) || this.references.has(sha256)) return { status: 'referenced', deletedBytes: 0 };
         const rawCurrent = await requestResult(store.get(sha256));
         if (rawCurrent === undefined) return { status: 'missing', deletedBytes: 0 };
         const current = decodeSpatialMaskRecord(rawCurrent);
@@ -661,6 +773,6 @@ export class SpatialMaskStore {
         }
         await requestResult(store.delete(sha256));
         return { status: 'deleted', deletedBytes: current.byteLength };
-      }));
+      })));
   }
 }
