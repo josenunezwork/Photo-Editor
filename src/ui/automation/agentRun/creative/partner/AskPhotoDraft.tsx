@@ -109,10 +109,13 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
     } as CSSProperties}
     className={`pointer-events-auto absolute left-1/2 z-[9] grid max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
-    <div className="relative grid min-w-0 leading-4">
+    <div className="relative grid min-w-0 leading-4" data-ask-name-truncated={nameOverflow || undefined}>
       <p ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
         className="pointer-events-none invisible absolute inset-x-0 top-0 break-words text-[12px] font-medium leading-4">{name}</p>
-      <p className="line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name} aria-label={name}>{askDraftBarReply(name, nameOverflow)}</p>
+      <p className="line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name}>
+        <span aria-hidden={nameOverflow || undefined}>{askDraftBarReply(name, nameOverflow)}</span>
+        {nameOverflow ? <span className="sr-only">{name}</span> : null}
+      </p>
       <p id={statusId} className={layout.secondary || statusKind !== 'draft' || keep.pending ? 'truncate text-[11px] text-secondary' : 'sr-only'} data-ask-draft-status={statusKind}>{status}</p>
     </div>
     <div className="flex shrink-0 items-center gap-2" data-ask-draft-controls="true">

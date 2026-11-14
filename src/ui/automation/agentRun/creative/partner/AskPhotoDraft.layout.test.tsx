@@ -59,7 +59,7 @@ it('measures the portal container, restores labels as it grows, and retains acce
   expect(bar.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('A long name that must stay available in full');
   expect(bar.querySelector('[data-ask-draft-status]')?.className).toBe('sr-only');
   expect(bar.querySelector('[data-ask-draft-name]')?.className).toContain('line-clamp-2');
-  expect(bar.querySelector('[data-ask-draft-name]')?.getAttribute('aria-label')).toBe('A long name that must stay available in full');
+  expect(bar.querySelector('[data-ask-draft-name]')?.querySelector('.sr-only')).toBeNull();
   const keep = within(bar).getByRole('button', { name: ASK_COPY.keep });
   const discard = within(bar).getByRole('button', { name: ASK_COPY.discard });
   for (const button of [keep, discard]) {
@@ -127,12 +127,17 @@ it('remeasures the full reply and keeps it available when the visible summary fi
   const visible = bar.querySelector<HTMLElement>('[data-ask-draft-name]')!;
   Object.defineProperty(full, 'scrollHeight', { configurable: true, value: 48 });
   resize(764);
-  expect(visible.textContent).toBe(askDraftBarReply(name, true));
+  expect(visible.firstElementChild?.textContent).toBe(askDraftBarReply(name, true));
+  expect(visible.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+  expect(visible.parentElement?.getAttribute('data-ask-name-truncated')).toBe('true');
   expect(visible.title).toBe(name);
-  expect(visible.getAttribute('aria-label')).toBe(name);
+  expect(visible.querySelector('.sr-only')?.textContent).toBe(name);
   expect(full.getAttribute('aria-hidden')).toBe('true');
   Object.defineProperty(full, 'scrollHeight', { configurable: true, value: 32 });
   resize(572);
   expect(visible.textContent).toBe(name);
+  expect(visible.querySelector('.sr-only')).toBeNull();
+  expect(visible.firstElementChild?.hasAttribute('aria-hidden')).toBe(false);
+  expect(visible.parentElement?.hasAttribute('data-ask-name-truncated')).toBe(false);
   expect(visible.title).toBe(name);
 });
