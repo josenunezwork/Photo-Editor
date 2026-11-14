@@ -419,3 +419,19 @@ it('uses the complete corpus at ninety percent but retains selection below it', 
   expect(relatedCoversCorpus(100, 100)).toBe(true);
   expect(relatedCoversCorpus(89, 100)).toBe(false);
 });
+
+
+it('overlaps only an explicit adjacent pair and keeps fail-fast serial', async () => {
+  const steps = ['unit', 'ask', 'census', 'bundle'].map(name => ({name, command: 'fixture', args: [], env: {}, overlapGroup: ['ask', 'census'].includes(name) ? 'ask-census' : undefined}));
+  let active = 0, maximum = 0;
+  const execute = async () => {
+    active++; maximum = Math.max(maximum, active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--; return {code: 0, output: ''};
+  };
+  expect((await runSteps(steps, false, execute)).results.map(result => result.name)).toEqual(['unit', 'ask', 'census', 'bundle']);
+  expect(maximum).toBe(2);
+  maximum = 0;
+  await runSteps(steps, true, execute);
+  expect(maximum).toBe(1);
+});

@@ -124,3 +124,21 @@ These deterministic samples use a private Git index; source bytes and the normal
 unchanged. They measure collection cost and file counts, not execution savings. The count
 cutoff is 1,200; selection covering at least 90% also falls back to all units. This avoids paying
 roughly 20 seconds to omit only a small tail. Infrastructure and non-module assets use all units.
+
+
+Quiet-machine scheduling trials (Node 24.20.0, fixed source workers, two browser workers):
+
+| Workload | Wall seconds | Result |
+| --- | ---: | --- |
+| Unit alongside default browser | 635.44 pair; browser 380.81 | 237 browser passes; units 24,427 passes, one comment-rule failure |
+| Ask alongside census, trial 1 | 215.59 pair; census 108.59 | 62 Ask passes; census no differences |
+| Ask alongside census, trial 2 | 215.25 pair; census 107.15 | 62 Ask passes; census no differences |
+| Ask alongside census, trial 3 | 215.06 pair; census 107.14 | 62 Ask passes; census no differences |
+| Serial Ask control | 207.64 | 62 passes |
+| Serial census control | 103.36 | No differences |
+
+The accepted Ask/census pair saves about 95.6 seconds against the 311.00-second serial control.
+It uses two Ask workers and the existing two-at-a-time census, with separate ports. Unit/default
+overlap is not accepted: its single trial was red on an adjacent documentation comment and is
+not three passing trials. That comment is corrected separately. `--fail-fast` runs everything
+serially so its early-exit contract remains literal.

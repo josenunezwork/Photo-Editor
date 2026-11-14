@@ -98,7 +98,7 @@ checks. Wait for competing jobs; do not use a concurrency override for timings.
 Owner-provided prior timings: static checks about 80 s, units 520–550 s, default browser 250 s,
 Ask/engine 115–200 s, census 103 s, bundle 1 s. Fresh measurements are recorded in
 [the baseline playbook](docs/agents/verify-baseline.md); these prior numbers are not a matched
-before/after claim. Browser suites stay serial until overlap passes three consecutive trials.
+before/after claim. Ask and census overlap after three passing trials; unit and default browser remain serial.
 Do not delete an `eslint-disable` comment to make lint pass: some contain required
 reasoning. The binding completion and safety requirements remain in [AGENTS.md](AGENTS.md).
 

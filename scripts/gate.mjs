@@ -340,7 +340,6 @@ export function unitFallback(options, changed) {
   return null;
 }
 
-/** @param {string[]} related @param {string[]} all */
 /** @param {number} selected @param {number} total */
 export const relatedCoversCorpus = (selected, total) => selected >= total * 0.9;
 
@@ -419,19 +418,25 @@ export async function runSteps(steps, failFast, execute = executeStep) {
   const results = [];
   /** @type {string[]} */
   const skipped = [];
-  for (const step of steps) {
+  for (let index = 0; index < steps.length; index++) {
+    const step = steps[index];
     if (step.needsBuild && results.some(result => result.name === 'build' && result.code !== 0)) {
       console.log(`SKIP ${step.name}: build failed`);
       skipped.push(step.name);
       continue;
     }
-    console.log(`\n=== ${step.name}: ${step.command} ${step.args.join(' ')} ===`);
-    const start = Date.now();
-    const { code, output } = await execute(step);
-    const seconds = (Date.now() - start) / 1000;
-    results.push({ name: step.name, code, reasons: code ? failureReasons(output, code) : [], seconds });
-    console.log(`=== ${step.name} exit=${code} wall=${seconds.toFixed(2)}s ===`);
-    if (code && failFast) break;
+    const batch = [step];
+    if (!failFast && step.overlapGroup && steps[index + 1]?.overlapGroup === step.overlapGroup) batch.push(steps[++index]);
+    const completed = await Promise.all(batch.map(async member => {
+      console.log(`\n=== ${member.name}: ${member.command} ${member.args.join(' ')} ===`);
+      const start = Date.now();
+      const { code, output } = await execute(member);
+      const seconds = (Date.now() - start) / 1000;
+      console.log(`=== ${member.name} exit=${code} wall=${seconds.toFixed(2)}s ===`);
+      return { name: member.name, code, reasons: code ? failureReasons(output, code) : [], seconds };
+    }));
+    results.push(...completed);
+    if (failFast && completed.some(result => result.code)) break;
   }
   return { results, skipped };
 }
@@ -502,11 +507,11 @@ export async function main(argv = process.argv.slice(2)) {
   console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection plus mandatory guards'}`);
   const steps = [
     ...(!options.only ? staticSteps() : []),
-    ...testSteps(selected).map(step => step.env.GATE_UNIT_GROUPS === undefined ? step : {
+    ...testSteps(selected).map(step => step.name === 'ask-engine' ? { ...step, overlapGroup: 'ask-census', env: { ...step.env, E2E_WORKERS: '2' } } : step.env.GATE_UNIT_GROUPS === undefined ? step : {
       ...step, env: { ...step.env, GATE_UNIT_FILES: related ? JSON.stringify(selectedUnits) : '', GATE_SCOPE: options.full ? 'full' : 'scoped' },
     }),
     ...(!options.only ? [
-      { name: 'ui-census', command: NPM, args: ['run', 'ui:census'], env: {} },
+      { name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', '10900'], env: {}, overlapGroup: 'ask-census' },
       { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts'], env: {}, needsBuild: true },
     ] : []),
   ];

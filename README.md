@@ -584,8 +584,8 @@ diffs. Provider-schema snapshots encode behavior and must be reviewed separately
 source-byte assertion belongs to full/nightly proof; admission tests remain in every landing.
 Owner-provided prior times were about 80 s static, 520–550 s units, 250 s default browser,
 115–200 s Ask/engine, 103 s census and 1 s bundle. Fresh observations are documented in the
-[baseline playbook](docs/agents/verify-baseline.md). Overlap remains disabled until three stable
-trials demonstrate a wall-time saving.
+[baseline playbook](docs/agents/verify-baseline.md). Ask and census overlap with two Ask workers after three passing trials; unit and default
+browser remain serial.
 
 Use `npm run verify:full` for integrated local acceptance. It runs `verify`, the full Vitest
 suite with coverage, both default and Ask/image-engine browser suites, then standalone privacy and bundle
