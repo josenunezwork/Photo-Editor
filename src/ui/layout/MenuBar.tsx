@@ -1,3 +1,4 @@
+import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { IMAGE_SIZE_PACK_ENTRY } from '@/ui/projects/imageSizePackCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
@@ -3568,6 +3569,8 @@ export function MenuBar() {
       });
     }
 
+    paletteCommands.push(...cropPresetCommands(actions?.startCropPreview));
+
     for (const option of pickerPaletteOptions) {
       paletteCommands.push({
         id: `tool-options:picker:${option.id}`,
@@ -3613,7 +3616,7 @@ export function MenuBar() {
   }, [
     applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    menusWithDisabledReasons, setActiveTool, updateToolOptions,
+    menusWithDisabledReasons, setActiveTool, updateToolOptions, actions?.startCropPreview, hasDocument,
   ]);
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen

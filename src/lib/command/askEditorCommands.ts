@@ -1,4 +1,4 @@
-import { commandAliasKeywords } from './commandAliases';
+import { commandAliasKeywords, commandPhraseRank } from './commandAliases';
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
@@ -13,8 +13,9 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), words, commands.length);
   const alias = matches[0]?.matchHint;
   const exactAlias = alias?.kind === 'keyword' && normalized(alias.label) === query;
+  const explicitPhrase = matches[0] && commandPhraseRank(matches[0].command.title, query) !== null;
   return matches.filter((match, index) => index === 0
     || normalized(match.command.title) === query
-    || exactAlias && match.matchHint?.kind === 'keyword' && normalized(match.matchHint.label) === query)
+    || exactAlias && (!explicitPhrase || commandPhraseRank(match.command.title, query) !== null) && match.matchHint?.kind === 'keyword' && normalized(match.matchHint.label) === query)
     .slice(0, 3).map(match => commands.find(command => command.id === match.command.id)!);
 }

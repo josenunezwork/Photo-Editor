@@ -56,6 +56,7 @@ export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'both' | 'radial'
  */
 export type LassoMode = 'freehand' | 'polygon' | 'ring-assist';
 export type AspectRatioPreset = 'free' | '1:1' | '4:3' | '3:2' | '16:9';
+export type CropAspectRatioPreset = AspectRatioPreset | 'original' | '4:5' | '9:16';
 export type PickerTarget = 'foreground' | 'background';
 export type MoveAutoSelect = 'off' | 'layer' | 'group';
 export type PickerSampleSource = 'merged' | 'layer';
@@ -210,7 +211,7 @@ export interface ToolOptionsState {
   vectorStrokeEnabled: boolean;
   /** Shape/Pen tools: stroke width in document pixels. */
   vectorStrokeWidth: number;
-  cropAspectRatio: AspectRatioPreset;
+  cropAspectRatio: CropAspectRatioPreset;
 }
 
 /**

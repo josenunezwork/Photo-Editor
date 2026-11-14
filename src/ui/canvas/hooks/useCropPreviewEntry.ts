@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
+import { centeredCropRect } from '@/tools/cropPresets';
 import type { Compositor } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import type { HistoryState } from '@/state/history';
@@ -142,15 +143,15 @@ export function useCropPreviewEntry(ports: Ports) {
     if (entry.pendingFocus) focus(entry);
   });
 
-  const start = (source: 'canvas' | 'selection', opener?: HTMLElement): boolean => {
+  const start = (source: 'canvas' | 'selection', opener?: HTMLElement, reset = false): boolean => {
     const live = useEditorStore.getState();
     if (source !== 'canvas' && source !== 'selection') return false;
     if (!live.document) { ports.showToast(COPY.noDocument, 'info'); return false; }
     if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'info'); return false; }
-    const existing = ports.state.interactionRef.current;
+    const existing = reset ? null : ports.state.interactionRef.current;
     if (existing && source === 'selection') { ports.showToast(COPY.existingSelection, 'info'); return false; }
     const rect = source === 'selection' ? live.document.selection?.bounds
-      : { x: 0, y: 0, w: live.document.width, h: live.document.height };
+      : centeredCropRect(live.toolOptions.cropAspectRatio, live.document);
     if (!rect || ![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) || !rectHasArea(rect)
       || rect.x < 0 || rect.y < 0 || rect.x + rect.w > live.document.width || rect.y + rect.h > live.document.height) {
       ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'info');

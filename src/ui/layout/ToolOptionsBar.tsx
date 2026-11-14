@@ -4,6 +4,8 @@ import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import { clsx } from 'clsx';
 
+import { CROP_PRESETS } from '@/tools/cropPresets';
+import { selectCropPreset } from '@/lib/command/cropPresetCommands';
 import type { BlendMode } from '@/model/types';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { activeLayerOf, type TextContent } from '@/model/Layer';
@@ -74,7 +76,7 @@ import {
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
-import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { CropAspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -112,13 +114,6 @@ const criteria = [
   { value: 'value', label: 'V' },
 ];
 
-const aspectRatioOptions: Array<{ value: AspectRatioPreset; label: string }> = [
-  { value: 'free', label: 'Free' },
-  { value: '1:1', label: 'Square' },
-  { value: '4:3', label: '4:3' },
-  { value: '3:2', label: '3:2' },
-  { value: '16:9', label: '16:9' },
-];
 function nextGradientStopId(stops: readonly GradientStop[]): string {
   const prefix = `gradient-stop-${Date.now().toString(36)}`;
   const ids = new Set(stops.map((stop) => stop.id));
@@ -1013,7 +1008,8 @@ export function ToolOptionsBar() {
         <>
           <AspectRatioSelect
             label={toolOptionsBarCopy.cropAspectRatio}
-            onChange={(cropAspectRatio) => updateToolOptions({ cropAspectRatio })}
+            crop
+            onChange={(cropAspectRatio) => { selectCropPreset(cropAspectRatio, actions?.startCropPreview); }}
             value={options.cropAspectRatio}
           />
           <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
@@ -1837,14 +1833,16 @@ function ViewportTextButton({
   );
 }
 
-function AspectRatioSelect({
+function AspectRatioSelect<T extends CropAspectRatioPreset>({
   label,
   onChange,
   value,
+  crop = false,
 }: {
   label: string;
-  onChange: (value: AspectRatioPreset) => void;
-  value: AspectRatioPreset;
+  onChange: (value: T) => void;
+  value: T;
+  crop?: boolean;
 }) {
   return (
     <div className="flex w-[132px] items-center gap-2">
@@ -1852,8 +1850,8 @@ function AspectRatioSelect({
       <div className="min-w-0 flex-1">
         <Select
           label={label}
-          onChange={(nextValue) => onChange(nextValue as AspectRatioPreset)}
-          options={aspectRatioOptions}
+          onChange={(nextValue) => onChange(nextValue as T)}
+          options={crop ? [...CROP_PRESETS] : CROP_PRESETS.filter(preset => preset.value !== 'original' && preset.value !== '4:5' && preset.value !== '9:16')}
           value={value}
         />
       </div>
