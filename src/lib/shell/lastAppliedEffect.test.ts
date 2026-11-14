@@ -277,3 +277,15 @@ describe('current applied effect', () => {
     expect(currentAppliedEffect(store())).toBeNull();
   });
 });
+
+it('offers the next addition after a layer selection that writes no History', async () => {
+  currentAppliedEffect(store());
+  const layerId = store().activeLayerId!;
+  store().addLayer();
+  const count = store().history.undoStack.length;
+  store().setActiveLayer(layerId);
+  expect(store().history.undoStack).toHaveLength(count);
+  const offer = await offerFrom(() => store().addEffectToActiveLayer('exposure'));
+  expect(offer?.layerId).toBe(layerId);
+  expect(currentAppliedEffect(store())).toBe(offer);
+});

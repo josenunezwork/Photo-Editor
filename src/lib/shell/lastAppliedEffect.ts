@@ -79,7 +79,7 @@ function appendedNodes(before: EditorSnapshot['document'], after: EditorSnapshot
   return found;
 }
 
-/** What {@link appliedEffectFromChange} compares against: the store as of the last History change. */
+/** What {@link appliedEffectFromChange} compares against: the store before the next observed change. */
 export interface AppliedEffectBaselineV1 {
   readonly document: EditorSnapshot['document'];
   readonly history: EditorSnapshot['history'];
@@ -91,8 +91,7 @@ export function appliedEffectBaseline(state: EditorSnapshot): AppliedEffectBasel
 }
 
 /**
- * A candidate offer for the change from `baseline` (the store at the previous
- * History change) to `next`, or null. A candidate is not yet an offer: the
+ * A candidate offer for the change from `baseline` (the store before the change) to `next`, or null. A candidate is not yet an offer: the
  * store records which command published a document only after it returns, so
  * a caller confirms it with {@link appliedEffectStatus} once the action that
  * caused it has finished — {@link subscribeAppliedEffects} does that for you.
@@ -129,6 +128,12 @@ function trackAppliedEffects(): void {
   useEditorStore.subscribe((next, previous) => {
     if (next.history === baseline.history) {
       if (next.document !== previous.document || !quiet(next)) currentOffer = null;
+      // Active-layer wrappers write no History; a command publishes its document before its History entry.
+      if (next.document && previous.document && next.document.activeLayerId !== previous.document.activeLayerId
+        && Object.keys({ ...previous.document, ...next.document }).every((key) => key === 'activeLayerId'
+          || previous.document![key as keyof typeof previous.document] === next.document![key as keyof typeof next.document])) {
+        baseline = appliedEffectBaseline(next);
+      }
       return;
     }
     const candidate = appliedEffectFromChange(next, baseline);
