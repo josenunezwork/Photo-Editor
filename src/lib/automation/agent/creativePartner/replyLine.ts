@@ -1,6 +1,6 @@
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
-import type { CreativeAssignmentGraphV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { creativeAssignmentLookV1 } from './treatmentMapping';
@@ -127,6 +127,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   /** MAGIC1 L2: clauses of this request Ask could not do; named after the description, and carried as `skipped`. */
   skipped?: readonly string[];
   requestedScope?: CreativeAssignmentScopeV1;
+  targetForRegion?: (region: CreativeAssignmentRegionV1) => 'subject' | 'background' | null;
 }>): CreativeAssignmentReplyV1 | null {
   const before = parseCreativeAssignmentGraphV1(input.before), after = parseCreativeAssignmentGraphV1(input.after);
   if (!before || !after || typeof input.text !== 'string') return null;
@@ -140,12 +141,14 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const skipped = Object.freeze([...new Set((input.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
   const requests = readSubjectBackgroundRequest(input.text, 'local');
   const scope = changes[0]?.scope;
-  const target = requests?.length === 1 && scope?.kind === 'region'
+  const region = scope?.kind === 'region' ? after.regions.find(item => item.regionId === scope.regionId)
+    ?? before.regions.find(item => item.regionId === scope.regionId) : undefined;
+  const target = scope?.kind === 'region'
     && changes.every(change => change.scope.kind === 'region' && change.scope.regionId === scope.regionId)
-    && after.regions.some(region => region.regionId === scope.regionId && region.provenance === 'local-match')
-    ? requests[0]!.target : null;
+    && region?.provenance === 'local-match'
+    ? input.targetForRegion?.(region) ?? (requests?.length === 1 ? requests[0]!.target : null) : null;
   const reply = (description: string): CreativeAssignmentReplyV1 => {
-    const text = target && !input.undone ? copy.scoped(target, description) : description;
+    const text = target ? copy.scoped(target, description) : description;
     return Object.freeze(skipped.length > 0
       ? { kind: 'draft' as const, text: `${text}. ${copy.skipped(skipped)}`, parts, skipped }
       : { kind: 'draft' as const, text, parts });
