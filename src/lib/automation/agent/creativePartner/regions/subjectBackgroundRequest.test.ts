@@ -37,7 +37,7 @@ describe('local subject and background words', () => {
 });
 
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { issueSubjectBackgroundCapabilityV1 } from './subjectBackgroundCapability';
+import { combineSubjectBackgroundCapabilitiesV1, issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
 import { interpretSubjectBackgroundRequestV1 } from './subjectBackgroundRequest';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 
@@ -57,6 +57,14 @@ describe('private local subject capability', () => {
     expect(interpretSubjectBackgroundRequestV1(request, [{ ...binding[0]!, region: { ...region, maskDigest: 'changed' } }]).code).toBe('refused');
     expect(interpretSubjectBackgroundRequestV1({ ...request, attempt: { ...attempt, origin: 'model' } }, binding).code).toBe('refused');
     expect(issueSubjectBackgroundCapabilityV1({ ...attempt, origin: 'model' }, [region])).toBeNull();
+    const later = { ...attempt, source: { ...attempt.source, historyEpoch: attempt.source.historyEpoch + 1 } };
+    expect(issueSubjectBackgroundCapabilityV1(later, [region])).toBeNull();
+    const laterRegion = { ...region, regionId: 'region-2', source: later.source };
+    const laterTicket = issueSubjectBackgroundCapabilityV1(later, [laterRegion])!;
+    const combined = combineSubjectBackgroundCapabilitiesV1([capability!, laterTicket])!;
+    expect(subjectBackgroundCapabilityAdmitsV1(combined, 'local', region)).toBe(true);
+    expect(subjectBackgroundCapabilityAdmitsV1(combined, 'local', laterRegion)).toBe(true);
+    expect(combineSubjectBackgroundCapabilitiesV1([capability!, { ...laterTicket }])).toBeNull();
   });
   it('scales the starting blur with the photo and recognizes strong', () => {
     const small = readSubjectBackgroundRequest('blur the background', 'local', { width: 500, height: 500 })![0]!.operations[0]!;
