@@ -80,19 +80,18 @@ import {
 } from './engineErrorCopy';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
-  clearRecoverySession,
   cleanupRecoveryCheckpoint,
   isTiledRecoverySession,
   loadTiledRecoveryPixels,
   loadTiledRecoverySnapshot,
   migrateRecoveryDocumentMetadata,
   recoveryCheckpointWitnessFromOffer,
-  saveTiledRecoverySession,
   type StoredSession,
   type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
 import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
-import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
+import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { autosaveProtectionMeta, autosaveProtectionSnapshot, subscribeAutosaveProtection } from '@/lib/platform/autosaveStatus';
 import {
   effectComparisonSliderValueText,
@@ -5175,11 +5174,11 @@ export function CanvasView() {
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
   // a last-resort 8-bit checkpoint, not the transport used by tab switches.
-  const autosaveRecovery = useCallback(async () => {
+  const autosaveRecovery = useCallback(async (): Promise<RecoveryCheckpointResult> => {
     const compositor = compositorRef.current;
 
     if (tabTransitionRef.current || !compositor || compositor.isContextLost()) {
-      return;
+      return { ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) };
     }
 
     syncLiveDocumentTab(activeDocumentTabIdRef.current);
@@ -5212,47 +5211,20 @@ export function CanvasView() {
       }
     }
 
-    for (const tab of documentTabsRef.current) {
-      const session = tab.session;
-
-      if (!session?.document || !session.dirty) {
-        void clearRecoverySession(tab.id);
-        continue;
-      }
-
-      const sessionDocument = session.document;
-      try {
-        const savedSelections = useEditorStore.getState().savedSelections[sessionDocument.id] ?? EMPTY_SAVED_SELECTIONS;
-        const result = await saveTiledRecoverySession({
-          document: sessionDocument,
-          savedSelections,
-          isCurrent: () => {
-            const latest = tab.id === activeDocumentTabIdRef.current
-              ? useEditorStore.getState().captureDocumentSession()
-              : documentTabsRef.current.find((candidate) => candidate.id === tab.id)?.session ?? null;
-            return latest?.dirty === true && latest.document === sessionDocument
-              && (useEditorStore.getState().savedSelections[sessionDocument.id] ?? EMPTY_SAVED_SELECTIONS) === savedSelections;
-          },
-          tabId: tab.id,
-          viewport: session.viewport,
-          readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-          readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
-        });
-
-        if (result.status === 'superseded') {
-          const latest = tab.id === activeDocumentTabIdRef.current
-            ? useEditorStore.getState().captureDocumentSession()
-            : documentTabsRef.current.find((candidate) => candidate.id === tab.id)?.session ?? null;
-
-          if (!latest?.dirty) {
-            void clearRecoverySession(tab.id);
-          }
-        }
-      } catch (_error) {
-        /* best-effort per tab; one failure must not block the other dirty tabs */
-      }
-    }
+    const result = await writeRecoveryCheckpointTabs(
+      () => { syncLiveDocumentTab(activeDocumentTabIdRef.current); return documentTabsRef.current; },
+      (id) => id === activeDocumentTabIdRef.current
+        ? useEditorStore.getState().captureDocumentSession()
+        : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
+      {
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+      },
+    );
+    return { ...result, ok: result.ok && !tabTransitionRef.current && !compositor.isContextLost() };
   }, [activeDocumentTabIdRef, documentTabsRef, syncLiveDocumentTab, tabTransitionRef]);
+
+  useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
   const restoreTiledSession = useCallback(async (offered: StoredTiledSession, transitionToken?: DocumentTransitionToken) => {
     const compositor = compositorRef.current;

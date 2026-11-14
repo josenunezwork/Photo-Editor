@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { render as renderReact } from '@testing-library/react';
 import { retryableSurface, LazySurfaceBoundary } from './LazySurfaceBoundary';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
+import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
 
 const render = (node: ReactNode) => {
@@ -68,26 +69,49 @@ describe('retryable lazy surfaces', () => {
     expect(reload).not.toHaveBeenCalled();
     expect(load).toHaveBeenCalledTimes(2);
     fireEvent.click(button);
-    expect(reload).toHaveBeenCalledOnce();
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
   });
 
-  it.each([true, false])('awaits checkpoint completion before reload, success=%s', async (success) => {
-    let settle: (value: boolean) => void = () => undefined;
-    const checkpoint = vi.fn(() => new Promise<boolean>((resolve) => { settle = resolve; }));
+  it.each([true, false])('rechecks saved work on click and never reloads a newly failed save, success=%s', async (success) => {
+    let settle!: (value: RecoveryCheckpointResult) => void;
+    const confirmed = { ok: true, saved: 1, failed: [] };
+    const checkpoint = vi.fn().mockResolvedValueOnce(confirmed)
+      .mockImplementationOnce(() => new Promise<RecoveryCheckpointResult>((resolve) => { settle = resolve; }));
     const reload = vi.fn();
     function Missing(): never { throw new TypeError('Failed to fetch dynamically imported module: 404 /assets/export-Abcdef12.js'); }
     render(<LazySurfaceBoundary name="Export" checkpoint={checkpoint} reload={reload}><Missing /></LazySurfaceBoundary>);
     expect(screen.getByText(COPY.updated)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: COPY.reload }));
-    expect(checkpoint).toHaveBeenCalledOnce();
+    const button = await screen.findByRole('button', { name: COPY.reload });
+    expect(screen.getByText(COPY.saved)).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(checkpoint).toHaveBeenCalledTimes(2);
     expect(reload).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: COPY.saving })).toHaveProperty('disabled', true);
-    settle(success);
+    settle({ ok: success, saved: success ? 1 : 0, failed: success ? [] : ['Portrait'] });
     if (success) await waitFor(() => expect(reload).toHaveBeenCalledOnce());
     else {
       await screen.findByRole('button', { name: COPY.unsafeReload });
+      expect(screen.getByText(COPY.failed(['Portrait']))).toBeTruthy();
+      expect(screen.queryByText(COPY.saved)).toBeNull();
       expect(reload).not.toHaveBeenCalled();
     }
+  });
+
+  it('uses the mounted canvas writer and awaits even an explicitly accepted unsafe reload', async () => {
+    let settle!: (value: RecoveryCheckpointResult) => void;
+    const checkpoint = vi.fn().mockResolvedValueOnce({ ok: false, saved: 1, failed: ['Sky'] })
+      .mockImplementationOnce(() => new Promise<RecoveryCheckpointResult>((resolve) => { settle = resolve; }));
+    const unregister = registerRecoveryCheckpointWriter(checkpoint);
+    const reload = vi.fn();
+    function Missing(): never { throw new TypeError('Failed to fetch dynamically imported module: 404 /assets/export-Abcdef12.js'); }
+    try {
+      render(<LazySurfaceBoundary name="Export" reload={reload}><Missing /></LazySurfaceBoundary>);
+      fireEvent.click(await screen.findByRole('button', { name: COPY.unsafeReload }));
+      expect(reload).not.toHaveBeenCalled();
+      settle({ ok: false, saved: 1, failed: ['Sky'] });
+      await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    } finally { unregister(); }
   });
 
   it('does not mislabel ordinary module failures as an update or catch rendering defects', async () => {
