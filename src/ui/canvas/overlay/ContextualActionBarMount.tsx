@@ -1,8 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { loadContextualActionBarCollapsed, persistContextualActionBarCollapsed } from '@/lib/shell/contextualActionBar';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
+import {
+  contextualActionBarAskMeta,
+  contextualPreviewPreset,
+  loadContextualActionBarCollapsed,
+  persistContextualActionBarCollapsed,
+} from '@/lib/shell/contextualActionBar';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { findLayerById } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
 
@@ -48,24 +59,73 @@ export function ContextualActionBarMount({
 }: ContextualActionBarMountProps) {
   const [collapsed, setCollapsed] = useState(loadContextualActionBarCollapsed);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
+  // MAGIC2 N4 — while an Ask draft or engine result is on the photo, waiting
+  // for Keep, the strip steps aside: its suggestions would act on the photo
+  // underneath the draft, and its audition would replace the draft's pixels.
+  const draftOnPhoto = useCanvasDraftPresent();
+  const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
+  const askAvailable = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && !state.liveRunGuard);
+  const canvasActions = useCanvasActions();
+  const canvasActionsRef = useRef(canvasActions);
+  canvasActionsRef.current = canvasActions;
+  const auditionRef = useRef<{ layerId: string; presetId: string } | null>(null);
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
   }, []);
 
-  if (!portal || !visible) {
+  /*
+    MAGIC2 N2 — the Looks list's audition, for the strip: the same render-only
+    look slot, so nothing reaches History or the store, and leaving hides
+    exactly the preset this showed. A suggestion with no `preview`, no canvas,
+    no active non-group layer or no histogram is simply not auditioned.
+  */
+  const previewSuggestion = useCallback((suggestion: ContextualCommandSuggestion | null) => {
+    const actions = canvasActionsRef.current;
+    const shown = auditionRef.current;
+
+    if (shown) {
+      auditionRef.current = null;
+      actions?.previewLookPreset({ kind: 'hide', layerId: shown.layerId, presetId: shown.presetId });
+    }
+
+    if (!suggestion?.preview || !actions) {
+      return;
+    }
+
+    const state = useEditorStore.getState();
+    const document = state.document;
+    const layer = document?.activeLayerId ? findLayerById(document.layers, document.activeLayerId) : null;
+
+    if (!document || !layer || layer.type === 'group') {
+      return;
+    }
+
+    const preset = contextualPreviewPreset(suggestion.preview, () => state.resourceBridge?.captureHistogram(layer));
+
+    if (preset && actions.previewLookPreset({ kind: 'show', layerId: layer.id, preset })) {
+      auditionRef.current = { layerId: layer.id, presetId: preset.id };
+    }
+  }, []);
+
+  if (!portal || !visible || draftOnPhoto) {
     return null;
   }
 
   return createPortal(
     <ContextualActionBar
+      ask={askAvailable ? contextualActionBarAskMeta(hasSelection) : null}
       collapsed={collapsed}
       commandCount={commandCount}
       onCollapsedChange={(next) => {
         setCollapsed(next);
         persistContextualActionBarCollapsed(next);
       }}
+      onAsk={() => {
+        openAskEntry(__AGENT_RUNS__);
+      }}
       onMoreActions={onMoreActions}
+      onPreview={previewSuggestion}
       onRun={onRun}
       suggestions={suggestions}
     />,

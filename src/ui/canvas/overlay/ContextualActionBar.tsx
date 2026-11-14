@@ -1,13 +1,16 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { ChevronDown, MoreHorizontal, Sparkles } from 'lucide-react';
+import { Bot, ChevronDown, MoreHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import {
   CONTEXTUAL_ACTION_BAR_MAX_ITEMS,
+  CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS,
   contextualActionBarDisclosureMeta,
   contextualActionBarItemMetas,
   contextualActionBarMoreActionsMeta,
+  contextualActionBarSuggestionSlots,
+  type ContextualActionBarAskMeta,
 } from '@/lib/shell/contextualActionBar';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { SHORTCUTS } from '@/lib/shell/keymap';
@@ -18,10 +21,19 @@ import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';
 export const CONTEXTUAL_ACTION_BAR_PORTAL_ID = 'contextual-action-bar-portal';
 
 interface ContextualActionBarProps {
+  /** The Ask slot's copy, or `null` where this build or state offers no Ask entry. */
+  ask?: ContextualActionBarAskMeta | null;
   collapsed: boolean;
   commandCount: number;
+  onAsk?: () => void;
   onCollapsedChange: (collapsed: boolean) => void;
   onMoreActions: () => void;
+  /**
+   * Audition a previewable suggestion on the canvas (render-only, no History),
+   * or end the audition with `null`. Called only for suggestions that carry a
+   * `preview`, after the pointer or focus has rested for the Looks list's delay.
+   */
+  onPreview?: (suggestion: ContextualCommandSuggestion | null) => void;
   onRun: (suggestion: ContextualCommandSuggestion) => void;
   suggestions: readonly ContextualCommandSuggestion[];
 }
@@ -35,10 +47,13 @@ interface ContextualActionBarProps {
 */
 
 export function ContextualActionBar({
+  ask = null,
   collapsed,
   commandCount,
+  onAsk,
   onCollapsedChange,
   onMoreActions,
+  onPreview,
   onRun,
   suggestions,
 }: ContextualActionBarProps) {
@@ -47,9 +62,46 @@ export function ContextualActionBar({
   const previousCollapsedRef = useRef(collapsed);
   const sectionRef = useRef<HTMLElement>(null);
   const [fit, setFit] = useState({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS });
-  const actionMetas = contextualActionBarItemMetas(suggestions);
+  const askShown = ask !== null && onAsk !== undefined;
+  const actionMetas = contextualActionBarItemMetas(suggestions).slice(0, contextualActionBarSuggestionSlots(askShown));
   const shownMetas = actionMetas.slice(0, fit.count);
+  // With Ask in the row, suggestions drop first and Ask is the last chip standing.
+  const fitFloor = askShown ? 0 : 1;
+  const previewTimerRef = useRef<number | null>(null);
+  const previewingRef = useRef(false);
+  const onPreviewRef = useRef(onPreview);
+  onPreviewRef.current = onPreview;
+
+  const endPreview = useCallback(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+
+    if (previewingRef.current) {
+      previewingRef.current = false;
+      onPreviewRef.current?.(null);
+    }
+  }, []);
+
+  const schedulePreview = useCallback((suggestion: ContextualCommandSuggestion) => {
+    endPreview();
+
+    if (!suggestion.preview || !onPreviewRef.current) {
+      return;
+    }
+
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      previewingRef.current = true;
+      onPreviewRef.current?.(suggestion);
+    }, CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS);
+  }, [endPreview]);
   const metasKey = actionMetas.map((action) => action.id).join();
+
+  // A changed set of suggestions, a collapse or an unmount ends any audition:
+  // the photo never keeps showing something the strip no longer offers.
+  useEffect(() => endPreview, [collapsed, endPreview, metasKey]);
   const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, actionMetas.length);
   const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
 
@@ -74,10 +126,10 @@ export function ContextualActionBar({
   useLayoutEffect(() => {
     const section = sectionRef.current;
 
-    if (section && fit.count > 1 && section.scrollWidth > section.clientWidth) {
+    if (section && fit.count > fitFloor && section.scrollWidth > section.clientWidth) {
       setFit({ count: fit.count - 1 });
     }
-  }, [fit]);
+  }, [fit, fitFloor]);
 
   useLayoutEffect(() => {
     const section = sectionRef.current;
@@ -126,13 +178,23 @@ export function ContextualActionBar({
               aria-label={action.ariaLabel}
               className={clsx(
                 'focus-ring group flex items-center whitespace-nowrap rounded border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
-                shownMetas.length === 1 && 'min-w-0',
+                shownMetas.length === 1 && !askShown && 'min-w-0',
                 action.emphasis === 'primary'
                   ? 'flex-[1.35] border-accent-muted bg-accent-surface text-primary hover:bg-accent-muted'
                   : 'flex-1 border-border bg-input text-secondary hover:border-accent-muted hover:bg-hover hover:text-primary',
               )}
               data-contextual-action={action.id}
-              onClick={() => onRun(action.suggestion)}
+              data-contextual-action-previews={action.suggestion.preview ? 'true' : undefined}
+              onBlur={endPreview}
+              onClick={() => {
+                endPreview();
+                onRun(action.suggestion);
+              }}
+              onFocus={() => schedulePreview(action.suggestion)}
+              onPointerEnter={(event) => {
+                if (event.pointerType !== 'touch') schedulePreview(action.suggestion);
+              }}
+              onPointerLeave={endPreview}
               type="button"
             >
               <span className="flex-1 truncate text-[11px] font-medium">{action.label}</span>
@@ -144,6 +206,24 @@ export function ContextualActionBar({
             </button>
           </Tooltip>
         ))}
+
+        {askShown ? (
+          <Tooltip content={ask.tooltip} side="top">
+            <button
+              aria-label={ask.ariaLabel}
+              className={clsx(
+                'focus-ring flex items-center gap-1.5 whitespace-nowrap rounded border border-border bg-input px-2.5 py-1.5 text-left text-secondary transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:text-primary',
+                shownMetas.length === 0 ? 'min-w-0 flex-1' : 'shrink-0',
+              )}
+              data-contextual-action-ask="true"
+              onClick={onAsk}
+              type="button"
+            >
+              <Bot aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate text-[11px] font-medium">{ask.label}</span>
+            </button>
+          </Tooltip>
+        ) : null}
 
         <Tooltip content={moreActionsMeta.tooltip} side="top">
           <button

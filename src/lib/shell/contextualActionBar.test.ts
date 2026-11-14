@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PaletteCommand } from '@/lib/command/commandPalette';
+import type { HistogramData } from '@/model/Histogram';
 import type { ContextualCommandSuggestion } from './contextualCommands';
 import {
   CONTEXTUAL_ACTION_BAR_MAX_ITEMS,
@@ -9,6 +10,9 @@ import {
   contextualActionBarMoreActionsMeta,
   contextualActionBarSuggestionCountLabel,
   contextualActionBarVisibilityMeta,
+  contextualActionBarAskMeta,
+  contextualActionBarSuggestionSlots,
+  contextualPreviewPreset,
   loadContextualActionBarCollapsed,
   persistContextualActionBarCollapsed,
   runContextualActionBarSuggestion,
@@ -298,5 +302,59 @@ describe('contextual action bar collapse persistence', () => {
 
     expect(loadContextualActionBarCollapsed()).toBe(false);
     expect(() => persistContextualActionBarCollapsed(true)).not.toThrow();
+  });
+});
+
+describe('MAGIC2 N3 — the Ask slot', () => {
+  it('reads Ask… on the whole photo and Ask About This Area… with a selection', () => {
+    const photo = contextualActionBarAskMeta(false);
+    const area = contextualActionBarAskMeta(true);
+
+    expect(photo.label).toBe('Ask…');
+    expect(area.label).toBe('Ask About This Area…');
+    // Label in Name: the printed words open the accessible name.
+    expect(photo.ariaLabel.startsWith(photo.label)).toBe(true);
+    expect(area.ariaLabel.startsWith(area.label)).toBe(true);
+    expect(area.tooltip).toContain('selected area');
+    expect(photo.tooltip).toContain('this photo');
+  });
+
+  it('takes the last of the three suggestion seats only while it is shown', () => {
+    expect(contextualActionBarSuggestionSlots(true)).toBe(CONTEXTUAL_ACTION_BAR_MAX_ITEMS - 1);
+    expect(contextualActionBarSuggestionSlots(false)).toBe(CONTEXTUAL_ACTION_BAR_MAX_ITEMS);
+  });
+});
+
+describe('MAGIC2 N2 — contextualPreviewPreset', () => {
+  function histogram(sampleCount: number): HistogramData {
+    const bins = new Uint32Array(256);
+    if (sampleCount > 0) {
+      bins[64] = sampleCount / 2;
+      bins[192] = sampleCount / 2;
+    }
+    return { bins: 256, blue: bins, green: bins, luminance: bins, max: sampleCount / 2, red: bins, sampleCount };
+  }
+
+  it('auditions a shipped look as the look itself', () => {
+    const capture = vi.fn();
+    const preset = contextualPreviewPreset({ kind: 'look', presetId: 'vivid' }, capture);
+
+    expect(preset?.id).toBe('vivid');
+    expect(capture).not.toHaveBeenCalled();
+    expect(contextualPreviewPreset({ kind: 'look', presetId: 'no-such-look' }, capture)).toBeNull();
+  });
+
+  it('auditions Auto Contrast as the one Levels node the command would append', () => {
+    const preset = contextualPreviewPreset({ kind: 'auto-contrast' }, () => histogram(1000));
+
+    expect(preset?.nodes).toHaveLength(1);
+    expect(preset?.nodes[0]?.type).toBe('levels');
+    expect(preset?.nodes[0]?.params?.['levels']).toBeTruthy();
+  });
+
+  it('does not audition Auto Contrast without a usable histogram', () => {
+    expect(contextualPreviewPreset({ kind: 'auto-contrast' }, () => null)).toBeNull();
+    expect(contextualPreviewPreset({ kind: 'auto-contrast' }, () => undefined)).toBeNull();
+    expect(contextualPreviewPreset({ kind: 'auto-contrast' }, () => histogram(0))).toBeNull();
   });
 });

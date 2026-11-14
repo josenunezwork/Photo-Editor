@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
+import { contextualActionBarAskMeta } from '@/lib/shell/contextualActionBar';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
+import { useLayoutEffect } from 'react';
 
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
 import { ContextualActionBarMount } from './ContextualActionBarMount';
@@ -24,6 +30,8 @@ const COLLAPSED_STORAGE_KEY = 'gimpshop:contextualActionBarCollapsed';
 
 afterEach(() => {
   cleanup();
+  publishCanvasDraftPresence(false);
+  useAgentWorkspaceStore.setState({ liveRunGuard: false, open: false });
   localStorage.clear();
   document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID)?.remove();
 });
@@ -48,15 +56,17 @@ function portalHost(): HTMLElement {
 
 function mountTree(visible: boolean, commandCount = 12) {
   return (
-    <TooltipProvider>
-      <ContextualActionBarMount
-        commandCount={commandCount}
-        onMoreActions={vi.fn()}
-        onRun={vi.fn()}
-        suggestions={[SUGGESTION]}
-        visible={visible}
-      />
-    </TooltipProvider>
+    <CanvasActionsProvider>
+      <TooltipProvider>
+        <ContextualActionBarMount
+          commandCount={commandCount}
+          onMoreActions={vi.fn()}
+          onRun={vi.fn()}
+          suggestions={[SUGGESTION]}
+          visible={visible}
+        />
+      </TooltipProvider>
+    </CanvasActionsProvider>
   );
 }
 
@@ -136,8 +146,10 @@ describe('contextual action bar mount', () => {
     const { container } = render(
       <TooltipProvider>
         <ContextualActionBar
+          ask={contextualActionBarAskMeta(false)}
           collapsed={false}
           commandCount={12}
+          onAsk={vi.fn()}
           onCollapsedChange={vi.fn()}
           onMoreActions={vi.fn()}
           onRun={vi.fn()}
@@ -170,5 +182,100 @@ describe('contextual action bar mount', () => {
 
     expect(host.querySelector('[data-contextual-action-bar-collapsed="true"]')).not.toBeNull();
     expect(host.querySelector('[data-contextual-action-bar="true"]')).toBeNull();
+  });
+
+  it('steps aside while a draft is on the photo and returns when it goes (MAGIC2 N4)', () => {
+    const host = portalHost();
+    renderMount(true);
+
+    expect(host.querySelector('[data-contextual-action-bar="true"]')).not.toBeNull();
+
+    act(() => publishCanvasDraftPresence(true));
+    expect(host.innerHTML).toBe('');
+
+    act(() => publishCanvasDraftPresence(false));
+    expect(host.querySelector('[data-contextual-action-bar="true"]')).not.toBeNull();
+  });
+
+  it('offers Ask as its last slot and opens Ask from it (MAGIC2 N3)', () => {
+    portalHost();
+    renderMount(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Ask…/ }));
+
+    expect(useAgentWorkspaceStore.getState().open).toBe(true);
+    expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
+  });
+
+  it('drops the Ask slot while a live Agent Run holds the workspace', () => {
+    useAgentWorkspaceStore.setState({ liveRunGuard: true });
+    const host = portalHost();
+    renderMount(true);
+
+    expect(host.querySelector('[data-contextual-action-ask="true"]')).toBeNull();
+    expect(host.querySelector('[data-contextual-action-bar="true"]')).not.toBeNull();
+  });
+
+  describe('auditions through the canvas look slot (MAGIC2 N2)', () => {
+    const VIVID: ContextualCommandSuggestion = {
+      command: { enabled: true, group: 'Look Presets', id: 'preset:look:vivid', run: vi.fn(), title: 'Apply Vivid Look' },
+      preview: { kind: 'look', presetId: 'vivid' },
+      rationale: 'Try a look.',
+    };
+
+    function RegisterActions({ actions }: { actions: Partial<CanvasActions> }) {
+      const registry = useCanvasActionsRegistry();
+      useLayoutEffect(() => {
+        registry.setActions(actions as CanvasActions);
+      }, [actions, registry]);
+      return null;
+    }
+
+    function renderWithCanvas(layerType: 'raster' | 'group', previewLookPreset: CanvasActions['previewLookPreset']) {
+      useEditorStore.setState({
+        document: { activeLayerId: 'L1', layers: [{ id: 'L1', type: layerType }] } as never,
+      });
+      portalHost();
+      render(
+        <CanvasActionsProvider>
+          <RegisterActions actions={{ previewLookPreset }} />
+          <TooltipProvider>
+            <ContextualActionBarMount commandCount={12} onMoreActions={vi.fn()} onRun={vi.fn()} suggestions={[VIVID]} visible />
+          </TooltipProvider>
+        </CanvasActionsProvider>,
+      );
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+      useEditorStore.setState({ document: null });
+    });
+
+    it('shows the look on the active layer after the rest and hides exactly that look on leave', () => {
+      vi.useFakeTimers();
+      const previewLookPreset = vi.fn(() => true);
+      renderWithCanvas('raster', previewLookPreset);
+      const chip = document.querySelector<HTMLElement>('[data-contextual-action="preset:look:vivid"]')!;
+
+      fireEvent.pointerEnter(chip, { pointerType: 'mouse' });
+      act(() => { vi.advanceTimersByTime(120); });
+      expect(previewLookPreset).toHaveBeenCalledWith(expect.objectContaining({ kind: 'show', layerId: 'L1', preset: expect.objectContaining({ id: 'vivid' }) }));
+
+      fireEvent.pointerLeave(chip, { pointerType: 'mouse' });
+      expect(previewLookPreset).toHaveBeenLastCalledWith({ kind: 'hide', layerId: 'L1', presetId: 'vivid' });
+    });
+
+    it('auditions nothing on a group layer', () => {
+      vi.useFakeTimers();
+      const previewLookPreset = vi.fn(() => true);
+      renderWithCanvas('group', previewLookPreset);
+      const chip = document.querySelector<HTMLElement>('[data-contextual-action="preset:look:vivid"]')!;
+
+      fireEvent.pointerEnter(chip, { pointerType: 'mouse' });
+      act(() => { vi.advanceTimersByTime(120); });
+      fireEvent.pointerLeave(chip, { pointerType: 'mouse' });
+
+      expect(previewLookPreset).not.toHaveBeenCalled();
+    });
   });
 });

@@ -16,6 +16,7 @@ import {
   RECOVERY_REVIEW_BOUNDARY,
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
+import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
@@ -1833,6 +1834,12 @@ export function CanvasView() {
    * commit away and swallow the announcement entirely.
    */
   const [transientDocumentPreviewAnnouncement, setTransientDocumentPreviewAnnouncement] = useState('');
+  // MAGIC2 N4 — surfaces that step aside while a draft waits for Keep read this, not Ask's files.
+  const transientDocumentPreviewShowing = transientDocumentPreviewState !== null;
+  useEffect(() => {
+    publishCanvasDraftPresence(transientDocumentPreviewShowing);
+    return () => publishCanvasDraftPresence(false);
+  }, [transientDocumentPreviewShowing]);
   const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
