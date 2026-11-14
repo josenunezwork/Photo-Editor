@@ -28,7 +28,7 @@ export function regionRectangleMaskV1(rect: RectShape, width: number, height: nu
 /**
  * MAGIC1 T. A detached alpha8 copy of the person's ordinary selection, feathered exactly as the
  * selection is (its coverage, rounded to 8 bits). It reads the selection and never changes it.
- * Null when the selection is not on this grid or the grid is outside region admission (3 MP).
+ * Null when the selection is not on this grid or the grid is outside the caller's region admission.
  */
 export function regionSelectionMaskV1(selection: Selection | null, width: number, height: number, maximumPixels = CREATIVE_MAX_SOURCE_PIXELS_V1): Uint8Array | null {
   if (!selection || !regionGridIsAdmittedV1(width, height, maximumPixels) || selection.width !== width || selection.height !== height

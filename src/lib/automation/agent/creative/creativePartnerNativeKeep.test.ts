@@ -40,6 +40,15 @@ async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}
 afterEach(() => useEditorStore.getState().setDocument(null));
 
 describe('Creative Partner exact native Keep ticket', () => {
+  it('awaits kept-result verification when no host publication wrapper is configured', async () => {
+    const verifyKept = vi.fn(async () => { await Promise.resolve(); return true; });
+    const h = await harness({ verifyKept });
+    expect((await h.keep(h.ticket)).code).toBe('committed');
+    expect(verifyKept).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(h.ports.onPublication).toHaveBeenCalledOnce();
+  });
+
   it('rebuilds the closed graph, publishes once and records one reversible command', async () => {
     const h = await harness(); const result = await h.keep(h.ticket);
     expect(result.code).toBe('committed');

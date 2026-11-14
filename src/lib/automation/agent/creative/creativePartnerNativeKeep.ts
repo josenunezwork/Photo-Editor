@@ -99,7 +99,7 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
               return action();
             };
             try {
-              if (!ports.withPublication) return prepareAndPublish();
+              if (!ports.withPublication) return await prepareAndPublish();
               const returned: unknown = ports.withPublication(p, prepareAndPublish);
               // Same lifetime rule as the exact command: a host wrapper that returns a non-thenable
               // has finished, so close before yielding to a microtask it queued. A late action must

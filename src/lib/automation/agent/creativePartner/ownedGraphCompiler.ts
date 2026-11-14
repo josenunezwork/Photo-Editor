@@ -148,10 +148,8 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     const { sourceDocument: source, anchorDocument: anchor } = input;
     const graph = parseCreativeAssignmentGraphV1(input.graph);
     if (!graph) return refused('invalid-input');
-    // Per-path source admission. A path that retains a full frame keeps the unchanged
-    // `CREATIVE_MAX_SOURCE_PIXELS_V1` bound — that is every already-edited stack, every region and
-    // every protected appearance. Only the pristine whole-photo streamed shape reaches beyond it, and
-    // only as far as the registry's measured tier admits.
+    // Local native nodes have no policy pixel ceiling. Model-origin graphs retain their measured
+    // source envelope; protected references retain their separate full-frame resource contract.
     const pristine = creativeStreamedSourceShapeIsEligibleV1(source, input.attemptOrigin === 'local' ? Number.MAX_SAFE_INTEGER : undefined);
     if (source.width * source.height > CREATIVE_MAX_SOURCE_PIXELS_V1
       && input.attemptOrigin !== 'local' && !(pristine && streamedTierAdmitsSource(graph, source.width, source.height))) return refused('capacity');

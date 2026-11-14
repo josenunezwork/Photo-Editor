@@ -195,15 +195,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // native shape, and building one anyway would be a native document nothing has proved.
   if (ports.nativeStrategy === null) return null;
   const original = initial.document;
-  /**
-   * CP2 §10 S1. Above 3 MP the only admitted shape is the pristine opaque identity raster the
-   * streamed proof can examine without ever holding a full-resolution carrier. `simpleSource` cannot
-   * report that shape here because its own grid check is the unchanged 3 MP cap, so the shape is read
-   * off the classified topology instead: exactly one raster, no existing effects and no mask, which is
-   * a pristine source the classifier can only label `S2` because it never sees a pristine one above
-   * 3 MP. Labelling it `S1` keeps the release registry's qualified tier honest rather than borrowing
-   * S2's already-edited qualification.
-   */
+  // A pristine source above the legacy grid is S1. Its source identity streams over tiles;
+  // local native drafts use a viewport grid while model attempts retain their release envelope.
   const streamedOnly = original.width * original.height > CREATIVE_MAX_SOURCE_PIXELS_V1;
   const streamedSourceShape = streamedOnly && topology?.code === 'topology-supported'
     && topology.tier === 'S2' && topology.existingEffectCount === 0
@@ -217,17 +210,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const initialContextGeneration = initial.contextGeneration;
   const baseId = original.layers[0]!.id;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
-  // Session-level admission. At or below 3 MP it stays the deliberately conservative blanket charge:
-  // that gate stands in front of every path the adapter can later reach, and each of those re-checks
-  // its own measured term before allocating.
-  //
-  // Above 3 MP only the streamed whole-photo path is admitted, so the session is charged exactly that
-  // path's term and nothing else. Every heavier path — manual anchor, provider capture, comparison
-  // sample, region adoption, frozen protection — re-checks its own term below and refuses `capacity`,
-  // because their source-pixel caps are unchanged at 3 MP.
+  // Small sessions retain the conservative existing allocation charge. Large local sessions
+  // stream source identity; model capture and protected-reference paths check their own budgets.
   if (!streamedOnly && !creativePreservationAllocationBudgetV1(original.width, original.height, storage,
-    streamedOnly ? 32 * 1024 * 1024 : original.width * original.height * 4 + 32 * 1024 * 1024,
-    streamedOnly ? 'whole-photo-stream' : 'conservative-default').allowed) return null;
+    original.width * original.height * 4 + 32 * 1024 * 1024, 'conservative-default').allowed) return null;
   const witnesses: LayerResourceResidencyWitnessV1[] = [];
   const requiredLayers = topology?.code === 'topology-supported' ? topology.requiredRasterLayerIds : [baseId];
   for (const id of requiredLayers) {
@@ -808,8 +794,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     getSource: () => source,
     isFrameCurrent(frame) { const c = frames.get(frame); return !!c && c.frame === frame && displayedCurrent(c); },
     async adoptRegion(input, signal) {
-      // A retained region holds a full-resolution alpha plane, charged before it is allocated, so an
-      // over-cap source is refused before the alpha copy rather than after it.
+      // Model region adoption retains its existing proof budget before allocating the alpha copy.
       if (input.frame.attempt.origin !== 'local' && !creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
         32 * 1024 * 1024, 'masked-stage-proof').allowed) return refused('capacity');
       const c = frames.get(input.frame);

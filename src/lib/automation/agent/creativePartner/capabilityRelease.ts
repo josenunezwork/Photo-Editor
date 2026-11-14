@@ -7,7 +7,7 @@ import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1
 export type CreativeAssignmentReleaseProfileIdV1 = 'w1-local-v1' | 'whole-photo-seven-v1' | 'masked-pointwise-v1';
 
 /**
- * `.codex/cp2-runtime-and-capabilities.md` § 10's S1 row, declared rather than inferred: "No 24 MP support
+ * The model-origin release envelope retains `.codex/cp2-runtime-and-capabilities.md` § 10's S1 row: "No 24 MP support
  * claim without maximum dimension,
  * current session/history, op family and backend." A source tier listed here is admitted above
  * `resourceQualifiedPixels`, and ONLY for the dimensions, operations and backends named here — the

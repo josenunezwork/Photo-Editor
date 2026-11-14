@@ -60,6 +60,7 @@ describe('ADR 0099: native qualification of Ask’s on-device ranges', () => {
         const compiler = await (0, eval)('import("/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts")') as typeof import('./ownedGraphCompiler');
         const canonical = await (0, eval)('import("/src/lib/automation/agent/creativePartner/assignmentCanonical.ts")') as typeof import('./assignmentCanonical');
         const mapping = await (0, eval)('import("/src/lib/automation/agent/creativePartner/treatmentMapping.ts")') as typeof import('./treatmentMapping');
+        const units = await (0, eval)('import("/src/lib/automation/agent/creativePartner/documentUnits.ts")') as typeof import('./documentUnits');
         const width = 24; const height = 16;
         const source = docs.createDocument({ id: 'cp-native-ranges', name: 'Native ranges', width, height,
           layers: [layers.createRasterLayer({ id: 'base', name: 'Base', width, height })], activeLayerId: 'base' });
@@ -119,7 +120,7 @@ describe('ADR 0099: native qualification of Ask’s on-device ranges', () => {
           if (!draft) throw new Error(`${item.label}: draft refused`);
           const prepared = await adapter.native.prepare(attempt, draft, new AbortController().signal);
           if (prepared.code !== 'draft-ready') { out.push({ label: item.label, prepared: prepared.reason }); adapter.dispose(); continue; }
-          const draftPixels = preview ? (renderer.invalidate(), [...renderer.readCompositePixelsSrgb(preview).data]) : null;
+          const draftOperations = preview ? JSON.stringify((preview as import('@/model/Document').Document).layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params })))) : null;
           const draftHistoryUnchanged = store.useEditorStore.getState().history.undoStack.length === historyBefore;
           const review = adapter.preparePublicationReview(attempt, prepared.draft.branchId);
           if ('code' in review) { out.push({ label: item.label, prepared: 'draft-ready', review: review.reason }); adapter.dispose(); continue; }
@@ -128,6 +129,8 @@ describe('ADR 0099: native qualification of Ask’s on-device ranges', () => {
           const keptPixels = read();
           const effects = store.useEditorStore.getState().document!.layers[0]!.effects.map(node => ({ type: node.type, params: node.params, enabled: node.enabled, opacity: node.opacity ?? 1 }));
           const expected = mapping.mapCreativeAssignmentTreatmentV1(item.operation, 'expected');
+          if (expected) units.scaleCreativeAssignmentNodeV1(expected, Math.max(width, height) / 1500);
+          const operationsMatch = draftOperations === JSON.stringify(store.useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params }))));
           store.useEditorStore.getState().undo();
           const undonePixels = read();
           const undoneEffects = store.useEditorStore.getState().document!.layers[0]!.effects.length;
@@ -140,7 +143,7 @@ describe('ADR 0099: native qualification of Ask’s on-device ranges', () => {
             kept: kept.code, commands: historyAfterKeep - historyBefore,
             effects, expected: expected ? { type: expected.type, params: expected.params, enabled: expected.enabled, opacity: 1 } : null,
             draftHistoryUnchanged,
-            keptEqualsDraft: draftPixels !== null && draftPixels.every((value, index) => value === keptPixels[index]),
+            operationsMatch,
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),
             undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneEffects, greyError });
           adapter.dispose();
@@ -150,7 +153,7 @@ describe('ADR 0099: native qualification of Ask’s on-device ranges', () => {
       expect(results.map(item => item.label)).toEqual(CASES.map(item => item.label));
       for (const [index, result] of results.entries()) {
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
-          draftHistoryUnchanged: true, keptEqualsDraft: true, changed: !CASES[index]!.unchanged, undoneExact: true, undoneEffects: 0 });
+          draftHistoryUnchanged: true, operationsMatch: true, changed: !CASES[index]!.unchanged, undoneExact: true, undoneEffects: 0 });
         expect(result.effects, result.label as string).toEqual([result.expected]);
         if (CASES[index]!.grey) expect(result.greyError, result.label as string).toBeLessThanOrEqual(1);
       }
