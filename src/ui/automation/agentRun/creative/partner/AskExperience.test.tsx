@@ -112,6 +112,10 @@ describe('Ask controlled continuity and admission', () => {
     expect(sequence).toEqual([ASK_ANNOUNCEMENT_COPY.working, reply.text, ASK_ANNOUNCEMENT_COPY.working,
       reply.text, ASK_REFUSAL_COPY.unsupported]);
     expect(sequence).not.toContain(ASK_ANNOUNCEMENT_COPY['draft-ready']);
+    for (const code of ['clause-withdrawn', 'paused', 'stopped', 'source-changed', 'recovery-required', 'committed'] as const) {
+      show({ ...ready, announcement: { id: code, code } }, second);
+      expect(status.textContent).toBe(ASK_ANNOUNCEMENT_COPY[code]);
+    }
     observer.disconnect();
   });
 
