@@ -82,6 +82,9 @@ describe('Inspector Add pickers', () => {
     fireEvent.keyDown(search, { key: 'Enter' });
 
     expect(activeLayer().effects.at(-1)?.type).toBe('vibrance');
+    expect(screen.getByRole('button', { name: 'Undo Vibrance' }).getAttribute('aria-disabled')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo Vibrance' }));
+    expect(activeLayer().effects).toHaveLength(0);
     expect(screen.queryByRole('textbox', { name: 'Search filters and adjustments' })).toBeNull();
   });
 

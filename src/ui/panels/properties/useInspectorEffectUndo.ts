@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
+import { markInspectorEffectCommand } from '@/lib/shell/lastAppliedEffect';
 import { findLayerById } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -110,6 +111,7 @@ export function useInspectorEffectUndo(context: InspectorUndoContext) {
       || before.history.undoStack.includes(command) || before.history.redoStack.includes(command)
       || !owner.documentId || !owner.layerId) return false;
     const next: InspectorUndoOffer = { documentId: owner.documentId, layerId: owner.layerId, label, command: new WeakRef(command) };
+    markInspectorEffectCommand(command);
     offerRef.current = next;
     setOffer(next);
     return true;

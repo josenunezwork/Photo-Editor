@@ -36,6 +36,13 @@ export type AppliedEffectStepDirection = 'less' | 'more';
 export const APPLIED_EFFECT_STRENGTH_STEP = 0.2;
 export const APPLIED_EFFECT_STRENGTH_FLOOR = 0.2;
 
+const inspectorCommands = new WeakSet<Command>();
+
+/** Inspector-owned changes already offer Undo beside the effect controls. */
+export function markInspectorEffectCommand(command: Command): void {
+  inspectorCommands.add(command);
+}
+
 const STEP_PERCENT = Math.round(APPLIED_EFFECT_STRENGTH_STEP * 100);
 const FLOOR_PERCENT = Math.round(APPLIED_EFFECT_STRENGTH_FLOOR * 100);
 
@@ -142,7 +149,7 @@ function chainIsNewest(offer: AppliedEffectOfferV1, state: EditorSnapshot): bool
 export function appliedEffectStatus(offer: AppliedEffectOfferV1, state: EditorSnapshot): AppliedEffectStatusV1 | null {
   const layer = findLayerById(state.document?.layers, offer.layerId);
   const nodes = offer.effects.map((effect) => layer?.effects.find((node) => node.id === effect.nodeId));
-  if (nodes.some((node) => !node) || !quiet(state) || state.document?.id !== offer.documentId
+  if (inspectorCommands.has(offer.addition.deref()!) || nodes.some((node) => !node) || !quiet(state) || state.document?.id !== offer.documentId
     || state.documentReplacementEpoch !== offer.replacementEpoch || !chainIsNewest(offer, state)
     || commandPublishedForDocument(state.document) !== newestCommand(state)) return null;
   const anchor = offer.effects.findIndex((effect) => effect.opacity > 0);

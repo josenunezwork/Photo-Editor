@@ -6,6 +6,7 @@ import type { LayerResourceBridge } from '@/state/editorStore';
 
 import {
   appliedEffectStatus,
+  markInspectorEffectCommand,
   appliedEffectBaseline,
   appliedEffectFromChange,
   stepAppliedEffect,
@@ -228,5 +229,17 @@ describe('live grouped strength admission', () => {
     const offer = (await offerFrom(() => store().addEffectToActiveLayer('exposure')))!;
     node(offer)!.opacity = opacity;
     expect(appliedEffectStatus(offer, store())).toBeNull();
+  });
+});
+
+describe('Inspector command ownership', () => {
+  it('suppresses only the exact Inspector command, including after the inline offer retires', async () => {
+    expect(await offerFrom(() => {
+      store().addEffectToActiveLayer('exposure');
+      markInspectorEffectCommand(store().history.undoStack.at(-1)!);
+    })).toBeNull();
+    const menuOffer = await offerFrom(() => store().addEffectToActiveLayer('exposure'));
+    expect(menuOffer?.label).toBe('Exposure');
+    expect(appliedEffectStatus(menuOffer!, store())).not.toBeNull();
   });
 });
