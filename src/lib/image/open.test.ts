@@ -4,7 +4,7 @@ import type { ResourceManager } from '@/engine/ResourceManager';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, probePlacedImageSourceSize } from './open';
+import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, probePlacedImageSourceSize } from './open';
 
 /** Real pixel payload: the production exact decoder now runs in the density test. */
 function minimalPng(): Uint8Array {
@@ -301,5 +301,17 @@ describe('placed-image probe reuse', () => {
     expect(imageLoads()).toBe(1);
     expect(createBitmap).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ resizeWidth: 2, resizeHeight: 1 }));
     expect(warning).toContain('resized from 3 × 2 px to 2 × 1 px');
+  });
+});
+
+describe('colour-profile notice on open', () => {
+  it('stays quiet for an sRGB or untagged photo', () => {
+    expect(imageColorProfileWarning({ source: 'embedded', name: 'sRGB IEC61966-2.1' })).toBeNull();
+    expect(imageColorProfileWarning({ source: 'embedded', name: 'sRGB built-in' })).toBeNull();
+    expect(imageColorProfileWarning({ source: 'assumed', name: 'Display P3' })).toBeNull();
+  });
+  it('says in one plain sentence that a wider-gamut photo was converted', () => {
+    expect(imageColorProfileWarning({ source: 'embedded', name: 'Display P3' })).toBe('This photo’s colours (Display P3) were converted to sRGB for editing.');
+    expect(imageColorProfileWarning({ source: 'embedded', name: 'Adobe RGB (1998)' })).toContain('Adobe RGB (1998)');
   });
 });

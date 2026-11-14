@@ -394,6 +394,15 @@ async function loadWithImageElement(
   }
 }
 
+/**
+ * An sRGB photo opens into an sRGB editor: nothing a person would notice changed, so nothing is announced
+ * (the status bar still names the profile). A wider-gamut source is worth one plain sentence.
+ */
+export function imageColorProfileWarning(profile: Readonly<{ source: string; name: string }>): string | null {
+  if (profile.source !== 'embedded' || /\bsRGB\b/i.test(profile.name)) return null;
+  return `This photo’s colours (${profile.name}) were converted to sRGB for editing.`;
+}
+
 function joinedImageWarnings(opened: OpenedImage): string | null {
   const warnings: string[] = [];
 
@@ -401,9 +410,8 @@ function joinedImageWarnings(opened: OpenedImage): string | null {
     warnings.push(imageResizeWarning(opened.name, opened.originalWidth, opened.originalHeight, opened.width, opened.height));
   }
 
-  if (opened.colorProfile.source === 'embedded') {
-    warnings.push(`${opened.colorProfile.name} was browser-converted into the editor's linear-sRGB working pipeline.`);
-  }
+  const profile = imageColorProfileWarning(opened.colorProfile);
+  if (profile) warnings.push(profile);
 
   return warnings.length > 0 ? warnings.join(' ') : null;
 }

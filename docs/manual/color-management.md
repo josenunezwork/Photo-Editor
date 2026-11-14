@@ -383,10 +383,10 @@ fingerprint, and shows them as the document's source profile.
 **What happens to the pixels.** The conversion is one-way and happens once, at
 decode time, in the browser: `createImageBitmap` applies the embedded profile,
 and the result is drawn into an explicitly sRGB surface before the WebGL upload.
-The import warning states it plainly:
+For a profile other than sRGB, the import notice states it plainly (an sRGB
+photo opens without a notice, because nothing visible changed):
 
-> `<profile name>` was browser-converted into the editor's linear-sRGB working
-> pipeline.
+> This photo’s colours (`<profile name>`) were converted to sRGB for editing.
 
 After that point the profile bytes are **provenance about pixels that no longer
 live in that space**. They are not used to render, convert, or proof anything.

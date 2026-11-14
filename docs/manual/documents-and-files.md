@@ -594,8 +594,8 @@ On open the app:
 
 - fits the image within your GPU's maximum texture size, downscaling if needed and telling you:
   `<name> was resized from 6000 × 4000 px to 4096 × 2731 px to fit the GPU texture limit.`;
-- extracts and retains any embedded ICC profile, warning when the browser converted it:
-  `<profile name> was browser-converted into the editor's linear-sRGB working pipeline.`;
+- extracts and retains any embedded ICC profile, and says so when a profile other than sRGB was converted:
+  `This photo’s colours (<profile name>) were converted to sRGB for editing.`;
 - reads the file's declared density (dpi) and keeps it as authored, even when the pixels were
   downscaled.
 
