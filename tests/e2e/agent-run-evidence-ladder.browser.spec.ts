@@ -46,8 +46,6 @@ async function openReviewedProcedure(page: Page): Promise<MountedProcedureSessio
     if (!api) throw new Error('Automation bridge unavailable.');
     await api.createBlankDocument({ width: 128, height: 96, name: 'Mounted evidence procedure' });
   });
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible().catch(() => false)) await restore.getByRole('button', { name: 'Discard' }).click();
   await page.getByText('Mounted evidence procedure', { exact: true }).click();
   // IMP30 gave Agent Run its own workspace behind a top-bar entry; CP17 made
   // that entry Ask. The specialized legacy workspace is reached from Ask's

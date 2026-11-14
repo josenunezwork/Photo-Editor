@@ -1495,9 +1495,6 @@ test('delivers Show and Focus Automation Panel commands through a closed narrow 
       width: 128,
     });
   });
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible())
-    await restore.getByRole('button', { name: 'Discard' }).click();
   await page
     .getByText('Narrow Automation command proof', { exact: true })
     .click();

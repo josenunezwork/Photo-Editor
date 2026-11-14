@@ -170,10 +170,6 @@ async function openProEditorWithBlankDocument(page: Page, name: string): Promise
     if (!api) throw new Error('Automation bridge unavailable.');
     await api.createBlankDocument({ height: 96, name: documentName, width: 128 });
   }, name);
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible()) {
-    await restore.getByRole('button', { name: 'Discard' }).click();
-  }
   await page.getByText(name, { exact: true }).click();
 }
 

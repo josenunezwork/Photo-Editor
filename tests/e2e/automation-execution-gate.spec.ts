@@ -943,12 +943,6 @@ test('preserves correlation-only AI Treatment replay provenance across window an
       width: 24,
     });
   });
-  const recoveredTabsDialog = page.getByRole('dialog', {
-    name: 'Restore previous tabs?',
-  });
-  if (await recoveredTabsDialog.isVisible()) {
-    await recoveredTabsDialog.getByRole('button', { name: 'Discard' }).click();
-  }
   await page.getByText('Visible replay inbox proof', { exact: true }).click();
   const automationHeader = page.getByText('Automation', { exact: true });
   await expect(automationHeader).toBeVisible();
