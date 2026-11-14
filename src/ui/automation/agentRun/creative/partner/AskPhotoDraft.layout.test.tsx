@@ -42,9 +42,9 @@ function mountBar(width = 640) {
     onDiscard: vi.fn(), discardDisabled: false, holding: false, onHoldChange: vi.fn(), beforeAvailable: true,
     strength: <AskStrengthControlView control={{ value: 100, pending: false, enabled: true, set: vi.fn() }} />,
   };
-  render(<AskDraftBar {...props} />);
+  const rendered = render(<AskDraftBar {...props} />);
   const bar = host.querySelector<HTMLElement>('[data-ask-draft-bar]')!;
-  return { host, bar, resize(next: number) {
+  return { host, bar, rendered, props, resize(next: number) {
     act(() => { currentWidth = next; observers.forEach(callback => callback([], {} as ResizeObserver)); });
   } };
 }
@@ -59,6 +59,7 @@ it('measures the portal container, restores labels as it grows, and retains acce
   expect(within(bar).getByRole('slider').getAttribute('aria-valuetext')).toBe(ASK_COPY.strengthValue(100));
   expect(bar.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('A long name that must stay available in full');
   expect(bar.querySelector('[data-ask-draft-status]')?.className).toBe('sr-only');
+  expect(bar.querySelector('[data-ask-name-truncated]')?.className).toContain('min-w-0');
   const keep = within(bar).getByRole('button', { name: ASK_COPY.keep });
   const discard = within(bar).getByRole('button', { name: ASK_COPY.discard });
   for (const button of [keep, discard]) {
@@ -66,6 +67,7 @@ it('measures the portal container, restores labels as it grows, and retains acce
   }
   resize(1100);
   expect(before.textContent).toBe(ASK_COPY.holdBefore);
+  expect(bar.querySelector('[data-ask-draft-name]')?.parentElement?.className).toContain('min-w-[13rem]');
   expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('block');
   expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('128px');
   expect(bar.querySelector('[data-ask-draft-status]')?.className).not.toBe('sr-only');
@@ -122,5 +124,24 @@ it.each(['pointerUp', 'pointerCancel'] as const)('waits for %s after a strength 
   await act(async () => { addToast(host); });
   expect(bar.style.transform).toBe('translate(-50%, 0px)');
   fireEvent[event](window);
+  expect(bar.style.transform).toBe('translate(-50%, 62px)');
+});
+
+it('retains checking, before and no-change explanations when the draft subtitle is compacted', () => {
+  const { bar, rendered, props } = mountBar();
+  for (const change of [{ keep: { ...props.keep, checking: true } }, { holding: true }, { keep: { ...props.keep, samePhoto: true } }, { keep: { ...props.keep, pending: true } }]) {
+    rendered.rerender(<AskDraftBar {...props} {...change} />);
+    expect(bar.querySelector('[data-ask-draft-status]')?.className).not.toBe('sr-only');
+  }
+  rendered.rerender(<AskDraftBar {...props} />);
+  expect(bar.querySelector('[data-ask-draft-status]')?.className).toBe('sr-only');
+});
+
+it('a non-strength press does not leave a drag hold behind', async () => {
+  const { host, bar } = mountBar();
+  fireEvent.pointerEnter(bar);
+  fireEvent.pointerDown(within(bar).getByRole('button', { name: ASK_COPY.discard }));
+  fireEvent.pointerLeave(bar);
+  await act(async () => { addToast(host); });
   expect(bar.style.transform).toBe('translate(-50%, 62px)');
 });

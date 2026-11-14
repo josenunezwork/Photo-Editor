@@ -98,9 +98,9 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   useEffect(() => {
     if (!dragging) return undefined;
     const end = () => setDragging(false);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
-    return () => { window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); };
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+    return () => { window.removeEventListener('pointerup', end, true); window.removeEventListener('pointercancel', end, true); };
   }, [dragging]);
   const holdingRef = useRef(holding);
   holdingRef.current = holding;
@@ -135,9 +135,9 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
     } : {}) } as CSSProperties}
     className="pointer-events-auto absolute left-1/2 top-12 z-[9] flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl transition-transform duration-150 motion-reduce:transition-none">
-    <div className={`grid min-w-0 leading-4 ${layout.fitted ? 'flex-1' : 'w-[13rem] shrink'}`} data-ask-name-truncated={layout.truncateName || undefined}>
+    <div className={`grid leading-4 ${layout.fitted ? layout.truncateName ? 'min-w-0 flex-1' : 'min-w-[13rem] flex-1' : 'min-w-0 w-[13rem] shrink'}`} data-ask-name-truncated={layout.truncateName || undefined}>
       <p className="truncate text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name}>{name}</p>
-      <p id={statusId} className={layout.secondary ? 'truncate text-[11px] text-secondary' : 'sr-only'} data-ask-draft-status={statusKind}>{status}</p>
+      <p id={statusId} className={layout.secondary || statusKind !== 'draft' || keep.pending ? 'truncate text-[11px] text-secondary' : 'sr-only'} data-ask-draft-status={statusKind}>{status}</p>
     </div>
     {/* MAGIC1 A2: the strength control sits between the name and Before, so Keep's place never moves. */}
     <div data-ask-strength-seat="true" className="flex h-11 shrink-0 items-center" style={{ width: layout.slider + 82 + (layout.percent ? 50 : 0) }}>{strength}</div>
