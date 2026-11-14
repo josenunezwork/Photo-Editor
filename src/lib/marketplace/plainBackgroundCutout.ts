@@ -10,9 +10,19 @@ export function assessCutout(alpha: Uint8Array, width: number, height: number): 
   const count = binary.reduce((sum, value) => sum + value, 0);
   const coverage = count / binary.length;
   if (coverage < 0.01 || coverage > 0.95) return { valid: false, coverage, mainBodyShare: 0 };
-  const { components } = labelComponents(binary, width, height);
+  const { components, labels } = labelComponents(binary, width, height);
   const mainBodyShare = components.reduce((largest, part) => Math.max(largest, part.pixels), 0) / count;
-  return { valid: mainBodyShare >= 0.9, coverage, mainBodyShare };
+  const main = components.reduce((largest, part) => part.pixels > largest.pixels ? part : largest);
+  let perimeter = 0;
+  for (let i = 0; i < binary.length; i++) {
+    if (labels[i] !== main.id) continue;
+    const x = i % width, y = Math.floor(i / width);
+    if (x === 0 || labels[i - 1] !== main.id) perimeter++;
+    if (x === width - 1 || labels[i + 1] !== main.id) perimeter++;
+    if (y === 0 || labels[i - width] !== main.id) perimeter++;
+    if (y === height - 1 || labels[i + width] !== main.id) perimeter++;
+  }
+  return { valid: mainBodyShare >= 0.9 && perimeter / Math.sqrt(main.pixels) <= 12, coverage, mainBodyShare };
 }
 
 export function plainBackgroundCutout(source: PixelBuffer): Uint8Array | null {

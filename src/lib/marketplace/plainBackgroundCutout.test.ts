@@ -38,6 +38,15 @@ describe('cutout admission and plain backgrounds', () => {
     truth[0] = 255;
     expect(assessCutout(truth, width, height).valid).toBe(true);
   });
+  it('rejects a connected but ragged busy-background mask while keeping a solid product body', () => {
+    const source = fixture('busy');
+    const ragged = new Uint8Array(6400);
+    for (let y = 10; y < 70; y++) for (let x = 10; x < 70; x++) ragged[y * 80 + x] = (x + y) % 2 ? 255 : 0;
+    expect(assessCutout(ragged, 80, 80).mainBodyShare).toBe(1);
+    expect(assessCutout(ragged, 80, 80).valid).toBe(false);
+    expect(chooseMarketplaceCutout(source, ragged)).toBeNull();
+    expect(assessCutout(source.truth, 80, 80).valid).toBe(true);
+  });
   it('rejects tiny coverage and mismatched dimensions', () => {
     const alpha = new Uint8Array(6400); alpha[20] = 255;
     expect(assessCutout(alpha, 80, 80).valid).toBe(false);
