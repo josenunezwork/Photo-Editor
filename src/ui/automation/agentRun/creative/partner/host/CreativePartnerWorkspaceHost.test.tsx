@@ -37,7 +37,7 @@ import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
 
-const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
+const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn(), sampleMergedPixels: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
   GeneralImageTaskHost: ({ initialGoal, express, revealAddress }: { initialGoal: string; express?: boolean; revealAddress?: boolean }) => <div data-testid="engine-task" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)}>{initialGoal}</div>,
@@ -68,7 +68,7 @@ afterEach(() => {
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
   useEditorStore.setState({ document: null });
-  useAgentWorkspaceStore.setState({ surface: 'legacy', editorPanelsVisible: false, open: false });
+  useAgentWorkspaceStore.setState({ automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
   useLibraryStore.setState({ projects: [] });
   seriesHost.get.mockReset(); seriesHost.get.mockReturnValue(seriesHost.runtime);
   savedRecords.list.mockReset(); savedRecords.list.mockResolvedValue({ status: 'unavailable' });
@@ -427,25 +427,24 @@ describe('Ask production workspace host', () => {
     expect(screen.queryByRole('button', { hidden: true, name: ASK_COPY.viewPhoto })).toBeNull();
   });
 
-  /**
-   * F6-1 — the header used to carry two controls wired to the SAME function: **Show
-   * Editor Panels** and **Close Ask**, both `showEditorPanels`. Nothing was closed and
-   * the assignment stayed live, so the second control was a duplicate under a name its
-   * gesture did not perform. The guard is here rather than on `AskHeader` because the
-   * defect was the host's binding: the header renders the close control only for a host
-   * that supplies a real close, and this host supplies none.
-   */
-  it('offers one escape to the editor panels and no control named for a close it does not perform', async () => {
-    sessionFixture();
+  it('closes the shell without ending the assignment or changing unsent words', async () => {
+    const { session } = sessionFixture();
     useAgentWorkspaceStore.setState({ open: true, surface: 'ask', editorPanelsVisible: false });
-    render(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
-    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-
-    expect(screen.queryByRole('button', { hidden: true, name: ASK_COPY.close })).toBeNull();
-    const escapes = screen.getAllByRole('button', { hidden: true, name: ASK_COPY.showEditorPanels });
-    expect(escapes).toHaveLength(1);
-    fireEvent.click(escapes[0]!);
-    expect(useAgentWorkspaceStore.getState().editorPanelsVisible).toBe(true);
+    const close = vi.fn(() => useAgentWorkspaceStore.getState().closeWorkspace());
+    const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" onClose={close} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'Keep these words' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.close }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, showAskOnPhotoOpen: false });
+    rendered.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" onClose={close} />);
+    expect(session.dispose).not.toHaveBeenCalled();
+    expect((composer as HTMLTextAreaElement).value).toBe('Keep these words');
+    useAgentWorkspaceStore.getState().openWorkspace();
+    rendered.rerender(<CreativePartnerWorkspaceHost active presentation="column" onClose={close} />);
+    expect(actions.createCreativePartnerSession).toHaveBeenCalledOnce();
+    expect((composer as HTMLTextAreaElement).value).toBe('Keep these words');
+    expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
   });
 
   /**
@@ -1149,4 +1148,45 @@ it('updates selected-area Enhance when cached statistics become ready without a 
   expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label })).toBeNull();
   mounted.unmount();
   expect(listeners.size).toBe(0);
+});
+
+it.each(['focus', 'hover', 'click'] as const)('defers automatic thumbnail and preparation until %s', async gesture => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn();
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
+  vi.useFakeTimers();
+  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await act(async () => { await Promise.resolve(); });
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  expect(actions.createCreativePartnerSession).toHaveBeenCalledWith({ deferPreparation: true });
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
+  expect(session.prepareSource).not.toHaveBeenCalled();
+  if (gesture === 'focus') fireEvent.focus(composer);
+  else if (gesture === 'hover') fireEvent.pointerOver(rendered.container.querySelector('[data-ask-starter]')!);
+  else fireEvent.click(composer);
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(actions.sampleMergedPixels).toHaveBeenCalledOnce();
+  expect(session.prepareSource).toHaveBeenCalledOnce();
+  vi.useRealTimers();
+});
+
+it('requires a fresh interaction for a later automatically opened photo', async () => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn(); session.pausePreparation = vi.fn();
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'First photo') });
+  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.focus(composer);
+  expect(session.prepareSource).toHaveBeenCalledOnce();
+  rendered.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" />);
+  expect(session.pausePreparation).toHaveBeenCalled();
+  vi.mocked(session.prepareSource).mockClear();
+  act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Next photo') }));
+  rendered.rerender(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(session.prepareSource).not.toHaveBeenCalled();
+  fireEvent.click(composer);
+  expect(session.prepareSource).toHaveBeenCalledOnce();
 });

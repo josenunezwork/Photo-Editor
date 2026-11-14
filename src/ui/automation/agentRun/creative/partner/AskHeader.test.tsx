@@ -41,12 +41,7 @@ function secondary(): HTMLElement {
 }
 
 describe('AskHeader escapes', () => {
-  /**
-   * F6-1 — the shipped host supplies no `onClose`, so the header offers exactly one
-   * escape and it is named for the gesture it performs. The close control is rendered
-   * only for a host that really does close; the second half of this test keeps that
-   * branch honest rather than leaving an accepted prop that renders nothing.
-   */
+  /** The optional close callback must stay separate from the panel toggle. */
   it('renders one escape when no close is supplied, and a distinct one when it is', () => {
     const rendered = render(<AskHeader {...props()} />);
 

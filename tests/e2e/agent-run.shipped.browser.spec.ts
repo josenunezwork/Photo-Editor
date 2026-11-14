@@ -235,7 +235,7 @@ test('keeps Ask chunks out of install precache and fetches them only when Ask op
   // Regression guard for a defect the shipped-artifact suite found at IMP24
   // integration: LocalAgentRunShortcut (a ~1 kB top-bar button rendered
   // whenever the Project Hub is closed) had been assigned to the `agent-run`
-  // manual chunk, so the first DOCUMENT open pulled the whole ~202 kB
+  // manual chunk, so opening the layered sample pulled the whole ~202 kB
   // on-demand segment. Both halves of the title are asserted below; the
   // "only when Agent Run opens" half is the one that regressed.
   expectMergedArtifact();

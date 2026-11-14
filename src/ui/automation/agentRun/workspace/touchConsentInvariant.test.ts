@@ -94,7 +94,7 @@ const surface = (name: string): string => {
 const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   'agentRun/creative/partner/AskCanvasStatus.tsx': ['onClick='],
   'agentRun/creative/partner/AskDecisionSlot.tsx': ['onClick='],
-  'agentRun/workspace/AgentWorkspaceShell.tsx': ['onRequestSheetMode='],
+  'agentRun/workspace/AgentWorkspaceShell.tsx': ['onClose=', 'onRequestSheetMode='],
   'agentRun/workspace/AgentWorkspacePeekContext.tsx': [],
   'agentRun/AgentDiffViewer.tsx': ['onChange=', 'onClick=', 'onKeyDown=', 'onLostPointerCapture=', 'onPointerCancel=', 'onPointerDown=', 'onPointerMove=', 'onPointerUp='],
   '../canvas/editor-coach-lazy/EditorGuardLine.tsx': ['onBlur=', 'onClick=', 'onFocus=', 'onKeyDown=', 'onPointerDown=', 'onPointerEnter=', 'onPointerLeave='],

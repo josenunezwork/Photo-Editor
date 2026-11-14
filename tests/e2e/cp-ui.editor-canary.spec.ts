@@ -328,6 +328,9 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     const options = host.locator('details[data-ask-header-options="true"] > summary');
     const switcher = host.getByRole('button', { name: ASK_COPY.context, exact: true });
     const panels = host.locator('[data-ask-editor-panels="true"]');
+    const close = host.getByRole('button', { name: ASK_COPY.close, exact: true });
+    expect(await reachOf(close), `${layout.label} close Ask`).toBe('reachable');
+    await expectTargetFloor(close, `${layout.label} close Ask`);
     // After a request the switcher is not on the first screen; the closed disclosure holds it.
     await expect(switcher, `${layout.label} switcher waits inside More Options`).toHaveCount(0);
     reach[layout.label] = {

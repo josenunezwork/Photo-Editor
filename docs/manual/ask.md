@@ -6,9 +6,17 @@ Nothing changes the document until you choose **Keep**, and **Undo** is right th
 
 ## Opening Ask
 
-Preferences includes **Show Ask when a photo opens**, a remembered choice for the planned
-[automatic photo-opening behavior](../adr/0105-ask-opens-with-a-photo.md). Automatic opening is
-not yet connected to photo import. For now, open Ask using one of the controls below.
+**Show Ask when a photo opens** is on by default in Preferences. Opening an image
+from a file, drop or paste shows Ask beside the photo when the desktop row can hold
+Ask, the panels and at least 560 px of canvas (from 1280 px wide). It leaves keyboard
+focus where it was. Blank documents, layered projects, hidden panels and narrow
+windows keep their usual layout. If Ask has not been downloaded and is unavailable
+offline, the photo opens normally; use **Ask** to retry when connected.
+
+**Close Ask** returns the row to the panels and turns this preference off. Your draft
+and unsent words stay available for this session. Opening **Ask** yourself restores
+it and turns the preference on again. You can also change the preference without
+changing the current layout.
 
 Click **Ask** in the editor's top bar or the Project Hub, choose **Window → Panels → Ask…**,
 or find **Ask** in **Search Commands** (`Cmd/Ctrl+K`). You can write your request before opening a

@@ -319,6 +319,9 @@ export function isAgentWorkspaceRegionId(value: unknown): value is AgentWorkspac
 interface AgentWorkspaceLayoutState {
   /** Whether the dedicated agent workspace occupies the right column. */
   open: boolean;
+  retained: boolean;
+  automatic: boolean;
+  pendingPhotoId: string | null;
   showAskOnPhotoOpen: boolean;
   /** Ask and the legacy workspace share one shell; this preference grants no work. */
   surface: 'legacy' | 'ask';
@@ -393,6 +396,8 @@ interface AgentWorkspaceLayoutState {
 }
 
 interface AgentWorkspaceLayoutActions {
+  reservePhoto: (documentId: string | null) => void;
+  revealPhoto: (documentId: string) => void;
   setShowAskOnPhotoOpen: (show: boolean) => void;
   openWorkspace: () => void;
   closeWorkspace: () => void;
@@ -423,6 +428,9 @@ function effectiveLiveRunGuard(
 
 export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) => ({
   open: false,
+  retained: false,
+  automatic: false,
+  pendingPhotoId: null,
   showAskOnPhotoOpen: loadShowAskOnPhotoOpen(),
   surface: 'ask',
   editorPanelsVisible: false,
@@ -439,19 +447,22 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   askLegacyNavigation: null,
   parkable: false,
   parkRun: null,
+  reservePhoto: (pendingPhotoId) => set({ pendingPhotoId }),
+  revealPhoto: (documentId) => set(state => state.pendingPhotoId === documentId && state.showAskOnPhotoOpen
+    ? { pendingPhotoId: null, open: true, retained: true, automatic: true, editorPanelsVisible: false } : {}),
   setShowAskOnPhotoOpen: (showAskOnPhotoOpen) => {
     persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, String(showAskOnPhotoOpen));
-    set({ showAskOnPhotoOpen });
+    set({ showAskOnPhotoOpen, pendingPhotoId: null });
   },
   openWorkspace: () => {
     persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, 'true');
-    set((state) => ({ open: true, showAskOnPhotoOpen: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 }));
+    set((state) => ({ open: true, retained: true, automatic: false, pendingPhotoId: null, showAskOnPhotoOpen: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 }));
   },
   closeWorkspace: () => {
     persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, 'false');
-    set({ open: false, showAskOnPhotoOpen: false, editorPanelsVisible: false });
+    set({ open: false, pendingPhotoId: null, showAskOnPhotoOpen: false, editorPanelsVisible: false });
   },
-  setSurface: (surface) => set((state) => ({ surface, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
+  setSurface: (surface) => set((state) => ({ surface, automatic: false, pendingPhotoId: null, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   // MAGIC2 W — where the row holds Ask and the dock, Show Editor Panels toggles the dock and
   // leaves Ask open (the choice is remembered); elsewhere it hides Ask behind the dock, as always.
   showEditorPanels: () => set((state) => {
@@ -461,7 +472,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
     persistAgentWorkspaceLayoutValue(AGENT_WORKSPACE_DOCK_BESIDE_ASK_KEY, dockBesideAsk.toString());
     return { dockBesideAsk };
   }),
-  returnToWorkspace: () => set((state) => ({ editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
+  returnToWorkspace: () => set((state) => ({ automatic: false, pendingPhotoId: null, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   setLiveRunGuard: (requestedLiveRunGuard) =>
     set((state) => ({
       requestedLiveRunGuard,
