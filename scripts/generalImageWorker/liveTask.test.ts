@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTaskWorkerNamespace, liveTimelineGaps, providerUsage, refusedRequest } from './liveTask';
+import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTaskWorkerNamespace, liveTimelineGaps, providerUsage, rebaseLiveTimelineEvent, refusedRequest } from './liveTask';
 
 const base = ['--allow-live', '--image', '/tmp/photo.png', '--goal', 'Ground the product.', '--out', '/tmp/run'];
 
@@ -66,6 +66,13 @@ describe('live task options', () => {
     const result = liveTimelineGaps([{ startMs: 100, endMs: 400 }, { startMs: 200, endMs: 300 }, { startMs: 900, endMs: 1000 }, { startMs: -50, endMs: 20 }], 1200);
     expect(result.coveredMs).toBe(20 + 300 + 100);
     expect(result.gaps).toEqual([{ startMs: 400, ms: 500 }, { startMs: 1000, ms: 200 }, { startMs: 20, ms: 80 }]);
+  });
+
+  it('moves setup timestamps to the task clock without changing elapsed durations or inventing headers', () => {
+    const event = { kind: 'worker' as const, startMs: 100, headersMs: 120, endMs: 150, elapsedMs: 50 };
+    expect(rebaseLiveTimelineEvent(event, 200)).toEqual({ kind: 'worker', startMs: -100, headersMs: -80, endMs: -50, elapsedMs: 50 });
+    expect(event.headersMs).toBe(120);
+    expect(rebaseLiveTimelineEvent({ kind: 'sam', startMs: 100, endMs: 150 }, 200)).toEqual({ kind: 'sam', startMs: -100, endMs: -50 });
   });
 
   it('reads token counts from a provider body and nothing else', () => {

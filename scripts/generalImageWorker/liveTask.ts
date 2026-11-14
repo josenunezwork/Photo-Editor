@@ -109,6 +109,10 @@ export function refusedRequest(body: unknown): unknown {
 
 export interface LiveTimelineEvent { readonly kind: 'model-turn' | 'provider' | 'worker' | 'sam' | 'docker' | 'experiment'; readonly startMs: number; readonly endMs: number; readonly [detail: string]: unknown }
 
+export function rebaseLiveTimelineEvent(event: LiveTimelineEvent, offsetMs: number): LiveTimelineEvent {
+  return { ...event, startMs: event.startMs - offsetMs, endMs: event.endMs - offsetMs, ...(typeof event.headersMs === 'number' ? { headersMs: event.headersMs - offsetMs } : {}) };
+}
+
 /** Wall time not covered by any timed step, ranked: the gaps between steps, in milliseconds. */
 export function liveTimelineGaps(events: readonly Pick<LiveTimelineEvent, 'startMs' | 'endMs'>[], endMs: number): { readonly coveredMs: number; readonly gaps: readonly { readonly startMs: number; readonly ms: number }[] } {
   const spans = events.map(event => [Math.max(0, event.startMs), Math.min(endMs, event.endMs)] as const).filter(([start, end]) => end > start).sort((a, b) => a[0] - b[0]);
@@ -243,7 +247,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const watch = controller.subscribe(() => { if (firstCandidateSeconds === null && controller.getSnapshot().candidates.length > 0) firstCandidateSeconds = at(); });
     if (options.prewarmPhoto && !await controller.prewarmPhoto?.(source, new AbortController().signal)) throw new Error('Photo warmup did not complete.');
     const started = Date.now(); taskStartedAt = started;
-    for (const event of timeline) Object.assign(event, { startMs: event.startMs - (started - timelineZero), endMs: event.endMs - (started - timelineZero) });
+    for (const event of timeline) Object.assign(event, rebaseLiveTimelineEvent(event, started - timelineZero));
     timelineZero = started;
     await controller.start({ goal: options.goal, assets: mask ? [source, mask] : [source], binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros });
     watch();
