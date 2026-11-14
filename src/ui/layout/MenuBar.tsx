@@ -3847,7 +3847,7 @@ export function MenuBar() {
   return (
     <>
       {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
-      {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} /></Suspense> : null}
+      {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} sourceDocument={document} canvasActions={actions} /></Suspense> : null}
       {documentNavigatorVisit ? (
         <DocumentNavigatorLoadBoundary key={documentNavigatorVisit.id} visit={documentNavigatorVisit} onFailure={failDocumentNavigatorLoad}>
           <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">{DOCUMENT_NAVIGATOR_COPY.loading}</p>}>

@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { createDocument } from '@/model/Document';
 import { COPY, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { runMarketplaceBatchInBrowser, type MarketplaceRunResult } from './marketplaceRun';
 import { MarketplaceBatchDialog } from './MarketplaceBatchDialog';
@@ -132,4 +133,30 @@ it('announces the result limit and unfinished count in the single status', async
   expect(screen.getAllByRole('status')).toHaveLength(1);
   expect(screen.getByRole('status').textContent).toContain(COPY.resultLimit);
   expect(screen.getByRole('status').textContent).toContain(COPY.unfinished(7));
+});
+
+it('seeds the open photo without reading pixels, allows files and removal', async () => {
+  const source = createDocument({ name: 'Current.png', width: 1200, height: 800 });
+  const capture = vi.fn();
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: capture }} />);
+  expect(screen.getByText(COPY.thisPhoto(source.name, '1200 × 800 px'))).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(false);
+  expect(screen.queryByText(COPY.noImages)).toBeNull();
+  expect(capture).not.toHaveBeenCalled();
+  await addFile();
+  expect(screen.getByRole('button', { name: COPY.run(2) }).hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: COPY.removeImage(source.name) }));
+  expect(screen.queryByText(COPY.thisPhoto(source.name, '1200 × 800 px'))).toBeNull();
+  expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(false);
+});
+it('removing the only photo restores the empty batch and does not reload it', () => {
+  const source = createDocument({ name: 'Current.png', width: 100, height: 80 });
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn() }} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.removeImage(source.name) }));
+  expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByText(COPY.noImages)).toBeTruthy();
+});
+it('does not seed a document without a canvas capture path', () => {
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={createDocument({ name: 'Current', width: 10, height: 10 })} />);
+  expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
 });

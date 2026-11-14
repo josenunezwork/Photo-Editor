@@ -10,7 +10,7 @@ import { measureSourceSubject } from '@/lib/marketplace/subject';
 import { COPY } from './marketplaceBatchCopy';
 
 export const MAX_LOCAL_PIXELS = 40_000_000;
-export type MarketplaceInputOrigin = 'file' | 'folder' | 'project';
+export type MarketplaceInputOrigin = 'file' | 'folder' | 'project' | 'document';
 // Each load transfers a fresh temporary container; intake and processing clear its byte view on exit.
 export type LoadedInput = { kind: 'bytes'; bytes: Uint8Array } | { kind: 'pixels'; width: number; height: number; rgba: Uint8Array };
 export interface MarketplaceInputItem { readonly id: string; readonly name: string; readonly path: string; readonly origin: MarketplaceInputOrigin; readonly identity?: string; load(signal: AbortSignal): Promise<LoadedInput> }

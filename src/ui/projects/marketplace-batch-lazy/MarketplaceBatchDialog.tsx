@@ -1,3 +1,7 @@
+import type { Document } from '@/model/Document';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useEditorStore } from '@/state/editorStore';
+import { openDocumentItem } from './openDocumentSource';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { downloadBlob } from '@/lib/export/encode';
@@ -19,9 +23,9 @@ const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
 const unverified = ids.filter(id => MARKETPLACE_PROFILES[id].sourceStatus === 'third-party-guide-unverified');
 let nextId = 0;
 function fileItem(file: File, origin: 'file' | 'folder', path = file.name): MarketplaceInputItem { return { id: `file-${nextId++}`, name: file.name, path, origin, async load() { return { kind: 'bytes', bytes: new Uint8Array(await file.arrayBuffer()) }; } }; }
-export function MarketplaceBatchDialog({ onClose }: { onClose(): void }) {
+export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions }: { onClose(): void; sourceDocument?: Document | null; canvasActions?: Pick<CanvasActions, 'snapshotComposite'> | null }) {
   const projects = useLibraryStore(state => state.projects);
-  const [items, setItems] = useState<Listed[]>([]), [profiles, setProfiles] = useState<string[]>(['amazon-main']);
+  const [items, setItems] = useState<Listed[]>(() => sourceDocument && canvasActions ? [{ item: openDocumentItem(sourceDocument, () => useEditorStore.getState().document, canvasActions.snapshotComposite), route: { route: 'local' }, size: dimensionText(sourceDocument.width, sourceDocument.height) }] : []), [profiles, setProfiles] = useState<string[]>(['amazon-main']);
   const [walmart, setWalmart] = useState(''), [shadow, setShadow] = useState<ShadowPresetId>('none'), [includeWarnings, setIncludeWarnings] = useState(false);
   const [state, setState] = useState<'idle' | 'running' | 'done' | 'stopped'>('idle');
   const [pending, setPending] = useState(false);
@@ -91,7 +95,7 @@ export function MarketplaceBatchDialog({ onClose }: { onClose(): void }) {
           {supportsDirectoryPicker() && <button className={button} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
           <label className="min-w-0 max-w-full flex-1 basis-48">{COPY.addProject} <select className="w-full min-w-0 max-w-full rounded border border-control bg-input p-2 [@media(pointer:coarse)]:min-h-[44px]" defaultValue="" disabled={locked} onChange={event => { const project = projects.find(p => p.id === event.target.value); if (project) void add(projectDocumentItems(project)); event.target.value = ''; }}><option value="">{COPY.chooseProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label></div>
         {supportsDirectoryPicker() && <p>{COPY.folderBound(DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES)}</p>}
-        <ul>{items.map((entry, index) => <li className="flex flex-wrap items-center gap-2 border-b border-border py-2" key={`${entry.item.id}-${index}`}><span className="min-w-0 break-all">{entry.item.name}{entry.size ? ` (${entry.size})` : ''}</span><span>{entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span><button className={button} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}>{COPY.remove}</button></li>)}</ul>
+        <ul>{items.map((entry, index) => <li className="flex flex-wrap items-center gap-2 border-b border-border py-2" key={`${entry.item.id}-${index}`}><span className="min-w-0 break-all">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span>{entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span><button className={button} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}>{COPY.remove}</button></li>)}</ul>
       </section>
       <fieldset disabled={locked} aria-describedby={unverified.length ? 'marketplace-source-status' : undefined} className="space-y-2"><legend className="font-semibold">{COPY.profiles}</legend>{ids.map(id => <label className="block [@media(pointer:coarse)]:min-h-[44px]" key={id}><input type="checkbox" checked={profiles.includes(id)} onChange={event => setProfiles(old => event.target.checked ? [...old, id] : old.filter(value => value !== id))} /> {MARKETPLACE_PROFILES[id].label}</label>)}
         {unverified.length > 0 && <p className="text-secondary" id="marketplace-source-status">{COPY.sourceStatus(unverified.length === ids.length ? null : unverified.map(id => MARKETPLACE_PROFILES[id].label))}</p>}
