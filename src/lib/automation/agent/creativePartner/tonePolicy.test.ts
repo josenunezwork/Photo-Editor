@@ -26,7 +26,8 @@ describe('explicit measured tone policy', () => {
     expect(planToneCorrection(photo({ medianLuminance: NaN }), policy)).toMatchObject({ held: true, operations: [] });
   });
   it('keeps strong colour and an explicitly requested cast', () => {
-    expect(planToneCorrection(photo({ colourfulFraction: .8, neutralMean: [.6, .5, .4] }), policy).skipped).toContainEqual({ correction: 'whiteBalance', reason: 'strong-colour' });
+    expect(planToneCorrection(photo({ colourfulFraction: .8, neutralMean: [.6, .5, .4] }), policy)).toMatchObject({ held: true, operations: [] });
+    expect(planToneCorrection(photo({ colourfulFraction: .8, neutralMean: [.6, .5, .4] }), { ...policy, holdIfUncertain: false }).skipped).toContainEqual({ correction: 'whiteBalance', reason: 'strong-colour' });
     const keep = { ...policy, target: { ...policy.target, whiteBalance: 'keep-cast' as const } };
     expect(planToneCorrection(photo({ neutralMean: [.6, .5, .4] }), keep).operations).toEqual([]);
   });
@@ -35,6 +36,32 @@ describe('explicit measured tone policy', () => {
     expect(report.uncertain).toBe(true);
     expect(report.operations).toEqual([]);
     expect(report.skipped.every(s => s.reason === 'uncertain')).toBe(true);
+  });
+  it('rejects invalid policies even when called directly', () => {
+    expect(() => planToneCorrection(photo(), { ...policy, caps: { ...policy.caps, exposure: -1 } })).toThrow('Invalid tone policy');
+  });
+  it('uses exposure when shadow recovery has a zero cap', () => {
+    const p = { ...policy, caps: { ...policy.caps, shadowsHighlights: 0 } };
+    const report = planToneCorrection(photo({ medianLuminance: .08, lowLuminance: .001, highLuminance: .95 }), p);
+    expect(report.operations.some(op => op.kind === 'exposure')).toBe(true);
+  });
+  it('computes contrast using the actual exposure selected', () => {
+    const stats = photo({ medianLuminance: .1, lowLuminance: .04, highLuminance: .3, highlightChannel: .7 });
+    const noExposure = { ...policy, allowed: { ...policy.allowed, exposure: false }, target: { ...policy.target, exposure: .4 } };
+    expect(planToneCorrection(stats, noExposure).operations.some(op => op.kind === 'brightness-contrast')).toBe(false);
+    const withExposure = { ...noExposure, allowed: { ...noExposure.allowed, exposure: true }, caps: { ...noExposure.caps, exposure: 1000 } };
+    expect(planToneCorrection(stats, withExposure).operations.some(op => op.kind === 'brightness-contrast')).toBe(true);
+  });
+  it('corrects cool casts in the opposite direction', () => {
+    expect(planToneCorrection(photo({ neutralMean: [.4, .5, .6] }), policy).operations).toContainEqual({ kind: 'temperature', temperaturePermille: 80, tintPermille: 0 });
+    expect(planToneCorrection(photo({ neutralMean: [.5, .6, .5] }), policy).operations).toContainEqual({ kind: 'temperature', temperaturePermille: 0, tintPermille: 80 });
+    expect(planToneCorrection(photo({ neutralMean: [.5, .4, .5] }), policy).operations).toContainEqual({ kind: 'temperature', temperaturePermille: 0, tintPermille: -80 });
+  });
+  it('uses backdrop brightness as the exposure target', () => {
+    const p = { ...policy, target: { ...policy.target, backdrop: { region: { x: 0, y: 0, width: .5, height: .5 }, target: [1, 1, 1] as const } } };
+    const report = planToneCorrection(photo(), p, photo({ medianLuminance: .4 }));
+    expect(report.operations).toContainEqual({ kind: 'exposure', exposureMilliEv: 200 });
+    expect(report.skipped).toContainEqual({ correction: 'exposure', reason: 'target-limited' });
   });
   it('prefers and caps shadow recovery over exposure', () => {
     const report = planToneCorrection(photo({ lowLuminance: 0 }), policy);
@@ -45,7 +72,7 @@ describe('explicit measured tone policy', () => {
     const backdrop = { ...policy, target: { ...policy.target, backdrop: { region: { x: 0, y: 0, width: .5, height: .5 }, target: [.5, .5, .5] as const } } };
     expect(planToneCorrection(photo(), backdrop, photo({ neutralMean: [.6, .5, .4] })).operations).toContainEqual({ kind: 'temperature', temperaturePermille: -80, tintPermille: 0 });
     const white = photo({ neutralCount: 0, neutralMean: [0, 0, 0], lowLuminance: 1, highLuminance: 1, medianLuminance: 1, medianSaturation: 0, highlightChannel: 1 });
-    expect(planToneCorrection(photo(), backdrop, white)).toMatchObject({ held: false, operations: [] });
+    expect(planToneCorrection(photo(), { ...backdrop, target: { ...backdrop.target, backdrop: { ...backdrop.target.backdrop, target: [1, 1, 1] } } }, white)).toMatchObject({ held: false, operations: [] });
   });
 });
 
