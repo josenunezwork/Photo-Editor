@@ -29,7 +29,7 @@ import {
   tuple3Param,
 } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
-import { shadowsHighlightsRadius } from './shadowsHighlights';
+import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, stableParamHash } from './registry';
@@ -136,7 +136,7 @@ export class OpExecutor {
   }
 
   applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number | string, selectionClip: SelectionClip | null = null): Texture {
-    const enabled = effects.filter((effect) => effect.enabled);
+    const enabled = effects.filter((effect) => effect.enabled && !isNeutralShadowsHighlights(effect));
 
     if (enabled.length === 0) {
       this.invalidateLayer(layerId);

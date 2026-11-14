@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createAdjustmentNode, getOpDefinition } from './registry';
-import { shadowsHighlightsRadius } from './shadowsHighlights';
+import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
 import { programsForNode } from './programPreparation';
 import { effectStackIsPointwise, opSpatialPadPx } from './opSpatialClass';
 import { instantiateOpPresetNodes, isSupportedOpPresetNode } from './presets';
@@ -14,10 +14,18 @@ describe('Shadows-Highlights native contract', () => {
     });
     const definition = getOpDefinition('shadows-highlights');
     expect(definition.category).toBe('Tone');
-    expect(definition.params.map(({ name, min, max }) => [name, min, max])).toEqual([
+    expect(definition.params.map(spec => [spec.name, 'min' in spec ? spec.min : undefined, 'max' in spec ? spec.max : undefined])).toEqual([
       ['shadows', -1, 1], ['highlights', -1, 1], ['radius', 0, 1500],
     ]);
     expect(definition.params.every(p => p.kind === 'slider')).toBe(true);
+  });
+
+  it('bypasses only neutral Shadows-Highlights, regardless of radius', () => {
+    expect(isNeutralShadowsHighlights(node(1500))).toBe(true);
+    expect(isNeutralShadowsHighlights({ ...node(0), params: {} })).toBe(true);
+    expect(isNeutralShadowsHighlights({ ...node(0), params: { shadows: 0.5 } })).toBe(false);
+    expect(isNeutralShadowsHighlights({ ...node(0), params: { highlights: -0.5 } })).toBe(false);
+    expect(isNeutralShadowsHighlights(createAdjustmentNode('levels'))).toBe(false);
   });
 
   it('resolves auto radius from the smaller image axis without changing explicit pixel radii', () => {
@@ -33,8 +41,8 @@ describe('Shadows-Highlights native contract', () => {
     for (const radius of [NaN, Infinity, -1]) expect(shadowsHighlightsRadius(node(radius), 100, 50)).toBe(2.5);
   });
 
-  it('prepares no correction for neutral settings, but prepares the blur and shader for either control', () => {
-    expect(programsForNode(node(0), 100, 50)).toEqual([]);
+  it('prepares only the copy for neutral settings, but prepares the blur and shader for either control', () => {
+    expect(programsForNode(node(0), 100, 50).map(p => p.key)).toEqual(['copy']);
     for (const key of ['shadows', 'highlights']) {
       const active = { ...node(0), params: { ...node(0).params, [key]: 0.5 } };
       const keys = programsForNode(active, 100, 50).map(p => p.key);

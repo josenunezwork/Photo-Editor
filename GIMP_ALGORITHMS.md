@@ -834,7 +834,7 @@ For shadows, `direction=sgn(s)`, `cc=sgn(s)*.5+.5`, and multiplier is
 Multiply both Lab chroma channels by that factor and replace `a.x` with `lNew` each chunk.
 This preserves Lab hue as in GEGL; gamut clipping on RGBA8 can still affect the displayed hue.
 
-**Native contract:** `s=h=0` bypasses conversion and blur with an exact copy; a pixel outside
+**Native contract:** `s=h=0` bypasses the layer-effect cache, conversion and blur, retaining the source texture; a pixel outside
 both active masks also copies its original RGBA. Radius is Gaussian sigma in pixels, `.1..1500`;
 the stored value `0` selects an image-relative default `clamp(min(width,height)*.05,.1,1500)`.
 The registry exposes `0..1500`, default `0`, and explains the auto setting beside the slider.
@@ -2131,6 +2131,7 @@ current source-file inventory; confirm current paths before editing.
 | Levels | ops/levels shader | GPU | **P0** | Per-channel + master; TRC toggle. |
 | Brightness-Contrast (GIMP tool form) | ops/brightness-contrast shader | GPU | **P0** | CPU precompute `slant`, `b`; perceptual. |
 | Exposure | ops/exposure shader | GPU | **P1** | Linear-light; CPU precompute `gain`. |
+| Shadows-Highlights | engine/shaders/ops/shadowsHighlights.ts + existing Gaussian passes | GPU | **P1** | GEGL Lab correction with default compression and color correction; alpha-weighted linear luminance mask; neutral source bypass. |
 | Threshold | ops/threshold shader | GPU | **P1** | On perceptual luma Y'. |
 | Invert (gamma) / Linear Invert | ops/invert shader | GPU | **P1** | Default = perceptual. |
 | Desaturate (5 modes) | ops/desaturate shader | GPU | **P1** | Per-mode domain (linear vs perceptual). |

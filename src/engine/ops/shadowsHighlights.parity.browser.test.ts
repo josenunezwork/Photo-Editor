@@ -35,8 +35,14 @@ it.each([false, true])('matches GEGL correction, preserves alpha and isolates to
         }
         source.uploadPixels(fallback ? Uint8Array.from(pixels, value => Math.round(value*255)) : pixels, gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
       };
-      const read = (shadows: number, highlights: number, radius = 0.8) => {
-        const output = executor.applyEffects(source, [{ id: 'proof', type: 'shadows-highlights', enabled: true, params: { shadows, highlights, radius } }], width, height);
+      const mask = new Texture(gl, { width, height, ...formats });
+      const maskPixels = Uint8Array.from({ length: width*height*4 }, (_, i) => (Math.floor(i/4)%width)<12 ? 0 : 255);
+      mask.uploadPixels(fallback ? maskPixels : Float32Array.from(maskPixels, v => v/255), gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
+      const read = (shadows: number, highlights: number, radius = 0.8, clipped = false) => {
+        const output = executor.applyEffects(source, [{ id: 'proof', type: 'shadows-highlights', enabled: true, params: { shadows, highlights, radius } }], width, height, clipped ? {
+          texture: mask, documentSize: [width,height], layerOffset: [0,0], layerSize: [width,height],
+          layerRotation: 0, layerIsDocument: true, layerHomography: null, cacheKey: 'mask-proof',
+        } : null);
         try {
           assert(output.texture.internalFormat === formats.internalFormat, 'Wrong native destination');
           output.framebuffer!.bind();
@@ -86,7 +92,19 @@ it.each([false, true])('matches GEGL correction, preserves alpha and isolates to
       let alphaChecks=0, referenceChecks=0, maxReferenceError=0;
       try {
         upload();
+        const rawFramebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rawFramebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, source.handle, 0);
+        const rawPixels = fallback ? new Uint8Array(width*height*4) : new Float32Array(width*height*4);
+        gl.readPixels(0,0,width,height,gl.RGBA,fallback ? gl.UNSIGNED_BYTE : gl.FLOAT,rawPixels);
+        gl.deleteFramebuffer(rawFramebuffer);
+        const neutralNode = { id: 'neutral', type: 'shadows-highlights', enabled: true, params: { shadows: 0, highlights: 0, radius: 0 } } as const;
+        assert(executor.applyLayerEffects('bypass', source, [neutralNode], 1) === source, 'Neutral layer allocated an intermediate texture');
+        const activeNode = { ...neutralNode, params: { shadows: .5, highlights: -.5, radius: 0 } };
+        assert(executor.applyLayerEffects('bypass', source, [activeNode], 1) !== source, 'Active layer was bypassed');
+        assert(executor.applyLayerEffects('bypass', source, [neutralNode], 1) === source, 'Reset retained a stale cache texture');
         const identity = read(0,0);
+        assert(identity.every((v,i) => v===(fallback ? rawPixels[i]/255 : rawPixels[i])), 'Neutral output differs from source bytes');
         for (const radius of [0,0.1,1500]) assert(read(0,0,radius).every((v,i) => v===identity[i]), 'Neutral radius changed bytes');
         const cases = [[.5,0],[0,-.5],[.5,-.5],[-.5,0],[0,.5],[1,-1],[-1,1]];
         for (const [s,h] of cases) {
@@ -107,15 +125,79 @@ it.each([false, true])('matches GEGL correction, preserves alpha and isolates to
             if (x===36 && h!==0) assert((actual[at]-base[0])*h>0, 'Highlight direction reversed or inert');
           }
         }
+        const means = (pixels: number[]) => [8,32].map(left => {
+          let sum=0, count=0;
+          for (let y=6;y<14;y++) for (let x=left;x<left+8;x++) {
+            const at=(y*width+x)*4;
+            sum += .2126*pixels[at]+.7152*pixels[at+1]+.0722*pixels[at+2]; count++;
+          }
+          return sum/count;
+        });
+        const baseMeans=means(identity), shadowMeans=means(read(.5,0)), highlightMeans=means(read(0,-.5));
+        assert(shadowMeans[0]>baseMeans[0]+.005 && shadowMeans[1]===baseMeans[1], 'Shadow region mean or bright preservation failed');
+        assert(highlightMeans[1]<baseMeans[1]-.02 && highlightMeans[0]===baseMeans[0], 'Highlight region mean or dark preservation failed');
+        const clipped=read(.5,-.5,.8,true), full=read(.5,-.5);
+        for (let at=width*4;at<clipped.length;at+=4) {
+          const expected=(at/4)%width<12 ? identity : full;
+          assert(clipped.slice(at,at+4).every((v,j)=>v===expected[at+j]), 'Selection boundary changed unselected pixels');
+        }
+        const strongest=read(1,-1);
+        assert(read(9,-9).every((v,i)=>v===strongest[i]), 'Strength clamp failed');
+        for (const radius of [0,.1,1500]) {
+          const pixels=read(.5,-.5,radius);
+          assert(pixels.every(Number.isFinite), 'Radius produced non-finite output');
+          for (let i=3;i<pixels.length;i+=4) assert(pixels[i]===identity[i], 'Radius changed alpha');
+        }
         const beforeHidden = read(.5,-.5,3);
         upload(1);
         const afterHidden = read(.5,-.5,3);
         for (let at=width*4; at<afterHidden.length; at++) assert(beforeHidden[at]===afterHidden[at], 'Transparent neighbor leaked color');
         return { alphaChecks, referenceChecks, maxReferenceError };
-      } finally { executor.dispose(); pool.dispose(); quad.destroy(); source.destroy(); }
+      } finally { executor.dispose(); pool.dispose(); quad.destroy(); source.destroy(); mask.destroy(); }
     }, fallback);
     expect(result.alphaChecks).toBe(5376);
     expect(result.referenceChecks).toBe(42);
     expect(result.maxReferenceError).toBeLessThan(fallback ? .009 : .003);
+  } finally { await page.close(); }
+}, 120_000);
+
+it.each([false, true])('keeps a neutral node byte-exact through the compositor and cache reset (RGBA8=%s)', async fallback => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(host.url);
+    const result = await page.evaluate(async fallback => {
+      const [{ Compositor }, { createDocument }, { createRasterLayer }] = await Promise.all([
+        (0, eval)('import("/src/engine/Compositor.ts")') as Promise<typeof import('@/engine/Compositor')>,
+        (0, eval)('import("/src/model/Document.ts")') as Promise<typeof import('@/model/Document')>,
+        (0, eval)('import("/src/model/Layer.ts")') as Promise<typeof import('@/model/Layer')>,
+      ]);
+      const canvas = document.createElement('canvas');
+      canvas.width=48; canvas.height=16;
+      const gl=canvas.getContext('webgl2', { premultipliedAlpha: false, antialias: false });
+      if (!gl) throw new Error('WebGL2 unavailable');
+      const getExtension=gl.getExtension.bind(gl);
+      if (fallback) gl.getExtension=name=>name==='EXT_color_buffer_float' ? null : getExtension(name);
+      const renderer=new Compositor(canvas);
+      try {
+        const layer=createRasterLayer({ id:'photo', name:'Photo', width:48, height:16 });
+        const document=createDocument({ id:'neutral-proof', name:'Neutral Proof', width:48, height:16, layers:[layer] });
+        const pixels=Uint8Array.from({length:48*16*4},(_,i)=>i%4===3 ? 255 : (i*31)%256);
+        renderer.uploadPixelsToLayer(layer.id,48,16,pixels);
+        const before=renderer.readCompositePixelsSrgb(document).data;
+        const neutral={ id:'local-tones', type:'shadows-highlights', enabled:true, params:{shadows:0,highlights:0,radius:0} } as const;
+        const adjusted={...document,revision:document.revision+1,layers:[{...layer,effects:[neutral]}]};
+        const identity=renderer.readCompositePixelsSrgb(adjusted).data;
+        const active={...adjusted,revision:adjusted.revision+1,layers:[{...layer,effects:[{...neutral,params:{shadows:.5,highlights:-.5,radius:0}}]}]};
+        const changed=renderer.readCompositePixelsSrgb(active).data;
+        const reset=renderer.readCompositePixelsSrgb({...adjusted,revision:active.revision+1}).data;
+        return {
+          identityExact:before.every((v,i)=>v===identity[i]),
+          resetExact:before.every((v,i)=>v===reset[i]),
+          activeChanges:before.some((v,i)=>v!==changed[i]),
+          glError:gl.getError(),
+        };
+      } finally { renderer.dispose(); }
+    },fallback);
+    expect(result).toEqual({identityExact:true,resetExact:true,activeChanges:true,glError:0});
   } finally { await page.close(); }
 }, 120_000);

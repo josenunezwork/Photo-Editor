@@ -5,8 +5,8 @@
 GIMPshop Web has two different things that people both call "filters", and they behave
 differently enough that it is worth getting the distinction straight before you use either.
 
-- **Non-destructive effects** (61 registered nodes). Sixty appear in the searchable **Add** list
-  and the **Image** / **Filter** menus; **3D LUT** is the 61st, and a new LUT asset is chosen with
+- **Non-destructive effects** (62 registered nodes). Sixty-one appear in the searchable **Add** list
+  and the **Image** / **Filter** menus; **3D LUT** is the 62nd, and a new LUT asset is chosen with
   **Import 3D LUT…** at the top of the Add popover. These editable nodes render on the GPU every
   frame, never touch the layer's stored pixels, can be re-ordered, disabled, faded, or deleted at
   any time, and are clipped by the active selection.
@@ -38,7 +38,7 @@ assets; that backup is separate from running the filter.
 | Command palette (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
 
 The Filter menu's six category submenus and the Image menu's **Tone** and **Color** submenus are
-generated from the operation registry after deliberately excluding 3D LUT, so their combined 60
+generated from the operation registry after deliberately excluding 3D LUT, so their combined 61
 labels match the searchable subset. **Import 3D LUT…** is the only UI path for choosing a new LUT
 asset; saved or duplicated LUT nodes retain their existing document-owned reference. The photo
 actions in the Image menu are a fixed hand-written list, grouped into **Repair & Detail** and
@@ -62,7 +62,7 @@ Any of these work:
   operation. Each search row also has a layers icon on its right: that adds the same operation as a
   new **adjustment layer** instead of attaching it to the current layer. If nothing matches you get
   *No matching operations* with a **Clear search** button.
-- For one of the 60 menu/search operations, use the **Command palette** (`Cmd/Ctrl+K`) and search the
+- For one of the 61 menu/search operations, use the **Command palette** (`Cmd/Ctrl+K`) and search the
   operation name or a synonym. There is no 3D LUT palette command because choosing that asset
   requires the local picker. The palette knows a lot of aliases that the titles do not contain —
   `grayscale` finds **Black & White** and
@@ -113,18 +113,19 @@ local to a region, use a layer mask instead of a selection.
 
 ### The 62-operation catalog
 
-For the 60 searchable operations, descriptions below are the text the app itself shows under each
+For the 61 searchable operations, descriptions below are the text the app itself shows under each
 entry in the **Add** popover. The 3D LUT sentence is its `opSearch.ts` metadata; the popover exposes
 that node through **Import 3D LUT…** rather than a search row. Parameter names are the labels in the
 node editor; the value in parentheses is the default.
 
-#### Tone (11) — Image ▸ Tone
+#### Tone (12) — Image ▸ Tone
 
 | Operation | What it does | Parameters |
 | --- | --- | --- |
 | Brightness-Contrast | Quickly rebalance overall lightness and punch with two familiar tone controls. | Brightness (0), Contrast (0), each −1…1 |
 | Levels | Set black, white, gamma, and output points against the image histogram. | TRC (Perceptual / Linear), per-channel Levels for Value, Red, Green, Blue, Alpha |
 | Curves | Shape tonal response with editable points per value, RGB, or alpha channel. | TRC (Perceptual / Linear), per-channel Curves for Value, Red, Green, Blue, Alpha |
+| Shadows-Highlights | Lift dark areas or recover bright areas with a local luminance mask. | Shadows (0), Highlights (0), Radius (0 px = automatic 5% of the shorter image side) |
 | Exposure | Adjust scene exposure in stops while keeping black-level control close at hand. | Black level (0, −0.25…0.95), Exposure (0, −8…8 stops) |
 | Threshold | Convert tones into hard black and white using low and high cutoff points. | Low (0.5), High (1) |
 | Invert | Invert colors in perceptual space for a classic photographic negative. | none |
@@ -156,7 +157,7 @@ node editor; the value in parentheses is the default.
 **3D LUT is the one manually imported catalog entry.** Select a non-group layer, open **Inspector ▸
 Add**, press **Import 3D LUT…**, and choose a local `.cube` file. The strict parser accepts 3D Iridas
 LUTs with `LUT_3D_SIZE` 2…32 and rejects 1D LUTs. A successful import appends one undoable 3D LUT
-node; it does not appear in the **Image** / **Filter** menus or the 60-row search, and there is no
+node; it does not appear in the **Image** / **Filter** menus or the 61-row search, and there is no
 search-row shortcut for creating it as a new adjustment layer. The node samples the LUT in the linear
 working space, leaves alpha unchanged, and uses the normal Fade control. The generic editor renders
 LUT Asset and LUT Digest reference rows, but their listed choices are empty sentinels rather than
