@@ -63,9 +63,8 @@ npm run verify:quick
 
 It runs `typecheck`, a cached `lint`, and `test:fast` — the unit tests Vitest attributes to your
 uncommitted changes — in seconds on a warm tree. It proves your change; it says nothing about
-files you did not touch, so the complete corpus still runs once at the landing gate below. Run the
-complete corpus earlier only when your change touches shared state, a test runner, a store, or a
-contract that other tests read.
+files you did not touch. The landing gate below adds broader, path-scoped evidence; run the
+full gate when the shared test infrastructure changes or before a release tag.
 
 ## Verify a completed slice
 
@@ -77,17 +76,25 @@ heavy jobs are running:
 npm run gate
 ```
 
-`gate` (`scripts/gate.mjs`) runs, in order and stopping at the first red: `verify` (type
-checks, lint and import checks, documentation and UI contracts, automation and
-hosted-readiness checks, then the production build), `test:parallel` (the complete unit
-corpus on the qualified fresh-worker runner — the same files and the same case count as the
-serial command), `test:e2e`, `test:e2e:agent-run`, `ui:census`, and the bundle budget. It
-prints each step's wall time and ends with `GATE_RESULT=GREEN` or `GATE_RESULT=RED:<step>`;
-the whole proof takes about fifteen minutes on a busy machine (twelve is the projection for a quiet one) on the Mac. Nothing is skipped or weakened: a test
-that passes serially and fails here is a finding to reproduce, not a reason to drop it
+`gate` (`scripts/gate.mjs`) runs `verify`, editor unit tests (including build and provider
+guards), the default browser suite, Ask and image-engine journeys, the UI census, and the bundle
+budget. It also runs engine-worker, offline-pipeline, and legacy Agent Run groups when their
+sources or dependencies change. Changes are measured from the merge base with `origin/main` to
+the working tree, including uncommitted and untracked files. If the base is unavailable or shared
+test infrastructure changes, the gate runs all groups. It stops at the first red and prints each
+group's selection reason and a final result with its scope and skipped groups. A green result
+proves the stated scope. Nightly runs the complete unit and browser coverage.
+
+Run `npm run gate:full` before a release tag and after shared test infrastructure changes.
+`npm run gate -- --plan` shows the selection; `--only <group>` is a diagnostic partial run,
+not landing proof. The gate refuses competing gate, Vitest, or Playwright jobs; wait for them or
+explicitly use `--allow-concurrent`. Reproduce failures alone and against the appropriate baseline
 ([baseline playbook](docs/agents/verify-baseline.md)). Confirm that `npm run dev` boots.
-Reproduce any failure alone and against the appropriate baseline before attributing it. See
-the [README verification table](README.md#useful-scripts) and the applicable playbook.
+
+Historical measurements: the full unit corpus (26,646 cases in 2,132 files) took 680 s on a loaded
+machine, versus an older quiet-machine measurement of 191 s; the default browser suite (225 cases)
+took about 4 minutes and Agent Run (285 cases) about 12.9 minutes. Fresh scoped and full gate
+timings are pending. See the [README verification table](README.md#useful-scripts) and playbooks.
 Do not delete an `eslint-disable` comment to make lint pass: some contain required
 reasoning. The binding completion and safety requirements remain in [AGENTS.md](AGENTS.md).
 

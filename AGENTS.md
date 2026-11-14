@@ -509,13 +509,22 @@ evidence about files you did not touch — that is what the landing gate is for.
 **Before landing — once, on the combined and frozen tree:**
 ```
 npm install
-npm run gate                            # verify, test:parallel (the complete unit corpus), test:e2e,
-                                        # test:e2e:agent-run, ui:census, bundle budget — in order,
-                                        # first red stops it; per-step times and GATE_RESULT=GREEN|RED:<step>
+npm run gate                            # scoped landing proof; prints selected and skipped groups
 npm run dev                             # app boots at the printed localhost URL
 ```
-`gate` is the only landing gate (owner decision, 2026-09-17: the fast version, about twelve
-minutes). It runs everything the serial gate ran; nothing is skipped or weakened.
+The scoped gate always runs `verify`, editor unit tests, default browser and Ask/image-engine
+journeys, UI census, and bundle budget. Engine-worker, offline-pipeline, and legacy Agent Run
+groups run when their sources or dependencies change. The diff uses the merge base with
+`origin/main` through the working tree, including uncommitted and untracked files. If the base is
+unknown or shared test infrastructure changed, it runs every group. The final result states the
+scope and skipped groups; green describes only that scope. Nightly runs all unit and browser groups.
+Run `npm run gate:full` before a release tag and after shared test infrastructure changes. Use
+`npm run gate -- --plan` to inspect selection or `npm run gate -- --only <group>` for diagnosis;
+a partial run is not landing proof. The gate refuses competing gate, Vitest, or Playwright jobs;
+wait or explicitly pass `--allow-concurrent`.
+Historical full unit timing was 680 s on a loaded machine for 26,646 cases in 2,132 files (an older
+quiet measurement was 191 s); default browser took about 4 minutes for 225 cases and Agent Run
+about 12.9 minutes for 285 cases. Fresh scoped and full gate timings are pending.
 `npm run typecheck` (and the `tsc -b` inside `npm run build`) proves the code is well-typed;
 `npm run lint` proves it is written the way the rest of the repo is written. Both must be clean.
 Manual smoke-test acceptance criteria for closed milestones live in `docs/plan/`; the current
@@ -556,11 +565,9 @@ npm run hosted:test:db    # pinned supabase CLI (2.109.1); needs a running local
 ## Session hygiene (binding for every coding agent — Codex, Claude, or other)
 - **Never end a session with `main` red.** `npm run verify:quick` must be green before you
   stop — typecheck, lint, and the unit tests Vitest attributes to your uncommitted changes. The
-  complete unit corpus (`npm run test:parallel`, or an equivalent complete
-  `npm run test:coverage` / `npm run test:parallel -- --coverage`) and the browser
-  suites run **once, at the landing gate** (`npm run gate`), on the combined frozen tree — not
-  per session and not per lane (owner decision, 2026-09-05; see "Verification" above). Run the full corpus
-  earlier only when your change touches shared state, a test runner, a store, or a contract
+  scoped landing gate (`npm run gate`) runs once on the combined frozen tree, not per session
+  or per lane; the full corpus and all browser groups run nightly and through `npm run gate:full`.
+  Run the full corpus earlier when your change touches shared state, a test runner, a store, or a contract
   that other tests read. If you cannot get green, say so explicitly in your final message —
   do not leave it silently broken.
 - **Commit early, in coherent chunks.** Do not accumulate hundreds of uncommitted files;
