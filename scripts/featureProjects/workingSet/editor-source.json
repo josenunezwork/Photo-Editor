@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b13bb3404ab8a5cf2b1546ffb74c9033cfeea5e3",
-  "editorRevision": "b13bb3404ab8a5cf2b1546ffb74c9033cfeea5e3",
+  "qualifiedBase": "f8255d397952d1612b9868d34d4b4a1ebce1427b",
+  "editorRevision": "f8255d397952d1612b9868d34d4b4a1ebce1427b",
   "files": [
     {
       "path": "index.html",
@@ -11701,8 +11701,8 @@
     },
     {
       "path": "src/ui/layout/AgentWorkspaceModalFrame.tsx",
-      "sha256": "491f4f306cf7199717254bafbf35f9f97f44b9216455085db6b166b4afd45f51",
-      "bytes": 8496
+      "sha256": "6966a7d992e616cde6267e95e3e70db85b690d01fb3df646b3d4b366a12815d6",
+      "bytes": 8946
     },
     {
       "path": "src/ui/layout/AppShell.tsx",
@@ -11711,8 +11711,8 @@
     },
     {
       "path": "src/ui/layout/AskWorkspaceLoadBoundary.tsx",
-      "sha256": "f682c895cf065b8489bbd5b9db2aa7df38cd77734fe5f95408ce126c657d7713",
-      "bytes": 3261
+      "sha256": "ede8d3b44bdd6cac8666997d3d9c087c9b61ab2e14a0352e33e4118d21360346",
+      "bytes": 3773
     },
     {
       "path": "src/ui/layout/AutosaveProtectionIndicator.tsx",
