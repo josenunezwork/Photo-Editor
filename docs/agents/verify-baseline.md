@@ -142,3 +142,33 @@ It uses two Ask workers and the existing two-at-a-time census, with separate por
 overlap is not accepted: its single trial was red on an adjacent documentation comment and is
 not three passing trials. That comment is corrected separately. `--fail-fast` runs everything
 serially so its early-exit contract remains literal.
+
+
+Final scoped landing run against `gate-green`, commit `7fdd7a103`, Node 24.20.0:
+
+| Step | Wall seconds |
+| --- | ---: |
+| Pin check | 3.75 |
+| Unit inventory | 0.99 |
+| Typecheck / scripts typecheck | 2.90 / 1.70 |
+| Lint / import rules | 24.63 / 4.76 |
+| Docs / UI contract | 3.26 / 4.43 |
+| Agent parity / automation / artifacts / hosted | 0.82 / 0.65 / 1.83 / 1.46 |
+| Build / comments | 18.52 / 0.61 |
+| Units | 562.98 |
+| Default browser | 250.91 |
+| Ask / census (overlap) | 215.06 / 109.38 |
+| Bundle | 1.13 |
+| Complete gate | 1,100.39 (18m20s) |
+
+Result: `GATE_RESULT=GREEN scope=scoped skipped=none`. Infrastructure changes correctly selected
+all 1,977 unit files: 1,967 passed and 10 skipped; 24,429 tests passed and 106 skipped. Default
+browser passed 237 tests; Ask passed 62; census had no differences; bundle passed. No full gate
+was run. The final line was `scope=scoped unit=all(1977/1977 files) browser=default,ask census bundle`.
+
+This infrastructure-change run is not faster overall than the owner-provided 15–18 minute
+range; those earlier observations are not a matched checkout comparison. Full units at 562.98 s
+are slower than the supplied 520–550 s range, and default browser at 250.91 s is essentially
+unchanged. The measured improvement is about 96 s from Ask/census overlap versus the matched
+serial control. Ordinary source edits can omit unrelated units; their complete gate savings
+are not asserted from these collection-only samples.

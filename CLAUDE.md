@@ -96,7 +96,7 @@ diagnostic partial run. `--check-jobs` checks the quiet-machine requirement with
 checks. Wait for competing jobs; do not use a concurrency override for timings.
 
 Owner-provided prior timings: static checks about 80 s, units 520–550 s, default browser 250 s,
-Ask/engine 115–200 s, census 103 s, bundle 1 s. Fresh measurements are recorded in
+Ask/engine 115–200 s, census 103 s, bundle 1 s. The final Node 24.20.0 scoped infrastructure gate passed in 1,100.39 s; measurements are recorded in
 [the baseline playbook](docs/agents/verify-baseline.md); these prior numbers are not a matched
 before/after claim. Ask and census overlap after three passing trials; unit and default browser remain serial.
 Do not delete an `eslint-disable` comment to make lint pass: some contain required

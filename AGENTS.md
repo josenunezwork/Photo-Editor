@@ -499,7 +499,7 @@ every landing. `npm run gate -- --plan` shows group selection and `--only <group
 partial run. The gate refuses competing gate/Vitest/Playwright jobs; `--check-jobs` polls that
 requirement without running checks. Do not override it for performance measurements.
 Owner-provided prior step times were about 80 s static, 520–550 s units, 250 s default browser,
-115–200 s Ask/engine, 103 s census and 1 s bundle. Current measured evidence belongs in
+115–200 s Ask/engine, 103 s census and 1 s bundle. The final Node 24.20.0 scoped infrastructure gate took 1,100.39 s and passed; measured evidence belongs in
 `docs/agents/verify-baseline.md`; only Ask and census overlap after three stable trials; unit and default browser remain serial.
 `npm run typecheck` (and the `tsc -b` inside `npm run build`) proves the code is well-typed;
 `npm run lint` proves it is written the way the rest of the repo is written. Both must be clean.

@@ -583,7 +583,7 @@ Run `npm run pins` before landing when the first check reports mechanical drift,
 diffs. Provider-schema snapshots encode behavior and must be reviewed separately. The released
 source-byte assertion belongs to full/nightly proof; admission tests remain in every landing.
 Owner-provided prior times were about 80 s static, 520–550 s units, 250 s default browser,
-115–200 s Ask/engine, 103 s census and 1 s bundle. Fresh observations are documented in the
+115–200 s Ask/engine, 103 s census and 1 s bundle. The final Node 24.20.0 scoped infrastructure gate passed in 1,100.39 s; observations are documented in the
 [baseline playbook](docs/agents/verify-baseline.md). Ask and census overlap with two Ask workers after three passing trials; unit and default
 browser remain serial.
 
