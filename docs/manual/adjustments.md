@@ -23,7 +23,7 @@ carries four things:
 
 | Field | Meaning |
 | --- | --- |
-| `type` | Which operation this is, from a closed set of 61 (`AdjustmentOpType`). |
+| `type` | Which operation this is, from a closed set of 62 (`AdjustmentOpType`). |
 | `params` | The operation's parameter values. |
 | `enabled` | Whether the node participates in the render. |
 | `opacity` | Effect strength 0..1 — the per-node **Fade**. Defaults to 1. |
@@ -156,9 +156,9 @@ operation. It re-processes whatever is composited beneath it.
 
 - **Layer > New Adjustment Layer** offers **New Curves Adjustment Layer** and **New Levels
   Adjustment Layer** directly.
-- Any of the 60 operations in the searchable list can become an adjustment layer from the Inspector's
+- Any of the 61 operations in the searchable list can become an adjustment layer from the Inspector's
   Add popover — press the layer-stack icon at the right of a row (tooltip *"Add {Operation} as
-  adjustment layer"*), or press **Shift+Enter** with the row active. The 61st registry node, **3D
+  adjustment layer"*), or press **Shift+Enter** with the row active. The 62nd registry node, **3D
   LUT**, is imported onto the selected non-group layer through a separate button and has no search
   row or Shift+Enter path for creating a new adjustment layer.
 - If the active layer is a group, choosing an operation from the Add popover creates an adjustment
@@ -202,7 +202,7 @@ contributing its own alpha, so the run must terminate at a raster layer or a gro
 Press **Add** in the Adjustments & Filters header. The first control is **Import 3D LUT…**. Beneath
 it, the popover opens with focus in a search box labelled *Search filters and adjustments*
 (placeholder *"Search filters & adjustments…"*). The searchable list deliberately excludes 3D LUT,
-so a counter to the right shows visible-over-total out of 60, e.g. `12/60`; an **×** clears the query
+so a counter to the right shows visible-over-total out of 61, e.g. `12/61`; an **×** clears the query
 (*Clear filter search*).
 
 Keyboard flow inside the popover:
@@ -228,7 +228,7 @@ common tone correction, or use Add for the full filter library."* and three quic
 picker accepts a file from 1 byte through 2 MiB, and the closed parser requires `LUT_3D_SIZE` from 2
 through 32. With a non-group layer selected, a successful import appends one 3D LUT node as the
 undoable `Import 3D LUT` command and reports *"Imported 3D LUT."* The node is not present in the
-60-row search or the **Image** / **Filter** menus.
+61-row search or the **Image** / **Filter** menus.
 
 The node applies its document-owned LUT asset in the linear working space and leaves alpha
 unchanged. It has the same Adjustment/filter opacity (Fade), ordering, duplicate, toggle, Solo, and
@@ -244,7 +244,7 @@ does not guess a replacement grade.
 
 ### From the menus
 
-Both menus are generated from the operation registry after excluding 3D LUT, so they match the 60
+Both menus are generated from the operation registry after excluding 3D LUT, so they match the 61
 searchable entries.
 
 - **Image** menu, bottom section: the **Tone** and **Color** operations.
@@ -275,22 +275,23 @@ node. The whole addition is a single history command labelled `Add {Operation}` 
 
 ## The operation catalog
 
-There are **61** registered operations in eight categories. The searchable Add list and the menus
-show 60 because 3D LUT uses the separate local-import path above. The counts and labels below come
+There are **62** registered operations in eight categories. The searchable Add list and the menus
+show 61 because 3D LUT uses the separate local-import path above. The counts and labels below come
 from the registry (`src/engine/ops/registry.ts`); `npm run stats` regenerates the registry total.
 
-Descriptions reproduce `src/lib/shell/opSearch.ts` verbatim. For the 60 searchable operations, this is the
+Descriptions reproduce `src/lib/shell/opSearch.ts` verbatim. For the 61 searchable operations, this is the
 text rendered under the Add row; 3D LUT has metadata there but no rendered search row. Ranges are the
 slider bounds; defaults are what a fresh node starts with. Operations marked with a seed spawn with a
 random seed so two instances do not look identical.
 
-### Tone (11)
+### Tone (12)
 
 | Operation | Description | Parameters |
 | --- | --- | --- |
 | Brightness-Contrast | Quickly rebalance overall lightness and punch with two familiar tone controls. | Brightness (−1..1, default 0); Contrast (−1..1, default 0) |
 | Levels | Set black, white, gamma, and output points against the image histogram. | TRC (Perceptual / Linear, default Perceptual); Levels (per-channel widget) |
 | Curves | Shape tonal response with editable points per value, RGB, or alpha channel. | TRC (Perceptual / Linear, default Perceptual); Curves (per-channel widget) |
+| Shadows-Highlights | Lift dark areas or recover bright areas with a local luminance mask. | Shadows (−1..1, default 0); Highlights (−1..1, default 0); Radius (0..1500 px, default 0 = automatic 5% of the shorter image side) |
 | Exposure | Adjust scene exposure in stops while keeping black-level control close at hand. | Black level (−0.25..0.95, default 0); Exposure (−8..8 stops, default 0) |
 | Threshold | Convert tones into hard black and white using low and high cutoff points. | Low (0..1, default 0.5); High (0..1, default 1) |
 | Invert | Invert colors in perceptual space for a classic photographic negative. | none |
@@ -933,7 +934,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 
 | Action | Where |
 | --- | --- |
-| Add one of the 60 searchable operations to the active layer | Inspector **Add**, or the **Image** / **Filter** menus, or Cmd+K |
+| Add one of the 61 searchable operations to the active layer | Inspector **Add**, or the **Image** / **Filter** menus, or Cmd+K |
 | Import a local 3D LUT node | Inspector **Add** → **Import 3D LUT…** with a non-group layer selected |
 | Add a searchable operation as an adjustment layer | The layer-stack button in the Add popover, or **Shift+Enter** |
 | New Curves / Levels adjustment layer | **Layer > New Adjustment Layer** |

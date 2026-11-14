@@ -3,6 +3,7 @@ import type { Size } from '@/model/types';
 
 import { gaussianHalf, numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
+import { shadowsHighlightsRadius } from './shadowsHighlights';
 
 /**
  * Spatial-reach classification for every adjustment op, consumed by the
@@ -170,6 +171,10 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   }),
   'comic': spatial(() => 2), // 3x3 Sobel edge term
   'sketch': spatial(() => 2), // 3x3 Sobel
+  'shadows-highlights': spatial((node, layerSize) => {
+    const radius = shadowsHighlightsRadius(node, layerSize.w, layerSize.h);
+    return gaussianPad(radius, radius, layerSize);
+  }),
   'clarity': spatial((node, layerSize) => {
     const radius = Math.max(1, numberParam(node, 'radius', 40));
     return gaussianPad(radius, radius, layerSize);

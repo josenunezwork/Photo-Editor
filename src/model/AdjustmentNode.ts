@@ -2,6 +2,7 @@ export type AdjustmentOpType =
   | 'brightness-contrast'
   | 'levels'
   | 'curves'
+  | 'shadows-highlights'
   | 'exposure'
   | 'threshold'
   | 'invert-perceptual'

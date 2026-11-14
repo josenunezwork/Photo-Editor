@@ -29,6 +29,8 @@ import {
   tuple3Param,
 } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
+import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
+import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, stableParamHash } from './registry';
 import { boxBlurFragmentShader, clarityFragmentShader, gaussianFragmentShader, highPassFragmentShader, motionBlurFragmentShader, radialBlurFragmentShader, tiltShiftCompositeFragmentShader, unsharpFragmentShader } from '@/engine/shaders/ops/blur';
@@ -134,7 +136,7 @@ export class OpExecutor {
   }
 
   applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number | string, selectionClip: SelectionClip | null = null): Texture {
-    const enabled = effects.filter((effect) => effect.enabled);
+    const enabled = effects.filter((effect) => effect.enabled && !isNeutralShadowsHighlights(effect));
 
     if (enabled.length === 0) {
       this.invalidateLayer(layerId);
@@ -532,6 +534,8 @@ export class OpExecutor {
         return this.applyPhotoFilter(node, source, width, height);
       case 'color-fill':
         return this.applyColorFill(node, source, width, height);
+      case 'shadows-highlights':
+        return this.applyShadowsHighlights(node, source, width, height);
       case 'clarity':
         return this.applyClarity(node, source, width, height);
       case 'split-toning':
@@ -1363,6 +1367,32 @@ export class OpExecutor {
     program.setUniform('uOpacity', numberParam(node, 'opacity', 0.5));
     this.quad.drawFullscreen(program);
     return target;
+  }
+
+  private applyShadowsHighlights(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const shadows = Math.max(-1, Math.min(1, numberParam(node, 'shadows', 0)));
+    const highlights = Math.max(-1, Math.min(1, numberParam(node, 'highlights', 0)));
+    if (shadows === 0 && highlights === 0) return this.copyToTemp(source, width, height);
+    const radius = shadowsHighlightsRadius(node, width, height);
+    const blurred = this.applyGaussianBlur(source, width, height, radius, radius);
+    let target: Framebuffer | null = null;
+    try {
+      target = this.pool.acquire(width, height);
+      const program = this.program('shadows-highlights', shadowsHighlightsFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      blurred.texture.bind(1);
+      program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uShadows', shadows);
+      program.setUniform('uHighlights', highlights);
+      this.quad.drawFullscreen(program);
+      return target;
+    } catch (error) {
+      if (target) this.pool.release(target);
+      throw error;
+    } finally { this.pool.release(blurred); }
   }
 
   private applyClarity(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {

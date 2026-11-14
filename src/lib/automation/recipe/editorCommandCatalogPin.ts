@@ -197,6 +197,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.rotate-90-cw', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 90° CW' },
   { group: 'Image', id: 'editor.image.selective-color', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Selective Color' },
   { group: 'Image', id: 'editor.image.sepia', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Sepia' },
+  { group: 'Image', id: 'editor.image.shadows-highlights', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Shadows-Highlights' },
   { group: 'Image', id: 'editor.image.solarize', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Solarize' },
   { group: 'Image', id: 'editor.image.split-toning', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Split Toning' },
   { group: 'Image', id: 'editor.image.stipple-weighted-voronoi', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Stipple (Weighted Voronoi)' },

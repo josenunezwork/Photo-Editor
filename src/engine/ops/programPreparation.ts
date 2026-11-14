@@ -9,6 +9,8 @@ import * as stylize from '@/engine/shaders/ops/stylize';
 import * as tone from '@/engine/shaders/ops/tone';
 import { gaussianHalf, numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
+import { shadowsHighlightsRadius } from './shadowsHighlights';
+import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 
 export interface ProgramRecipe { key: string; fragment: string }
 const recipe = (key: string, fragment: string): ProgramRecipe => ({ key, fragment });
@@ -64,6 +66,8 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
   switch (node.type) {
     case 'gaussian-blur': return gaussian(n('stdDevX', 1.5), n('stdDevY', 1.5));
     case 'sharpen': case 'unsharp-mask': return [...gaussian(n('stdDev', node.type === 'sharpen' ? 0.75 : 3)), recipe('unsharp', blur.unsharpFragmentShader)];
+    case 'shadows-highlights': return n('shadows', 0) === 0 && n('highlights', 0) === 0 ? [recipe('copy', composite.copyFragmentShader)]
+      : [...gaussian(shadowsHighlightsRadius(node, width, height)), recipe('shadows-highlights', shadowsHighlightsFragmentShader)];
     case 'clarity': return [...gaussian(Math.max(1, n('radius', 40))), recipe('clarity', blur.clarityFragmentShader)];
     case 'glow': return [recipe('bright-pass', stylize.brightPassFragmentShader), ...gaussian(n('radius', 8)), recipe('glow-composite', composite.glowCompositeFragmentShader)];
     case 'high-pass': return [...gaussian(Math.max(0.5, n('radius', 10))), recipe('high-pass', blur.highPassFragmentShader)];

@@ -153,6 +153,7 @@
           "operations": [
             "Brightness-Contrast",
             "Levels",
+            "Shadows-Highlights",
             "Exposure",
             "Threshold",
             "Invert",

@@ -192,6 +192,15 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'curves', label: 'Curves', kind: 'curve', defaultValue: defaultCurveMap() },
     ],
   },
+  'shadows-highlights': {
+    label: 'Shadows-Highlights',
+    category: 'Tone',
+    params: [
+      { name: 'shadows', label: 'Shadows', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'highlights', label: 'Highlights', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'radius', label: 'Radius (0 = auto)', kind: 'slider', min: 0, max: 1500, step: 0.1, suffix: ' px', defaultValue: 0 },
+    ],
+  },
   'exposure': {
     label: 'Exposure',
     category: 'Tone',
