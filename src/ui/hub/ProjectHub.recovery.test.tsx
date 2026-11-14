@@ -21,7 +21,8 @@ const { emptyCanvasActionMeta } = await import('@/lib/shell/emptyCanvas');
 const { useEditorStore } = await import('@/state/editorStore');
 const { useLibraryStore } = await import('@/state/libraryStore');
 const { TooltipProvider } = await import('@/ui/primitives');
-const { RECOVERY_REVIEW_LABEL } = await import('@/ui/canvas/recoverySessionCopy');
+const { RECOVERY_REVIEW_LABEL, RECOVERY_STARTUP_NOTICE_COPY } = await import('@/ui/canvas/recoverySessionCopy');
+import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 
 function session(tabId: string): StoredSession {
   return { tabId, savedAt: 1 } as StoredSession;
@@ -145,8 +146,8 @@ describe('useRecoveryCheckpointsWaiting', () => {
 });
 
 describe('the hub Review Recovery Checkpoints button beside the recovery review dialog', () => {
-  function renderHub(recoveryReviewOpen: boolean) {
-    const hub = (open: boolean) => (
+  function renderHub(recoveryReviewOpen: boolean, recoveryNotice: RecoveryStartupNoticeView | null = null) {
+    const hub = (open: boolean, notice: RecoveryStartupNoticeView | null = recoveryNotice) => (
       <TooltipProvider>
         <ProjectHub
           continueTabs={[]} hasLiveDocument={false} onActivateTab={async () => false} projectsSlot={null}
@@ -155,12 +156,16 @@ describe('the hub Review Recovery Checkpoints button beside the recovery review 
           quickCanvasRequest={{ width: 100, height: 100, dpi: 72, fill: 'transparent' }}
           onOpenNewDocumentSetup={vi.fn()} onOpenFilePicker={vi.fn()} onImportFolder={vi.fn()} onPasteImage={vi.fn()}
           onCreateSample={vi.fn()} onCreateNewDocument={vi.fn()} onOpenSampleTour={vi.fn()} onOpenRecent={vi.fn()}
-          recentPreview={[]} recentAssets={{}} onReviewRecovery={vi.fn()} recoveryReviewOpen={open}
+          recentPreview={[]} recentAssets={{}} onReviewRecovery={vi.fn()} recoveryReviewOpen={open} recoveryNotice={notice}
         />
       </TooltipProvider>
     );
     const rendered = render(hub(recoveryReviewOpen));
-    return { ...rendered, setOpen: (open: boolean) => rendered.rerender(hub(open)) };
+    return {
+      ...rendered,
+      setOpen: (open: boolean) => rendered.rerender(hub(open)),
+      setNotice: (notice: RecoveryStartupNoticeView | null) => rendered.rerender(hub(recoveryReviewOpen, notice)),
+    };
   }
 
   beforeEach(() => {
@@ -189,5 +194,88 @@ describe('the hub Review Recovery Checkpoints button beside the recovery review 
     hub.setOpen(false);
     await act(async () => { await Promise.resolve(); });
     expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeNull();
+  });
+});
+
+describe('the startup recovery notice on the Hub', () => {
+  function notice(overrides: Partial<RecoveryStartupNoticeView> = {}): RecoveryStartupNoticeView {
+    return { kind: 'read', message: 'Unsaved work from an earlier session: 3 documents.', actionLabel: RECOVERY_STARTUP_NOTICE_COPY.restore,
+      busy: false, onRestore: vi.fn(), onDismiss: vi.fn(), ...overrides };
+  }
+  function hub(recoveryNotice: RecoveryStartupNoticeView | null) {
+    return (
+      <TooltipProvider>
+        <ProjectHub
+          continueTabs={[]} hasLiveDocument={false} onActivateTab={async () => false} projectsSlot={null}
+          newMeta={emptyCanvasActionMeta('new')} openMeta={emptyCanvasActionMeta('open')}
+          pasteMeta={emptyCanvasActionMeta('paste')} sampleMeta={emptyCanvasActionMeta('sample')} sampleTourItems={[]}
+          quickCanvasRequest={{ width: 100, height: 100, dpi: 72, fill: 'transparent' }}
+          onOpenNewDocumentSetup={vi.fn()} onOpenFilePicker={vi.fn()} onImportFolder={vi.fn()} onPasteImage={vi.fn()}
+          onCreateSample={vi.fn()} onCreateNewDocument={vi.fn()} onOpenSampleTour={vi.fn()} onOpenRecent={vi.fn()}
+          recentPreview={[]} recentAssets={{}} onReviewRecovery={vi.fn()} recoveryReviewOpen={false} recoveryNotice={recoveryNotice}
+        />
+      </TooltipProvider>
+    );
+  }
+
+  beforeEach(() => {
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'start', hubAdaptiveLandingPending: false });
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [session('closed-tab')] });
+  });
+
+  it('arrives in an already-mounted polite status line, above the drop area, without taking focus', async () => {
+    const rendered = render(hub(null));
+    const status = screen.getByRole('status', { name: '' , hidden: true });
+    expect(status.textContent).toBe('');
+    const before = document.activeElement;
+    const shown = notice();
+    rendered.rerender(hub(shown));
+    expect(screen.getAllByRole('status').find((node) => node.textContent === shown.message)).toBeTruthy();
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.textContent).toBe(shown.message);
+    expect(document.activeElement).toBe(before);
+    const region = screen.getByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region });
+    const drop = document.querySelector('[data-hub-drop-hint]')!;
+    expect(region.compareDocumentPosition(drop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('Restore and Dismiss are keyboard-reachable buttons that do what they say', async () => {
+    const shown = notice();
+    render(hub(shown));
+    const restore = screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.restore });
+    const dismiss = screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.dismiss });
+    expect(restore.tabIndex).toBe(0);
+    expect(dismiss.tabIndex).toBe(0);
+    restore.click();
+    expect(shown.onRestore).toHaveBeenCalledTimes(1);
+    expect(shown.onDismiss).not.toHaveBeenCalled();
+    dismiss.click();
+    expect(shown.onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces the Review Recovery Checkpoints button while it shows; the button returns after Dismiss', async () => {
+    const rendered = render(hub(notice()));
+    await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeNull();
+    rendered.rerender(hub(null));
+    expect(await screen.findByRole('button', { name: RECOVERY_REVIEW_LABEL })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region })).toBeNull();
+  });
+
+  it('a busy notice ignores presses', () => {
+    const shown = notice({ busy: true, message: RECOVERY_STARTUP_NOTICE_COPY.restoring('Tote bag') });
+    render(hub(shown));
+    screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.restore }).click();
+    screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.dismiss }).click();
+    expect(shown.onRestore).not.toHaveBeenCalled();
+    expect(shown.onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed read with Review, never hiding it', () => {
+    render(hub(notice({ kind: 'unconfirmed', message: RECOVERY_STARTUP_NOTICE_COPY.unconfirmed, actionLabel: RECOVERY_STARTUP_NOTICE_COPY.review })));
+    expect(screen.getByText(RECOVERY_STARTUP_NOTICE_COPY.unconfirmed)).toBeTruthy();
+    expect(screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.review })).toBeTruthy();
   });
 });

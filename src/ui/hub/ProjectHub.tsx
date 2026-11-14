@@ -27,7 +27,8 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 
 import { ContinueStrip } from './ContinueStrip';
 import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
-import { RECOVERY_REVIEW_LABEL } from '@/ui/canvas/recoverySessionCopy';
+import { RECOVERY_REVIEW_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
+import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 import { onRecoveryInventoryChange, readRecoveryInventory } from '@/lib/platform/sessionRecovery';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
@@ -120,6 +121,12 @@ export interface ProjectHubProps
    * Checkpoints button while it is up; the button returns on close if checkpoints still wait.
    */
   recoveryReviewOpen?: boolean;
+  /**
+   * The startup notice for unsaved work from an earlier session: one line with Restore (Review after
+   * a failed read) and Dismiss, in place of the Review Recovery Checkpoints button while it shows.
+   * It never takes focus; its line is a polite status announced when it arrives.
+   */
+  recoveryNotice?: RecoveryStartupNoticeView | null;
   /** Whether a live document is open — gates the Esc "return to editor" branch. */
   hasLiveDocument: boolean;
 }
@@ -166,6 +173,30 @@ export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly D
   }, [enabled, tabKey]);
 
   return enabled && waiting;
+}
+
+const NOTICE_BUTTON = 'focus-ring min-h-7 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+
+/**
+ * The startup recovery notice. The status line is always mounted (empty when there is nothing to
+ * tell) so its arrival is announced once, politely; nothing here moves focus.
+ */
+function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView | null }) {
+  return (
+    <div aria-label={notice ? RECOVERY_STARTUP_NOTICE_COPY.region : undefined}
+      className={notice ? 'mx-3 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-border bg-panel-raised px-3 py-1.5' : 'contents'}
+      data-recovery-startup-notice={notice ? notice.kind : undefined} role={notice ? 'region' : undefined}>
+      <p aria-live="polite" className={notice ? 'min-w-0 flex-1 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{notice?.message ?? ''}</p>
+      {notice ? (
+        <span className="flex shrink-0 items-center gap-1">
+          <button aria-disabled={notice.busy} className={NOTICE_BUTTON + ' border border-control bg-input text-primary hover:bg-hover'}
+            onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
+          <button aria-disabled={notice.busy} className={NOTICE_BUTTON + ' text-secondary hover:bg-hover hover:text-primary'}
+            onClick={() => { if (!notice.busy) notice.onDismiss(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.dismiss}</button>
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -907,7 +938,8 @@ export function ProjectHub(props: ProjectHubProps) {
         </nav>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen ? (
+          <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
+          {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
             <button className="focus-ring mx-3 my-1 min-h-9 self-start rounded border border-control bg-input px-3 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
               onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button>
           ) : null}

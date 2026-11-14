@@ -5426,7 +5426,7 @@ export function CanvasView() {
     return { retained: result.retained, unattempted: result.unattempted, notice };
   }, [documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
-  const recoveryReview = useRecoveryReview(restoreSessions);
+  const recoveryReview = useRecoveryReview(restoreSessions, showToast);
   const { observeHandled: observeRecoveryHandled } = recoveryReview;
   useLayoutEffect(() => {
     recoverySuccessObserverRef.current = observeRecoveryHandled;
@@ -10085,6 +10085,7 @@ export function CanvasView() {
           onOpenRecent={(entry) => void openRecentEntry(entry)}
           onReviewRecovery={recoveryReview.review}
           recoveryReviewOpen={recoveryReview.open}
+          recoveryNotice={recoveryReview.startupNotice}
           onOpenSampleTour={(item) => void openSampleTour(item)}
           onPasteImage={() => void pasteImageFromClipboard()}
           openMeta={emptyOpenMeta}

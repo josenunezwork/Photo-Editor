@@ -142,6 +142,23 @@ export const RECOVERY_REVIEW_COPY = {
   previousResults: 'Previous results are shown for reference only. Their names, ages and choices come from the previous read. Read the inventory successfully before restoring or deleting checkpoints.',
 } as const;
 
+/**
+ * The startup notice: earlier unsaved work is told, never a modal. Restore opens the review (or, for
+ * exactly one checkpoint, restores it directly); Dismiss hides the notice for this session and
+ * leaves every checkpoint on this device. A failed or unconfirmed read is stated, never hidden.
+ */
+export const RECOVERY_STARTUP_NOTICE_COPY = {
+  waiting: (count: number) => 'Unsaved work from an earlier session: ' + countNoun(count, 'document') + '.',
+  single: (name: string, age: string) => 'Unsaved work from an earlier session: “' + (name.trim() || 'Untitled') + '”, ' + age + '.',
+  restoring: (name: string) => 'Restoring “' + (name.trim() || 'Untitled') + '”…',
+  unconfirmed: 'Recovery checkpoints from an earlier session could not be read. Unsaved work may still be on this device.',
+  unavailable: 'Recovery storage is unavailable, so unsaved work from an earlier session cannot be checked.',
+  restore: 'Restore',
+  review: 'Review Checkpoints',
+  dismiss: 'Dismiss',
+  region: 'Unsaved work from an earlier session',
+} as const;
+
 export function recoveryCleanupFailureMessage(): string {
   return 'The document action completed, but its recovery checkpoint could not be deleted. The checkpoint remains on this device.';
 }
