@@ -134,6 +134,27 @@ describe('CommandPalette quick-action availability', () => {
   });
 });
 
+describe('CommandPalette exact requests', () => {
+  it.each([false, true])('keeps exact Undo selected and only runs it when enabled (%s)', (enabled) => {
+    vi.useFakeTimers();
+    const undo = { enabled, disabledReason: 'Nothing to undo', group: 'Edit', id: 'undo', title: 'Undo', run: vi.fn() };
+    const summary = { enabled: true, group: 'Edit', id: 'summary', title: 'Copy History Summary', keywords: 'undo', run: vi.fn() };
+    const { onOpenChange } = renderPalette([summary, undo]);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'undo' } });
+    const row = screen.getAllByRole('option')[0]!;
+    expect(row.getAttribute('data-active')).toBe('true');
+    expect(row.getAttribute('aria-disabled')).toBe(String(!enabled));
+    expect(row.textContent).toContain(undo.title);
+    if (!enabled) expect(row.textContent).toContain(undo.disabledReason);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    act(() => vi.runAllTimers());
+    expect(undo.run).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    expect(summary.run).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledTimes(enabled ? 1 : 0);
+  });
+});
+
 describe('CommandPalette composition', () => {
   it('does not activate or dismiss a result while an IME owns Enter or Escape', () => {
     const { runnable, runnableRun } = commands();

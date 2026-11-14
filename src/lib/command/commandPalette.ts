@@ -33,6 +33,8 @@ export interface PaletteCommandMatch {
   command: PaletteCommand;
   /** True when this command appears in the user's command-palette MRU list. */
   recent: boolean;
+  /** An exact requested title stays active even when unavailable. */
+  exactTitle?: true;
   score: number;
   /** Highlight ranges within `command.title` (empty when matched via group/keywords). */
   ranges: MatchRange[];
@@ -359,7 +361,7 @@ function strongestCandidate(candidates: readonly MatchCandidate[]): MatchCandida
  * returned in declaration order (runnable commands first). Otherwise commands
  * are fuzzy-matched against the title, group and keywords; a complete modifier
  * chord also matches the shortcut displayed by the command. Runnable commands
- * and stronger matches surface first.
+ * and stronger matches surface first, after any exact title request.
  */
 export function rankPaletteCommands(
   commands: readonly PaletteCommand[],
@@ -460,9 +462,10 @@ export function rankPaletteCommands(
   });
 
   return matches
-    .sort((a, b) => byEnabledThen(a, b, Number(b.exactTitle) - Number(a.exactTitle) || b.score - a.score))
+    .sort((a, b) => Number(b.exactTitle) - Number(a.exactTitle) || byEnabledThen(a, b, b.score - a.score))
     .slice(0, limit)
-    .map(({ command, hint, score, ranges }) => ({
+    .map(({ command, exactTitle, hint, score, ranges }) => ({
+      ...(exactTitle ? { exactTitle: true as const } : {}),
       command,
       recent: recentRanks.has(command.id),
       score,
@@ -500,10 +503,12 @@ export function firstSelectableIndex(matches: readonly PaletteCommandMatch[]): n
 }
 
 /**
- * First row that should be visually active. Prefer runnable commands, but keep a
- * disabled row active when every result is disabled so the footer can explain it.
+ * An exact request stays active with its reason. Otherwise prefer runnable
+ * commands, or the first disabled row when none can run.
  */
 export function firstActiveResultIndex(matches: readonly PaletteCommandMatch[]): number {
+  if (matches[0]?.exactTitle) return 0;
+
   const firstSelectable = firstSelectableIndex(matches);
 
   if (firstSelectable >= 0) {

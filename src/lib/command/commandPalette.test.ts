@@ -130,6 +130,25 @@ describe('rankPaletteCommands', () => {
     command({ id: 'd', title: 'Gaussian Blur', group: 'Filter', keywords: 'soften smooth' }),
   ];
 
+  it.each(['Undo', 'Redo', 'Save Project'])('keeps unavailable exact %s first and active ahead of runnable aliases', (title) => {
+    const exact = command({ id: 'exact', title, group: 'Edit', enabled: false, disabledReason: 'Unavailable here' });
+    const alias = command({ id: 'alias', title: 'Copy Summary', group: 'Edit', keywords: title });
+    const matches = rankPaletteCommands([alias, exact], title.toLowerCase(), 60, ['alias']);
+    expect(matches[0]?.command).toBe(exact);
+    expect(firstActiveResultIndex(matches)).toBe(0);
+    expect(matches[firstActiveResultIndex(matches)]?.command.enabled).toBe(false);
+    expect(matches[0]?.command.disabledReason).toBe(exact.disabledReason);
+    expect(firstSelectableIndex(matches)).toBe(1);
+  });
+
+  it('keeps runnable matches first when an unavailable title is only a partial request', () => {
+    const exact = command({ id: 'disabled', title: 'Undo Something', group: 'Edit', enabled: false });
+    const alias = command({ id: 'alias', title: 'Copy Summary', group: 'Edit', keywords: 'undo' });
+    const matches = rankPaletteCommands([exact, alias], 'undo');
+    expect(matches[0]?.command).toBe(alias);
+    expect(matches[firstActiveResultIndex(matches)]?.command.enabled).toBe(true);
+  });
+
   it('returns every command in order for an empty query (enabled first)', () => {
     const result = rankPaletteCommands(commands, '');
     expect(result).toHaveLength(4);
