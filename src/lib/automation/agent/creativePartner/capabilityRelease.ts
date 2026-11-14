@@ -86,7 +86,7 @@ const precisionModes = Object.freeze(['rgba16f', 'rgba8'] as const);
  * The mapped operations whose result at a pixel depends on that pixel alone. Derived by exclusion so
  * that a newly mapped operation is spatial-by-default here and must be named to become pointwise.
  */
-const CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 = Object.freeze(['clarity', 'gaussian-blur', 'sharpen'] as const);
+const CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 = Object.freeze(['clarity', 'gaussian-blur', 'sharpen', 'vignette'] as const);
 export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
   Object.freeze(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(kind =>
     !(CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 as readonly string[]).includes(kind)));

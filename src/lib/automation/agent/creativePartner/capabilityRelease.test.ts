@@ -56,7 +56,7 @@ describe('W1 capability release', () => {
    */
   it('keeps native fixture evidence separate from resource qualification and runtime authority', () => {
     const whole = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1'), masked = creativeAssignmentReleaseProfileV1('masked-pointwise-v1');
-    expect(whole.wholePhotoOperations).toHaveLength(7); expect(whole.nativeEvidence).toMatchObject({ width: 2000, height: 1500, boundary: 'factory', caseCount: 6 });
+    expect(whole.wholePhotoOperations).toHaveLength(8); expect(whole.nativeEvidence).toMatchObject({ width: 2000, height: 1500, boundary: 'factory', caseCount: 6 });
     expect(whole.resourceQualifiedPixels).toBe(3_000_000); expect(whole.hostEnabled).toBe(true);
     expect(masked.nativeEvidence).toMatchObject({ boundary: 'compositor-core', caseCount: 24 });
     expect(masked.maximumRegionBindings).toBe(3); expect(masked.maximumProtectedAppearances).toBe(1);

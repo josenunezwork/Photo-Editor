@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { getOpDefinition } from '@/engine/ops/registry';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
+import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
+import { creativeAssignmentGraphWithinCp2BoundsV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentCp2OperationValueV1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 } from './assignmentValidation';
+import { interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
+import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
+import { describeCreativeAssignmentDraftReplyV1 } from './replyLine';
+
+const empty: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
+function input(text: string, graph = empty, origin: 'local' | 'model' = 'local') {
+  return { text, graph, attempt: { ...creativeAssignmentAttemptFixtureV1(), intentRevision: graph.operations.length + 1, origin }, brief: { ...creativeAssignmentBriefFixtureV1(), intentRevision: graph.operations.length + 1, clauses: [] }, currentDraft: null, scope: { kind: 'whole-photo' as const } };
+}
+function draft(text: string, graph = empty) {
+  const result = interpretCreativeAssignmentLocallyV1(input(text, graph));
+  if (result.code !== 'interpreted') throw new Error(result.reason);
+  return result;
+}
+describe('on-device finishing operations', () => {
+  it.each(['add a vignette', 'vignette', 'darken the edges', 'darken the corners'])('drafts %s as the native vignette', text => {
+    const result = draft(text);
+    expect(result.graph.operations).toMatchObject([{ kind: 'vignette', vignettePermille: -350 }]);
+    const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
+    expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'vignette', params: { amount: -.35, midpoint: .5, roundness: .5, feather: .4 } });
+    expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
+    expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })?.text).toContain('Vignette');
+    const model = interpretCreativeAssignmentForModelV1(input(text, empty, 'model'));
+    expect(model.code).toBe('interpreted');
+    if (model.code === 'interpreted') { expect(model.graph.operations).toHaveLength(0); expect(model.brief.clauses[0]?.support).not.toBe('executable'); }
+  });
+  it('refuses area placement without silently changing the whole photo', () => {
+    const result = interpretCreativeAssignmentLocallyV1({ ...input('vignette'), scope: { kind: 'region', regionId: 'absent' } });
+    expect(result.code).toBe('interpreted');
+    if (result.code === 'interpreted') { expect(result.graph).toEqual(empty); expect(result.brief.clauses[0]?.support).toBe('guided'); }
+  });
+  it('uses the native signed range and refuses extra fields, nonintegers and model proposals', () => {
+    const spec = getOpDefinition('vignette').params[0]!;
+    expect(spec).toMatchObject({ kind: 'slider', min: -1, max: 1 });
+    expect(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1.vignette).toEqual([['vignettePermille', -1000, 1000]]);
+    for (const value of [-1000, 1000]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'vignette', vignettePermille: value })).not.toBeNull();
+    for (const value of [-1001, 1001, NaN, .5]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'vignette', vignettePermille: value })).toBeNull();
+    expect(parseCreativeAssignmentOperationValueV1({ kind: 'vignette', vignettePermille: 0, extra: true })).toBeNull();
+    expect(parseCreativeAssignmentCp2OperationValueV1({ kind: 'vignette', vignettePermille: 0 })).toBeNull();
+  });
+  it('scales, lightens and clears only its owned vignette', () => {
+    const graph = draft('vignette').graph;
+    expect(draft('white vignette').graph.operations[0]).toMatchObject({ vignettePermille: 350 });
+    expect(draft('strong vignette').graph.operations[0]).toMatchObject({ vignettePermille: -700 });
+    expect(draft('a little vignette').graph.operations[0]).toMatchObject({ vignettePermille: -120 });
+    expect(draft('remove the vignette', graph).graph.operations[0]).toMatchObject({ vignettePermille: 0 });
+    expect(draft('remove the vignette').graph).toEqual(empty);
+    const scaled = scaleCreativeAssignmentChangeV1(input('vignette', graph), { before: empty, reference: graph }, 200);
+    expect(scaled).toMatchObject({ operations: [{ vignettePermille: -700 }] });
+  });
+  it('allows unchanged model carry but rejects adding, changing, deleting and moving a new kind', () => {
+    const graph = draft('vignette').graph;
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(graph, graph)).toBe(true);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(graph, empty)).toBe(false);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(empty, graph)).toBe(false);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(draft('more vignette', graph).graph, graph)).toBe(false);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(draft('warmer', graph).graph, graph)).toBe(false);
+  });
+});

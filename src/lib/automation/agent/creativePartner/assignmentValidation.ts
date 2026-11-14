@@ -88,6 +88,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   clarity: [['amountPermille', -1000, 1000], ['radiusPixels', 1, 64]],
   'gaussian-blur': MODEL_PARAMS['gaussian-blur']!,
   sharpen: MODEL_PARAMS.sharpen!,
+  vignette: [['vignettePermille', -1000, 1000]],
 });
 /** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;
@@ -497,7 +498,17 @@ export function parseCreativeAssignmentCp2OperationValueV1(value: unknown): Crea
  * stays as it was. Both graphs must already be admitted by `parseCreativeAssignmentGraphV1`.
  */
 export function creativeAssignmentGraphWithinCp2BoundsV1(graph: CreativeAssignmentGraphV1, base: CreativeAssignmentGraphV1): boolean {
+  const newKinds = base.operations.filter(item => !Object.hasOwn(MODEL_PARAMS, item.kind));
+  if (newKinds.some(item => {
+    const index = base.operations.indexOf(item);
+    return !graph.operations[index] || canonicalStableJson(graph.operations[index], CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
+      !== canonicalStableJson(item, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+  })) return false;
   return graph.operations.every(item => {
+    if (!Object.hasOwn(MODEL_PARAMS, item.kind)) {
+      return newKinds.some(previous => canonicalStableJson(previous, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
+        === canonicalStableJson(item, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1));
+    }
     const carried = base.operations.find(previous => previous.instanceId === item.instanceId && previous.kind === item.kind) as unknown as Data | undefined;
     const values = item as unknown as Data;
     return (MODEL_PARAMS[item.kind] ?? []).every(([key, min, max]) => integer(values[key], min, max) || carried !== undefined && carried[key] === values[key]);

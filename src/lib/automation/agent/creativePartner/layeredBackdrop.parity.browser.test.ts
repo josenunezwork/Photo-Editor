@@ -4,6 +4,7 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Native S4 proof binds every baseline resource, the exact frame and the one Keep command. */
 const CASES: readonly { label: string; operation: CreativeAssignmentOperationValueV1 }[] = [
+  { label: 'vignette', operation: { kind: 'vignette', vignettePermille: -350 } },
   { label: 'temperature', operation: { kind: 'temperature', temperaturePermille: 480, tintPermille: 0 } },
   { label: 'exposure', operation: { kind: 'exposure', exposureMilliEv: 500 } },
   { label: 'contrast', operation: { kind: 'brightness-contrast', brightnessPermille: 100, contrastPermille: 100 } },

@@ -86,7 +86,7 @@ function sameModel(left: unknown, right: unknown, depth = 0): boolean {
 }
 
 function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: readonly EffectId[], regional = false): AdjustmentNode[] | null {
-  if (operations.length !== ids.length || operations.length > 7) return null;
+  if (operations.length !== ids.length || operations.length > 8) return null;
   let previous = -1;
   const nodes: AdjustmentNode[] = [];
   for (let index = 0; index < operations.length; index++) {
