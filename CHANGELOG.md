@@ -16,6 +16,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Ask keeps the conversation compact.** Earlier requests and replies stay together in quiet summaries; the latest exchange stays prominent, and discarded drafts are marked.
+- **Ask keeps Send beside your words.** The composer’s send button stays in its row, while long draft replies keep their full text available in the draft bar.
+- **Enhance answers to the photo.** Hover auditions a correction from ready local measurements; selected areas offer Enhance when the correction works within the area.
+- **One answer when an edit needs the image engine.** A disconnected engine gets one reply and a Connect Image Engine action; unmet-work cards stay with drafts that made part of the requested change.
+
 - Ask is the AI surface. The older reviewed Agent Run workspace, Autopilot and its Steps interface are retired; saved records are not deleted or migrated.
 
 ### Added

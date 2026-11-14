@@ -242,7 +242,7 @@ test('CP19 public Ask: an unmet clause from an earlier request never demotes the
   await expectCcHitTarget(submit);
   await submit.click();
   await expect(host.getByText(ASK_REFUSAL_COPY.unsupported, { exact: true })).toBeVisible();
-  await expect(remaining.getByText(unsupported, { exact: true })).toBeVisible();
+  await expect(remaining).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(source);
 
   await composer.fill('Make it warmer');
@@ -298,7 +298,7 @@ test('CP19 public Ask: withdrawing an unmet clause removes only that clause', as
   const remaining = host.getByRole('region', { name: ASK_COPY.remaining });
 
   for (const wording of [vintage, painterly]) {
-    await composer.fill(wording);
+    await composer.fill(`Make it warmer and ${wording}`);
     await expectCcHitTarget(submit);
     await submit.click();
     await expect(remaining.getByText(wording, { exact: true })).toBeVisible();
@@ -412,7 +412,7 @@ test('Search Commands sends a served request straight to a draft without changin
 test('Ask uses the middle-third selection only after the explicit area decision', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFreshEditor(page);
-  await importCcFixture(page, 'Ask selected area');
+  await importAskRamp(page, false);
   const host = await openPublicAsk(page);
   const geometry = await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
@@ -429,9 +429,8 @@ test('Ask uses the middle-third selection only after the explicit area decision'
   await page.mouse.up();
   await expect.poll(async () => (await readCcDocument(page))?.selection).toBe(true);
   await expect(host.getByText(ASK_COPY.areaStarters, { exact: true })).toBeVisible();
-  await expect(host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true })).toHaveCount(0);
-  const brighter = ASK_STARTERS.find(starter => starter.id === 'brighter')!;
-  await host.getByRole('button', { name: brighter.label, exact: true }).click();
+  await expect(host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true })).toBeVisible();
+  await host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true }).click();
   const area = host.getByRole('button', { name: ASK_COPY.keepToSelectedArea, exact: true });
   await expect(area).toBeVisible();
   const before = await readCcDocument(page);
@@ -478,6 +477,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     expect(warm.hash).not.toBe(original.hash);
     await page.locator('[data-ask-draft-bar="true"]').getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
     await expect(page.locator('[data-ask-draft-bar="true"]')).toHaveCount(0);
+    await expect(host.getByText(ASK_COPY.discarded, { exact: true })).toBeVisible();
+    await expect(host.locator('[data-ask-reply]')).toHaveCount(0);
     expect((await canvasArtifact(page, testInfo, 'discard-restored')).hash).toBe(original.hash);
     await submitPublicAsk(page, 'more contrast');
     await expect(host.locator('[data-ask-reply="true"]')).toHaveText('More contrast, +15 %');
@@ -521,11 +522,11 @@ test('Ask drafts a named recipe or a look together with its finishing operation'
 });
 
 
-async function importAskRamp(page: Page, balanced: boolean) {
+async function importAskRamp(page: Page, balanced: boolean, shadows = false) {
   const { PNG } = await import('pngjs');
   const image = new PNG({ width: 800, height: 500 });
   for (let y = 0; y < image.height; y += 1) for (let x = 0; x < image.width; x += 1) {
-    const level = Math.round(15 + (balanced ? 220 : 85) * x / (image.width - 1));
+    const level = shadows ? x % 10 === 0 ? 0 : 128 : Math.round(15 + (balanced ? 220 : 85) * x / (image.width - 1));
     image.data.set([level, level, level, 255], (y * image.width + x) * 4);
   }
   const transfer = await page.evaluateHandle(bytes => {
@@ -596,15 +597,17 @@ test('Ask auditions a starter and restores the photo without a request or Histor
   const source = await readCcDocument(page);
   const host = await openPublicAsk(page);
   const original = await canvasArtifact(page, testInfo, 'starter-original');
-  const warmer = ASK_STARTERS.find(starter => starter.id === 'warmer')!;
-  await host.getByRole('button', { name: warmer.label, exact: true }).hover();
-  await expect.poll(async () => (await canvasArtifact(page, testInfo, 'starter-audition')).hash).not.toBe(original.hash);
-  expect(await readCcDocument(page)).toEqual(source);
-  await expect(host.locator('[data-ask-reply]')).toHaveCount(0);
-  await expect(page.locator('[data-ask-draft-bar]')).toHaveCount(0);
-  await page.mouse.move(10, 10);
-  await expect.poll(async () => (await canvasArtifact(page, testInfo, 'starter-restored')).hash).toBe(original.hash);
-  expect(await readCcDocument(page)).toEqual(source);
+  for (const id of ['warmer', 'enhance']) {
+    const starter = ASK_STARTERS.find(starter => starter.id === id)!;
+    await host.getByRole('button', { name: starter.label, exact: true }).hover();
+    await expect.poll(async () => (await canvasArtifact(page, testInfo, `${id}-audition`)).hash).not.toBe(original.hash);
+    expect(await readCcDocument(page)).toEqual(source);
+    await expect(host.locator('[data-ask-reply]')).toHaveCount(0);
+    await expect(page.locator('[data-ask-draft-bar]')).toHaveCount(0);
+    await page.mouse.move(10, 10);
+    await expect.poll(async () => (await canvasArtifact(page, testInfo, `${id}-restored`)).hash).toBe(original.hash);
+    expect(await readCcDocument(page)).toEqual(source);
+  }
 });
 
 /** Compare the whole document at a fixed scale; Keep changes fitted framing. */
@@ -833,3 +836,29 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await errors.assertClean();
   });
 }
+
+
+test('Enhance is absent when the selected area needs an unsupported regional tone correction', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFreshEditor(page);
+  await importAskRamp(page, false, true);
+  const host = await openPublicAsk(page);
+  const box = await page.evaluate(async () => {
+    const state = (await import('/src/state/editorStore.ts')).useEditorStore.getState();
+    const bounds = document.getElementById('canvas-workspace')!.getBoundingClientRect();
+    return { x: bounds.x + state.viewport.panX, y: bounds.y + state.viewport.panY,
+      width: state.document!.width * state.viewport.zoom, height: state.document!.height * state.viewport.zoom };
+  });
+  await page.getByRole('button', { name: 'Marquee tool, shortcut M', exact: true }).click();
+  await page.mouse.move(box.x + box.width / 3, box.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 2 / 3, box.y + box.height, { steps: 8 });
+  await page.mouse.up();
+  await expect(host.getByText(ASK_COPY.areaStarters, { exact: true })).toBeVisible();
+  await expect(host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true })).toHaveCount(0);
+  const historyBefore = (await readCcDocument(page))!.undo;
+  const brighter = ASK_STARTERS.find(starter => starter.id === 'brighter')!;
+  await host.getByRole('button', { name: brighter.label, exact: true }).click();
+  await expect(host.getByRole('button', { name: ASK_COPY.keepToSelectedArea, exact: true })).toBeVisible();
+  expect((await readCcDocument(page))?.undo).toBe(historyBefore);
+});
