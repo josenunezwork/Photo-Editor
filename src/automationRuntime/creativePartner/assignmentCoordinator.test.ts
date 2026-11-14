@@ -75,11 +75,11 @@ function fixture(unbound = false, options: Partial<CreativeAssignmentCoordinator
   const setAllowance = (next: CreativeAssignmentAllowanceV1) => { allowance = next; controller.host.notify({ type: 'coverage-changed', allowance }); };
   return { controller, stages, coverage, send, source, graph, setAllowance };
 }
-function prepareReview(controller: CreativeAssignmentControllerV1): CreativeAssignmentPublicationReviewV1 {
+function prepareReview(controller: CreativeAssignmentControllerV1, proofDigests = ['d'.repeat(64)]): CreativeAssignmentPublicationReviewV1 {
   const view = controller.client.getView();
   const review: CreativeAssignmentPublicationReviewV1 = { reviewId: `review-${view.currentDraft!.branchId}`,
     branchId: view.currentDraft!.branchId, graphDigest: view.currentDraft!.graphDigest, source: view.source!,
-    finalFrameId: view.displayedFrame!.frameId, proofDigests: ['d'.repeat(64)], destination: 'active-document', count: 1 };
+    finalFrameId: view.displayedFrame!.frameId, proofDigests, destination: 'active-document', count: 1 };
   controller.host.notify({ type: 'publication-review-prepared', review });
   return review;
 }
@@ -1639,5 +1639,92 @@ describe('ADR 0099: Ask’s numeric bounds split by origin', () => {
     interpretAs(f, [carried[0]!, saturation(-900)]);
     f.send('A bit of colour back'); await until(f.controller, (view) => view.refusal !== null);
     expect(f.controller.client.getView().refusal).toBe('invalid-input');
+  });
+});
+
+
+describe('moving a selection-clipped draft into its accepted area', () => {
+  function selectedFixture() {
+    let selection: import('@/model/Selection').Selection | null = { id: 'area', width: 9, height: 5,
+      data: new Float32Array(45).fill(1), bounds: { x: 0, y: 0, w: 4, h: 5 }, feather: 0 };
+    const f = fixture(false, { selectionContext: () => selection });
+    f.stages.interpret.mockImplementation(async request => interpretCreativeAssignmentLocallyV1(request));
+    f.stages.render.mockImplementation(async request => {
+      const result = prepared(request);
+      if (result.code !== 'draft-ready' || !request.draft.graph.operations.some(operation => operation.scope.kind === 'region')) return result;
+      return { ...result, evidence: [...result.evidence, { ...result.evidence[0]!, evidenceId: 'region-proof',
+        channel: 'mechanical', kind: 'preserve-complement', status: 'proven', proofDigest: 'e'.repeat(64), reason: null }] };
+    });
+    return { ...f, getSelection: () => selection!, setSelection: (value: typeof selection) => { selection = value; } };
+  }
+  function accept(f: ReturnType<typeof selectedFixture>, moveWholePhotoOperations?: boolean) {
+    const frame = f.controller.client.getView().displayedFrame!;
+    f.controller.host.notify({ type: 'region-review-started', decisionId: 'area-choice', frame });
+    const region = { ...creativeAssignmentRegionFixtureV1(), source: frame.attempt.source, referenceBranchId: frame.branchId, referenceFrameId: frame.frameId };
+    const result = f.controller.client.dispatch({ type: 'accept-region', region, context: f.controller.client.getView().inputContext!,
+      ...(moveWholePhotoOperations === undefined ? {} : { moveWholePhotoOperations }) });
+    return { region, result };
+  }
+  it('moves warmth once, redraws and checks it, and leaves Keep to the person', async () => {
+    const f = selectedFixture(); f.send('Make it warmer'); await finished(f.controller);
+    const original = f.controller.client.getView().currentDraft!.graph.operations[0]!;
+    const { region, result } = accept(f);
+    expect(result.code).toBe('accepted');
+    await until(f.controller, view => view.currentDraft?.intentRevision === 2 && view.execution === 'idle');
+    const view = f.controller.client.getView();
+    expect(view.currentDraft!.graph.operations).toEqual([{ ...original, scope: { kind: 'region', regionId: region.regionId } }]);
+    expect(view.currentDraft!.graph.regions).toEqual([region]);
+    expect(f.stages.render).toHaveBeenCalledTimes(2); expect(f.stages.evaluate).toHaveBeenCalledTimes(2);
+    expect(view.refusal).toBeNull();
+    expect(view.displayedFrame).not.toBeNull();
+    expect(view.publication).toBe('none'); expect(view.actions.keep.enabled).toBe(false);
+    prepareReview(f.controller, ['d'.repeat(64), 'e'.repeat(64)]); expect(f.controller.client.getView().actions.keep.enabled).toBe(true);
+    expect(f.controller.client.getView().publication).not.toBe('committing');
+    f.send('Make it warmer');
+    await until(f.controller, view => view.currentDraft?.intentRevision === 3 && view.execution === 'idle');
+    expect(f.controller.client.getView().currentDraft!.graph.operations).toHaveLength(1);
+    expect(f.controller.client.getView().currentDraft!.graph.operations[0]!.scope).toEqual({ kind: 'region', regionId: region.regionId });
+    f.controller.host.dispose();
+  });
+  it.each(['absent-at-draft', 'different-object', 'different-plane', 'different-bounds', 'opt-out'] as const)(
+    'does not move whole-photo work for %s', async mode => {
+      const f = selectedFixture(); const selection = f.getSelection();
+      if (mode === 'absent-at-draft') f.setSelection(null);
+      f.send('Make it warmer'); await finished(f.controller);
+      if (mode === 'absent-at-draft') f.setSelection(selection);
+      if (mode === 'different-object') f.setSelection({ ...selection });
+      if (mode === 'different-plane') selection.data = selection.data.slice();
+      if (mode === 'different-bounds') selection.bounds = { x: 1, y: 0, w: 3, h: 5 };
+      const before = f.controller.client.getView().currentDraft;
+      expect(accept(f, mode === 'opt-out' ? false : undefined).result.code).toBe('accepted');
+      expect(f.controller.client.getView().execution).toBe('idle');
+      expect(f.controller.client.getView().currentDraft).toBe(before);
+      expect(f.controller.client.getView().currentDraft!.graph.operations[0]!.scope).toEqual({ kind: 'whole-photo' });
+      expect(f.stages.render).toHaveBeenCalledTimes(1);
+      f.controller.host.dispose();
+    });
+  it('leaves previously kept whole-photo work in place while moving the new draft work', async () => {
+    const f = selectedFixture(); f.send('Make it warmer'); await finished(f.controller);
+    const review = beginKeep(f.controller);
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    f.send('Increase contrast');
+    await until(f.controller, view => view.currentDraft?.intentRevision === 2 && view.execution === 'idle');
+    expect(accept(f).result.code).toBe('accepted');
+    await until(f.controller, view => view.currentDraft?.intentRevision === 3 && view.execution === 'idle');
+    const operations = f.controller.client.getView().currentDraft!.graph.operations;
+    expect(operations.find(operation => operation.kind === 'temperature')!.scope).toEqual({ kind: 'whole-photo' });
+    expect(operations.find(operation => operation.kind === 'brightness-contrast')!.scope.kind).toBe('region');
+    f.controller.host.dispose();
+  });
+  it('rejects a non-boolean option without invoking its getter or changing the draft', async () => {
+    const f = selectedFixture(); f.send('Make it warmer'); await finished(f.controller);
+    const frame = f.controller.client.getView().displayedFrame!;
+    const region = { ...creativeAssignmentRegionFixtureV1(), source: frame.attempt.source, referenceBranchId: frame.branchId, referenceFrameId: frame.frameId };
+    const read = vi.fn(() => true);
+    const context = f.controller.client.getView().inputContext!;
+    expect(f.controller.client.dispatch({ type: 'accept-region', region, context, get moveWholePhotoOperations() { return read(); } }).code).toBe('refused');
+    expect(read).not.toHaveBeenCalled();
+    expect(f.controller.client.dispatch({ type: 'accept-region', region, context, moveWholePhotoOperations: 'yes' } as unknown as CreativeAssignmentInputV1).code).toBe('refused');
+    expect(f.stages.render).toHaveBeenCalledTimes(1); f.controller.host.dispose();
   });
 });
