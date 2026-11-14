@@ -1,3 +1,4 @@
+import { useCallback, useRef } from 'react';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
@@ -8,9 +9,23 @@ import { updateLayer } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import type { HistogramData } from '@/model/Histogram';
 import { useEditorStore } from '@/state/editorStore';
+import { canvasDraftPresent } from './canvasDraftPresence';
 import type { LookPresetPreviewRequest } from './lookPresetPreview';
 
 export type MenuEffectSource = { type: AdjustmentOpType } | { auto: 'levels' | 'color' | 'contrast' | 'white-balance' };
+
+type MenuPreviewState = ReturnType<typeof useEditorStore.getState>;
+
+function samePreviewSource(state: MenuPreviewState, before: MenuPreviewState): boolean {
+  return state.document === before.document && state.history === before.history
+    && state.documentReplacementEpoch === before.documentReplacementEpoch
+    && state.resourceBridge === before.resourceBridge;
+}
+
+function previewAvailable(state: MenuPreviewState): boolean {
+  return !state.effectDraft && !state.opacityDraft && !state.automationDocumentIsolationActive
+    && !state.automationIsolationQuarantine && !canvasDraftPresent();
+}
 
 /** Explicit defaults retain procedural seeds across the audition and the click. */
 export function menuEffectPreviewPreset(
@@ -42,11 +57,7 @@ export function menuEffectPreviewBinding(
   const current = () => {
     if (!prepared) return false;
     const state = useEditorStore.getState();
-    return state.document === prepared.state.document && state.history === prepared.state.history
-      && state.documentReplacementEpoch === prepared.state.documentReplacementEpoch
-      && state.resourceBridge === prepared.state.resourceBridge
-      && !state.effectDraft && !state.opacityDraft && !state.automationDocumentIsolationActive
-      && !state.automationIsolationQuarantine;
+    return samePreviewSource(state, prepared.state) && previewAvailable(state);
   };
   const hide = () => {
     if (shown && prepared) preview({ kind: 'hide', layerId: prepared.layerId, presetId: prepared.preset.id });
@@ -57,8 +68,7 @@ export function menuEffectPreviewBinding(
       show: () => {
         const state = useEditorStore.getState();
         const layer = activeLayerOf(state.document);
-        if (!state.document || !layer || layer.type === 'group' || state.effectDraft || state.opacityDraft
-          || state.automationDocumentIsolationActive || state.automationIsolationQuarantine) return false;
+        if (!layer || layer.type === 'group' || !previewAvailable(state)) return false;
         if (!current()) {
           const preset = menuEffectPreviewPreset(source, label, () => state.resourceBridge?.captureHistogram(layer));
           if (!preset) return false;
@@ -90,4 +100,27 @@ export function menuEffectPreviewBinding(
       }
     },
   };
+}
+
+/** Keep an audition alive when canvas action metadata refreshes without a source edit. */
+export function useMenuEffectPreviewBindings(preview: (request: LookPresetPreviewRequest) => boolean) {
+  const transport = useRef(preview);
+  transport.current = preview;
+  const cache = useRef(new Map<string, ReturnType<typeof menuEffectPreviewBinding>>());
+  const sourceState = useRef<ReturnType<typeof useEditorStore.getState> | null>(null);
+  return useCallback((source: MenuEffectSource, label: string, fallback: () => unknown) => {
+    const state = useEditorStore.getState();
+    const before = sourceState.current;
+    if (!before || !samePreviewSource(state, before)) {
+      cache.current.clear();
+      sourceState.current = state;
+    }
+    const key = 'type' in source ? source.type : 'auto-' + source.auto;
+    let binding = cache.current.get(key);
+    if (!binding) {
+      binding = menuEffectPreviewBinding(source, label, request => transport.current(request), fallback);
+      cache.current.set(key, binding);
+    }
+    return binding;
+  }, []);
 }

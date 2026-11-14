@@ -96,7 +96,7 @@ import {
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
-import { menuEffectPreviewBinding } from '@/lib/shell/menuEffectPreview';
+import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
@@ -481,6 +481,7 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
 export function MenuBar() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const actions = useCanvasActions();
+  const menuEffectPreview = useMenuEffectPreviewBindings((request) => actions?.previewLookPreset(request) ?? false);
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
@@ -2040,7 +2041,7 @@ export function MenuBar() {
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
       label,
       disabled: !canAddEffect,
-      ...menuEffectPreviewBinding({ type }, label, (request) => actions?.previewLookPreset(request) ?? false, () => addEffectToActiveLayer(type)),
+      ...menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type)),
     });
 
     const addAdjustmentLayerItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
@@ -2573,10 +2574,10 @@ export function MenuBar() {
       {
         label: 'Image',
         items: [
-          { label: 'Auto Levels', disabled: !canAddEffect, ...menuEffectPreviewBinding({ auto: 'levels' }, 'Auto Levels', (request) => actions?.previewLookPreset(request) ?? false, applyAutoLevels) },
-          { label: 'Auto Color', disabled: !canAddEffect, ...menuEffectPreviewBinding({ auto: 'color' }, 'Auto Color', (request) => actions?.previewLookPreset(request) ?? false, applyAutoColor) },
-          { label: 'Auto Contrast', disabled: !canAddEffect, ...menuEffectPreviewBinding({ auto: 'contrast' }, 'Auto Contrast', (request) => actions?.previewLookPreset(request) ?? false, applyAutoContrast) },
-          { label: 'Auto White Balance', disabled: !canAddEffect, ...menuEffectPreviewBinding({ auto: 'white-balance' }, 'Auto White Balance', (request) => actions?.previewLookPreset(request) ?? false, applyAutoWhiteBalance) },
+          { label: 'Auto Levels', disabled: !canAddEffect, ...menuEffectPreview({ auto: 'levels' }, 'Auto Levels', applyAutoLevels) },
+          { label: 'Auto Color', disabled: !canAddEffect, ...menuEffectPreview({ auto: 'color' }, 'Auto Color', applyAutoColor) },
+          { label: 'Auto Contrast', disabled: !canAddEffect, ...menuEffectPreview({ auto: 'contrast' }, 'Auto Contrast', applyAutoContrast) },
+          { label: 'Auto White Balance', disabled: !canAddEffect, ...menuEffectPreview({ auto: 'white-balance' }, 'Auto White Balance', applyAutoWhiteBalance) },
           { label: '-' },
           ...opItemsForCategories(['Tone', 'Color']),
           { label: '-' },
@@ -3503,7 +3504,7 @@ export function MenuBar() {
     }));
   }, [
     actions, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
-    addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
+    menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
     canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,

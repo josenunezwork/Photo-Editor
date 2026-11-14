@@ -209,7 +209,15 @@ function PreviewableDropdownItem({ item, onManagedFocusSelect }: { item: Dropdow
       else timer.current = setTimeout(show, 0);
     }, 120);
   };
-  useEffect(() => end, [end]);
+  useEffect(() => {
+    window.addEventListener('blur', end);
+    document.addEventListener('visibilitychange', end);
+    return () => {
+      window.removeEventListener('blur', end);
+      document.removeEventListener('visibilitychange', end);
+      end();
+    };
+  }, [end]);
   return (
     <DropdownMenu.Item
       aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}

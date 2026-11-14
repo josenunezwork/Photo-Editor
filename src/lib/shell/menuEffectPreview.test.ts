@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAdjustmentNode, OP_DEFINITIONS } from '@/engine/ops/registry';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
@@ -9,6 +9,7 @@ import { emptyHistogramData } from '@/model/Histogram';
 import { createGroupLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createLookPresetPreview, documentForLookPresetPreview } from './lookPresetPreview';
+import { publishCanvasDraftPresence } from './canvasDraftPresence';
 import { menuEffectPreviewBinding, menuEffectPreviewPreset } from './menuEffectPreview';
 
 const histogram = emptyHistogramData();
@@ -20,6 +21,8 @@ beforeEach(() => {
   useEditorStore.getState().setDocument(createBlankDocument(20, 20));
   useEditorStore.getState().clearHistory();
 });
+
+afterEach(() => publishCanvasDraftPresence(false));
 
 describe('menu effect presets', () => {
   it.each(['levels', 'color', 'contrast', 'white-balance'] as const)('matches the %s command math and refuses absent or empty histograms', (auto) => {
@@ -77,6 +80,8 @@ describe('menu effect presets', () => {
     const source = useEditorStore.getState().document!;
     useEditorStore.setState({ document: null });
     expect(item.preview.show()).toBe(false);
+    useEditorStore.setState({ document: { ...source, activeLayerId: null } });
+    expect(item.preview.show()).toBe(false);
     const group = createGroupLayer({ name: 'Group', width: 20, height: 20 });
     useEditorStore.setState({ document: { ...source, layers: [group], activeLayerId: group.id } });
     expect(item.preview.show()).toBe(false);
@@ -93,10 +98,34 @@ describe('menu effect presets', () => {
       useEditorStore.setState({ [key]: null, documentReplacementEpoch: useEditorStore.getState().documentReplacementEpoch + 1 });
     }
   });
+  it('leaves an existing canvas draft in place and refuses a click if a draft appears later', () => {
+    const preview = vi.fn(() => true);
+    const item = menuEffectPreviewBinding({ type: 'invert-perceptual' }, 'Invert', preview, vi.fn());
+    publishCanvasDraftPresence(true);
+    expect(item.preview.show()).toBe(false);
+    expect(preview).not.toHaveBeenCalled();
+    publishCanvasDraftPresence(false);
+    expect(item.preview.show()).toBe(true);
+    publishCanvasDraftPresence(true);
+    item.onSelect();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+  it('captures auto values once for both preview and application', () => {
+    const capture = vi.fn(() => histogram);
+    useEditorStore.setState({ resourceBridge: { captureHistogram: capture } as unknown as NonNullable<ReturnType<typeof useEditorStore.getState>['resourceBridge']> });
+    const item = menuEffectPreviewBinding({ auto: 'contrast' }, 'Auto Contrast', () => true, vi.fn());
+    expect(item.preview.show()).toBe(true);
+    item.onSelect();
+    expect(capture).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().document!.layers[0]!.effects[0]!.params.levels).toEqual(autoContrastMap(histogram));
+  });
   it('does not apply a prepared preview after document, history, epoch or renderer drift', () => {
     for (const drift of ['document', 'history', 'epoch', 'renderer'] as const) {
       const state = useEditorStore.getState();
       const fallback = vi.fn();
+      const commit = vi.fn(state.commitDocumentChange);
+      useEditorStore.setState({ commitDocumentChange: commit });
       const item = menuEffectPreviewBinding({ type: 'invert-perceptual' }, 'Invert', () => true, fallback);
       expect(item.preview.show()).toBe(true);
       if (drift === 'document') useEditorStore.setState({ document: { ...state.document! } });
@@ -106,6 +135,8 @@ describe('menu effect presets', () => {
       item.onSelect();
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
       expect(fallback).not.toHaveBeenCalled();
+      expect(commit).not.toHaveBeenCalled();
+      useEditorStore.setState({ commitDocumentChange: state.commitDocumentChange });
     }
   });
 });

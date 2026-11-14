@@ -81,3 +81,17 @@ it('cancels idle computation after focus moves to another item', async () => {
   act(() => { compute(); });
   expect(show).not.toHaveBeenCalled();
 });
+
+it('ends the audition on window blur and document visibility changes', async () => {
+  const { item, hide } = await setup();
+  fireEvent.focus(item);
+  act(() => { vi.advanceTimersByTime(121); });
+  expect(screen.getByText(MENU_PREVIEW_COPY.hint)).toBeTruthy();
+  fireEvent(window, new Event('blur'));
+  expect(screen.queryByText(MENU_PREVIEW_COPY.hint)).toBeNull();
+  fireEvent.focus(item);
+  act(() => { vi.advanceTimersByTime(121); });
+  fireEvent(document, new Event('visibilitychange'));
+  expect(screen.queryByText(MENU_PREVIEW_COPY.hint)).toBeNull();
+  expect(hide).toHaveBeenCalled();
+});
