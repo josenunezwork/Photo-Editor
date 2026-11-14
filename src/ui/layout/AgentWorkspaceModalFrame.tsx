@@ -166,10 +166,8 @@ export function AgentWorkspaceModalFrame({
     };
   }, [frameRef, modalActive, returnFocusRef]);
 
-  useEffect(() => () => {
+  const restoreFocus = useRef(() => {
     const opener = openerRef.current;
-    returnFocusRef.current = null;
-    if (!modalActiveRef.current) return;
     const restoreTargets = [
       opener,
       document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]'),
@@ -185,6 +183,20 @@ export function AgentWorkspaceModalFrame({
         restoreTarget.focus({ preventScroll: true });
       }
     });
+  });
+
+  // A closed Ask may stay mounted to keep its session, so leaving the modal state is a close too:
+  // focus goes back to what opened it, exactly as when the frame unmounts.
+  const wasModalActive = useRef(modalActive);
+  useEffect(() => {
+    if (wasModalActive.current && !modalActive) restoreFocus.current();
+    wasModalActive.current = modalActive;
+  }, [modalActive]);
+
+  useEffect(() => () => {
+    returnFocusRef.current = null;
+    if (!modalActiveRef.current) return;
+    restoreFocus.current();
   }, [returnFocusRef]);
 
   return <div

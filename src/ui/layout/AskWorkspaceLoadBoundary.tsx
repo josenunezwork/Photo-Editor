@@ -38,10 +38,16 @@ function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, re
   useEffect(() => { root.current?.querySelector('button')?.focus({ preventScroll: true }); }, []);
   function returnToEditor() {
     onReturnToEditor();
-    requestAnimationFrame(() => {
-      const target = returnFocusRef?.current;
-      if (target?.isConnected && !target.closest('[inert]')) target.focus({ preventScroll: true });
+    // The opener recorded at open time may be gone once Ask stays mounted between openings, and the page
+    // behind a sheet stays inert until the close has been committed: fall back to Ask's own button and
+    // look again on the following frame.
+    const focusOpener = (attempt: number) => requestAnimationFrame(() => {
+      const target = [returnFocusRef?.current, document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]')]
+        .find((element): element is HTMLElement => Boolean(element?.isConnected && !element.closest('[inert]')));
+      if (target) target.focus({ preventScroll: true });
+      else if (attempt < 2) focusOpener(attempt + 1);
     });
+    focusOpener(0);
   }
   return <section ref={root} aria-label={presentation === 'sheet' ? undefined : COPY.title}
     className="grid min-h-0 content-start gap-3 overflow-y-auto bg-panel p-4 text-[12px] text-primary"
