@@ -353,6 +353,17 @@ export function AskExperience(props: AskExperienceProps) {
     closeOptions();
     emit({ type: wordsAction, text, context: view.inputContext });
   };
+  // Ask's newest line (and the chips under it) come into view inside the conversation when they change: scrolling only,
+  // focus stays where the person left it.
+  useLayoutEffect(() => {
+    const container = conversationScrollRef.current;
+    const row = container?.querySelector('[data-ask-reply="true"], [data-ask-keep="panel"]')?.parentElement;
+    if (!container || !row || !container.contains(row)) return;
+    const chips = container.querySelector('[data-ask-follow-ups="true"]');
+    const bottom = Math.max(row.getBoundingClientRect().bottom, chips?.getBoundingClientRect().bottom ?? 0);
+    const overflow = bottom - container.getBoundingClientRect().bottom;
+    if (overflow > 0) container.scrollTop += overflow + 12;
+  }, [replyLine, messages.length]);
   const followUps = unkeptDraft ? <div role="group" aria-label={ASK_COPY.followUps} data-ask-follow-ups="true" className="flex flex-wrap gap-2 px-1">
     {ASK_FOLLOW_UPS.filter(chip => chip.id !== 'undo' || view.strength !== null).map(chip => <button type="button" key={chip.id}
       className={`${ASK_CONTROL_CLASS} rounded-full`} data-ask-follow-up={chip.id} disabled={!wordsSendable}
