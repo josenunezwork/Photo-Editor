@@ -534,6 +534,11 @@ export function AppShell() {
     && !agentSheetViewport && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
       toolbarWidth: experienceMode === 'pro' ? 88 : 52, dockWidth: panelWidth }) !== null;
   const photoReserved = pendingPhotoId !== null && photoEligible;
+  useLayoutEffect(() => {
+    if (!photoReserved || hubOpen || photoDocumentId !== pendingPhotoId) return;
+    const rect = document.getElementById('canvas-workspace')?.getBoundingClientRect();
+    if (rect) useEditorStore.getState().setCanvasSize({ width: rect.width, height: rect.height, dpr: window.devicePixelRatio || 1 });
+  }, [photoReserved, hubOpen, photoDocumentId, pendingPhotoId]);
   useEffect(() => {
     if (!pendingPhotoId) return;
     const state = useAgentWorkspaceStore.getState();

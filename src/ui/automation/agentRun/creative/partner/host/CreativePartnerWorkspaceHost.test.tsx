@@ -1155,10 +1155,11 @@ it.each(['focus', 'hover', 'click'] as const)('defers automatic thumbnail and pr
   session.prepareSource = vi.fn();
   useAgentWorkspaceStore.setState({ automatic: true });
   useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
-  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
-  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-  expect(actions.createCreativePartnerSession).toHaveBeenCalledWith({ deferPreparation: true });
   vi.useFakeTimers();
+  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await act(async () => { await Promise.resolve(); });
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  expect(actions.createCreativePartnerSession).toHaveBeenCalledWith({ deferPreparation: true });
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
   expect(session.prepareSource).not.toHaveBeenCalled();
