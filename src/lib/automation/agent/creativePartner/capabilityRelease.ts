@@ -1,3 +1,4 @@
+import { subjectBackgroundCapabilityAdmitsV1, type SubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import type { CreativeAssignmentNativeStrategyV1 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 } from './treatmentMapping';
@@ -193,6 +194,8 @@ export function creativeAssignmentDefaultReleaseProfileV1(graph: CreativeAssignm
 
 export function creativeAssignmentOperationSupportV1(input: Readonly<{
   operation: CreativeAssignmentOperationValueV1;
+  subjectBackgroundCapability?: SubjectBackgroundCapabilityV1;
+  attemptOrigin?: 'local' | 'model';
   source: CreativeAssignmentSourceV1;
   graph: CreativeAssignmentGraphV1;
   scope: CreativeAssignmentScopeV1;
@@ -219,7 +222,9 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
     || (graph.protection === null ? 0 : 1) > profile.maximumProtectedAppearances || graph.regions.length > profile.maximumRegionBindings) return 'guided';
   const operations = tierQualified ? streamed!.operations
     : scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
-  if (!operations.includes(operation.kind) || operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1')) return 'guided';
+  const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
+  const privateOperation = privateRegion && ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'gaussian-blur'].includes(operation.kind);
+  if ((!operations.includes(operation.kind) && !privateOperation) || operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1')) return 'guided';
   if (scope.kind === 'region' && !graph.regions.some(region => region.regionId === scope.regionId && region.polarity === 'edit-inside')) return 'needs-target';
   return 'executable';
 }
@@ -228,6 +233,8 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
 export function creativeAssignmentGraphSupportV1(input: Readonly<{
   graph: CreativeAssignmentGraphV1;
   source: CreativeAssignmentSourceV1;
+  subjectBackgroundCapability?: SubjectBackgroundCapabilityV1;
+  attemptOrigin?: 'local' | 'model';
   profileId?: CreativeAssignmentReleaseProfileIdV1;
 }>): Readonly<{ support: CreativeAssignmentSupportV1; profileId: CreativeAssignmentReleaseProfileIdV1; nativeProofRequired: true }> {
   const graph = parseCreativeAssignmentGraphV1(input.graph), source = parseCreativeAssignmentSourceV1(input.source);
@@ -238,7 +245,7 @@ export function creativeAssignmentGraphSupportV1(input: Readonly<{
   if (probe !== 'executable') return { support: probe, profileId, nativeProofRequired: true };
   for (const operation of graph.operations) {
     const { instanceId: _instance, scope, ...value } = operation;
-    const support = creativeAssignmentOperationSupportV1({ operation: value, scope, graph, source, profileId });
+    const support = creativeAssignmentOperationSupportV1({ operation: value, scope, graph, source, profileId, subjectBackgroundCapability: input.subjectBackgroundCapability, attemptOrigin: input.attemptOrigin });
     if (support !== 'executable') return { support, profileId, nativeProofRequired: true };
   }
   return { support: 'executable', profileId, nativeProofRequired: true };

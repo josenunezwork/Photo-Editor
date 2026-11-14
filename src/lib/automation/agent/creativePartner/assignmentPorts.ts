@@ -1,3 +1,4 @@
+import type { SubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import type { Document } from '@/model/Document';
 import type { CreativeAssignmentHostEventV1, CreativeAssignmentInputV1 } from './assignmentEvents';
 import type { CreativeAssignmentViewV1 } from './assignmentView';
@@ -37,6 +38,8 @@ export type CreativeAssignmentResourcePlanEntryV1 =
   | Readonly<{ kind: 'frozen-reference'; targetLayerId: string; regionId: string; referenceBranchId: string; referenceFrameId: string; referenceGraphDigest: string }>;
 export interface CreativeAssignmentProofStageV1 { readonly regionId: string; readonly adjustmentLayerId: string }
 export interface CreativeAssignmentCompileInputV1 {
+  readonly subjectBackgroundCapability?: SubjectBackgroundCapabilityV1;
+  readonly attemptOrigin?: CreativeAssignmentAttemptV1['origin'];
   readonly sourceDocument: Document;
   readonly anchorDocument: Document;
   readonly graph: CreativeAssignmentGraphV1;
@@ -78,6 +81,7 @@ export interface CreativeAssignmentNativePortV1 {
   isCurrent(attempt: CreativeAssignmentAttemptV1): boolean;
 }
 export interface CreativeAssignmentStageRequestV1 {
+  readonly subjectBackgroundCapability?: SubjectBackgroundCapabilityV1;
   readonly attempt: CreativeAssignmentAttemptV1;
   readonly brief: CreativeAssignmentBriefV1;
   readonly graph: CreativeAssignmentGraphV1;
