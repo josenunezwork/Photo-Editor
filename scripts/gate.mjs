@@ -14,7 +14,7 @@ const offlineDirectories = [
   'studioAssets', 'studioProof', 'webDelivery',
 ].map(name => `scripts/${name}/`);
 const editorScriptTests = new Set([
-  'agent-colocation.contract.test.ts',
+  'agent-history-fixture.contract.test.ts',
   'agent-invariant-gemini-canary.test.ts',
   'agent-run-build-flags.test.ts',
   'agent-run-evidence-ladder.test.ts',

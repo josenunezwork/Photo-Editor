@@ -130,8 +130,6 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `agent-run-evidence-ladder.ts` | `automation:agent-eval-ladder` | Deterministic, provider-free R1–R5 evidence. |
 | `run-agent-ladder-cassette-evidence.ts` | `automation:agent-eval-ladder:cassettes` | Replays the recorded cassette corpus through the ladder. |
 | `run-cassette-replay-canaries.ts` | `automation:cassette-replay` | CI entry point for cassette replay. |
-| `run-agent-colocation-canary.mjs` | *(direct Node)* | Builds an isolated Agentic artifact, starts its preview, runs the five workflow canaries, and stops the server. |
-| `agent-colocation-output.mjs` | *(imported by the canary runner)* | Validates the output directory before any build process starts; rejects source paths, redirected paths, and stale external outputs. |
 | `agent-run-mounted-evidence.ts` | *(imported)* | Mounted-evidence helpers. |
 | `agent-run-gemini-canary.ts` | `automation:agent-gemini-canary` | One-turn, key-backed compatibility canary. |
 | `agent-run-gemini-replay-canary.ts` | `automation:agent-gemini-replay-canary` | Text-only continuation canary. |
