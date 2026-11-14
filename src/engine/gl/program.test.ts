@@ -132,7 +132,9 @@ describe('bounded program cache', () => {
     let first: unknown;
     try { cache.get('bad', 'fragment'); } catch (error) { first = error; }
     expect(first).toEqual(expected);
-    try { cache.get('bad', 'fragment'); } catch (error) { expect(error).toBe(first); }
+    let second: unknown;
+    try { cache.get('bad', 'fragment'); } catch (error) { second = error; }
+    expect(second).toBe(first);
     expect(deferred.calls.linkProgram).toHaveBeenCalledOnce();
   });
 
