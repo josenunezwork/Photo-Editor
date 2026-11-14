@@ -1,7 +1,7 @@
 import { requestProviderPreflight } from './providerPreflight';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { isRecord } from '@/lib/guards';
-import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
+import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage, GeneralImageModelRoute, GeneralImageReasoningEffort } from '@/lib/automation/generalImage/types';
 
 const prices: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = Object.freeze({
   'gpt-6-luna': { input: 0.25, output: 0.5 },
@@ -14,6 +14,7 @@ const DEFAULT_MAX_OUTPUT = 8192;
 
 export interface GeneralImageRoutingConfiguration {
   readonly model?: string;
+  readonly reasoningEffort?: Readonly<Partial<Record<GeneralImageModelRoute, GeneralImageReasoningEffort>>>;
   readonly maxRepairCallsPerTask?: number;
   readonly maxConcurrentModelCalls?: number;
 }
@@ -39,13 +40,19 @@ function resolveFamily(ids: readonly string[], family: 'luna' | 'terra' | 'sol')
   return selected;
 }
 export function createRoutingPolicy(routine: string, repair: string, configuration: GeneralImageRoutingConfiguration = {}, critic = 'gpt-6-luna', expertCritic = repair): GeneralImageModelRoutingPolicy {
+  const effort = (route: GeneralImageModelRoute, model: string) => {
+    const value = configuration.reasoningEffort?.[route];
+    if (value === undefined) return {};
+    if (!['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value) || value === 'none' && model === 'gpt-6.1-sol') throw new Error('Invalid model reasoning effort.');
+    return { reasoningEffort: value };
+  };
   const policy = {
     plannerProvider: 'openai' as const,
     plannerAdapterRevision: 'openai-responses-v1' as const,
-    routine: { model: routine, maxCostMicrosPerCall: ceiling(routine, upperModelCostMicros(routine, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
-    repair: { model: repair, maxCostMicrosPerCall: ceiling(repair, upperModelCostMicros(repair, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
-    critic: { model: critic, maxCostMicrosPerCall: ceiling(critic, upperModelCostMicros(critic, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
-    'expert-critic': { model: expertCritic, maxCostMicrosPerCall: ceiling(expertCritic, upperModelCostMicros(expertCritic, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
+    routine: { model: routine, ...effort('routine', routine), maxCostMicrosPerCall: ceiling(routine, upperModelCostMicros(routine, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
+    repair: { model: repair, ...effort('repair', repair), maxCostMicrosPerCall: ceiling(repair, upperModelCostMicros(repair, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
+    critic: { model: critic, ...effort('critic', critic), maxCostMicrosPerCall: ceiling(critic, upperModelCostMicros(critic, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
+    'expert-critic': { model: expertCritic, ...effort('expert-critic', expertCritic), maxCostMicrosPerCall: ceiling(expertCritic, upperModelCostMicros(expertCritic, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
     maxRepairCallsPerTask: option(configuration.maxRepairCallsPerTask, 24, 24),
     maxConcurrentModelCalls: option(configuration.maxConcurrentModelCalls, 4, 8),
     maxInputTokens: DEFAULT_MAX_INPUT,

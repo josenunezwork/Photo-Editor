@@ -135,14 +135,15 @@ export type GeneralImageObservation =
   | Readonly<{ sequence: number; diagnostic: GeneralImageExperimentDiagnostic }>;
 export type GeneralImageModelRoute = 'routine' | 'repair' | 'critic' | 'expert-critic';
 export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'execution-failure' | 'candidate-revision' | 'no-progress' | 'critic' | 'uncertain-review' | 'method-qualification' | 'collection-canary' | 'generative-review';
+export type GeneralImageReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export interface GeneralImageModelRoutingPolicy {
   readonly policyId: string;
   readonly plannerProvider: 'openai' | 'gemini' | 'claude-cli' | 'codex-cli';
   readonly plannerAdapterRevision: 'openai-responses-v1' | 'gemini-generate-content-v1' | 'claude-cli-stream-json-v1' | 'codex-cli-exec-json-v1';
-  readonly routine: Readonly<{ model: string; maxCostMicrosPerCall: number }>;
-  readonly repair: Readonly<{ model: string; maxCostMicrosPerCall: number }>;
-  readonly critic: Readonly<{ model: string; maxCostMicrosPerCall: number }>;
-  readonly 'expert-critic': Readonly<{ model: string; maxCostMicrosPerCall: number }>;
+  readonly routine: Readonly<{ model: string; maxCostMicrosPerCall: number; reasoningEffort?: GeneralImageReasoningEffort }>;
+  readonly repair: Readonly<{ model: string; maxCostMicrosPerCall: number; reasoningEffort?: GeneralImageReasoningEffort }>;
+  readonly critic: Readonly<{ model: string; maxCostMicrosPerCall: number; reasoningEffort?: GeneralImageReasoningEffort }>;
+  readonly 'expert-critic': Readonly<{ model: string; maxCostMicrosPerCall: number; reasoningEffort?: GeneralImageReasoningEffort }>;
   readonly maxRepairCallsPerTask: number;
   readonly maxConcurrentModelCalls: number;
   readonly maxInputTokens: number;
