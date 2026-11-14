@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-13T20:52:04.123Z",
-  "commit": "ee0d3e3771bfe94aee040fdac2925fdd5c34653b",
+  "generatedAt": "2026-11-14T01:41:14.487Z",
+  "commit": "0d6009853c2e7bee1a50f2474de033c7952eeea0",
   "platform": "darwin",
   "contexts": {
     "desk1440": {
@@ -1082,9 +1082,9 @@
         "editor.pro": {
           "status": "ok",
           "tightInputs": 0,
-          "truncated": 2,
+          "truncated": 3,
           "clipped": 4,
-          "unspaced": 1,
+          "unspaced": 0,
           "lowContrast": 0,
           "unnamed": 0,
           "titleOnly": 0,
