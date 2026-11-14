@@ -129,6 +129,17 @@ describe('export completion presentation', () => {
     expect(exportCompletionSummary(run)).toBe(exportCompletedFileLine('native.png', '32 × 24 px'));
   });
 
+  it('totals known native bytes for a batch and omits the total if a handoff lacks size evidence', () => {
+    const run = settledRun();
+    run.files = [run.files[0]!, { ...run.files[0]!, fileName: 'second.png' }].map((file) => ({ ...file, byteSize: 2048 }));
+    expect(exportCompletionSummary(run)).toContain('2 files');
+    expect(exportCompletionSummary(run)).toContain('4.0 KB');
+    expect(exportCompletionSummary(run)).not.toContain('native.png');
+    run.files[1] = { ...run.files[1]!, byteSize: undefined };
+    expect(exportCompletionSummary(run)).not.toContain('KB');
+    expect(exportCompletedSuccessfully(null, null)).toBe(false);
+  });
+
   it.each(['running', 'failed', 'stopped', 'source-changed', 'unconfirmed', 'omitted', 'earlier uncertainty', 'reason', 'error', 'empty'] as const)(
     'keeps %s outcomes out of the compact successful state', (kind) => {
       const run = settledRun();

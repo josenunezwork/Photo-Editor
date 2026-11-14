@@ -1206,7 +1206,7 @@ export function ExportDialog({
       {displayedPreview.dataUrl ? (
         <img
           alt={(documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
-          className="max-h-[min(300px,30vh)] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
+          className="max-h-[min(300px,28vh)] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
           draggable={false}
           src={displayedPreview.dataUrl}
         />
@@ -1694,8 +1694,8 @@ export function ExportDialog({
               </div>
             </div>
 
-            <footer className={clsx("flex shrink-0 flex-col gap-3 border-t border-border bg-panel-raised px-4 py-3 sm:flex-row sm:items-center", successfulCompletion ? "sm:justify-end" : "sm:justify-between")}>
-              <div className={clsx("min-w-0 flex-1", successfulCompletion && "hidden")}>
+            <footer className={clsx('flex shrink-0 flex-col gap-3 border-t border-border bg-panel-raised px-4 py-3 sm:flex-row sm:items-center', successfulCompletion ? 'sm:justify-end' : 'sm:justify-between')}>
+              <div className={clsx('min-w-0 flex-1', successfulCompletion && 'hidden')}>
                 {/* The summary line is what the bar measures, so the bar wraps it
                     rather than replacing it. `role="progressbar"` may own no
                     interactive child, which is why Stop and Export stay siblings

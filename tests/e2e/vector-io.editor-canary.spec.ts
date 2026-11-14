@@ -24,8 +24,6 @@ import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_WORKSPACE_COPY, exportPresetSaved, exportSelectedActionLabel } from '@/ui/dialogs/exportWorkspaceCopy';
 import { EXPORT_MORE_OPTIONS_LABEL } from '@/ui/dialogs/exportMoreOptions';
-import { EXPORT_BYTE_LIMIT_COPY } from '@/ui/dialogs/exportByteLimitCopy';
-import { EXPORT_FORMAT_SET_COPY } from '@/ui/dialogs/exportFormatSetCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
 import { VECTOR_STYLE_COPY } from '@/ui/panels/properties/vectorSectionCopy';
 import { LAYERED_EXPORT_DIALOG_COPY } from '@/ui/dialogs/layeredExportCopy';

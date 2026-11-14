@@ -1,3 +1,4 @@
+import { EXPORT_WORKSPACE_COPY } from '@/ui/dialogs/exportWorkspaceCopy';
 import { access, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -330,6 +331,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: EXPORT_WORKSPACE_COPY.sourceOptions, exact: true }).click();
   await dialog.getByRole('radio', { name: 'Layer', exact: true }).click();
   await expect(dialog.getByRole('combobox', { name: 'Export format', exact: true })).toHaveText('PNG');
   await expect(dialog.getByRole('radio', { name: 'Grid', exact: true })).toBeChecked();

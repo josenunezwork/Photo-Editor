@@ -4,7 +4,7 @@ import { formatExportBytes } from '@/lib/export/workspace';
 import { EXPORT_COMPLETION_COPY, exportCompletedFileLine } from '@/ui/dialogs/exportCompletionCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
 import { EXPORT_MORE_OPTIONS_LABEL } from '@/ui/dialogs/exportMoreOptions';
-import { EXPORT_WORKSPACE_COPY } from '@/ui/dialogs/exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportSelectedActionLabel } from '@/ui/dialogs/exportWorkspaceCopy';
 import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } from './helpers';
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
@@ -30,7 +30,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await dialog.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL, exact: true }).click();
     await expect(width).toHaveValue('800');
     const footer = dialog.locator('footer');
-    const exportButton = dialog.getByRole('button', { name: 'Export 1 Selected File', exact: true });
+    const exportButton = dialog.getByRole('button', { name: exportSelectedActionLabel(1), exact: true });
     for (const control of [dialog.getByRole('combobox', { name: 'Export format', exact: true }),
       dialog.getByRole('slider', { name: 'Export quality', exact: true }), width, preview, exportButton]) {
       const bounds = await control.boundingBox();

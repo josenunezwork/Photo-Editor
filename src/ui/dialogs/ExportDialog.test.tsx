@@ -1076,6 +1076,7 @@ describe('ExportDialog', () => {
     expect(screen.queryByRole('list', { name: EXPORT_WORKSPACE_COPY.queueLabel })).toBeNull();
     await user.click(batch);
     expect(screen.getByRole('list', { name: EXPORT_WORKSPACE_COPY.queueLabel })).toBeTruthy();
+    expect(screen.getAllByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveLength(1);
     expect(presets.getAttribute('aria-expanded')).toBe('false');
     await user.click(presets);
     expect(batch.getAttribute('aria-expanded')).toBe('true');

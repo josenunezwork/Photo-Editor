@@ -14,10 +14,6 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
-- Export format, quality and size stay above independently collapsible source, batch, metadata, preset and delivery sections; the preview fits short desktop screens.
-- Completed exports lead with the filename, encoded size and browser-download destination, with Done and delivery details on demand.
-- Export preview shows loading until encoding settles and offers Try Again after a failure.
-
 ### Changed
 
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.
@@ -89,6 +85,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Search more naturally.** Search Commands recognizes additional phrases for lighting, white balance, monochrome, crops and marketplace images.
 
 ### Fixed
+
+- Export format, quality and size stay above independently collapsible source, batch, metadata, preset and delivery sections; the preview fits short desktop screens.
+- Completed exports lead with the filename, encoded size and browser-download destination, with Done and delivery details on demand.
+- Export preview shows loading until encoding settles and offers Try Again after a failure.
 
 - **Discard in Ask drops the whole unkept draft.** The next request no longer builds on values that were discarded.
 - The Layers list shows only whole rows in both workspaces, its scrollbar no longer narrows the rows, and the status line shortens to the layer name when the canvas is narrow.
