@@ -1,3 +1,4 @@
+import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
 import { SelectionRefinementMount } from './SelectionRefinementMount';
@@ -7804,6 +7805,7 @@ export function CanvasView() {
 
   const pasteImageFromClipboard = useCallback(async () => {
     try {
+      const intent = imageImportIntent(useEditorStore.getState());
       const file = await readImageFileFromClipboard();
 
       if (!file) {
@@ -7811,7 +7813,7 @@ export function CanvasView() {
         return;
       }
 
-      await openImageInDocumentTab(file, useEditorStore.getState().document ? 'place' : 'open');
+      await openImageInDocumentTab(file, intent);
     } catch (error) {
       showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error');
     }
@@ -9439,7 +9441,7 @@ export function CanvasView() {
   const emptyPasteMeta = emptyCanvasActionMeta('paste');
   const emptySampleMeta = emptyCanvasActionMeta('sample');
   const sampleTourItems = emptyCanvasSampleTourItems();
-  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument);
+  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen);
   const inlineTextLayer = inlineTextEdit
     ? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
     : null;

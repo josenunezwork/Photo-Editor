@@ -186,6 +186,35 @@ describe('useDocumentIO', () => {
     expect(showToast).toHaveBeenCalledWith(unsupportedDropMessage(1), 'info');
   });
 
+  it.each([true, false])('binds a single photo drop to Hub visibility %s before handles resolve', async (hubOpen) => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8));
+    useEditorStore.getState().setHubOpen(hubOpen);
+    const openImage = vi.fn().mockResolvedValue(undefined);
+    const showToast = vi.fn();
+    const image = new File(['png'], 'photo.png', { type: 'image/png' });
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: (file) => file.type === 'image/png', isOpenableName: (name) => name.endsWith('.png'), isPhotoshop: () => false, isProjectArchive: () => false,
+      librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+
+    let resolveHandle!: (value: null) => void;
+    const handle = new Promise<null>((resolve) => { resolveHandle = resolve; });
+    const dropping = result.current.handleCanvasDrop([image], [handle]);
+    useEditorStore.getState().setHubOpen(!hubOpen);
+    resolveHandle(null);
+    await dropping;
+
+    expect(openImage).toHaveBeenCalledTimes(1);
+    expect(openImage).toHaveBeenCalledWith(image, hubOpen ? 'open' : 'place', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
+    expect(showToast).not.toHaveBeenCalled();
+    useEditorStore.getState().setDocument(null);
+  });
+
   it('returns a frozen refusal for an unsupported direct file and reports it once', async () => {
     const showToast = vi.fn();
     const { result } = renderHook(() => useDocumentIO({

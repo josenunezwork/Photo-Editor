@@ -15,7 +15,7 @@ function mountKeyboard(overrides: Partial<CanvasKeyboardInteractionPorts> = {}):
     isEditableTarget: () => false,
     getViewState: () => ({
       compareEffectsEnabled: false, compareEffectsPeek: false,
-      effectSoloTarget: null, document: {},
+      hubOpen: false, effectSoloTarget: null, document: {},
     }),
     spacePressedRef: { current: false },
     setSpacePanning: vi.fn(),
@@ -81,6 +81,15 @@ describe('canvas Space ownership', () => {
 });
 
 describe('canvas image paste ownership', () => {
+  it('opens a Hub paste without changing its hidden document', () => {
+    const ports = mountKeyboard({ getViewState: () => ({
+      compareEffectsEnabled: false, compareEffectsPeek: false, effectSoloTarget: null, document: {}, hubOpen: true,
+    }) });
+    expect(pasteImage(document.body).defaultPrevented).toBe(true);
+    expect(ports.openImage).toHaveBeenCalledWith(expect.any(File), 'open');
+    expect(ports.openImage).not.toHaveBeenCalledWith(expect.any(File), 'place');
+  });
+
   it('does not steal an already-handled, editable, or automation-workspace paste', () => {
     const editable = document.createElement('textarea');
     const automation = document.createElement('div');
@@ -102,7 +111,7 @@ describe('canvas image paste ownership', () => {
     const ports = mountKeyboard({
       getViewState: () => ({
         compareEffectsEnabled: false, compareEffectsPeek: false,
-        effectSoloTarget: null, document: hasDocument ? {} : null,
+        hubOpen: false, effectSoloTarget: null, document: hasDocument ? {} : null,
       }),
     });
     const canvas = document.createElement('canvas');

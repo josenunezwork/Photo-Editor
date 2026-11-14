@@ -1,3 +1,4 @@
+import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { replacementMemoryReservation } from './replaceContentsMemory';
@@ -3242,6 +3243,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
   ): Promise<void> => {
+    const intent = imageImportIntent(useEditorStore.getState());
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const handleForFile = (index: number): FileSystemFileHandle | undefined => {
       const handle = dropHandles[index];
@@ -3267,7 +3269,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const { file, handle } = openable[0];
       await openFileByMode(
         file,
-        useEditorStore.getState().document
+        intent === 'place'
           && !isProjectArchiveFileCandidate(file)
           && !isGimpshopProjectFile(file)
           && !isOpenRasterFile(file)
