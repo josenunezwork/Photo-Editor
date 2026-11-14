@@ -66,7 +66,7 @@ export function ContextualActionBar({
   const actionMetas = contextualActionBarItemMetas(suggestions).slice(0, contextualActionBarSuggestionSlots(askShown));
   const shownMetas = actionMetas.slice(0, fit.count);
   // With Ask in the row, suggestions drop first and Ask is the last chip standing.
-  const fitFloor = askShown ? 0 : 1;
+  const fitFloor = 0;
   const previewTimerRef = useRef<number | null>(null);
   const previewingRef = useRef(false);
   const onPreviewRef = useRef(onPreview);
@@ -97,11 +97,11 @@ export function ContextualActionBar({
       onPreviewRef.current?.(suggestion);
     }, CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS);
   }, [endPreview]);
-  const metasKey = actionMetas.map((action) => action.id).join();
+  const metasKey = actionMetas.map((action) => action.id + action.label).concat(askShown ? ask.label : '').join();
 
   // A changed set of suggestions, a collapse or an unmount ends any audition:
   // the photo never keeps showing something the strip no longer offers.
-  useEffect(() => endPreview, [collapsed, endPreview, metasKey]);
+  useEffect(() => endPreview, [collapsed, endPreview, metasKey, fit.count]);
   const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, actionMetas.length);
   const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
 
@@ -121,7 +121,8 @@ export function ContextualActionBar({
     until it does not, before paint. The section's width comes from the seat,
     never from its chips, so each resize (a fresh object, so an unchanged count
     still re-measures) starts again from the top without feeding back into itself; an
-    observer reports once when it starts, so new suggestions start there too. Only the last chip standing may truncate.
+    observer reports once when it starts, so new suggestions start there too.
+    Even the last suggestion yields when it cannot fit its complete label.
   */
   useLayoutEffect(() => {
     const section = sectionRef.current;
@@ -129,7 +130,7 @@ export function ContextualActionBar({
     if (section && fit.count > fitFloor && section.scrollWidth > section.clientWidth) {
       setFit({ count: fit.count - 1 });
     }
-  }, [fit, fitFloor]);
+  }, [fit, fitFloor, metasKey]);
 
   useLayoutEffect(() => {
     const section = sectionRef.current;
@@ -177,8 +178,7 @@ export function ContextualActionBar({
             <button
               aria-label={action.ariaLabel}
               className={clsx(
-                'focus-ring group flex items-center whitespace-nowrap rounded border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
-                shownMetas.length === 1 && !askShown && 'min-w-0',
+                'focus-ring group flex min-w-max items-center whitespace-nowrap rounded border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
                 action.emphasis === 'primary'
                   ? 'flex-[1.35] border-accent-muted bg-accent-surface text-primary hover:bg-accent-muted'
                   : 'flex-1 border-border bg-input text-secondary hover:border-accent-muted hover:bg-hover hover:text-primary',
@@ -197,7 +197,7 @@ export function ContextualActionBar({
               onPointerLeave={endPreview}
               type="button"
             >
-              <span className="flex-1 truncate text-[11px] font-medium">{action.label}</span>
+              <span className="flex-1 text-[11px] font-medium">{action.label}</span>
               {action.shortcut ? (
                 <kbd className="numeric ml-2 hidden shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[9px] leading-none text-muted xl:inline">
                   {action.shortcut}
@@ -213,14 +213,14 @@ export function ContextualActionBar({
               aria-label={ask.ariaLabel}
               className={clsx(
                 'focus-ring flex items-center gap-1.5 whitespace-nowrap rounded border border-border bg-input px-2.5 py-1.5 text-left text-secondary transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:text-primary',
-                shownMetas.length === 0 ? 'min-w-0 flex-1' : 'shrink-0',
+                shownMetas.length === 0 ? 'min-w-max flex-1' : 'shrink-0',
               )}
               data-contextual-action-ask="true"
               onClick={onAsk}
               type="button"
             >
               <Bot aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate text-[11px] font-medium">{ask.label}</span>
+              <span className="text-[11px] font-medium">{ask.label}</span>
             </button>
           </Tooltip>
         ) : null}

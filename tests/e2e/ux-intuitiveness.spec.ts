@@ -60,7 +60,7 @@ test('Quick canvas creates the labeled 1600 by 1000 transparent document', async
   browserErrors.assertClean();
 });
 
-test('editable text prioritizes its Inspector editing path in contextual actions', async ({ page }) => {
+test('new text prioritizes layout and keeps its Inspector editing path available', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await createQuickCanvas(page);
@@ -84,11 +84,17 @@ test('editable text prioritizes its Inspector editing path in contextual actions
   const contextualBar = page.locator('[data-contextual-action-bar="true"]');
   await expect(contextualBar).toBeVisible();
   const firstAction = contextualBar.locator('[data-contextual-action]').first();
+  await expect(firstAction).toHaveAttribute('data-contextual-action', 'editor.layer.fit-text-to-canvas');
+  await expect(contextualBar.locator('[data-contextual-action]').nth(1))
+    .toHaveAttribute('data-contextual-action', 'editor.layer.center-text-in-canvas');
+  const historyBefore = (await getStatus(page)).history.undoCount;
+  await firstAction.click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
+
   await expect(firstAction).toHaveAttribute('data-contextual-action', 'editor.window.focus-properties-panel');
   await expect(firstAction).toHaveAccessibleName(
     'Run Edit Text. Edit the text, its font, and its color in the Inspector.',
   );
-
   await firstAction.click();
   await expect(page.getByRole('tab', { name: /^Inspector panel\./ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('[data-inspector-primary="text"] textarea')).toHaveValue('Context-first typography');
