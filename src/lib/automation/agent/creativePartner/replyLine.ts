@@ -1,3 +1,4 @@
+import { COLOR_RANGES } from './colorTreatments';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
@@ -35,6 +36,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
   wholePhotoCorrection: 'Based on the whole photo',
+  colorRange: (range: string, change: string, amount: string) => `${range.charAt(0).toUpperCase() + range.slice(1)} ${change}, ${amount} (all ${range} in the photo)`,
+  splitTone: (reverse: boolean, amount: string) => `${reverse ? 'Cool highlights and warm shadows' : 'Warm highlights and cool shadows'}, ${amount}`,
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
   backToPhoto: 'Back to your photo.',
@@ -178,6 +181,23 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(input.text) ? creativeAssignmentLookV1('bw-film') : null;
     const said = forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label;
     return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
+  }
+  const colours = changes.filter(change => change.kind === 'color-range');
+  const split = changes.find(change => change.kind === 'split-tone');
+  if (colours.length > 0 || split) {
+    const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
+    for (const range of COLOR_RANGES) {
+      const fields = colours.filter(change => change.field.startsWith(range));
+      if (fields.length === 0) continue;
+      const details = fields.map(change => {
+        const label = change.field.includes('Hue') ? (change.to < 0 ? 'hue shifted cooler' : 'hue shifted warmer')
+          : change.field.includes('Lightness') ? (change.to > 0 ? 'brighter' : 'darker') : change.to > 0 ? 'richer' : 'less saturated';
+        return copy.colorRange(range, label, amount(change));
+      });
+      descriptions.push(...details);
+    }
+    if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`));
+    return reply(descriptions.join('; '));
   }
   if (listed.length === 0) return reply(copy.noChange);
   const lessColor = /\bless (yellow|orange|blue|green|magenta|pink)\b/iu.exec(input.text)?.[1]?.toLowerCase();

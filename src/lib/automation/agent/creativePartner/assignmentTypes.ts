@@ -21,6 +21,8 @@ export interface CreativeAssignmentSourceV1 {
 }
 export type CreativeAssignmentScopeV1 = Readonly<{ kind: 'whole-photo' }> | Readonly<{ kind: 'region'; regionId: string }>;
 export type CreativeAssignmentOperationValueV1 =
+  | Readonly<{ kind: 'color-range' } & import('./colorTreatments').ColorRangeValues>
+  | Readonly<{ kind: 'split-tone'; splitTonePermille: number }>
   | Readonly<{ kind: 'exposure'; exposureMilliEv: number }>
   | Readonly<{ kind: 'temperature'; temperaturePermille: number; tintPermille: number }>
   | Readonly<{ kind: 'brightness-contrast'; brightnessPermille: number; contrastPermille: number }>

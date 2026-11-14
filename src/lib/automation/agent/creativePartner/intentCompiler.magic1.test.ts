@@ -130,10 +130,10 @@ describe('MAGIC1 L4: more ways to say it, from one table', () => {
   });
   it.each([
     // Named looks the seven operations cannot express are refused, never approximated.
-    ['Make it lomo', 'unsupported'], ['Cool Cinematic', 'unsupported'], ['Teal and Orange', 'unsupported'],
+    ['Make it lomo', 'unsupported'], ['Cool Cinematic', 'unsupported'],
     // A different look than the recipe, not the recipe with a word left over.
     ['Give it a vintage film look', 'unsupported'], ['Give it a moody atmosphere', 'unsupported'],
-    ['Make the sky bluer', 'needs-target'], ['Do not make it warmer', 'needs-clarification'],
+    ['Do not make it warmer', 'needs-clarification'],
     ['Make it warmer or cooler', 'needs-clarification'], ['Make it faded lomo', 'needs-clarification'], ['A bit more Matte Fade', 'needs-clarification'],
     ['Set temperature to 40 px', 'needs-clarification'], ['Make it pop by 20%', 'needs-clarification'],
   ] as const)('keeps a near miss unserved: %s', (text, support) => {

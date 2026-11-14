@@ -1,3 +1,4 @@
+import { COLOR_FIELDS } from './colorTreatments';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import type { CreativeAssignmentInputV1 } from './assignmentEvents';
@@ -94,6 +95,8 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   glow: [['glowPermille', 0, 2000]],
   invert: [],
   'shadows-highlights': [['shadowsPermille', -1000, 1000], ['highlightsPermille', -1000, 1000]],
+  'color-range': COLOR_FIELDS.map(field => [field, -1000, 1000] as const),
+  'split-tone': [['splitTonePermille', -1000, 1000]],
 });
 /** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;

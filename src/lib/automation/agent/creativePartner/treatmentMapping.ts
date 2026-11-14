@@ -1,3 +1,4 @@
+import { COLOR_RANGES } from './colorTreatments';
 import { getOpDefinition } from '@/engine/ops/registry';
 import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -7,7 +8,7 @@ import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation'
 /** Retained W1 release qualification; mapper availability alone never promotes a scope. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
 export const CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 = Object.freeze([...CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1, 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights'] as const);
-export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 = Object.freeze(['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights'] as const);
+export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 = Object.freeze(['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights', 'color-range', 'split-tone'] as const);
 
 /**
  * Maps an admitted semantic value to one actual native node, never an accumulated
@@ -27,6 +28,17 @@ export function mapCreativeAssignmentTreatmentV1(
   let type: AdjustmentNode['type'];
   let params: AdjustmentNode['params'];
   switch (admitted.kind) {
+    case 'color-range':
+      type = 'hue-saturation';
+      params = { hue: [0, ...COLOR_RANGES.map(range => admitted[`${range}HuePermille`] / 1000)],
+        saturation: [0, ...COLOR_RANGES.map(range => admitted[`${range}SaturationPermille`] / 1000)],
+        lightness: [0, ...COLOR_RANGES.map(range => admitted[`${range}LightnessPermille`] / 1000)], overlap: 0 };
+      break;
+    case 'split-tone':
+      type = 'split-toning';
+      params = { shadowColor: admitted.splitTonePermille < 0 ? '#f0a050' : '#208c99',
+        highlightColor: admitted.splitTonePermille < 0 ? '#208c99' : '#f0a050', balance: 0, amount: Math.abs(admitted.splitTonePermille) / 1000 };
+      break;
     case 'shadows-highlights':
       type = 'shadows-highlights';
       params = { shadows: admitted.shadowsPermille / 1000, highlights: admitted.highlightsPermille / 1000, radius: 0 };
@@ -86,6 +98,9 @@ export function mapCreativeAssignmentTreatmentV1(
   for (const spec of specs) {
     const value = params[spec.name];
     if (spec.kind === 'checkbox' && typeof value === 'boolean') continue;
+    if (spec.kind === 'color' && typeof value === 'string' && /^#[0-9a-f]{6}$/iu.test(value)) continue;
+    if ((spec.kind === 'slider' || spec.kind === 'angle') && Array.isArray(spec.defaultValue) && Array.isArray(value)
+      && value.length === spec.defaultValue.length && value.every(item => typeof item === 'number' && Number.isFinite(item) && item >= spec.min && item <= spec.max)) continue;
     if (spec.kind !== 'slider' || typeof value !== 'number' || !Number.isFinite(value) || value < spec.min || value > spec.max) return null;
   }
   return { id: effectId, type, params, enabled: admitted.kind !== 'invert' || admitted.enabled !== false, opacity: 1 };
