@@ -237,4 +237,31 @@ describe('MAGIC1 E4: after Keep', () => {
     expect(screen.queryByRole('button', { name: COPY.undoKeep })).toBeNull();
     expect(screen.getByText(COPY.kept)).toBeTruthy();
   });
+
+  it('MAGIC1 A1 addition C: words sent from Ask\'s box (express) end in the same kept view as the card', async () => {
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
+    act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
+    const live = liveController();
+    const ready = { ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'ready' as const, goal: 'Make the tote forest green', source, candidates: [candidate], selectedCandidateId: candidate.id, incumbentCandidateId: candidate.id, delivery: { candidateId: candidate.id, basis: 'accepted' as const, source: 'controller' as const, stopReason: null, gate: { status: 'not-configured' } as never, rank: [] } };
+    live.controller.keep = vi.fn(async () => {
+      useEditorStore.getState().addLayer({ name: 'General image result' });
+      const layerId = useEditorStore.getState().activeLayerId!;
+      live.setView({ ...ready, phase: 'published' });
+      return { status: 'published' as const, historyEntryId: `general-image-${layerId}`, layerId, form: 'overlay' as const, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null };
+    });
+    // The comparison under Kept. came from a Details disclosure remembered open in that browser.
+    localStorage.setItem('gimpshop.generalImage.detailsOpen', 'open');
+    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), express: true, confirmFromAsk: false });
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
+    live.setView(ready);
+    fireEvent.click(screen.getAllByRole('button', { name: COPY.keep })[0]!);
+    const kept = await waitFor(() => { const element = document.querySelector<HTMLElement>('[data-general-image-kept]'); if (!element) throw new Error('not kept yet'); return element; });
+    expect(within(kept).getByText(COPY.kept)).toBeTruthy();
+    expect(within(kept).getByRole('button', { name: COPY.undoKeep })).toBeTruthy();
+    expect(document.querySelector('[data-general-image-body] > div > [data-general-image-stage]')).toBeNull();
+    expect(document.querySelector<HTMLDetailsElement>('[data-general-image-details]')!.open).toBe(false);
+    // The person's remembered choice is theirs: it is not rewritten.
+    expect(localStorage.getItem('gimpshop.generalImage.detailsOpen')).toBe('open');
+    localStorage.removeItem('gimpshop.generalImage.detailsOpen');
+  });
 });
