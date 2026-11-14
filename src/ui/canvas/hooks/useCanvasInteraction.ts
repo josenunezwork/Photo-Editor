@@ -110,6 +110,7 @@ import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 
 import type { OpenImageFileOptions, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
+import { cropAspectRatioValue } from '@/tools/cropPresets';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -4341,7 +4342,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'marquee' || activeTool === 'crop') {
       const aspectRatio = activeTool === 'crop'
-        ? aspectRatioPresetValue(toolOptions.cropAspectRatio)
+        ? cropAspectRatioValue(toolOptions.cropAspectRatio, document)
         : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
       const rect = normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey, aspectRatio);
       setInteraction({
@@ -4726,7 +4727,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if ((interaction?.type === 'marquee' || interaction?.type === 'crop') && interaction.drag?.pointerId === event.pointerId) {
       const aspectRatio = interaction.type === 'crop'
-        ? aspectRatioPresetValue(toolOptions.cropAspectRatio)
+        ? cropAspectRatioValue(toolOptions.cropAspectRatio, document)
         : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
       const dx = docPoint.x - interaction.drag.start.x;
       const dy = docPoint.y - interaction.drag.start.y;
@@ -5567,7 +5568,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
-    const aspectRatio = aspectRatioPresetValue(toolOptions.cropAspectRatio);
+    const aspectRatio = cropAspectRatioValue(toolOptions.cropAspectRatio, document);
     const ratioLockedRect = aspectRatio && changedDimension === 'width'
       ? { ...rect, h: rect.w / aspectRatio }
       : aspectRatio && changedDimension === 'height'

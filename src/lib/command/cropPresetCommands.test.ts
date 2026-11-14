@@ -1,0 +1,58 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+import { CROP_PRESETS, centeredCropRect } from '@/tools/cropPresets';
+import { cropPresetCommands, selectCropPreset } from './cropPresetCommands';
+
+const baseline = useEditorStore.getState();
+afterEach(() => useEditorStore.setState(baseline, true));
+
+describe('crop preset commands', () => {
+  it.each(CROP_PRESETS.filter(preset => preset.value !== 'free'))('prepares $title exactly like the manual preset without editing or history', preset => {
+    const document = createBlankDocument(1200, 800, 'Landscape');
+    useEditorStore.setState({ document, activeTool: 'move' });
+    const history = useEditorStore.getState().history;
+    const start = vi.fn(() => {
+      const live = useEditorStore.getState();
+      expect(live.activeTool).toBe('crop');
+      return centeredCropRect(live.toolOptions.cropAspectRatio, document);
+    });
+    const preview = () => { start(); return true; };
+    const command = cropPresetCommands(preview).find(command => command.title === preset.title)!;
+    expect(command.enabled).toBe(true);
+    command.run();
+    const commandedRect = start.mock.results[0].value;
+    useEditorStore.setState({ activeTool: 'move', toolOptions: baseline.toolOptions });
+    selectCropPreset(preset.value, preview);
+    expect(start.mock.results[1].value).toEqual(commandedRect);
+    expect(commandedRect.x).toBeCloseTo((1200 - commandedRect.w) / 2);
+    expect(commandedRect.y).toBeCloseTo((800 - commandedRect.h) / 2);
+    expect(commandedRect.w === 1200 || commandedRect.h === 800).toBe(true);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
+  it('disables every command without a document and refuses a stale click', () => {
+    const start = vi.fn(() => true);
+    useEditorStore.setState({ document: createBlankDocument(1200, 800, 'Landscape') });
+    const stale = cropPresetCommands(start)[0];
+    useEditorStore.setState({ document: null, activeTool: 'move' });
+    for (const command of cropPresetCommands(start)) {
+      expect(command.enabled).toBe(false);
+      expect(command.disabledReason).toBe(menuCommandsCopy.openOrCreateDocument);
+      command.run();
+    }
+    stale.run();
+    expect(start).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().activeTool).toBe('move');
+    expect(useEditorStore.getState().toolOptions).toBe(baseline.toolOptions);
+  });
+
+  it('leaves tool options alone when the preview host is unavailable', () => {
+    useEditorStore.setState({ document: createBlankDocument(100, 80, 'Landscape') });
+    expect(selectCropPreset('1:1', undefined)).toBe(false);
+    expect(useEditorStore.getState().toolOptions).toBe(baseline.toolOptions);
+    expect(cropPresetCommands(undefined).every(command => !command.enabled)).toBe(true);
+  });
+});

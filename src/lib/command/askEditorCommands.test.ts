@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CROP_PRESETS } from '@/tools/cropPresets';
 import { TOOL_LABELS } from '@/model/toolRegistry';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { askEditorCommands } from './askEditorCommands';
@@ -24,12 +25,16 @@ for (const [tool, title] of Object.entries(TOOL_LABELS)) {
   commands.push({ id: 'tool.' + tool, title, group: 'Tools', keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
 }
 
+for (const preset of CROP_PRESETS.filter(preset => preset.value !== 'free')) {
+  commands.push({ id: 'tool-options:crop:' + preset.id, title: preset.title, group: 'Tool Options', enabled: true, run: () => {} });
+}
+
 const id = (title: string) => commands.find(command => command.title === title)!.id;
 
 describe('Ask editor command offers', () => {
   it.each([
     ['rotate left', [id('Rotate 90° CCW'), id('Rotate Layer 90° CCW')]],
-    ['crop to square', ['tool.crop']],
+    ['crop to square', ['tool-options:crop:square', 'tool.crop']],
     ['straighten', [id('Free Transform'), 'tool.transform', 'tool.crop']],
     ['flip it', [id('Flip Horizontal'), id('Flip Vertical')]],
     ['remove the background', ['editor.select.subject', 'editor.select.background']],
@@ -79,8 +84,8 @@ describe('Ask editor command offers', () => {
 });
 
 const phrases: ReadonlyArray<readonly [string, string | null]> = [
-  ['crop to square', 'Crop'], ['square crop', 'Crop'], ['crop 1:1', 'Crop'],
-  ['crop 16:9', 'Crop'], ['crop for instagram', 'Crop'], ['crop', 'Crop'],
+  ['crop to square', 'Crop: Square (1:1)'], ['square crop', 'Crop: Square (1:1)'], ['crop 1:1', 'Crop: Square (1:1)'],
+  ['crop 16:9', 'Crop: 16:9'], ['crop for instagram', 'Crop: Square (1:1)'], ['crop', 'Crop'],
   ['flip it', 'Flip Horizontal'], ['flip', 'Flip Horizontal'], ['mirror it', 'Flip Horizontal'],
   ['flip horizontal', 'Flip Horizontal'], ['flip vertical', 'Flip Vertical'],
   ['resize for instagram', 'Prepare Image Sizes'], ['resize for facebook', 'Prepare Image Sizes'],
@@ -129,4 +134,17 @@ it('keeps photo rotation and horizontal flipping first even if registration orde
 it('offers Print if that exact command is registered', () => {
   const print = { id: 'print', title: 'Print', group: 'File', enabled: true, run: () => {} };
   expect(askEditorCommands([print], 'print')).toEqual([print]);
+});
+
+const cropPhrases = [
+  ['crop to square', 'square'], ['square crop', 'square'], ['crop 1:1', 'square'],
+  ['make it square', 'square'], ['crop for instagram', 'square'],
+  ['crop 16:9', '16-9'], ['widescreen crop', '16-9'], ['instagram portrait', '4-5'],
+  ['story', '9-16'], ['reel', '9-16'], ['crop 3:2', '3-2'], ['crop 4:3', '4-3'],
+  ['crop 4:5', '4-5'], ['crop 9:16', '9-16'], ['crop to original ratio', 'original'],
+];
+it.each(cropPhrases)('%s offers the exact crop then plain Crop regardless of registration order', (phrase, preset) => {
+  for (const catalog of [commands, [...commands].reverse()]) {
+    expect(askEditorCommands(catalog, phrase).map(command => command.id)).toEqual(['tool-options:crop:' + preset, 'tool.crop']);
+  }
 });

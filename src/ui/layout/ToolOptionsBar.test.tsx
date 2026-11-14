@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readFileSync } from 'node:fs';
 
+import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
+import { centeredCropRect } from '@/tools/cropPresets';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
@@ -19,7 +21,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { getStarterBrushTips } from '@/tools/paint/brushTip';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 
-const canvasActionsMock = vi.hoisted(() => ({ isCanvasEditActive: vi.fn(() => false), showToast: vi.fn() }));
+const canvasActionsMock = vi.hoisted(() => ({ isCanvasEditActive: vi.fn(() => false), showToast: vi.fn(), startCropPreview: undefined as undefined | (() => boolean) }));
 
 vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>()),
@@ -1568,4 +1570,33 @@ describe('sr-only hosts are containing blocks', () => {
       expect(source.slice(Math.max(0, index - 40), index)).toContain('relative');
     }
   });
+});
+
+
+it('choosing Square by hand and running its command prepare the same frame without history', async () => {
+  const user = userEvent.setup();
+  const frames: ReturnType<typeof centeredCropRect>[] = [];
+  const start = vi.fn(() => {
+    const state = useEditorStore.getState();
+    frames.push(centeredCropRect(state.toolOptions.cropAspectRatio, state.document!));
+    return true;
+  });
+  canvasActionsMock.startCropPreview = start;
+  try {
+    renderReadyBar('crop');
+    const before = useEditorStore.getState();
+    screen.getByRole('combobox', { name: toolOptionsBarCopy.cropAspectRatio }).focus();
+    await user.keyboard('{ArrowDown}');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().toolOptions.cropAspectRatio).toBe('1:1');
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    act(() => { cropPresetCommands(start).find(command => command.id === 'tool-options:crop:square')!.run(); });
+    expect(frames).toHaveLength(2);
+    expect(frames[1]).toEqual(frames[0]);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  } finally {
+    canvasActionsMock.startCropPreview = undefined;
+  }
 });

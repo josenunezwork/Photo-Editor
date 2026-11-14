@@ -360,7 +360,14 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 
 /** Exact requests share one preference order across Search Commands and Ask. */
 export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
-  crop: ['crop to square', 'square crop', 'crop 1:1', 'crop 16:9', 'crop for instagram'],
+  'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
+  'crop: 4:3': ['crop 4:3'],
+  'crop: 4:5': ['crop 4:5', 'instagram portrait'],
+  'crop: 3:2': ['crop 3:2'],
+  'crop: 16:9': ['crop 16:9', 'widescreen crop'],
+  'crop: 9:16': ['crop 9:16', 'story', 'reel'],
+  'crop: original ratio': ['crop to original ratio'],
+  crop: ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram', 'crop 4:3', 'crop 4:5', 'instagram portrait', 'crop 3:2', 'crop 16:9', 'widescreen crop', 'crop 9:16', 'story', 'reel', 'crop to original ratio'],
   'flip horizontal': ['flip it', 'flip', 'mirror it'],
   'flip vertical': ['flip it', 'flip', 'mirror it'],
   'prepare image sizes': ['resize for instagram', 'resize for facebook', 'resize for web', 'resize for email'],
