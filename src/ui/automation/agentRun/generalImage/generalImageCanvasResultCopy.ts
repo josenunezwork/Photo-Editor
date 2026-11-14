@@ -18,9 +18,15 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   tryAgain: 'Try Again',
   discard: 'Discard',
   reasons: 'What should change',
-  reasonsMeaning: 'Choose what was wrong, or type your own correction in the panel.',
+  reasonsMeaning: 'Choose what should change, or write a correction.',
+  correction: 'Your correction',
+  sendCorrection: 'Try This Correction',
+  reviewDraft: 'Review This Draft',
+  checkingDraft: 'Checking this draft…',
+  stageTiming: (times: Readonly<{ preparation: number; checking: number }>) => `Planning + editing ${Math.round(times.preparation / 1000)}s · Checking ${Math.round(times.checking / 1000)}s`,
+  stageTimingMeaning: 'Approximate recorded stages, including local work and waiting. Planning and editing have no separate recorded boundary.',
   progressRegion: 'Work in progress on your photo',
-  step: Object.freeze({ planning: 'Planning', editing: 'Making the edit', checking: 'Checking it' }),
+  step: Object.freeze({ planning: 'Planning the edit', editing: 'Making the edit', checking: 'Checking the result', working: 'Working' }),
   elapsed: (ms: number) => { const seconds = Math.floor(ms / 1000); return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')} so far`; },
   attemptLabel: (number: number) => `Draft ${String(number)} · still working`,
   attemptAlt: (number: number) => `Draft ${String(number)}, shown over your photo`,
@@ -36,11 +42,21 @@ export const GENERAL_IMAGE_TRY_AGAIN_REASONS: readonly Readonly<{ id: string; la
   Object.freeze({ id: 'collateral', label: 'Changed Too Much', text: 'Something I did not ask to change was changed. Restore everything outside the requested change.' }),
 ]);
 
-/** The review stays verbatim in Details; the photo gets just its opening sentence. */
+/** The full review stays in Details; only known affirmative openings lose reviewer wording. */
 export function generalImageResultHeadline(review: string, summary: string): string {
   const text = (review.trim() || summary.trim() || GENERAL_IMAGE_CANVAS_RESULT_COPY.resultReady).replace(/\s+/g, ' ');
   const sentence = text.match(/^.*?[.!?](?:\s|$)/)?.[0].trim() ?? text;
-  return sentence.length > 220 ? `${sentence.slice(0, 217).trimEnd()}…` : sentence;
+  const opening = sentence.match(/^(?:The (?:candidate|result|edit)|Candidate \d+) (?:visibly |successfully )?(adds|added|removes|removed|replaces|replaced|changes|changed|preserves|preserved|keeps|kept|recolors|recolours|brightens|softens|reduces|has added|has removed|has replaced) (.+)$/i);
+  if (!opening) return sentence;
+  const past: Readonly<Record<string, string>> = {
+    adds: 'Added', added: 'Added', 'has added': 'Added', removes: 'Removed', removed: 'Removed', 'has removed': 'Removed',
+    replaces: 'Replaced', replaced: 'Replaced', 'has replaced': 'Replaced', changes: 'Changed', changed: 'Changed',
+    preserves: 'Preserved', preserved: 'Preserved', keeps: 'Kept', kept: 'Kept', recolors: 'Recolored', recolours: 'Recoloured',
+    brightens: 'Brightened', softens: 'Softened', reduces: 'Reduced',
+  };
+  // Strip only explicit review bookkeeping, never a visual limitation or an uncertain observation.
+  const body = opening[2]!.replace(/[,;] (?:which (?:meets|satisfies) (?:the|all) (?:stated |requested )?requirements|as (?:confirmed|shown) by (?:the )?(?:evidence|review)|based on (?:the )?(?:provided |available )?evidence|after \d+ attempts?)(?:[.!?])?$/i, '').replace(/[.!?]$/, '');
+  return `${past[opening[1]!.toLowerCase()]} ${body}.`;
 }
 
 export function generalImageQuietSpend(model: number, modelLimit: number, image: number, imageLimit: number | null): string | null {
@@ -50,4 +66,12 @@ export function generalImageQuietSpend(model: number, modelLimit: number, image:
   if (model > 0) parts.push(`Up to ${money(model)} of your ${money(modelLimit)} limit`);
   if (image > 0 && imageLimit !== null && imageLimit > 0) parts.push(`Up to ${money(image)} of your ${money(imageLimit)} image limit`);
   return parts.join(' · ') || null;
+}
+
+
+export function generalImageWorkStep(phase: string): 'planning' | 'editing' | 'checking' | 'working' {
+  if (phase === 'planning') return 'planning';
+  if (phase === 'experimenting') return 'editing';
+  if (phase === 'reviewing') return 'checking';
+  return 'working';
 }
