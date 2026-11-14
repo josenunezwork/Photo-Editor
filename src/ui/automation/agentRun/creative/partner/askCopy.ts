@@ -57,7 +57,7 @@ export const ASK_COPY = Object.freeze({
   clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
   tryRevision: 'Try This Revision',
   revisionDetail: 'Prepare another draft for the unresolved part of your request. Your current result stays available.',
-  shortcut: 'Cmd/Ctrl+Enter to send; Enter for a new line',
+  shortcut: 'Enter to send · Shift+Enter for a new line',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'Create Document',
   noSourceDraft: 'Your words are ready. Choose a photo, then send your request when you are ready.',
   readyToAdmit: 'Ready to check this photo when you send your request.',

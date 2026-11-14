@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskComposer, type AskComposerProps } from './AskComposer';
@@ -57,20 +57,100 @@ describe('AskComposer input and composition', () => {
     expect(field.getAttribute('aria-describedby')).toContain('-reason');
   });
 
-  it('sends only eligible Cmd/Ctrl+Enter, leaving plain Enter and Escape alone', () => {
+  it('sends Enter and Cmd/Ctrl+Enter, but preserves Shift+Enter as a newline', () => {
     const input = props({ text: 'less warmth', canSubmit: true });
-    const rendered = render(<AskComposer {...input} />);
+    const mounted = render(<AskComposer {...input} />);
+    const field = screen.getByRole('textbox');
+    expect(fireEvent.keyDown(field, { key: 'Enter', shiftKey: true })).toBe(true);
+    expect(input.onSubmit).not.toHaveBeenCalled();
+    for (const modifiers of [{}, { metaKey: true }, { ctrlKey: true }]) {
+      expect(fireEvent.keyDown(field, { key: 'Enter', ...modifiers })).toBe(false);
+    }
+    expect(input.onSubmit).toHaveBeenCalledTimes(3);
+    mounted.rerender(<AskComposer {...input} canSubmit={false} />);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.submit(field.closest('form')!);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect(input.onSubmit).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['', '   \n '])('refuses empty words even when the caller enables submission: %j', text => {
+    const input = props({ text, canSubmit: true });
+    render(<AskComposer {...input} />);
     const field = screen.getByRole('textbox');
     fireEvent.keyDown(field, { key: 'Enter' });
-    fireEvent.keyDown(field, { key: 'Escape' });
-    expect(input.onSubmit).not.toHaveBeenCalled();
-    fireEvent.keyDown(field, { key: 'Enter', metaKey: true });
-    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
-    expect(input.onSubmit).toHaveBeenCalledTimes(2);
-    rendered.rerender(<AskComposer {...input} canSubmit={false} />);
-    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
     fireEvent.submit(field.closest('form')!);
-    expect(input.onSubmit).toHaveBeenCalledTimes(2);
+    expect((screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement).disabled).toBe(true);
+    expect(input.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('uses button availability while work is pending and keeps typing available', () => {
+    const input = props({ text: 'warmer', canSubmit: false });
+    const mounted = render(<AskComposer {...input} />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(input.onSubmit).not.toHaveBeenCalled();
+    expect(field.disabled || field.readOnly).toBe(false);
+    mounted.rerender(<AskComposer {...input} canSubmit />);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(input.onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('recalls only from an empty box, returns with Down, and clears before Escape bubbles', () => {
+    const bubble = vi.fn();
+    const submit = vi.fn();
+    function Harness() {
+      const [text, setText] = useState('warmer');
+      return <div onKeyDown={bubble}><AskComposer {...props({ text, canSubmit: true,
+        onChange: setText, onSubmit: () => { submit(); setText(''); } })} /></div>;
+    }
+    render(<Harness />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(field.value).toBe('warmer');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.keyDown(field, { key: 'ArrowUp', shiftKey: true });
+    expect(field.value).toBe('');
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(field.value).toBe('warmer');
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(field.value).toBe('');
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    fireEvent.change(field, { target: { value: 'cooler' } });
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(field.value).toBe('cooler');
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(field.value).toBe('cooler');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(field.value).toBe('');
+    expect(bubble).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(bubble).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it('does not recall before a send or alter text while composing', () => {
+    const input = props({ text: '', canSubmit: true });
+    const mounted = render(<AskComposer {...input} />);
+    const field = screen.getByRole('textbox');
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(input.onChange).not.toHaveBeenCalled();
+    mounted.rerender(<AskComposer {...input} text="warmer" composing />);
+    fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.submit(field.closest('form')!);
+    expect(input.onChange).not.toHaveBeenCalled();
+    expect(input.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('keeps ordinary editing and shortcut keys inside the dock', () => {
+    const bubble = vi.fn();
+    render(<div onKeyDown={bubble}><AskComposer {...props()} /></div>);
+    for (const key of ['b', 'z', 'Enter', 'ArrowDown']) {
+      fireEvent.keyDown(screen.getByRole('textbox'), { key });
+    }
+    expect(bubble).not.toHaveBeenCalled();
   });
 
   it('clears only unsent words from its explicit control and refuses it during IME', () => {
@@ -109,31 +189,52 @@ describe('AskComposer input and composition', () => {
   });
 });
 
-/**
- * R94. The composer is one of the three surfaces that give room back on a short
- * column, and the only thing jsdom can prove about a media query is that the
- * rule came from the shared threshold rather than a private copy of a number.
- * What the compaction actually costs is asserted here too: the label and the
- * shortcut hint stay in the accessibility tree, they only stop spending a
- * visible line.
- */
-describe('AskComposer short-viewport compaction', () => {
-  it('takes every compaction rule from the shared threshold and keeps the hidden lines announced', () => {
-    render(<AskComposer {...props({ text: 'warmer' })} />);
+describe('AskComposer compact presentation', () => {
+  it('starts at one row and grows to five lines without a resize handle', () => {
+    const mounted = render(<AskComposer {...props()} />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
-    const form = field.closest('form');
-    expect(form?.className).toContain(ASK_SHORT_CHROME.stackGap);
-    expect(form?.className).toContain(ASK_SHORT_CHROME.padTop);
-    expect(field.className).toContain(ASK_SHORT_CHROME.inputFloor);
-    expect(field.className).toContain(ASK_SHORT_CHROME.inputPadding);
+    expect(field.rows).toBe(1);
+    expect(field.className).toContain('resize-none');
+    expect(field.className).not.toContain(ASK_SHORT_CHROME.inputFloor);
+    Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 82 });
+    mounted.rerender(<AskComposer {...props({ text: 'one\ntwo\nthree' })} />);
+    expect(field.style.height).toBe('82px');
+    Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 180 });
+    mounted.rerender(<AskComposer {...props({ text: 'one\ntwo\nthree\nfour\nfive\nsix' })} />);
+    expect(field.style.height).toBe('122px');
+    Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 42 });
+    mounted.rerender(<AskComposer {...props({ text: '' })} />);
+    expect(field.style.height).toBe('42px');
+  });
 
-    const label = screen.getByText(ASK_COPY.initialLabel);
-    const hint = document.getElementById(field.getAttribute('aria-describedby')!.split(' ')[0]!);
-    expect(label.className).toContain(ASK_SHORT_CHROME.hideLine);
-    expect(hint?.className).toContain(ASK_SHORT_CHROME.hideLine);
-    // `sr-only`, never `hidden`: the field keeps its name and its hint at every height.
-    expect(label.getAttribute('for')).toBe(field.id);
-    expect(hint?.textContent).toBe(ASK_COPY.shortcut);
+  it('shows the count only for the last 200 characters', () => {
+    const mounted = render(<AskComposer {...props({ text: 'a'.repeat(1799) })} />);
+    expect(document.querySelector('.numeric')).toBeNull();
+    mounted.rerender(<AskComposer {...props({ text: 'a'.repeat(1800) })} />);
+    expect(document.querySelector('.numeric')).not.toBeNull();
+    mounted.rerender(<AskComposer {...props({ text: '' })} />);
+    expect(document.querySelector('.numeric')).toBeNull();
+  });
+
+  it('associates the hint until a real send, then removes it for the session', () => {
+    const input = props({ text: 'warmer', canSubmit: false });
+    const mounted = render(<AskComposer {...input} />);
+    const field = screen.getByRole('textbox');
+    const hintId = field.getAttribute('aria-describedby')!;
+    expect(document.getElementById(hintId)?.textContent).toBe(ASK_COPY.shortcut);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(screen.getByText(ASK_COPY.shortcut)).toBeTruthy();
+    mounted.rerender(<AskComposer {...input} canSubmit />);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(screen.queryByText(ASK_COPY.shortcut)).toBeNull();
+    expect(field.getAttribute('aria-describedby')).toBeNull();
+    mounted.rerender(<AskComposer {...input} text="" />);
+    expect(screen.queryByText(ASK_COPY.shortcut)).toBeNull();
+  });
+
+  it('hides the first-send hint when continuing an existing request', () => {
+    render(<AskComposer {...props({ continuation: true })} />);
+    expect(screen.queryByText(ASK_COPY.shortcut)).toBeNull();
   });
 });
 
