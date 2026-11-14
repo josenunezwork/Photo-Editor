@@ -85,6 +85,7 @@ describe('MAGIC1 L3: visible defaults for each starting point', () => {
 
 describe('MAGIC1 L4: more ways to say it, from one table', () => {
   it.each([
+    ['Brighten the shadows', [{ kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: 0 }]],
     ['Add some warmth', [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }]],
     ['cool it down', [{ kind: 'temperature', temperaturePermille: -480, tintPermille: 0 }]],
     ['warm it up', [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }]],
@@ -131,7 +132,7 @@ describe('MAGIC1 L4: more ways to say it, from one table', () => {
     ['Make it lomo', 'unsupported'], ['Cool Cinematic', 'unsupported'], ['Teal and Orange', 'unsupported'],
     // A different look than the recipe, not the recipe with a word left over.
     ['Give it a vintage film look', 'unsupported'], ['Give it a moody atmosphere', 'unsupported'],
-    ['Brighten the shadows', 'needs-clarification'], ['Make the sky bluer', 'needs-target'], ['Do not make it warmer', 'needs-clarification'],
+    ['Make the sky bluer', 'needs-target'], ['Do not make it warmer', 'needs-clarification'],
     ['Make it warmer or cooler', 'needs-clarification'], ['Make it faded lomo', 'needs-clarification'], ['A bit more Matte Fade', 'needs-clarification'],
     ['Set temperature to 40 px', 'needs-clarification'], ['Make it pop by 20%', 'needs-clarification'],
   ] as const)('keeps a near miss unserved: %s', (text, support) => {

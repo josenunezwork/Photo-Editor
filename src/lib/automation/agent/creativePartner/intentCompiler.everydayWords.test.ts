@@ -143,6 +143,7 @@ describe('complaints and ambiguity', () => {
 });
 
 const combinations = [
+  ['noir with lifted shadows', ['brightness-contrast', 'vibrance', 'shadows-highlights'], 'Noir, with lifted shadows'],
   ['noir with vignette', ['brightness-contrast', 'vibrance', 'vignette'], 'Noir, with a vignette'],
   ['golden hour with grain', ['exposure', 'temperature', 'vibrance', 'film-grain'], 'Golden hour, with grain'],
   ['black and white with grain', ['vibrance', 'film-grain'], 'Black and white, with grain'],

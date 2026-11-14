@@ -74,6 +74,8 @@ describe('native on-device shadows and highlights', () => {
       ['raise highlights by 10%', 'highlightsPermille', 100], ['lower shadows by 10%', 'shadowsPermille', -100],
       ['recover highlights -20%', 'highlightsPermille', -200],
     ] as const) expect(draft(text).graph.operations[0]).toMatchObject({ [field]: amount });
+    const cappedShadows = draft('lift shadows 100%').graph;
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'hdr', before: cappedShadows, after: draft('hdr', cappedShadows).graph })).toMatchObject({ text: 'Lifted shadows and recovered highlights' });
     const upper = draft('highlights up 100%').graph, lower = draft('highlights down 100%').graph;
     expect(draft('highlights up and recover highlights', upper).graph).toEqual(upper);
     expect(draft('highlights down and recover highlights', lower).brief.clauses.every(clause => clause.support === 'executable')).toBe(true);

@@ -154,8 +154,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
   if (named?.kind === 'recipe') {
     const spec = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label);
-    const first = spec?.steps[0];
-    const forward = first ? changes.some(item => item.field === first[1] && Math.sign(item.to - item.from) === Math.sign(first[2])) : true;
+    const forward = spec ? spec.steps.some(([, field, step]) => changes.some(item => item.field === field
+      && Math.sign(item.to - item.from) === Math.sign(step))) : true;
     const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(input.text) ? creativeAssignmentLookV1('bw-film') : null;
     const said = forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label;
     return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);

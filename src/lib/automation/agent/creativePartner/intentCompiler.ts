@@ -599,7 +599,7 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
   const words = splitSubmission(wording);
   if (words.length === 2) {
     const ending = read(words[1]!).text.replace(/^(?:add |some |a )+/u, '');
-    const finishes: Readonly<Record<string, string>> = { vignette: 'a vignette', grain: 'grain', sepia: 'sepia', glow: 'a glow', 'soft glow': 'a soft glow' };
+    const finishes: Readonly<Record<string, string>> = { 'lifted-shadows': 'lifted shadows', 'recovered-highlights': 'recovered highlights', vignette: 'a vignette', grain: 'grain', sepia: 'sepia', glow: 'a glow', 'soft glow': 'a soft glow' };
     const finish = finishes[ending];
     const named = creativeAssignmentNamedTreatmentV1(words[0]!);
     const starting = read(words[0]!).text;
