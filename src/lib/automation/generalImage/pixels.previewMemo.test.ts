@@ -22,6 +22,9 @@ describe('full preview memo', () => {
     const source = pixels(); const first = await createGeneralImagePreview(source, 'source', 'source');
     source.rgbaBase64 = encodeGeneralImagePixels(1, 1, new Uint8Array([50, 60, 70, 255]))!.rgbaBase64;
     expect((await createGeneralImagePreview(source, 'source', 'source')).dataUrl).not.toBe(first.dataUrl);
+    source.height = 2;
+    await expect(createGeneralImagePreview(source, 'source', 'source')).rejects.toThrow();
+    source.height = 1;
     source.width = 2;
     await expect(createGeneralImagePreview(source, 'source', 'source')).rejects.toThrow();
     source.rgbaBase64 = encodeGeneralImagePixels(2, 1, new Uint8Array([50, 60, 70, 255, 50, 60, 70, 255]))!.rgbaBase64;
