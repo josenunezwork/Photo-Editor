@@ -50,6 +50,9 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
   }
   return {
     prepare,
+    peek(): Snapshot | null {
+      return snapshot && matches(snapshot.source, read()) ? snapshot : null;
+    },
     region(sample: Snapshot, key: string, readCoverage: () => Readonly<{ width: number; height: number; alpha8: Uint8Array }> | null): PhotoStatistics | null {
       const cached = regions.get(sample) ?? new Map<string, PhotoStatistics | null>();
       if (cached.has(key)) return cached.get(key)!;

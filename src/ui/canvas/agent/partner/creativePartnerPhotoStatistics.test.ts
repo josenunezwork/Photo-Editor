@@ -32,6 +32,21 @@ describe('private photo statistics cache', () => {
     expect((await f.cache.get(new AbortController().signal))?.source.document).toBe(f.document());
     expect(f.capture).toHaveBeenCalledTimes(2);
   });
+  it('reads only current prepared statistics without starting or waiting for capture', async () => {
+    const f = fixture();
+    expect(f.cache.peek()).toBeNull();
+    expect(f.capture).not.toHaveBeenCalled();
+    f.cache.prepare();
+    expect(f.cache.peek()).toBeNull();
+    await vi.runAllTimersAsync();
+    expect(f.cache.peek()?.whole?.sampleCount).toBe(100);
+    expect(f.capture).toHaveBeenCalledTimes(1);
+    f.change();
+    expect(f.cache.peek()).toBeNull();
+    expect(f.capture).toHaveBeenCalledTimes(1);
+    f.cache.invalidate();
+    expect(f.cache.peek()).toBeNull();
+  });
   it('uses selected pixels, leaving whole-photo estimates available separately', async () => {
     const f = fixture(); f.select(); f.cache.prepare(); await vi.runAllTimersAsync();
     const result = await f.cache.get(new AbortController().signal);
