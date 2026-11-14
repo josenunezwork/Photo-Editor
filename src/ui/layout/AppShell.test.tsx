@@ -1065,8 +1065,8 @@ describe('AppShell Ask beside the panels (MAGIC2 W)', () => {
   const harnessButton = (shell: HTMLElement, label: string): HTMLButtonElement =>
     [...shell.querySelectorAll('button')].find((button) => button.textContent === label)!;
 
-  it('seats Ask and the dock in one row from 1440 px, and Show Editor Panels toggles the dock while Ask stays', async () => {
-    setViewportWidth(1440);
+  it('seats Ask and the dock in one row from 1280 px, and Show Editor Panels toggles the dock while Ask stays', async () => {
+    setViewportWidth(1280);
     useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false, zenMode: false, showPanels: true, panelWidth: 288 });
     useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
     render(<AppShell />);
