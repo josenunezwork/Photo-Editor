@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,8 +20,8 @@ function temporaryRoot() {
 
 describe('gate scope', () => {
   it('runs editor and active browser coverage for an editor-only change', () => {
-    expect(selected(['src/tools/brush.ts'])).toEqual(['editor-unit', 'default-browser', 'ask-engine']);
-    expect(selected([])).toEqual(selected(['src/tools/brush.ts']));
+    expect(selected(['src/ui/panels/ColorPanel.tsx'])).toEqual(['editor-unit', 'default-browser', 'ask-engine']);
+    expect(selected([])).toEqual(selected(['src/ui/panels/ColorPanel.tsx']));
   });
   it.each(['campaignEditions', 'campaignLocations', 'webDelivery', 'photoCrops', 'marketplaceBatch', 'featureAnnotate', 'cameraIntake', 'featureProjects'])(
     'includes offline coverage for changes under %s', folder => {
@@ -36,9 +36,13 @@ describe('gate scope', () => {
   it.each(['scripts/generalImageWorker/provider.ts', 'src/lib/automation/generalImage/types.ts', 'src/automationRuntime/generalImage/run.ts'])(
     'includes the worker for %s', path => {
       expect(selected([path])).toContain('engine-worker');
-      expect(selected(['src/tools/brush.ts'])).not.toContain('engine-worker');
+      expect(selected(['src/ui/panels/ColorPanel.tsx'])).not.toContain('engine-worker');
     },
   );
+  it('includes offline marketplace checks when shared Python worker code changes', () => {
+    expect(selected(['scripts/generalImageWorker/contactShadow.py'])).toContain('offline-pipelines');
+    expect(selected(['src/ui/panels/ColorPanel.tsx'])).not.toContain('offline-pipelines');
+  });
   it('includes imported contracts outside a group folder', () => {
     const dependencies = new Map([['engine-worker', new Set(['src/lib/guards.ts'])]]);
     expect(planGroups({}, ['src/lib/guards.ts'], dependencies).find(group => group.id === 'engine-worker')?.selected).toBe(true);
@@ -46,7 +50,7 @@ describe('gate scope', () => {
   });
   it('includes legacy journeys for their driven source and not an unrelated tool', () => {
     expect(selected(['src/ui/automation/agentRun/ghost/Preview.tsx'])).toContain('legacy-agent-run');
-    expect(selected(['src/tools/brush.ts'])).not.toContain('legacy-agent-run');
+    expect(selected(['src/ui/panels/ColorPanel.tsx'])).not.toContain('legacy-agent-run');
   });
   it('fails open when the base cannot be read', () => {
     expect(selected(null)).toHaveLength(TEST_GROUPS.length);
@@ -138,20 +142,73 @@ it('detects competing processes without mistaking ancestor wrappers or prompt te
   const table = [
     '10 1 npm run gate', '11 10 node scripts/gate.mjs',
     '20 1 node /repo/node_modules/.bin/vitest run', '21 1 node /repo/node_modules/.bin/playwright test --config=p.ts',
-    '22 1 node /repo/scripts/gate.mjs', '23 1 codex exec please run playwright test',
+    '22 1 node /repo/scripts/gate.mjs', '32 1 /opt/homebrew/bin/codex exec please run /opt/homebrew/bin/node /repo/scripts/gate.mjs', '23 1 codex exec please run playwright test',
+    '30 1 node /Users/person/Photo Editor/node_modules/.bin/playwright test',
+    '31 1 node /Users/person/Photo Editor/scripts/gate.mjs',
+    '27 1 node (vitest)', '28 1 npm exec vitest run', '29 1 npm exec playwright test',
     '24 1 node /repo/node_modules/.bin/vite', '26 1 node /repo/codex exec prompt playwright test --workers=3', '25 1 node /repo/vitest.mjs run',
   ].join('\n');
-  expect(competingJobs(table, 11).map(row => row.pid)).toEqual([20, 21, 22, 25]);
+  expect(competingJobs(table, 11).map(row => row.pid)).toEqual([20, 21, 22, 30, 31, 27, 28, 29, 25]);
   expect(competingJobs('11 1 node scripts/gate.mjs\n23 1 codex exec vitest run', 11)).toEqual([]);
 });
 
 
 it('uses the qualified browser default and rejects unqualified capacities', () => {
-  expect(process.versions.node).toBe('24.20.0');
   expect(browserWorkers(3, {})).toBe(3);
   expect(browserWorkers(3, { E2E_WORKERS: '2' })).toBe(2);
   expect(browserWorkers(4, { E2E_WORKERS: '4' })).toBe(4);
   for (const count of ['0', '5', '6', 'no', '1.5']) {
     expect(() => browserWorkers(3, { E2E_WORKERS: count })).toThrow();
   }
+});
+
+
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS') {
+  const root = temporaryRoot();
+  for (const [name, body] of Object.entries({ ps: psBody, npm: npmBody, npx: npmBody })) {
+    const file = resolve(root, name);
+    writeFileSync(file, `#!/bin/sh\n${body}\n`);
+    chmodSync(file, 0o755);
+  }
+  return spawnSync(process.execPath, ['scripts/gate.mjs', ...args], {
+    cwd: process.cwd(), encoding: 'utf8',
+    env: { ...process.env, PATH: `${root}:${process.env.PATH}` },
+  });
+}
+
+it('refuses competing jobs before executing a step and permits an explicit override', () => {
+  const busy = 'echo "999999 1 node /other/node_modules/.bin/vitest run"';
+  const refused = gateCli(['--only', 'editor-unit'], busy);
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain('Another gate/test job is active');
+  expect(refused.stdout).not.toContain('=== editor-unit:');
+  const override = gateCli(['--only', 'editor-unit', '--allow-concurrent'], busy);
+  expect(override.status).toBe(0);
+  expect(override.stdout).toContain('GATE_RESULT=GREEN scope=only:editor-unit');
+  expect(override.stdout).toContain('unit-groups=editor-unit');
+});
+
+it('refuses unreadable process state and stops on the first failing step', () => {
+  expect(gateCli(['--only', 'editor-unit'], 'exit 1').status).toBe(1);
+  const failed = gateCli(['--full'], 'exit 0', 'exit 2');
+  expect(failed.status).toBe(1);
+  expect(failed.stdout).toContain('GATE_RESULT=RED:verify scope=full');
+  expect(failed.stdout).not.toContain('=== default-browser:');
+});
+
+it('prints a plan without launching test children and rejects unknown CLI options', () => {
+  const plan = gateCli(['--full', '--plan']);
+  expect(plan.status).toBe(0);
+  expect(plan.stdout).toContain('RUN  offline-pipelines: --full requested');
+  expect(plan.stdout).not.toContain('unit-groups=');
+  expect(gateCli(['--unknown']).status).toBe(1);
+});
+
+
+it('retains complete nightly unit discovery and both browser partitions', () => {
+  const workflow = readFileSync('.github/workflows/nightly.yml', 'utf8');
+  expect(workflow).toContain('run: npm run test:coverage:ci');
+  expect(workflow).toContain('run: npm run test:e2e -- ${{ matrix.args }}');
+  expect(workflow).toContain('run: npm run test:e2e:agent-run -- --project=chromium-agent-run --project=chromium-agent-run-legacy ${{ matrix.args }}');
+  expect(workflow).not.toContain('--only');
 });

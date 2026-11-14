@@ -54,7 +54,6 @@ const editorScriptTests = new Set([
   'gemini-model-literal.test.ts',
   'gemini-work-judge.test.ts',
   'gemini-workflow-canary.test.ts',
-  'general-image-worker.collection-journal.contract.test.ts',
   'inspect-client-privacy-dist.test.ts',
   'list-source-pins.test.ts',
   'local-ai-companion-plugin.test.ts',
@@ -94,14 +93,14 @@ export const TEST_GROUPS = [
   {
     id: 'engine-worker', kind: 'unit', always: false,
     reason: 'The paired image worker depends on its implementation and shared browser contracts.',
-    testPrefixes: ['scripts/generalImageWorker/'], testFiles: [],
-    sourcePaths: ['scripts/generalImageWorker/', 'src/lib/automation/generalImage/', 'src/automationRuntime/generalImage/'],
+    testPrefixes: ['scripts/generalImageWorker/'], testFiles: ['scripts/general-image-worker.collection-journal.contract.test.ts'],
+    sourcePaths: ['scripts/general-image-worker', 'scripts/generalImageWorker/', 'src/lib/automation/generalImage/', 'src/automationRuntime/generalImage/'],
   },
   {
     id: 'offline-pipelines', kind: 'unit', always: false,
     reason: 'Offline authoring pipelines run when their code, fixtures or imported editor contracts change.',
     testPrefixes: offlineDirectories, testFiles: ['scripts/ai-treatment-run.test.ts', 'scripts/retailTickets/cli.test.mjs'],
-    sourcePaths: [...offlineDirectories, 'scripts/ai-treatment-run', 'scripts/retailTickets/'],
+    sourcePaths: [...offlineDirectories, 'scripts/generalImageWorker/', 'scripts/ai-treatment-run', 'scripts/retailTickets/'],
   },
   {
     id: 'default-browser', kind: 'browser', always: true,
@@ -118,35 +117,35 @@ export const TEST_GROUPS = [
   {
     id: 'legacy-agent-run', kind: 'browser', always: false,
     reason: 'Legacy reviewed-run journeys run when their driven surfaces or shared dependencies change.',
-    testPrefixes: [], testFiles: [],
-    sourcePaths: ['src/lib/automation/agent/', 'src/ui/automation/agentRun/', 'src/automationRuntime/', 'src/state/', 'src/ui/canvas/', 'src/ui/layout/', 'src/lib/shell/', 'src/lib/automation/procedure/', 'src/lib/automation/recipe/', 'src/lib/automation/provider/', 'scripts/mcp-companion.ts'],
+    testPrefixes: [], testFiles: [
+      'agent-follow-through.agent-run.browser.spec.ts',
+      'agent-run-evidence-ladder.browser.spec.ts',
+      'agent-run.browser.spec.ts',
+      'autopilot-pauses.agent-run.browser.spec.ts',
+      'autopilot.agent-run.browser.spec.ts',
+      'canvas-reply-project-rollout.agent-run.browser.spec.ts',
+      'circle-it.agent-run.browser.spec.ts',
+      'geometry-and-review.agent-run.browser.spec.ts',
+      'ghost-agent-run.browser.spec.ts',
+      'instant-local.agent-run.browser.spec.ts',
+      'intake-clarity.agent-run.browser.spec.ts',
+      'layer-visibility.agent-run.browser.spec.ts',
+      'legible-runs-and-looks.agent-run.browser.spec.ts',
+      'mcp-inbox.agent-run.browser.spec.ts',
+      'reviewed-procedure-v2.browser.spec.ts',
+      'reviewed-procedure-v3.browser.spec.ts',
+      'standing-brief.agent-run.browser.spec.ts',
+      'touch-agent-run.browser.spec.ts',
+      'ux13-workflows.agent-run.browser.spec.ts',
+      'ux14-drafts.agent-run.browser.spec.ts',
+    ],
+    sourcePaths: ['src/lib/automation/agent/', 'src/ui/automation/agentRun/', 'src/automationRuntime/', 'src/state/', 'src/ui/canvas/', 'src/ui/layout/', 'src/lib/shell/', 'src/lib/automation/procedure/', 'src/lib/automation/recipe/', 'src/lib/automation/provider/', 'scripts/mcp-companion.ts', 'src/tools/', 'src/lib/selection/', 'src/lib/layer/', 'src/engine/', 'src/model/', 'src/lib/library/'],
     command: 'test:e2e:agent-run', projects: ['chromium-agent-run-legacy'],
   },
 ];
 
 export const AGENT_SPEC_PATTERN = /(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts$/;
-export const LEGACY_AGENT_SPECS = [
-  'agent-follow-through.agent-run.browser.spec.ts',
-  'agent-run-evidence-ladder.browser.spec.ts',
-  'agent-run.browser.spec.ts',
-  'autopilot-pauses.agent-run.browser.spec.ts',
-  'autopilot.agent-run.browser.spec.ts',
-  'canvas-reply-project-rollout.agent-run.browser.spec.ts',
-  'circle-it.agent-run.browser.spec.ts',
-  'geometry-and-review.agent-run.browser.spec.ts',
-  'ghost-agent-run.browser.spec.ts',
-  'instant-local.agent-run.browser.spec.ts',
-  'intake-clarity.agent-run.browser.spec.ts',
-  'layer-visibility.agent-run.browser.spec.ts',
-  'legible-runs-and-looks.agent-run.browser.spec.ts',
-  'mcp-inbox.agent-run.browser.spec.ts',
-  'reviewed-procedure-v2.browser.spec.ts',
-  'reviewed-procedure-v3.browser.spec.ts',
-  'standing-brief.agent-run.browser.spec.ts',
-  'touch-agent-run.browser.spec.ts',
-  'ux13-workflows.agent-run.browser.spec.ts',
-  'ux14-drafts.agent-run.browser.spec.ts',
-];
+export const LEGACY_AGENT_SPECS = TEST_GROUPS.find(group => group.id === 'legacy-agent-run').testFiles;
 
 /** @param {string} file @param {string} pattern */
 const matches = (file, pattern) => pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern || file.startsWith(`${pattern}.`);
@@ -276,11 +275,13 @@ export function competingJobs(output, pid) {
   for (let parent = rows.find(row => row.pid === pid); parent && !ancestors.has(parent.ppid); parent = rows.find(row => row.pid === parent.ppid)) ancestors.add(parent.ppid);
   return rows.filter(row => {
     if (ancestors.has(row.pid)) return false;
-    const invocation = /^(?:\S*\/)?(node|npm|npx)\s+(.*)$/.exec(row.command);
-    if (!invocation) return false;
-    const args = invocation[2].replace(/^(?:--[^ ]+\s+)*/, '');
-    if (invocation[1] !== 'node') return /^(?:run\s+)?(?:gate(?::full)?|test:parallel|test:e2e(?::agent-run)?)(?:\s|$)/.test(args);
-    return /^(?:\S*\/)?(?:gate\.mjs(?:\s|$)|vitest(?:\.mjs)?\s+(?:run|--run)(?:\s|$)|playwright(?:\/cli\.js)?\s+test(?:\s|$))/.test(args);
+    const invocation = /^((?:[^\n]*?\/)?)(node|npm|npx)\s+(.*)$/.exec(row.command);
+    if (!invocation || /\s(?:exec|run)\s|\s--|\s[/.]/.test(invocation[1])) return false;
+    if (invocation[2] === 'node' && /^\(vitest(?:\s+\d+)?\)/.test(invocation[3])) return true;
+    const args = invocation[3].replace(/^(?:--[^ ]+\s+)*/, '');
+    if (invocation[2] !== 'node') return /^exec\s+(?:vitest(?:\.mjs)?\s+(?:run|--run)|playwright\s+test)(?:\s|$)/.test(args) || /^(?:run\s+)?(?:gate(?::full)?|test:parallel|test:e2e(?::agent-run)?)(?:\s|$)/.test(args);
+    if (/\sexec\s|\s--/.test(args.split(/(?:gate\.mjs|vitest|playwright)/)[0])) return false;
+    return /^(?:[^\n]*?\/)?(?:gate\.mjs(?:\s|$)|vitest(?:\.mjs)?\s+(?:run|--run)(?:\s|$)|(?:playwright(?:\/cli\.js)?|@playwright\/test\/cli\.js)\s+test(?:\s|$))/.test(args);
   });
 }
 
