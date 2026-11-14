@@ -114,7 +114,7 @@ export const TEST_GROUPS = [
 
 ];
 
-export const AGENT_SPEC_PATTERN = /(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts$/;
+export const AGENT_SPEC_PATTERN = /agent-run\.browser\.spec\.ts$/;
 
 /** @param {string} file @param {string} pattern */
 const matches = (file, pattern) => pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern || file.startsWith(`${pattern}.`);
@@ -122,7 +122,8 @@ const matches = (file, pattern) => pattern.endsWith('/') ? file.startsWith(patte
 /** @param {string} file */
 export function classifyUnitTest(file) {
   if (!/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) throw new Error(`Not a test file: ${file}`);
-  if (file === 'tests/e2e/agent-run-live-score.test.ts') return 'editor-unit';
+  if (file === 'tests/e2e/agent-run-live-score.test.ts'
+    || file === 'tests/e2e/live-gemini-evidence-publication.test.ts') return 'editor-unit';
   const groups = TEST_GROUPS.filter(group => group.kind === 'unit'
     && (group.testPrefixes.some(prefix => file.startsWith(prefix)) || group.testFiles.includes(file)));
   if (groups.length !== 1) throw new Error(`Unclassified or overlapping test: ${file}`);

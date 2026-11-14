@@ -1,10 +1,10 @@
 # Playbook: Live Gemini Agent Run Evaluation
 
-Use this playbook only when the question requires current, billed evidence from the optional local Gemini companion.
-It does not replace the provider-free Agent Run suites, the shipped-artifact suite, or the deterministic manual atlas.
-Read [e2e-discipline.md](e2e-discipline.md) first.
+> **Historical record:** the evaluator, browser spec and command were retired under
+> [ADR 0101](../adr/0101-ask-only-ai-surface.md). The instructions below describe the
+> former evaluator and must not be used as current run instructions.
 
-## Current evaluator contract and dated evidence
+## Former evaluator contract and dated evidence
 
 The strict wrapper performs provider-free exact-title discovery with one inherited
 admission descriptor, creates a fresh descriptor for the selected run, and passes it as fd 3. The

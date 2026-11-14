@@ -15,12 +15,10 @@ The root Playwright configs and their project names below are the supported rout
 | `npm run test:e2e:agent-run:shipped` | [`playwright.shipped-agent-run.config.ts`](../../playwright.shipped-agent-run.config.ts) | `chromium-shipped-agent-run` | `npm run build && npm run preview` | 4294 |
 | `npm run test:e2e:agent-run:agentic` | [`playwright.agentic.config.ts`](../../playwright.agentic.config.ts) | `chromium-agentic` | agentic `npm run build && npm run preview` (`dist-agentic`) | 4295 |
 | `npm run docs:screenshots` | [`playwright.docs.config.ts`](../../playwright.docs.config.ts) | *(none — see below)* | `npm run dev` | 4180 |
-| `npm run automation:agent-gemini-browser-eval -- …` | [`playwright.agent-live.config.ts`](../RETIRE1_IMPORT_MAP.md) | *(none — see below)* | `npm run automation:agent-companion` | 4197 |
 
-- **Two of the seven declare no `projects` array at all** (`playwright.docs.config.ts`,
-  `playwright.agent-live.config.ts`). They select specs with a *top-level* `testMatch` and run
-  under Playwright's implicit unnamed project, so `--project=<anything>` fails against them.
-  Do not invent a name for these.
+- **The screenshot config declares no `projects` array** (`playwright.docs.config.ts`). It selects
+  specs with a top-level `testMatch` and runs under Playwright's implicit unnamed project,
+  so `--project=<anything>` fails against it.
 - **`test:e2e:agent-run:shipped` is a real gate, not a nicety.** It is the only suite that runs
   against the built standalone artifact, and it proves the shipped bundle makes zero cross-origin
   requests, contains neither `generativelanguage.googleapis.com` nor the companion route, keeps
@@ -42,20 +40,11 @@ The root Playwright configs and their project names below are the supported rout
   `dist-agentic` and serves that directory, keeping its provider-origin CSP and BYO-key transports
   separate from the standalone artifact. The config itself assumes a built preview, not a live
   provider; provider behavior in the spec is route-controlled.
-- **The live suite is billed and only the exact-title wrapper is supported.**
-  `automation:agent-gemini-browser-eval` performs provider-free list discovery before credential
-  resolution; the config consumes its one-use title admission, and the spec asserts that metadata
-  before provider work. Invoke it only with the keychain wrapper, both authorization flags, and one
-  allowlisted exact `--grep` title. `test:e2e:agent-run:live` is an identical broad compatibility
-  alias but remains prohibited for billed evaluation. Never invoke the config directly or add a
-  billed provider lane to CI. See
-  [the live-evaluation playbook](agent-run-live-gemini-evaluation.md) for the required contract and
-  the dated evidence boundary.
 - The default and Agent Run suites start their own Vite dev servers from `globalSetup`
   (`playwright.default.servers.mjs` / `playwright.agent.servers.mjs`), and `npm run docs:screenshots`
   uses a `webServer` of `npm run dev` → **never edit the tree while one of those runs**; HMR reloads
   the app mid-suite and manufactures phantom failures. The built-preview suites (`:shipped`,
-  `:agentic`, colocation) serve `dist/` and do not hot-reload.
+  `:agentic`) serve `dist/` and do not hot-reload.
 - `fullyParallel: false` preserves case order within files. BR1 makes Agent Run the bounded
   exception to one worker: local headless runs default to three, while CI, headed and debug
   runs retain one. Its dev-server entry above is implemented by `playwright.agent.servers.mjs`,
@@ -91,46 +80,40 @@ split it by whole `test(...)` blocks into `<topic>.editor-canary.spec.ts` siblin
 
 **Where each browser suite runs (CI11, 2026-09-17).** The landing proof for every merge is the
 Mac's `npm run gate`, which runs the default suite and Ask/image-engine journeys on the frozen
-tree before the push, adding legacy Agent Run journeys when affected. An unknown merge base or
+tree before the push. An unknown merge base or
 shared test infrastructure change selects all groups; `npm run gate:full` is required before a
 release tag and after shared test infrastructure changes. Linux runs no browser suite per push: `ci.yml` keeps the static checks, the unit shards and
 the hosted database, because on the two-core software-GL runner the two dev-server suites take
 4–6× the Mac's time and their remaining reds were runner timing states, not product defects. All
 four browser suites run in `nightly.yml` — the default suite (`browser` matrix: three canary
-lanes, five pool shards, narrow, hosted), the Agent Run suite (`agent-run` matrix), the shipped
+lanes, five pool shards, narrow, hosted), the Ask and image-engine suite (`agent-run` job), the shipped
 and agentic artifact suites (`artifacts`) — once a night against `main` and on demand through
 `workflow_dispatch` with `suite` set to one job; their diagnostics artifacts keep the names they
-had per push (`browser-diagnostics-<lane>`, `agent-run-diagnostics-<lane>`). A nightly red is a
+had per push (`browser-diagnostics-<lane>`, `agent-run-diagnostics`). A nightly red is a
 Linux finding to reproduce on the runner's terms (§ below), never a reason to skip the Mac gate.
 
-The active agent project's shared `AGENT_SPEC_PATTERN` is the sharpest edge, because the alternation is followed by a **literal
-`\.browser\.`**:
+The Ask and image-engine project's shared `AGENT_SPEC_PATTERN` uses a literal
+`.browser.` segment and an end anchor:
 
 ```ts
 // scripts/gate.mjs, consumed by playwright.agent.config.ts
-/(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts/
+/agent-run\.browser\.spec\.ts$/
 ```
 
-Exact basenames in the gate table select `chromium-agent-run-legacy` and are excluded from
-`chromium-agent-run`. Every other matching spec stays in the active project. The table is shared
-with the gate; adding a legacy name requires reviewing its driven source paths and dependencies.
-
-The regex is end-anchored (`…\.browser\.spec\.ts$`), so whatever an alternative matches must be
-**immediately followed by `.browser.spec.ts` at the end of the path**. Consequences:
+All matching specs run in `chromium-agent-run`. The historical filename suffix remains for
+compatibility; the legacy workspace and its separate browser group are retired.
 
 | Filename | Runs? | Why |
 |---|---|---|
-| `mcp-inbox.agent-run.browser.spec.ts` | ✅ | The exact legacy list selects it; the shared pattern also admits its basename |
-| `insights.agent-run.browser.spec.ts` | ✅ | same shape |
-| `agent-run-insights.browser.spec.ts` | ❌ | after `agent-run` comes `-insights`, not `.browser.` |
-| `agent-run.spec.ts` | ❌ | the literal `.browser.` segment is missing |
-| `agent-run-budget.browser.spec.ts` | ❌ | same trap as `agent-run-insights` — the hyphen breaks it |
+| `cp-composer-options.agent-run.browser.spec.ts` | ✅ | Ends with the exact shared suffix |
+| `general-image-task.agent-run.browser.spec.ts` | ✅ | Ends with the exact shared suffix |
+| `agent-run-insights.browser.spec.ts` | ❌ | After `agent-run` comes `-insights`, not `.browser.` |
+| `agent-run.spec.ts` | ❌ | The literal `.browser.` segment is missing |
 
-This is why `agent-run-evidence-ladder` needed its **own** alternative rather than riding
-`agent-run`. **Put the discriminator on the left**: `<feature>.agent-run.browser.spec.ts`.
+**Put the discriminator on the left**: `<feature>.agent-run.browser.spec.ts`.
 
 The other configs match literal basename fragments or explicit alternations
-(`agent-run\.shipped\.browser\.spec\.ts$`, `agent-run\.live-gemini\.spec\.ts`,
+(`agent-run\.shipped\.browser\.spec\.ts$`,
 `agent-run\.agentic\.browser\.spec\.ts$`,
 `docs-screenshots\.spec\.ts`, and the per-project
 alternations in `playwright.config.ts`) — same rule, same silence. The two build-backed fragments
@@ -167,10 +150,9 @@ spec must match exactly one row:
 | `[<topic>.]editor-canary.spec.ts` | `playwright.config.ts` / `chromium-desktop`: `editor-canary\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `[<topic>.]home-library.spec.ts` | `playwright.config.ts` / `chromium-desktop`: `home-library\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `blend.parity.browser.spec.ts`, `lut3d.parity.browser.spec.ts` | `playwright.config.ts` / `chromium-desktop`: the two exact `*.parity.browser` alternatives | dev server, desktop viewport, real WebGL | `npm run test:e2e` |
-| An `agent-run`, `reviewed-procedure-v2`, `reviewed-procedure-v3`, or `agent-run-evidence-ladder` fragment immediately followed by `.browser.spec.ts` | `playwright.agent.config.ts` / `chromium-agent-run` or `chromium-agent-run-legacy`: the four named alternatives followed by `\.browser\.spec\.ts`, partitioned by the legacy spec list | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
+| `[<topic>.]agent-run.browser.spec.ts` | `playwright.agent.config.ts` / `chromium-agent-run`: `agent-run\.browser\.spec\.ts$` | dev server with local AI, Ask, and MCP enabled | `npm run test:e2e:agent-run` |
 | `[<topic>.]agent-run.shipped.browser.spec.ts` | `playwright.shipped-agent-run.config.ts` / `chromium-shipped-agent-run`: the end-anchored `agent-run\.shipped\.browser\.spec\.ts$` fragment | built standalone preview | `npm run test:e2e:agent-run:shipped` |
 | `[<topic>.]agent-run.agentic.browser.spec.ts` | `playwright.agentic.config.ts` / `chromium-agentic`: the end-anchored `agent-run\.agentic\.browser\.spec\.ts$` fragment | built agentic preview (`dist-agentic`) | `npm run test:e2e:agent-run:agentic` |
-| `agent-run.live-gemini.spec.ts` | `playwright.agent-live.config.ts` / implicit unnamed project: exact basename plus exact admitted title | live-provider companion, admission-gated | `npm run automation:agent-gemini-browser-eval -- …` (exact title only) |
 | `automation-execution-gate.spec.ts`, `theme-appearance.spec.ts`, `ux-intuitiveness.spec.ts` | `playwright.config.ts` / `chromium-desktop`: exact basename alternatives | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `creative-studio-artifact.spec.ts` | `playwright.config.ts` / `chromium-desktop`: exact basename | dev server; file-level 390 × 720 viewport override | `npm run test:e2e` |
 | `responsive-canary.spec.ts` | `playwright.config.ts` / `chromium-narrow`: exact basename | dev server, narrow viewport | `npm run test:e2e` |
@@ -200,14 +182,9 @@ Guard-absence interaction cases, preserving real raster and mask resources.
 shared `cc-*` drivers and deliberately owns no independent colour pattern; `cp-acceptance-fixtures.ts`
 layers the public Ask acceptance drivers over `cc-fixtures.ts`, the copy modules and the chunk
 policy; `cc-direction-observations.ts` is a standalone in-page observer for retained directions and
-imports no fixture at all. The live-evaluator sources `agent-run-live-fixtures.ts`, `agent-run-live-score.ts`, and
-`live-gemini-evidence-publication.ts` are SHA-pinned by `scripts/check-docs.ts`; their two
-co-located `*.test.ts` files are Vitest, not Playwright. The scorer test is the one explicit
-`tests/e2e/` entry in `vitest.config.ts` and stays beside the two pinned modules it tests; moving
-only that test would make the pinned admission test's collection comment false. The publication
-test is instead imported by that same pinned `scripts/agent-run-live-admission.test.ts`. Keep these
-files beside the evaluator sources unless the pins and importer topology are deliberately revised;
-do not tidy this directory by extension.
+imports no fixture at all. The retained live-receipt scorer and evidence-publication tests
+remain explicit `tests/e2e/` inputs in `vitest.config.ts`. Their supporting modules retain
+their historical source hashes; the billed browser launcher is retired.
 
 The same bridge module carries one **development-only** seam, added for R113 and absent from
 production builds: `holdSeriesRunner()` in `src/lib/automation/recipe/bridge.ts` returns a release

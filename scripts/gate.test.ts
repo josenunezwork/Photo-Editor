@@ -82,9 +82,15 @@ describe('test inventory', () => {
     expect(() => assertClassified(listFiles())).not.toThrow();
     expect(() => assertClassified(['scripts/new-test.test.ts'])).toThrow('Unclassified');
     expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
+    expect(classifyUnitTest('tests/e2e/agent-run-live-score.test.ts')).toBe('editor-unit');
+    expect(classifyUnitTest('tests/e2e/live-gemini-evidence-publication.test.ts')).toBe('editor-unit');
+    const files = new Set(listFiles());
+    for (const group of TEST_GROUPS.filter(group => group.kind === 'unit')) {
+      for (const file of group.testFiles) expect(files.has(file), file).toBe(true);
+    }
   });
   it('assigns each existing unit test once, preserving the full union', () => {
-    const files = [...listFiles().filter(file => file.endsWith('.test.ts')), ...listFiles(undefined, 'src').filter(file => /\.test\.tsx?$/.test(file)), 'tests/e2e/agent-run-live-score.test.ts'];
+    const files = [...listFiles().filter(file => file.endsWith('.test.ts')), ...listFiles(undefined, 'src').filter(file => /\.test\.tsx?$/.test(file)), 'tests/e2e/agent-run-live-score.test.ts', 'tests/e2e/live-gemini-evidence-publication.test.ts'];
     const groups = TEST_GROUPS.filter(group => group.kind === 'unit').map(group => group.id);
     const partitions = groups.map(id => files.filter(file => classifyUnitTest(file) === id));
     expect(new Set(partitions.flat()).size).toBe(files.length);
@@ -98,6 +104,10 @@ describe('test inventory', () => {
     const files = listFiles(undefined, 'tests/e2e').filter(file => AGENT_SPEC_PATTERN.test(file));
     expect(files.some(file => /cp-/.test(file))).toBe(true);
     expect(listFiles(undefined, 'tests/e2e').some(file => /general-image/.test(file))).toBe(true);
+    expect(AGENT_SPEC_PATTERN.test('cp-composer-options.agent-run.browser.spec.ts')).toBe(true);
+    for (const name of ['reviewed-procedure-v2', 'reviewed-procedure-v3', 'agent-run-evidence-ladder']) {
+      expect(AGENT_SPEC_PATTERN.test(`${name}.browser.spec.ts`)).toBe(false);
+    }
     expect(TEST_GROUPS.find(group => group.id === 'ask-engine')?.projects).toEqual(['chromium-agent-run']);
   });
   it('uses one unit invocation and the exact selected browser projects', () => {
@@ -231,7 +241,11 @@ it('retains complete nightly unit discovery and both browser partitions', () => 
   const workflow = readFileSync('.github/workflows/nightly.yml', 'utf8');
   expect(workflow).toContain('run: npm run test:coverage:ci');
   expect(workflow).toContain('run: npm run test:e2e -- ${{ matrix.args }}');
-  expect(workflow).toContain('run: npm run test:e2e:agent-run -- --project=chromium-agent-run ${{ matrix.args }}');
+  expect(workflow).toContain('run: npm run test:e2e:agent-run -- --project=chromium-agent-run');
+  expect(workflow).not.toContain('tests/e2e/agent-run.browser.spec.ts');
+  const askJob = workflow.slice(workflow.indexOf('\n  agent-run:'));
+  expect(askJob).not.toContain('matrix:');
+  expect(askJob).not.toContain('--grep-invert');
   expect(workflow).not.toContain('--only');
 });
 
@@ -255,7 +269,7 @@ it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual p
     return;
   }
   const discovered = (JSON.parse(discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
-  const expected = [...listFiles(), ...listFiles(undefined, 'src'), 'tests/e2e/agent-run-live-score.test.ts']
+  const expected = [...listFiles(), ...listFiles(undefined, 'src'), 'tests/e2e/agent-run-live-score.test.ts', 'tests/e2e/live-gemini-evidence-publication.test.ts']
     .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
   expect(discovered).toEqual(expected);
 });

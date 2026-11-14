@@ -44,6 +44,7 @@ export default defineConfig(withIsolatedSerialProjects({
       'src/**/*.test.tsx',
       'scripts/**/*.test.ts',
       'tests/e2e/agent-run-live-score.test.ts',
+      'tests/e2e/live-gemini-evidence-publication.test.ts',
     ],
     // Vitest's default `exclude` ends with a tool-config glob,
     // `**/{karma,rollup,webpack,vite,vitest,…}.config.*` — and `vite.config.*`

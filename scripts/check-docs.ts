@@ -1070,14 +1070,14 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   // entries below carry one dangling citation each for it (north-star's one
   // on top of its thirty).
   '.codex/north-star-ux-agent-improvements.md': 32,
-  '.codex/rh1-consumer-audit/verify-docs-tests.md': 11,
+  '.codex/rh1-consumer-audit/verify-docs-tests.md': 12,
   '.codex/ux5-20260914-finish-what-you-start.md': 1,
   '.codex/ux6-20260914-check-the-thing-itself.md': 2,
   // OAS M2 (ADR 0088): this RH1 audit file pins seven citations to commit
   // ff15e7f8's tree, where the region rung still lived at
   // `src/ui/automation/localRegion/`. Historical audit evidence is not
   // repointed, so it is recorded here rather than rewritten.
-  '.codex/rh1-consumer-audit/baseline-candidates.txt': 8,
+  '.codex/rh1-consumer-audit/baseline-candidates.txt': 13,
   '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 2,
   'docs/adr/0056-bounded-transport-retry-on-rate-limit.md': 4,
   'docs/adr/0058-agent-assignment-record.md': 5,
@@ -1104,7 +1104,9 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/north-star-frontier-agency-plan.md': 1,
   '.codex/rh1-consumer-audit/REPORT.md': 1,
   '.codex/rh1-consumer-audit/service-worker.md': 1,
-  '.codex/rh1-consumer-audit/tests.md': 1,
+  '.codex/rh1-consumer-audit/scripts.md': 1,
+  '.codex/rh1-consumer-audit/verify-scripts-sw.md': 1,
+  '.codex/rh1-consumer-audit/tests.md': 2,
   '.codex/rh1-consumer-audit/verify-package-dotfiles.md': 1,
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/cc3-continuous-canvas-experience.md': 1,
