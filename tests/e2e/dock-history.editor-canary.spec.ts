@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-import { openFreshEditor, settleRender } from './helpers';
+import { openFreshEditor, openLayeredSample, settleRender } from './helpers';
 
 async function openPhoto(page: Page) {
   await openFreshEditor(page);
@@ -29,6 +29,21 @@ async function expectCurrentVisible(page: Page) {
 for (const [width, height] of [[1440, 900], [1280, 720]]) {
   test.describe(`dock at ${width} × ${height}`, () => {
     test.use({ viewport: { width, height } });
+
+    test('Pro keeps text editing first when the selected text layer also has an effect', async ({ page }) => {
+      await openFreshEditor(page);
+      await openLayeredSample(page);
+      await page.getByRole('button', { name: 'Filter', exact: true }).click();
+      await page.getByRole('menuitem', { name: /^Blur/ }).first().hover();
+      await page.getByRole('menuitem', { name: /^Gaussian Blur/ }).click();
+      await page.getByRole('button', { name: /Current workspace: Essentials/ }).click();
+      await expect(page.locator('[data-inspector-primary="effects-secondary"] [data-effect-editor]')).toHaveCount(1);
+      await expect.poll(() => page.locator('[data-inspector-primary="text"]').evaluate(element => {
+        const box = element.getBoundingClientRect();
+        const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
+        return box.top >= viewport.top + 36 && box.top < viewport.bottom;
+      })).toBe(true);
+    });
 
     test('Pro reveals effect controls and expanded panels, and retains a real divider drag', async ({ page }) => {
       await openPhoto(page);

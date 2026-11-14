@@ -267,7 +267,7 @@ export function PanelDock({
   useLayoutEffect(() => {
     if (customProSplit || collapsedPanels.properties) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
-    const editor = viewport?.querySelector<HTMLElement>('[data-effect-editor]');
+    const editor = viewport?.querySelector<HTMLElement>('[data-inspector-primary="effects"] [data-effect-editor]');
     if (viewport && editor) revealProPanelDockTarget(viewport, editor);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
