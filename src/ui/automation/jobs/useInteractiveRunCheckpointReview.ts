@@ -1,16 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
-import {
-  beginInteractiveAgentRunRecoveryRequest,
-  isInteractiveAgentRunRecoveryRequestCurrent,
-  type InteractiveAgentRunRecoveryLocator,
-  type InteractiveAgentRunRecoveryRequestToken,
-} from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 
 import {
-  interactiveRunCheckpointCanOpenRecovery,
   projectInteractiveRunCheckpointReview,
   type InteractiveRunCheckpointReviewSnapshot,
 } from './interactiveRunCheckpointReview';
@@ -21,7 +14,6 @@ export interface InteractiveRunCheckpointReviewState {
   readonly jobId: string;
   readonly snapshot: InteractiveRunCheckpointReviewSnapshot | null;
   readonly loading: boolean;
-  readonly handoffPending: boolean;
   readonly unavailable: boolean;
   readonly requiresRefresh: boolean;
   readonly feedback: string | null;
@@ -41,18 +33,11 @@ interface ReviewRequest {
   confirmation: string | null;
 }
 
-type RecoveryHandoff = (
-  locator: InteractiveAgentRunRecoveryLocator,
-  ownership: { readonly token: InteractiveAgentRunRecoveryRequestToken; readonly isCurrent: () => boolean },
-) => boolean;
-
 /** Explicit checkpoint reads retain redacted projections and retire publication without cancelling native reads. */
 export function useInteractiveRunCheckpointReview(
   open: boolean,
   jobs: readonly AutomationJobRecord[],
   getVisit: () => object | null,
-  handoff: RecoveryHandoff,
-  onDelivered: () => void,
   onDeleted?: () => void,
 ) {
   const sessionRef = useRef<object | null>(null);
@@ -86,7 +71,7 @@ export function useInteractiveRunCheckpointReview(
   }, [getVisit]);
 
   const read = useCallback(async (request: ReviewRequest, keepCaptured: boolean) => {
-    setReview((current) => isCurrent(request) ? ({ captureOwner: request, jobId: request.jobId, loading: true, handoffPending: false,
+    setReview((current) => isCurrent(request) ? ({ captureOwner: request, jobId: request.jobId, loading: true,
       unavailable: false, requiresRefresh: false, feedback: null,
       deletion: keepCaptured && current?.jobId === request.jobId && current.deletion && current.deletion.status !== 'confirm'
         ? current.deletion : null,
@@ -97,7 +82,7 @@ export function useInteractiveRunCheckpointReview(
       const snapshot = loaded.status === 'loaded'
         ? projectInteractiveRunCheckpointReview(loaded.run, request.jobId, Date.now()) : null;
       setReview((current) => isCurrent(request) ? {
-        captureOwner: request, jobId: request.jobId, loading: false, handoffPending: false,
+        captureOwner: request, jobId: request.jobId, loading: false,
         snapshot, unavailable: snapshot === null, requiresRefresh: false, feedback: null,
         deletion: current?.deletion ? { ...current.deletion, checked: loaded.status } : null,
       } : current);
@@ -146,7 +131,7 @@ export function useInteractiveRunCheckpointReview(
     const request = requestRef.current;
     const snapshot = review?.snapshot;
     if (!request || !isCurrent(request) || request.pending || !review || !snapshot || review.captureOwner !== request || review.requiresRefresh
-      || review.loading || review.handoffPending) return;
+      || review.loading) return;
     request.confirmation = snapshot.checkpointDigest;
     setReview((current) => isCurrent(request) && current?.snapshot === snapshot ? {
       ...current, deletion: { status: 'confirm', checkpointDigest: snapshot.checkpointDigest,
@@ -189,72 +174,9 @@ export function useInteractiveRunCheckpointReview(
     if (deleted && isCurrent(request)) onDeleted?.();
   }, [isCurrent, onDeleted, review]);
 
-  const openRecovery = useCallback(async () => {
-    const capturedRequest = requestRef.current;
-    const snapshot = review?.snapshot;
-    if (!capturedRequest || !isCurrent(capturedRequest) || capturedRequest.pending ||
-      !review || review.captureOwner !== capturedRequest || !snapshot || !snapshot.canOpenRecovery || review.requiresRefresh
-      || review.loading || review.handoffPending) return;
-    if (review.deletion?.status === 'confirm') return;
-    const request = beginRequest(snapshot.jobId);
-    if (!request) return;
-    const token = beginInteractiveAgentRunRecoveryRequest();
-    const ownsHandoff = () => isCurrent(request) && isInteractiveAgentRunRecoveryRequestCurrent(token);
-    setReview((current) => ownsHandoff() && current?.jobId === request.jobId
-      ? { ...current, handoffPending: true, feedback: null } : current);
-    let attempted = false;
-    try {
-      const verified = await automationJobsDatabase.loadInteractiveRunForExplicitResume(
-        snapshot.jobId, snapshot.checkpointDigest, true,
-      );
-      if (!ownsHandoff()) return;
-      if (verified.status !== 'loaded') {
-        const unavailable = verified.status !== 'conflict';
-        setReview((current) => ownsHandoff() && current?.jobId === request.jobId ? {
-          ...current, snapshot: unavailable ? null : current.snapshot, unavailable,
-          requiresRefresh: true, feedback: unavailable ? INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.unavailable
-            : INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.changed,
-        } : current);
-        return;
-      }
-      if (verified.run.job.id !== snapshot.jobId
-        || verified.run.checkpoint.checkpointDigest !== snapshot.checkpointDigest) {
-        setReview((current) => ownsHandoff() && current?.jobId === request.jobId
-          ? { ...current, requiresRefresh: true, feedback: INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.changed } : current);
-        return;
-      }
-      if (!interactiveRunCheckpointCanOpenRecovery(verified.run)) {
-        setReview((current) => ownsHandoff() && current?.jobId === request.jobId
-          ? { ...current, requiresRefresh: true, feedback: INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.blocked } : current);
-        return;
-      }
-      attempted = true;
-      const delivered = handoff({ jobId: snapshot.jobId, checkpointDigest: snapshot.checkpointDigest,
-        authorityGranted: false }, { token, isCurrent: ownsHandoff });
-      if (!ownsHandoff()) return;
-      if (!delivered) {
-        setReview((current) => ownsHandoff() && current?.jobId === request.jobId
-          ? { ...current, requiresRefresh: true, feedback: INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.handoffUnconfirmed } : current);
-        return;
-      }
-      retire();
-      onDelivered();
-    } catch {
-      if (ownsHandoff()) setReview((current) => ownsHandoff() && current?.jobId === request.jobId
-        ? { ...current, requiresRefresh: true, feedback: attempted ? INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.handoffUnconfirmed
-          : INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.verifyFailed } : current);
-    } finally {
-      if (isCurrent(request)) {
-        request.pending = false;
-        setReview((current) => isCurrent(request) && current?.jobId === request.jobId
-          ? { ...current, handoffPending: false } : current);
-      }
-    }
-  }, [beginRequest, handoff, isCurrent, onDelivered, retire, review]);
-
   const snapshot = review?.snapshot;
   const currentJob = snapshot ? jobs.find((job) => job.id === snapshot.jobId) : null;
   const stale = Boolean(snapshot && (!currentJob || currentJob.updatedAt !== snapshot.updatedAt));
-  return { review, stale, openReview, closeReview, retire, refresh, openRecovery, restoreFocus,
+  return { review, stale, openReview, closeReview, retire, refresh, restoreFocus,
     beginDelete, cancelDelete, confirmDelete };
 }

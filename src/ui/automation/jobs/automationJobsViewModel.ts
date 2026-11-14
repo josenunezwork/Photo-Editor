@@ -46,15 +46,10 @@ export interface AutomationJobSection {
   jobs: AutomationJobRecord[];
 }
 
-/**
- * Interactive Agent Runs retain a durable checkpoint only so the foreground
- * workspace can recover it after an explicit operator action. They are never
- * background Jobs, even though the shared Jobs surface renders their metadata.
- */
+/** Interactive checkpoints remain inspectable without enabling background controls. */
 export interface InteractiveAgentRunJobPresentation {
   readonly isInteractiveAgentRun: boolean;
   readonly recoveryCopy: string | null;
-  readonly canContinue: boolean;
   /** Generic pause/resume/cancel calls must never target an interactive run. */
   readonly showGenericRunnerControls: boolean;
 }
@@ -66,7 +61,6 @@ export function interactiveAgentRunJobPresentation(
     return Object.freeze({
       isInteractiveAgentRun: false,
       recoveryCopy: null,
-      canContinue: false,
       showGenericRunnerControls: true,
     });
   }
@@ -74,21 +68,14 @@ export function interactiveAgentRunJobPresentation(
     return Object.freeze({
       isInteractiveAgentRun: true,
       recoveryCopy:
-        'Inspect the document and its history, then start a fresh Agent Run. This local recovery checkpoint will not replay automatically.',
-      canContinue: false,
+        'Review the saved checkpoint and inspect the document and its history. The checkpoint will not replay automatically.',
       showGenericRunnerControls: false,
     });
   }
-  // AX9: waiting-on-you words, not operations-desk words. A checkpoint written
-  // by the deliberate Park door and one written by the automatic safe-boundary
-  // save are indistinguishable here by design (the Jobs graph may not read the
-  // agent graph, ADR 0024), so the sentence is written to be true of both:
-  // a run of yours stopped at a safe point and is waiting for you.
   return Object.freeze({
     isInteractiveAgentRun: true,
     recoveryCopy:
-      'Waiting on you. This run stopped at a safe point and is parked here as a local recovery checkpoint. Open it in Agent Run to pick it up with a fresh preview and your consent; no background runner can replay it.',
-    canContinue: job.status === 'paused',
+      'This run stopped at a safe point. Review its saved local checkpoint; no background runner can replay it.',
     showGenericRunnerControls: false,
   });
 }

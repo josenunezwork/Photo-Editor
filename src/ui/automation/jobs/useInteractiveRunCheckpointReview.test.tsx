@@ -3,7 +3,6 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearInteractiveAgentRunRecoveryBridgeForTests } from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 import {
   AutomationJobsDatabase, automationJobsDatabase,
   type InteractiveRunJobLoadResult, type InteractiveRunJobSnapshot,
@@ -43,15 +42,13 @@ async function seed(digit = '1', uncertain = false): Promise<InteractiveRunJobSn
 function harness(jobs: AutomationJobRecord[]) {
   let visit: object | null = {};
   const getVisit = () => visit;
-  const handoff = vi.fn<Parameters<typeof useInteractiveRunCheckpointReview>[3]>(() => true);
-  const delivered = vi.fn();
   const deleted = vi.fn();
-  const h = renderHook(({ open, rows }) => useInteractiveRunCheckpointReview(open, rows, getVisit, handoff, delivered, deleted), {
+  const h = renderHook(({ open, rows }) => useInteractiveRunCheckpointReview(open, rows, getVisit, deleted), {
     initialProps: { open: true, rows: jobs },
   });
   const trigger = document.createElement('button');
   document.body.append(trigger);
-  return { ...h, handoff, delivered, deleted, trigger, changeVisit: (next: object | null) => { visit = next; } };
+  return { ...h, deleted, trigger, changeVisit: (next: object | null) => { visit = next; } };
 }
 beforeEach(() => {
   database = new AutomationJobsDatabase({ databaseName: 'checkpoint-review-test', indexedDb: new IDBFactory(), now: () => 1000 });
@@ -59,10 +56,10 @@ beforeEach(() => {
   vi.spyOn(automationJobsDatabase, 'loadInteractiveRunForExplicitResume').mockImplementation((id, digest, explicit) =>
     database.loadInteractiveRunForExplicitResume(id, digest, explicit));
 });
-afterEach(() => { cleanup(); document.body.replaceChildren(); vi.restoreAllMocks(); clearInteractiveAgentRunRecoveryBridgeForTests(); });
+afterEach(() => { cleanup(); document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 describe('explicit Jobs recovery checkpoint review', () => {
-  it('loads a native validated checkpoint only on request and hands off the exact locator without authority', async () => {
+  it('loads a native validated checkpoint only on request without offering recovery', async () => {
     const run = await seed();
     const h = harness([run.job]);
     expect(automationJobsDatabase.loadInteractiveRunJob).not.toHaveBeenCalled();
@@ -72,15 +69,7 @@ describe('explicit Jobs recovery checkpoint review', () => {
       checkpointDigest: run.checkpoint.checkpointDigest, provenMutationReceipts: 0, canOpenRecovery: true });
     expect(h.result.current.review?.snapshot).not.toHaveProperty('job');
     expect(h.result.current.review?.snapshot).not.toHaveProperty('checkpoint');
-    await act(async () => { await h.result.current.openRecovery(); });
-    expect(automationJobsDatabase.loadInteractiveRunForExplicitResume).toHaveBeenCalledExactlyOnceWith(
-      run.job.id, run.checkpoint.checkpointDigest, true,
-    );
-    expect(h.handoff.mock.calls[0]?.[0]).toEqual({
-      jobId: run.job.id, checkpointDigest: run.checkpoint.checkpointDigest, authorityGranted: false,
-    });
-    expect(h.delivered).toHaveBeenCalledTimes(1);
-    expect(h.result.current.review).toBeNull();
+    expect(h.result.current).not.toHaveProperty('openRecovery');
   });
 
   it('refuses a changed digest until an explicit refresh establishes a new capture', async () => {
@@ -95,11 +84,6 @@ describe('explicit Jobs recovery checkpoint review', () => {
     });
     if (!changed) throw new Error('Invalid changed checkpoint fixture.');
     expect((await database.updateInteractiveRunCheckpoint(run.job.id, run.checkpoint.checkpointDigest, changed)).status).toBe('updated');
-    await act(async () => { await h.result.current.openRecovery(); });
-    expect(h.result.current.review).toMatchObject({ requiresRefresh: true, feedback: INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.changed });
-    await act(async () => { await h.result.current.openRecovery(); });
-    expect(h.handoff).not.toHaveBeenCalled();
-    expect(automationJobsDatabase.loadInteractiveRunForExplicitResume).toHaveBeenCalledTimes(1);
     act(() => { h.result.current.refresh(); });
     await waitFor(() => { expect(h.result.current.review?.loading).toBe(false); });
     expect(h.result.current.review?.requiresRefresh).toBe(false);
@@ -119,7 +103,6 @@ describe('explicit Jobs recovery checkpoint review', () => {
     await waitFor(() => { expect(h.result.current.review?.loading).toBe(false); });
     await act(async () => { read.resolve({ status: 'loaded', run: first }); await read.promise; });
     expect(h.result.current.review?.snapshot?.jobId).toBe(second.job.id);
-    expect(h.handoff).not.toHaveBeenCalled();
   });
 
   it('retains earlier capture honestly during refresh failure and blocks recovery', async () => {
@@ -133,8 +116,6 @@ describe('explicit Jobs recovery checkpoint review', () => {
     await waitFor(() => { expect(h.result.current.review?.loading).toBe(false); });
     expect(h.result.current.review?.snapshot).toBe(snapshot);
     expect(h.result.current.review).toMatchObject({ requiresRefresh: true, feedback: INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.readFailed });
-    await act(async () => { await h.result.current.openRecovery(); });
-    expect(h.handoff).not.toHaveBeenCalled();
     expect(automationJobsDatabase.loadInteractiveRunForExplicitResume).not.toHaveBeenCalled();
   });
 
@@ -148,8 +129,6 @@ describe('explicit Jobs recovery checkpoint review', () => {
     const h = harness([run.job]);
     act(() => { h.result.current.openReview(run.job.id, h.trigger); });
     await waitFor(() => { expect(h.result.current.review?.loading).toBe(false); });
-    await act(async () => { await h.result.current.openRecovery(); });
-    expect(h.handoff).not.toHaveBeenCalled();
     expect(automationJobsDatabase.loadInteractiveRunForExplicitResume).not.toHaveBeenCalled();
   });
 
@@ -167,56 +146,6 @@ describe('explicit Jobs recovery checkpoint review', () => {
     expect(automationJobsDatabase.loadInteractiveRunJob).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses an old capture after the visit changes before a new render', async () => {
-    const run = await seed();
-    const h = harness([run.job]);
-    act(() => { h.result.current.openReview(run.job.id, h.trigger); });
-    await waitFor(() => { expect(h.result.current.review?.loading).toBe(false); });
-    h.changeVisit({});
-    await act(async () => { await h.result.current.openRecovery(); });
-    expect(automationJobsDatabase.loadInteractiveRunForExplicitResume).not.toHaveBeenCalled();
-    expect(h.handoff).not.toHaveBeenCalled();
-    expect(h.delivered).not.toHaveBeenCalled();
-  });
-
-  it('retires a held verification across close/reopen without handing off or clearing the successor', async () => {
-    const first = await seed('1');
-    const second = await seed('5');
-    const verification = held<Awaited<ReturnType<typeof automationJobsDatabase.loadInteractiveRunForExplicitResume>>>();
-    vi.mocked(automationJobsDatabase.loadInteractiveRunForExplicitResume).mockReturnValueOnce(verification.promise);
-    const h = harness([first.job, second.job]);
-    act(() => { h.result.current.openReview(first.job.id, h.trigger); });
-    await waitFor(() => { expect(h.result.current.review?.loading).toBe(false); });
-    let recovery!: Promise<void>;
-    act(() => { recovery = h.result.current.openRecovery(); });
-    expect(h.result.current.review?.handoffPending).toBe(true);
-    await act(async () => { await h.result.current.openRecovery(); });
-    expect(automationJobsDatabase.loadInteractiveRunForExplicitResume).toHaveBeenCalledTimes(1);
-    act(() => { h.rerender({ open: false, rows: [first.job, second.job] }); });
-    act(() => { h.rerender({ open: true, rows: [first.job, second.job] }); });
-    act(() => { h.result.current.openReview(second.job.id, h.trigger); });
-    await waitFor(() => { expect(h.result.current.review?.loading).toBe(false); });
-    await act(async () => { verification.resolve({ status: 'loaded', run: first }); await recovery; });
-    expect(h.result.current.review?.snapshot?.jobId).toBe(second.job.id);
-    expect(h.handoff).not.toHaveBeenCalled();
-    expect(h.delivered).not.toHaveBeenCalled();
-  });
-
-  it('rejects a same-digest wrong-job verification without delivering recovery', async () => {
-    const run = await seed();
-    const h = harness([run.job]);
-    act(() => { h.result.current.openReview(run.job.id, h.trigger); });
-    await waitFor(() => { expect(h.result.current.review?.loading).toBe(false); });
-    vi.mocked(automationJobsDatabase.loadInteractiveRunForExplicitResume).mockResolvedValueOnce({
-      status: 'loaded', run: { ...run, job: { ...run.job, id: 'wrong-job' } },
-    });
-    await act(async () => { await h.result.current.openRecovery(); });
-    expect(h.result.current.review).toMatchObject({ requiresRefresh: true,
-      feedback: INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.changed });
-    expect(h.handoff).not.toHaveBeenCalled();
-    expect(h.delivered).not.toHaveBeenCalled();
-  });
-
   it('consumes a deletion confirmation synchronously and requires fresh capture after a conflict', async () => {
     const run = await seed();
     const deletion = held<Awaited<ReturnType<typeof automationJobsDatabase.deleteInteractiveRunJob>>>();
@@ -229,7 +158,6 @@ describe('explicit Jobs recovery checkpoint review', () => {
     act(() => { completion = h.result.current.confirmDelete(); void h.result.current.confirmDelete(); });
     expect(remove).toHaveBeenCalledExactlyOnceWith(run.job.id, run.checkpoint.checkpointDigest);
     act(() => { h.result.current.refresh(); h.result.current.cancelDelete(); });
-    await act(async () => { await h.result.current.openRecovery(); });
     expect(automationJobsDatabase.loadInteractiveRunJob).toHaveBeenCalledTimes(1);
     expect(automationJobsDatabase.loadInteractiveRunForExplicitResume).not.toHaveBeenCalled();
     await act(async () => { deletion.resolve({ status: 'conflict' }); await completion; });
@@ -260,7 +188,6 @@ describe('explicit Jobs recovery checkpoint review', () => {
     expect(h.result.current.review).toMatchObject({ unavailable: true, snapshot: null,
       deletion: { status: 'unconfirmed', checked: 'missing' } });
     expect(remove).toHaveBeenCalledTimes(1);
-    expect(h.handoff).not.toHaveBeenCalled();
   });
 
   it('retains physical deletion settlement across retirement without publishing into the successor capture', async () => {
