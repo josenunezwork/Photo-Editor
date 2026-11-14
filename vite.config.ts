@@ -851,6 +851,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
+  // Draft-only controls load when Ask has a draft, after the workspace opens.
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
   { chunk: 'agent-request-composer', match: 'prefix', path: 'src/ui/automation/agentRun/workspace/request-composer-lazy/' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/generalImageCopy.ts' },

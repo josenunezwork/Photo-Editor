@@ -177,6 +177,21 @@ const HUB_RECIPE_SOURCES = [
 ] as const;
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
+  it('keeps only the first-draft controls in the dedicated Agent chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const name of ['AskStrength', 'AskBeforePreview']) {
+        expect(manualChunkForPinnedSource(`/project/src/ui/automation/agentRun/creative/partner/${name}.tsx`, mode))
+          .toBe('agent-ask-draft');
+        expect(manualChunkForPinnedSource(`/project/src/ui/automation/agentRun/creative/partner/${name}Extra.tsx`, mode))
+          .toBe('agent-run');
+      }
+      expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/AskExperience.tsx', mode))
+        .toBe('agent-run');
+    }
+    expect(emittedChunkFileName('agent-ask-draft')).toBe('agent-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('agent-ask-draft-extra')).toBe('assets/[name]-[hash].js');
+  });
+
   it('keeps shared Agent goal grammar in the existing optional run chunk', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/lib/automation/core/agentPositiveGoalGrammar.ts', mode))
@@ -711,6 +726,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   // OAS M5 (ADR 0088): the steps rung's provenance card sits under the
   // `agent-run` prefix; its exact pin is declared first and keeps winning.
   'src/ui/automation/agentRun/autopilot/steps/ProcedureProvenanceCard.tsx': ['agent-learn', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-draft', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
   'src/ui/automation/agentRun/look/AgentLookController.tsx': ['agent-look', 'agent-run'],
   'src/ui/automation/agentRun/look/AgentLookFindings.tsx': ['agent-look', 'agent-run'],
   'src/ui/automation/agentRun/look/agentLookCopy.ts': ['agent-look', 'agent-run'],
@@ -740,6 +757,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodObservations.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodSupportSetEvidence.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImagePerformance.tsx': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/GeneralImagePhotoWarmup.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageRecovery.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionAllowance.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionBlobImage.tsx': ['agent-image-task', 'agent-run'],
