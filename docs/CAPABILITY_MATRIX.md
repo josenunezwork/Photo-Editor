@@ -360,15 +360,13 @@ reliability, cost, deployment, or general Gemini performance.
 **Status:** shipped
 
 **What works:** Provider-free `npm run automation:agent-eval-ladder` produces deterministic R1–R5
-local evidence with no browser credit. The separate provider-free mounted wrapper,
-`npx vite-node scripts/run-agent-ladder-mounted-evidence.ts`, validates a transient unique-temp,
-source/spec-digest-bound artifact for its exact local browser scenario and emits only
-`{ "status", "digest" }`, never a path.
+local evidence with no browser credit. Existing mounted artifacts remain readable, but the
+legacy workspace's mounted-evidence launcher is retired under [ADR 0101](adr/0101-ask-only-ai-surface.md).
 
-**Boundary:** Neither command upgrades evidence. The default ladder accepts no live provider;
-synthetic/injected/deterministic rungs prove neither browser pixels nor provider result. The mounted
-wrapper proves one local scenario. Live canaries are separate and excluded. No rung proves broad
-quality, cost, quota, retention, availability, compatibility, hosted behavior, or deployment.
+**Boundary:** The ladder accepts no live provider; synthetic, injected and deterministic rungs
+prove neither browser pixels nor a provider result. Reading an artifact does not establish its
+freshness against the current tree or qualify Ask. No rung proves broad quality, cost, quota,
+retention, availability, compatibility, hosted behavior, or deployment.
 
 ### Supplementary Gemini Work Judge
 

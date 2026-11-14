@@ -596,30 +596,17 @@ Keep evidence classes distinct when reporting this work:
 #### Evidence Ladder
 
 The default `npm run automation:agent-eval-ladder` CLI is deterministic and
-provider-free: it produces R1–R5 local evidence only. It makes no
-provider, browser, file, or native/visual-mutation call. The separate
-provider-free mounted-evidence wrapper,
-`npx vite-node scripts/run-agent-ladder-mounted-evidence.ts`, validates a
-transient, unique-temp source/spec-digest-bound artifact for its exact local
-browser scenario and emits only `{ "status", "digest" }`; it neither exposes nor
-persists the artifact path. The evaluator's injected-responder mode is an
+provider-free: it produces R1–R5 local evidence only. It makes no provider,
+browser, file, or native/visual-mutation call. Its injected-responder mode is an
 untrusted API/test evidence class, not a default CLI result. Live provider
 proposal or replay canaries are separate commands and evidence lanes, excluded
-from the ladder; provider and deployment claims remain unavailable unless
-separately evidenced. The deterministic ladder has no browser credit, and neither
-lane proves a provider result or broad model or image quality, cost, quota,
-retention, availability, compatibility, or hosted/deployment behavior.
+from the ladder. No rung proves a provider result or broad model or image
+quality, cost, quota, retention, availability, compatibility, or hosted behavior.
 
-The mounted-evidence correlator now has a command of its own,
-`npm run automation:agent-eval-ladder:mounted`, and the ladder can ingest the
-artifact it produces via `automation:agent-eval-ladder -- --mounted-evidence=<path>`.
-The flag verifies the artifact's self-digest, so an edited artifact is refused,
-and reports its digests in the ladder's existing `mountedEvidence` block; it
-changes no rung, score, exclusion, or report version. It does **not** re-prove
-freshness against the working tree — the correlator does that by snapshotting
-the source before and after its own run and failing on drift. The correlator
-stays out of CI deliberately: it spawns a full Playwright run, which is an
-owner-level cost decision.
+The mounted-editor launcher was retired with the legacy workspace under
+[ADR 0101](adr/0101-ask-only-ai-surface.md). The retained ladder can read existing
+artifacts with `--mounted-evidence=<path>` and validates their self-digest; that
+validation does not establish freshness against the current tree or qualify Ask.
 
 #### Recorded Provider Cassettes
 

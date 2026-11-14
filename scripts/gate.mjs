@@ -66,7 +66,6 @@ const editorScriptTests = new Set([
   'provider-cassette-io.test.ts',
   'provider-deadline.test.ts',
   'run-agent-ladder-cassette-evidence.test.ts',
-  'run-agent-ladder-mounted-evidence.test.ts',
   'run-cassette-replay-canaries.test.ts',
   'smoke-hosted-deployment.test.ts',
   'smoke-hosted-functions.test.ts',
