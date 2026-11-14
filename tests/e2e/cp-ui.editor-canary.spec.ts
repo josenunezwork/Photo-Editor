@@ -418,7 +418,7 @@ function nextStrip(page: Page): Locator {
  */
 test('the Ask canvas card shows only when Ask needs the person, states the truth and yields the canvas corner', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
-  await page.setViewportSize({ height: 720, width: 1280 });
+  await page.setViewportSize({ height: 720, width: 1279 });
   await openFreshEditor(page);
   const original = await importCcFixture(page, 'UX3 canvas strip truthfulness');
 
@@ -453,7 +453,7 @@ test('the Ask canvas card shows only when Ask needs the person, states the truth
   await expect(card).toHaveCount(0);
   expect(await canvasBottomLift(page), 'nothing lifts the zoom bar for a card that is not there').toBe(restingLift);
   await expectHitTarget(jobs);
-  await attachCpEvidence(testInfo, 'ux10-idle-no-card-1280.png', await page.screenshot(), 'image/png');
+  await attachCpEvidence(testInfo, 'ux10-idle-no-card-1279.png', await page.screenshot(), 'image/png');
 
   // A draft on screen is something to show the person: the card appears and takes the strip's place.
   await topBarAsk.click();
@@ -469,11 +469,11 @@ test('the Ask canvas card shows only when Ask needs the person, states the truth
   await expect(card.getByRole('button', { exact: true, name: ASK_COPY.stop })).toHaveCount(0);
   await expectHitTarget(card.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
 
-  // D3-3 — at 1280 the card ends near x=472, nowhere near the canvas's
+  // D3-3 — at 1279 the card ends near x=472, nowhere near the canvas's
   // bottom-right corner, so nothing there may move for it.
   expect(await canvasBottomLift(page), 'the zoom bar must not move for a card that is not over it').toBe(restingLift);
   await expectHitTarget(jobs);
-  await attachCpEvidence(testInfo, 'ux3-strip-1280.png', await page.screenshot(), 'image/png');
+  await attachCpEvidence(testInfo, 'ux3-strip-1279.png', await page.screenshot(), 'image/png');
 
   // At 375 the same card spans the whole canvas width, so it owes its height
   // and the corner's three tiers all lift with it.
@@ -542,9 +542,22 @@ test('Ask and the dock share a row while the panel button toggles only the dock'
   await expect(composer).toHaveValue('Keep these words');
 });
 
+test('Ask and the editor panels share a 1280 × 720 desktop with a usable canvas', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openFreshEditor(page);
+  await importCcFixture(page, 'Ask shared desktop boundary');
+  const host = await openPublicAsk(page);
+  const dock = page.locator('#editor-panel-dock');
+  await expect(host).toBeVisible();
+  await expect(dock).toBeVisible();
+  const canvas = (await page.locator('#canvas-workspace').boundingBox())!;
+  expect(canvas.width).toBeGreaterThanOrEqual(560);
+  await attachCpEvidence(testInfo, 'ask-shared-row-1280.png', await page.screenshot(), 'image/png');
+});
+
 for (const screen of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
   for (const photo of [{ name: 'portrait', width: 800, height: 1200 }, { name: 'landscape', width: 1600, height: 1067 }, { name: 'square', width: 1000, height: 1000 }]) {
-    for (const dock of screen.width >= 1440 ? [true, false] : [false]) {
+    for (const dock of [true, false]) {
       test(`the draft bar fits the canvas: ${screen.width} × ${screen.height}, ${photo.name}, dock ${dock}`, async ({ page }, testInfo) => {
         await page.setViewportSize(screen);
         const errors = collectBrowserErrors(page);

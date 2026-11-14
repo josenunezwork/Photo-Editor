@@ -1,3 +1,4 @@
+import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
@@ -14,6 +15,7 @@ import {
  * surface that shows a draft must say the same thing about it. Copy lives in this table only.
  */
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
+  scoped: (target: 'subject' | 'background', description: string) => `${target === 'subject' ? 'Subject' : 'Background'} ${lower(description)}`,
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
@@ -136,9 +138,18 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const listed = phrases(changes, follow ? follow.small : /\b(?:bit|little|slightly|touch|tad)\b/iu.test(input.text));
   const parts = Object.freeze(listed.map(item => item.part));
   const skipped = Object.freeze([...new Set((input.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
-  const reply = (text: string): CreativeAssignmentReplyV1 => Object.freeze(skipped.length > 0
-    ? { kind: 'draft' as const, text: `${text}. ${copy.skipped(skipped)}`, parts, skipped }
-    : { kind: 'draft' as const, text, parts });
+  const requests = readSubjectBackgroundRequest(input.text, 'local');
+  const scope = changes[0]?.scope;
+  const target = requests?.length === 1 && scope?.kind === 'region'
+    && changes.every(change => change.scope.kind === 'region' && change.scope.regionId === scope.regionId)
+    && after.regions.some(region => region.regionId === scope.regionId && region.provenance === 'local-match')
+    ? requests[0]!.target : null;
+  const reply = (description: string): CreativeAssignmentReplyV1 => {
+    const text = target && !input.undone ? copy.scoped(target, description) : description;
+    return Object.freeze(skipped.length > 0
+      ? { kind: 'draft' as const, text: `${text}. ${copy.skipped(skipped)}`, parts, skipped }
+      : { kind: 'draft' as const, text, parts });
+  };
   if (input.undone === true) return reply(copy.undone(wording));
   if (changes.length === 0) return reply(copy.noChange);
   const correctionKind = autoCorrectionKind(input.text);
@@ -147,6 +158,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const describe = correctionKind === 'light' ? copy.correctedLight : correctionKind === 'colour' ? copy.correctedColour : copy.corrected;
     return reply(input.requestedScope?.kind === 'region' && changes.every(change => change.scope.kind === 'whole-photo')
       ? `${describe(details)}. ${copy.wholePhotoCorrection}` : describe(details));
+  }
+  if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
+    return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
   }
   const toggle = changes.find(change => change.kind === 'invert');
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);

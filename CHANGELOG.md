@@ -20,6 +20,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Subject and background drafts in Ask.** “Blur the background”, “darken the background” and “colour pop” draft on the device when the photo has a clear subject; nothing is uploaded.
+- **Keyboard flow in Ask.** Enter sends, Shift+Enter starts a new line, and Up arrow recalls the previous request.
+- **The photo clears the draft bar.** Fit leaves room below Ask’s draft bar, keeping the photo visible while you review the change.
+- **Ask beside your panels from 1280 px.** Ask and the panel dock share the row when at least 560 px remains for the canvas.
+
 - **Native Shadows-Highlights.** Lift shadows and recover highlights with an editable local tone effect, an image-relative radius, exact neutral output, and the standard preview, strength and Undo controls.
 
 - **Ask's first screen shows its range.** Enhance is one click; rows of fixes, moods and finishing touches draft on click and audition on hover; with a selected area only the changes that work on an area are offered.
@@ -60,7 +65,6 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - **Quieter recovery at startup.** A notice offers recovery without opening a dialog automatically; **Dismiss** leaves the checkpoints available for later review.
 - **Next follows your work.** Suggestions react to the newest edit, avoid repeating it, preview supported changes on hover or focus, and offer **Ask** when it is closed.
-- **Ask beside your panels.** From 1440 px, Ask and the panel dock share the row when at least 640 px remains for the canvas; narrower layouts retain the existing panel replacement.
 - **Simpler web export.** Essentials opens **Export for Web** with a compact form; **More export options** reveals the full settings without dropping active options.
 - **More room for Pro tools and layers.** The tool rail uses two columns when needed; Layers drops its repeated name row and places Lock and Clip alongside Layer Tools.
 - **Tool options fit in groups.** Controls that do not fit move together into **More**, then return to the bar when space is available.

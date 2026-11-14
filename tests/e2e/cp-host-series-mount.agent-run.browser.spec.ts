@@ -17,7 +17,7 @@ async function savedSeriesRecordCount(page: import('@playwright/test').Page, pro
 }
 
 test('CP19 public Ask: Review a Series opens an unprepared launcher that survives collapse, and a saved review returns after reload', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1366, height: 1000 });
+  await page.setViewportSize({ width: 1279, height: 1000 });
   const errors = collectBrowserErrors(page);
   const externalRequests: string[] = [];
   page.on('request', request => { const url = new URL(request.url()); if (/^https?:$/u.test(url.protocol) && !/^(?:localhost|127\.0\.0\.1)$/u.test(url.hostname)) externalRequests.push(request.url()); });

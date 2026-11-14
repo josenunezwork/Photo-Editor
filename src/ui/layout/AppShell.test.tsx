@@ -1065,8 +1065,8 @@ describe('AppShell Ask beside the panels (MAGIC2 W)', () => {
   const harnessButton = (shell: HTMLElement, label: string): HTMLButtonElement =>
     [...shell.querySelectorAll('button')].find((button) => button.textContent === label)!;
 
-  it('seats Ask and the dock in one row from 1440 px, and Show Editor Panels toggles the dock while Ask stays', async () => {
-    setViewportWidth(1440);
+  it('seats Ask and the dock in one row from 1280 px, and Show Editor Panels toggles the dock while Ask stays', async () => {
+    setViewportWidth(1280);
     useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false, zenMode: false, showPanels: true, panelWidth: 288 });
     useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
     render(<AppShell />);
@@ -1110,8 +1110,8 @@ describe('AppShell Ask beside the panels (MAGIC2 W)', () => {
     expect(document.querySelector<HTMLElement>('.app-chrome')?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('0px');
   });
 
-  it('keeps today\'s layout below 1440 px: Ask replaces the dock, and Show Editor Panels hides Ask', async () => {
-    setViewportWidth(1439);
+  it('keeps today\'s layout below 1280 px: Ask replaces the dock, and Show Editor Panels hides Ask', async () => {
+    setViewportWidth(1279);
     useEditorStore.setState({ experienceMode: 'essentials', hubOpen: false, zenMode: false, showPanels: true, panelWidth: 288 });
     useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
     render(<AppShell />);
@@ -1132,7 +1132,7 @@ describe('AppShell Ask beside the panels (MAGIC2 W)', () => {
     render(<AppShell />);
     await screen.findByRole('button', { name: 'Panel dock action' });
     expect(main()?.style.gridTemplateColumns).toBe('var(--toolbar-w) minmax(0, 1fr) 4px 360px 4px 288px');
-    setViewportWidth(1366);
+    setViewportWidth(1279);
     await waitFor(() => expect(dockAction()).toBeNull());
     expect(main()?.style.gridTemplateColumns).toBe('var(--toolbar-w) minmax(0, 1fr) 4px 460px');
     setViewportWidth(1440);
@@ -1146,18 +1146,18 @@ describe('AppShell Ask beside the panels (MAGIC2 W)', () => {
     render(<AppShell />);
     const separator = await screen.findByRole('separator', { name: 'Resize the Agent workspace, 400 px wide' });
     expect(separator.getAttribute('aria-valuemin')).toBe('360');
-    expect(separator.getAttribute('aria-valuemax')).toBe('416');
+    expect(separator.getAttribute('aria-valuemax')).toBe('496');
     fireEvent.keyDown(separator, { key: 'Home' });
     expect(useAgentWorkspaceStore.getState().sharedWidth).toBe(360);
     fireEvent.keyDown(separator, { key: 'End' });
-    expect(useAgentWorkspaceStore.getState().sharedWidth).toBe(416);
+    expect(useAgentWorkspaceStore.getState().sharedWidth).toBe(496);
     // The 460 px column preference is a different seat and is never rewritten from here.
     expect(useAgentWorkspaceStore.getState().width).toBe(460);
   });
 
-  it('keeps today\'s layout at 1440 in Pro when a widened dock would leave the canvas under 640 px', async () => {
-    setViewportWidth(1440);
-    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, zenMode: false, showPanels: true, panelWidth: 345 });
+  it('keeps today\'s layout at 1280 in Pro when a widened dock would leave the canvas under 560 px', async () => {
+    setViewportWidth(1280);
+    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, zenMode: false, showPanels: true, panelWidth: 265 });
     useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
     render(<AppShell />);
     await screen.findByTestId('mock-agent-workspace-shell');
