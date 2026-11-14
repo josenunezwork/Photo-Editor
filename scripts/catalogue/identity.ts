@@ -59,7 +59,7 @@ export function planImages(listings: Listing[], spec: PresentationSpec): Planned
   const counts = new Map<string, number>();
   for (const item of planned) for (const name of item.filenames) counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
   for (const item of planned) item.filenames = item.filenames.map((name, i) => counts.get(name.toLowerCase())! > 1
-    ? name.slice(0, -extname(name).length) + '--' + item.id + '-' + slug(spec.sizes[i]!.name) + extname(name) : name);
+    ? name.slice(0, -extname(name).length) + '--' + item.id + '-' + spec.sizes[i]!.name + extname(name) : name);
   const names = planned.flatMap(item => item.filenames.map(name => name.toLowerCase()));
   if (new Set(names).size !== names.length) throw new CatalogueUsageError('filename collision after disambiguation; include {imageId} and {size}');
   return planned;

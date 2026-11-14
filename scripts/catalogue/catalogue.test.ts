@@ -42,6 +42,8 @@ describe('listing continuity and selection', () => {
     expect(imageId('one', { path: 'a.png', id: 'front' })).toBe(imageId('one', { path: 'renamed.png', id: 'front' }));
     expect(imageId('one', { path: 'a.png' })).not.toBe(imageId('two', { path: 'a.png' }));
     expect(canonical({ z: 1, a: 2 })).toBe(canonical({ a: 2, z: 1 }));
+    const sizes = [{ name: 'same_name', width: 128, height: 128 }, { name: 'same-name', width: 128, height: 128 }];
+    expect(new Set(planImages(listings(1), { ...spec, filename: 'item.png', sizes }).flatMap(row => row.filenames)).size).toBe(4);
   });
   it('keeps each listing together across disjoint stable shards and validates only', () => {
     const planned = planImages(listings(500), parseSpec(exampleSpec));

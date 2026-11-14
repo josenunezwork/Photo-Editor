@@ -1,0 +1,100 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { MARKETPLACE_PROFILES, type MarketplaceReportOutput, type MarketplaceReportImage } from '@/lib/marketplace';
+import { prepare } from '../graphicsIntake/prepare';
+import { runPack } from '../graphicsPack/pipeline';
+import { decodeSource } from '../graphicsPack/decode';
+import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
+import { parseBatchArgs } from '../marketplaceBatch/args';
+import { runMarketplaceBatch } from '../marketplaceBatch/pipeline';
+import { runAssets } from '../studioAssets/main';
+import { hash } from './identity';
+import type { PresentationSpec } from './spec';
+import { environmentError, message } from './storage';
+
+export interface StageContext { source: string; directory: string; spec: PresentationSpec; markFile: string | null }
+export interface SeparationResult { source: string; evidence: MarketplaceReportImage; output: MarketplaceReportOutput }
+
+// Registrations are trusted repository code. A spec selects a name, never an import, program or provider.
+export interface CatalogueStage<Input, Output> {
+  name: string;
+  localOnly: true;
+  preflight(): Promise<void>;
+  run(input: Input, context: StageContext): Promise<Output>;
+}
+export interface StageRegistry {
+  separation: ReadonlyMap<string, CatalogueStage<string, SeparationResult>>;
+  tone: ReadonlyMap<string, CatalogueStage<string, string>>;
+}
+
+export const builtinStages: StageRegistry = {
+  separation: new Map([['marketplace-cpu', {
+    name: 'marketplace-cpu', localOnly: true, preflight: async () => undefined,
+    run: async (source: string, context: StageContext): Promise<SeparationResult> => {
+      const { spec, directory } = context;
+      await mkdir(join(directory, 'input'));
+      await writeFile(join(directory, 'input', 'source' + (source.toLowerCase().endsWith('.jpg') || source.toLowerCase().endsWith('.jpeg') ? '.jpg' : '.png')), await readFile(source), { flag: 'wx' });
+      const fill = 1 - 2 * spec.framing.margin;
+      const side = Math.max(...spec.sizes.flatMap(size => [size.width, size.height]));
+      const profile = { ...MARKETPLACE_PROFILES.shopify, id: 'catalogue', label: 'Shop presentation', sourceStatus: 'owner-supplied',
+        exportCanvas: { width: side, height: side }, adaptiveCanvas: false,
+        size: { minLongest: null, recommendedLongest: null, exact: { width: side, height: side } },
+        fill: { min: null, targetMin: Math.max(0, fill - 0.02), targetMax: Math.min(1, fill + 0.02), layoutTarget: fill } };
+      const profileFile = join(directory, 'profile.json');
+      await writeFile(profileFile, JSON.stringify(profile, null, 2) + '\n', { flag: 'wx' });
+      const result = await runMarketplaceBatch(parseBatchArgs(['--in', join(directory, 'input'), '--out', join(directory, 'marketplace'),
+        '--profile', profileFile, '--sam', 'none', '--format', 'png', '--concurrency', '1']));
+      const evidence = result.report.images[0];
+      if (!evidence || evidence.error || !evidence.outputs[0]) throw new StageFailure('marketplace', evidence?.error ?? 'no-output', { report: 'marketplace/report.json', image: evidence ?? null });
+      return { source: join(directory, 'marketplace', evidence.outputs[0].path), evidence, output: evidence.outputs[0] };
+    },
+  }]]),
+  tone: new Map([['none', { name: 'none', localOnly: true, preflight: async () => undefined, run: async (source: string) => source }]]),
+};
+
+export class StageFailure extends Error {
+  constructor(readonly stage: string, readonly reason: string, readonly evidence: unknown) { super(reason); }
+}
+
+export interface SizedOutput { size: string; source: string; evidence: unknown }
+export async function sizeOutputs(source: string, context: StageContext): Promise<SizedOutput[]> {
+  const input = join(context.directory, 'graphics-input');
+  await mkdir(input);
+  await writeFile(join(input, 'master.png'), await readFile(source), { flag: 'wx' });
+  const outputs: SizedOutput[] = [];
+  for (const size of context.spec.sizes) {
+    const prepared = join(context.directory, 'graphics-prepare-' + size.name), packed = join(context.directory, 'graphics-pack-' + size.name);
+    try {
+      await prepare({ mode: 'folder', root: input, out: prepared, sizes: [`${size.name}=${size.width}x${size.height}`], approvedSrgbWhite: true, allowHeld: true });
+      const report = await runPack(join(prepared, 'manifest.json'), packed), row = report.rows[0];
+      outputs.push({ size: size.name, source: row?.output && row.status === 'passed' ? join(packed, row.output) : '', evidence: row ?? { reason: 'no-output' } });
+    } catch (error) {
+      if (environmentError(error)) throw error;
+      outputs.push({ size: size.name, source: '', evidence: { reason: message(error), prepare: prepared, pack: packed } });
+    }
+  }
+  return outputs;
+}
+
+export async function markOutput(item: SizedOutput, context: StageContext): Promise<SizedOutput> {
+  if (!context.spec.mark || !context.markFile) return item;
+  const input = join(context.directory, 'mark-input-' + item.size), out = join(context.directory, 'mark-' + item.size);
+  await mkdir(input);
+  await writeFile(join(input, basename(item.source)), await readFile(item.source), { flag: 'wx' });
+  const report = await runAssets({ input, out, assumeSrgb: true, allowHeld: true,
+    job: { mode: 'mark', logo: context.markFile, anchor: context.spec.mark.anchor, inset: context.spec.mark.inset, opacity: context.spec.mark.opacity } });
+  const row = report.rows[0];
+  if (!row?.output || row.status !== 'delivered') throw new StageFailure('mark', row?.reason ?? 'no-output', { report });
+  return { ...item, source: join(out, row.output), evidence: { sizing: item.evidence, mark: row } };
+}
+
+export async function encodeFinal(source: string, spec: PresentationSpec): Promise<{ bytes: Buffer; sha256: string; encoder: unknown }> {
+  const original = await readFile(source);
+  if (spec.format === 'png') return { bytes: original, sha256: hash(original), encoder: { name: 'graphics-pack/studio-assets PNG' } };
+  const decoded = await decodeSource(original);
+  const exported = encodeOutput(decoded.data, decoded.width, decoded.height, 'jpeg', spec.quality);
+  const checked = redecode(exported);
+  if (checked.width !== decoded.width || checked.height !== decoded.height) throw new StageFailure('format', 'encoded-dimensions-mismatch', null);
+  const bytes = Buffer.from(exported.bytes);
+  return { bytes, sha256: hash(bytes), encoder: exported.encoder };
+}

@@ -1,0 +1,189 @@
+# Prepare a shop catalogue from local listings
+
+`catalogue:prepare` takes listing facts, local images and one presentation policy, then prepares
+staged image candidates, a listing manifest and an exception ledger. It runs unattended on the
+device, makes zero provider requests and spends zero provider money. It never follows listing URLs,
+scrapes links, downloads a model, changes an editor document, or publishes to a shop.
+
+```sh
+npm run catalogue:prepare -- \
+  --listings /shop/scrape/listings.json \
+  --assets /shop/scrape \
+  --spec /shop/shop-presentation.json \
+  --out /shop/prepared/november \
+  --local-only --on-error report-and-continue
+```
+
+Use Node 24 LTS (minimum Node 20.19), the repository's installed npm dependencies, and `python3`
+with NumPy and SciPy importable in isolated mode (`python3 -I -c "import numpy, scipy"`). The
+preflight prints each stage's requirements, status and exact remedy before creating output work.
+No container, GPU or browser is needed by this route. Optional SAM, tone backends and web delivery
+are separate capabilities: this command never silently selects them. In particular, the separate
+`web:delivery` pipeline requires Node major 24; a newer major does not satisfy its pin.
+
+## Inputs
+
+Listing metadata is retained as supplied. Each listing needs a unique nonempty `id`, `title`, and
+an ordered nonempty `images` array. An image needs a path relative to `--assets`; subfolders are
+supported. Absolute paths, parent traversal and symlinks escaping the assets root are refused.
+Images are read locally. A missing or unsupported individual image becomes an exception.
+
+```json
+{
+  "shop": "North Shop",
+  "listings": [{
+    "id": "SKU-005",
+    "sku": "005",
+    "title": "Red ceramic mug",
+    "price": 18,
+    "currency": "USD",
+    "pageUrl": "https://example.invalid/products/005",
+    "outboundLinks": ["https://supplier.invalid/005"],
+    "attributes": { "colour": "red" },
+    "images": [
+      { "id": "front", "path": "images/005-front.png" },
+      { "id": "side", "path": "images/005-side.jpg" }
+    ]
+  }]
+}
+```
+
+An image's stable ID binds its listing ID and explicit image `id`, or its relative path when no
+image ID is supplied. Explicit image IDs survive a source rename. Image order is retained separately;
+reordering an array does not change image identity. Duplicate paths need distinct explicit image IDs.
+Top-level scrape facts, arbitrary listing fields and per-image metadata remain in `manifest.json`.
+
+The closed `shop-presentation.json` schema rejects unknown fields and unsupported policies with
+a field-specific error. Every field below is required except `stages`:
+
+```json
+{
+  "version": 1,
+  "background": "#ffffff",
+  "sizes": [{ "name": "shop", "width": 800, "height": 800 }],
+  "format": "png",
+  "quality": 95,
+  "framing": { "rule": "centre", "margin": 0.075 },
+  "mark": { "file": "shop-mark.png", "anchor": "bottom-right", "inset": 24, "opacity": 75 },
+  "filename": "{sku}-{n}-{slug}.{ext}",
+  "blockingQc": ["segmentation", "drift", "enlargement"],
+  "stages": { "separation": "marketplace-cpu", "tone": "none" }
+}
+```
+
+- Background is currently `#ffffff`; the shipped marketplace and graphics stages support white.
+  Centred framing is the shipped rule. Other colours and groundline alignment fail during validation
+  instead of quietly receiving another treatment.
+- `margin` is the per-side margin on the subject's longest axis of the intermediate square:
+  fill = `1 - 2 × margin`. It is between 0 and 0.475. Differently shaped products do not receive
+  equal margins on all four sides. Rectangular targets contain that square, adding white padding.
+- Supply 1–32 named sizes, each up to 4000 px per side and 8 MP. The longest-side square master
+  must also fit graphics pack's 16 MP source limit. Names are unique ignoring case.
+  Images run independently so a catalogue can exceed the inner tools' directory-entry limits.
+  No catalogue-wide 200-image ceiling is imposed. Inner memory/work limits still apply to an image.
+- Format is `png` or `jpeg`; quality is an integer from 1 to 100 (ignored for lossless PNG).
+  Graphics prepare/pack produces exact-size PNG masters; after optional marking, the shipped
+  marketplace JPEG encoder produces 4:4:4 JPEGs at the requested quality. This lossy final step
+  is decoded to check dimensions, but post-JPEG colour and halo quality remain unchecked.
+- Set `mark` to `null` for no mark. A supplied mark is relative to the spec file, has visible
+  transparency and must fit each target at native size. Anchors are `top-left`, `top-right`,
+  `bottom-left`, `bottom-right`; inset is integer pixels and opacity is 1–100 percent.
+- Filename tokens are `{sku}`, `{listingId}`, `{imageId}`, `{n}` (one-based image order), `{slug}`
+  (title), `{size}` and `{ext}`. `sku` falls back to the listing ID. Values become safe basenames;
+  the selected format determines the extension. Collisions, including case-insensitive collisions
+  and multiple sizes without `{size}`, receive a stable image-ID and size suffix. Template lookup
+  never evaluates code or reads arbitrary metadata paths.
+- `blockingQc` lists the shipped marketplace rules whose **non-pass** findings hold an image.
+  Available rules: `background`, `fill`, `size`, `aspect`, `centre`, `halo`, `fringe`, `holes`,
+  `components`, `shadow`, `drift`, `subjectArea`, `subjectVisible`, `sourceFrame`, `enlargement`,
+  `segmentation`, `specks`, `subjectContrast`, `backdropLeak`. Every non-pass result is recorded,
+  including advisory findings outside this list. Held image candidates remain available for review.
+- `stages` defaults to the two names shown. `CatalogueStage` and `StageRegistry` in
+  `scripts/catalogue/stages.ts` are the integration hooks for new local tone and separation adapters.
+  Names select only reviewed repository registrations; a spec cannot choose executable paths,
+  arbitrary imports, shell programs, provider recipients or spending. Unavailable names fail preflight.
+
+The shipped separation is the marketplace CPU border/alpha heuristic. It can preserve clutter or
+miss holes; it is not semantic product recognition. The `none` tone stage preserves colour rather
+than claiming measured colour normalization. Enlargement can occur in marketplace layout and is
+reported by its QC; include `enlargement` in blocking rules when that needs review. Graphics pack
+does not upscale its already prepared master.
+
+## Stages and outputs
+
+The conductor calls the existing production implementations behind `marketplace:batch`,
+`graphics:prepare`, `graphics:pack`, and `studio:assets mark`. It copies only report-designated
+outputs into the next stage, keeping source previews and proof images out of production inputs.
+Stage guards are retained. Every row gets an isolated immutable attempt folder, avoiding one
+bad image aborting a folder intake. Source bytes and the supplied mark are snapshotted there.
+
+The output directory must be separate from the assets, listings, spec and mark. It contains:
+
+| Path | Contents |
+| --- | --- |
+| `manifest.json` | Full listing continuity, shared listing snapshots keyed by SHA-256, original filename, URL, source/output hashes, ordered image IDs, per-row spec, stage evidence, QC and zero-provider facts |
+| `manifest.csv` | One row per output, or one row for an image without outputs, for spreadsheet review |
+| `exceptions.json` | Image/listing identity, stage, reason, blocking status and available evidence for every failure or non-pass QC finding |
+| `summary.md` | Counts, retained per-stage wall times, grouped exception reasons, consistency findings and unchecked claims |
+| `consistency.json` | Shipped set-summary background checks, fill/centre/groundline spreads and outliers across marketplace candidates |
+| `preflight.json` | The environment table for this invocation |
+| `candidates/<input-and-spec-hash>/<attempt>/…` | Named final candidates, separate from original sources and proof files |
+| `stages/<image-id>/attempt-000001/…` | Original snapshots, intermediate reports, size/mark proofs and a final row record |
+
+`prepared` means candidate preparation finished without a configured blocking finding. It is not
+approval. `held` means outputs exist with a blocking exception or an incomplete set of sizes.
+`error` means no final candidate was prepared. Every row says `approvedForRelease: false`.
+Neither a numerical pass nor an internal graphics sRGB/white assertion grants customer approval.
+
+Consistency is measured before marking and JPEG encoding, over the matte-defined background.
+Clutter inside that matte can pass the background check. Badges, watermarks, title/picture mismatch,
+missing parts, product-colour fidelity, post-mark quality and semantic correctness are explicitly
+unchecked. Inspect candidate photos and the retained proof pages before using them in a shop.
+
+## Failure, resume and selective correction
+
+**Exit convention:** `--on-error report-and-continue` exits **0 even when image exceptions exist**.
+Read the manifest and exceptions rather than treating exit 0 as an approved catalogue. Corrupt,
+unsupported or missing images, stage failures and QC findings become rows while later images
+continue. Usage, invalid JSON/schema, unavailable environment/backend, output isolation/ownership,
+locked output, disk-full and filesystem-permission errors exit **2**. Fatal filesystem errors stop
+the run; completed image checkpoints remain. This normalizes differing inner-tool exit conventions.
+
+```sh
+# Plan and preflight without writing output work.
+npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
+  --out ../prepared --local-only --on-error report-and-continue --dry-run
+
+# Reuse unchanged terminal rows, including their exceptions; process new/changed rows.
+npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
+  --out ../prepared --local-only --on-error report-and-continue --resume
+
+# Force a fresh attempt for all shots of selected listings; retain other existing rows.
+npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
+  --out ../prepared --local-only --on-error report-and-continue --only SKU-005 SKU-019
+
+# Disjoint deterministic listing shards; use a separate output directory for each concurrent shard.
+npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
+  --out ../prepared-shard-1 --local-only --on-error report-and-continue --shard 1/4
+```
+
+The resume fingerprint includes original source bytes, normalized spec, mark bytes, listing/image
+facts, planned filenames and conductor revision. Saved final output hashes are checked before reuse.
+An interrupted row gets a fresh attempt; previously completed work is not overwritten. An unchanged
+failed row retains its exception on resume; use `--only` to retry it. Changing the source or spec also
+invalidates its fingerprint. `--only` forces selected rows even together with `--resume`. Existing
+unselected rows retain their own presentation spec, so a selective policy change can produce a mixed
+set; consistency reports differing layout policies and the manifest shows each policy. Run a full
+resume with the desired spec to converge the whole set. Removed listings drop out of the current
+manifest; older attempt/candidate bytes remain as evidence and are never deleted automatically.
+
+A writer lock prevents simultaneous work in one output directory. After a crash, inspect the PID in
+`catalogue.lock`, ensure that process stopped, then remove only that lock to resume. Do not edit saved
+candidate bytes in place: if their digest differs, resume creates a fresh attempt and retains the
+damaged evidence. Keep the source folder and fix/relink its image, then select the listing again.
+Concurrent shards must use distinct output roots; there is no automatic shard-merging command.
+
+The six-listing process fixture is a retained subset of the CLI survey's generated listings and
+images, including multiple shots and a corrupt PNG. These are procedural images, not real photos.
+The process test checks exit convention, listing continuity, deterministic final bytes and retries;
+it does not establish photographic quality or throughput on arbitrary shop images.

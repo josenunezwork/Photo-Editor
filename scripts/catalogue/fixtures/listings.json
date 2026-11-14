@@ -1,0 +1,240 @@
+{
+  "shop": "North Shop",
+  "listings": [
+    {
+      "id": "SKU-002",
+      "title": "North Shop Bag 2",
+      "price": 17.1,
+      "currency": "USD",
+      "brand": "North Shop",
+      "category": "bag",
+      "attributes": {
+        "colour": "green"
+      },
+      "pageUrl": "https://example.invalid/products/2",
+      "outboundLinks": [
+        "https://supplier.invalid/item/2"
+      ],
+      "images": [
+        {
+          "path": "inputs/SKU-002__01.jpg",
+          "shot": 1,
+          "testTruth": {
+            "background": [
+              180,
+              201,
+              222
+            ],
+            "clutter": false,
+            "cast": false,
+            "badgeOverProduct": false,
+            "watermark": false,
+            "lowResolution": false,
+            "metadataMismatch": false,
+            "synthetic": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "SKU-003",
+      "title": "North Shop Shoe 3",
+      "price": 19.4,
+      "currency": "USD",
+      "brand": "North Shop",
+      "category": "shoe",
+      "attributes": {
+        "colour": "sand"
+      },
+      "pageUrl": "https://example.invalid/products/3",
+      "outboundLinks": [
+        "https://supplier.invalid/item/3"
+      ],
+      "images": [
+        {
+          "path": "inputs/SKU-003__01.png",
+          "shot": 1,
+          "testTruth": {
+            "background": [
+              90,
+              100,
+              89
+            ],
+            "clutter": true,
+            "cast": true,
+            "badgeOverProduct": false,
+            "watermark": false,
+            "lowResolution": false,
+            "metadataMismatch": false,
+            "synthetic": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "SKU-005",
+      "title": "North Shop Mug 5",
+      "price": 24.0,
+      "currency": "USD",
+      "brand": "North Shop",
+      "category": "mug",
+      "attributes": {
+        "colour": "red"
+      },
+      "pageUrl": "https://example.invalid/products/5",
+      "outboundLinks": [
+        "https://supplier.invalid/item/5"
+      ],
+      "images": [
+        {
+          "path": "inputs/SKU-005__01.png",
+          "shot": 1,
+          "testTruth": {
+            "background": [
+              255,
+              255,
+              255
+            ],
+            "clutter": false,
+            "cast": false,
+            "badgeOverProduct": false,
+            "watermark": false,
+            "lowResolution": false,
+            "metadataMismatch": false,
+            "synthetic": true
+          }
+        },
+        {
+          "path": "inputs/SKU-005__02.png",
+          "shot": 2,
+          "testTruth": {
+            "background": [
+              255,
+              255,
+              255
+            ],
+            "clutter": false,
+            "cast": false,
+            "badgeOverProduct": false,
+            "watermark": false,
+            "lowResolution": false,
+            "metadataMismatch": false,
+            "synthetic": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "SKU-006",
+      "title": "North Shop Bag 6",
+      "price": 26.3,
+      "currency": "USD",
+      "brand": "North Shop",
+      "category": "bag",
+      "attributes": {
+        "colour": "green"
+      },
+      "pageUrl": "https://example.invalid/products/6",
+      "outboundLinks": [
+        "https://supplier.invalid/item/6"
+      ],
+      "images": [
+        {
+          "path": "inputs/SKU-006__01.png",
+          "shot": 1,
+          "testTruth": {
+            "background": [
+              235,
+              224,
+              202
+            ],
+            "clutter": false,
+            "cast": true,
+            "badgeOverProduct": false,
+            "watermark": false,
+            "lowResolution": false,
+            "metadataMismatch": false,
+            "synthetic": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "SKU-019",
+      "title": "North Shop Shoe 19",
+      "price": 56.2,
+      "currency": "USD",
+      "brand": "North Shop",
+      "category": "shoe",
+      "attributes": {
+        "colour": "sand"
+      },
+      "pageUrl": "https://example.invalid/products/19",
+      "outboundLinks": [
+        "https://supplier.invalid/item/19"
+      ],
+      "images": [
+        {
+          "path": "inputs/SKU-019__01.png",
+          "shot": 1,
+          "testTruth": {
+            "background": [
+              250,
+              250,
+              250
+            ],
+            "clutter": false,
+            "cast": false,
+            "badgeOverProduct": true,
+            "watermark": false,
+            "lowResolution": true,
+            "metadataMismatch": false,
+            "synthetic": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "SKU-020",
+      "title": "North Shop Bottle 20",
+      "price": 58.5,
+      "currency": "USD",
+      "brand": "North Shop",
+      "category": "bottle",
+      "attributes": {
+        "colour": "navy"
+      },
+      "pageUrl": "https://example.invalid/products/20",
+      "outboundLinks": [
+        "https://supplier.invalid/item/20"
+      ],
+      "images": [
+        {
+          "path": "inputs/SKU-020__01.png",
+          "shot": 1,
+          "testTruth": {
+            "background": [
+              255,
+              255,
+              255
+            ],
+            "clutter": false,
+            "cast": false,
+            "badgeOverProduct": false,
+            "watermark": false,
+            "lowResolution": false,
+            "metadataMismatch": false,
+            "synthetic": true
+          }
+        },
+        {
+          "path": "inputs/SKU-020__03.png",
+          "shot": 3,
+          "testTruth": {
+            "corrupt": true
+          }
+        }
+      ]
+    }
+  ]
+}

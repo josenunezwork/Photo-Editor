@@ -230,8 +230,11 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 
 ## Local CSV graphics production
 
+The local listing-folder conductor is documented in [catalogue preparation](../docs/manual/catalogue.md).
+
 | Script | Alias | Purpose |
 |---|---|---|
+| `catalogue/cli.ts` | `catalogue:prepare` | Local listings + assets + closed shop policy → staged candidates, listing manifest, exceptions, summary and hash-bound resume. Modules in `catalogue/` adapt the shipped marketplace, graphics and studio stages; no provider calls. |
 | `dataMerge/cli.mjs` | `data:merge` | Supported local example, prepare, run and audit commands; see [Data Merge](../docs/DATA_MERGE.md). |
 | `dataMerge/core.mjs`, `dataMerge/font.mjs`, `dataMerge/shaping.mjs`, `dataMerge/files.mjs`, `dataMerge/render.mjs`, `dataMerge/producer.mjs`, `dataMerge/example.mjs` | *(imported)* | Bounded CSV/template admission, exact local font coverage, immutable serial PNG production and original starter artwork. |
 | `dataMerge/core.checks.mjs`, `dataMerge/production.checks.mjs`, `dataMerge/render.checks.mjs` | `node --test <file>` | Dedicated focused Node checks; production checks require the documented evidence-root and local-font environment variables. |

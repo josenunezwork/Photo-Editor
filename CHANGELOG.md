@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Prepare local shop catalogues from one command.** `catalogue:prepare` retains listing facts across marketplace framing, exact sizing and supplied marks, with deterministic filenames, selective retries and an exception ledger. Outputs remain unapproved candidates and provider calls stay at zero.
+
 - **Blend modes explain empty results.** Modes that blend only over content below explain the checkerboard and point to adding content below or choosing Normal, without changing blend math.
 
 - **Inspector puts effect parameters first.** A compact Effect actions disclosure holds management and settings reuse, while available Undo stays beside the result and unavailable Undo and Reveal controls take no space.
