@@ -39,8 +39,7 @@ analytics, and file handles all live in browser storage on this device and are n
 supporting browser offers an **Install** action; installed, it launches in its own window and works
 with no network connection. The app shell and nearly every code and asset chunk are cached on first
 visit. Three on-demand payloads are deliberately fetched on first use rather than at install — the
-local segmentation model and its device-selected LiteRT runtime (~26 MB raw on first use, behind Local Region Treatment), the Agent Run
-workspace's own `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and any
+local segmentation model and its device-selected LiteRT runtime (~26 MB raw on first use, behind Local Region Treatment), Ask’s `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and any
 future RAW decoder. The worker caches each on that first load, so they keep working offline
 afterwards.
 
@@ -52,13 +51,11 @@ afterwards.
   lease. A signed-in hosted user may opt an *individual* project into **Cloud backup**; it is off by
   default and absent from standalone builds. Analytics, recents, undo, recovery, and on-disk file
   handles are never uploaded in any build.
-- **Local development companion.** A local Vite `serve` session can connect Agent Run to Google
-  Gemini through the Keychain-backed same-device companion. The companion path is absent from built
-  artifacts. Agent Run itself still ships in built apps with an on-device planner that needs no API
-  key, companion process, account, or network request.
+
+
 - **Separate `agentic` artifact.** ADR 0046's opt-in build can offer direct OpenAI or Gemini browser
-  sources after the operator stores their own key, selects that source, and arms the run. Storing a
-  key alone authorizes nothing; exact-preview consent and per-edit review still apply. Standalone
+  sources after the operator stores their own key, selects that source, and reviews the exact sharing card. Storing a
+  key alone authorizes nothing; Keep remains a separate action. Standalone
   and hosted artifacts compile these browser transports out.
 
 ## Your first five minutes
@@ -269,41 +266,9 @@ surround follows it. The accent is for selection, focus, and state; stable blue 
 fills keep primary and destructive button labels readable in every accent choice. Transparency is
 shown by a checkerboard only inside the document, not across the surrounding workspace.
 
-## The Agent workspace
+## Ask
 
-**Agent Run** is a bounded local automation surface: you state a goal, it proposes one validated
-operation at a time, and you review each result. It is no longer a panel inside the Pro dock's
-Automation accordion — it has its own full-height workspace.
-
-Open **Ask** from the **Ask** button in the top bar (accessible name **Open Ask**), from
-**Window ▸ Panels ▸ Ask…**, or from the command palette — Ask itself has its own chapter,
-[Ask](ask.md); this specialized workspace is reached from
-Ask through **More Options ▸ End Ask & Open Agent Run**. Opening it **does not switch you to
-the Pro workspace** and does not touch your panel visibility or dock layout; closing it hands the
-right column straight back to whatever dock was there.
-
-The workspace has three stacked regions and a drawer:
-
-- **Ask** — what you are asking for, and how it will be reviewed.
-- **Watch** — what the agent is doing right now.
-- **Decide** — what it produced, and what you do about it.
-- **Ledger** — a collapsible full-width drawer for past runs and receipts, toggled by the **Ledger**
-  button in the workspace header ("Show past runs and receipts" / "Hide the run ledger"). It stays
-  closed until you ask for it and remembers that choice.
-
-The canvas stays visible beside it on purpose: the agent's work is on the image. On windows wider
-than about 900 px the workspace is a resizable column (380–640 px, default 460 px, with its own
-drag/double-click/arrow-key handle). At or below 899 px it presents as a full-height sheet over the
-canvas, which closes on Escape from its own chrome. Close it with the **Close the Agent workspace**
-button.
-
-**Agent repair.** An agent edit that states an expected measurement and misses it can be undone and
-attempted again: the result card offers **Undo & Try Again** beside **Keep Reviewing** and shows how
-far short the measurement fell. Undoing an attempt returns the edit allowance it used, so a
-re-attempt costs a turn rather than one of the run's four edits, and it still prepares a fresh
-preview for your consent. Nothing is undone without your click unless you had already deferred
-review to a milestone. Every attempt, including the undone ones, stays in the receipt and journal.
-See [ADR 0026](../adr/0026-repair-attempts-refund-on-proven-revert.md).
+Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Commands. Describe a change or choose a starting point, inspect the draft on your photo, and choose **Keep** to apply it. Native **Undo** reverses the kept edit. Ask opens beside the canvas without rearranging the editor dock. See [Ask](ask.md) for its routes, sharing choices and limits.
 
 ## Three ways to inspect without changing pixels
 
@@ -328,7 +293,7 @@ content, so placing, moving, editing, or deleting one is an ordinary undoable ed
   marks the document dirty; **Cmd+Z** takes it back. **View ▸ Show/Hide Annotations** hides every
   pin, and that toggle is a pure view preference. Annotations save inside `.gimpshop` projects, but
   they are never image content: they do not appear in exports, copied composites, flattened images,
-  snapshots, history thumbnails, or Agent Run previews.
+  snapshots, history thumbnails, or Ask drafts.
 - **Pixel provenance.** **View ▸ Inspect Pixel Provenance…**, then click one pixel. The read-only
   **Pixel Provenance Inspector** lists the actual GPU-rendered source, adjustment, layer-style,
   mask, opacity, and blend checkpoints that produced that final color, in pipeline order. A ΔE

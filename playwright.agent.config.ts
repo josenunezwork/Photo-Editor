@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-import { AGENT_SPEC_PATTERN, LEGACY_AGENT_SPECS, browserWorkers } from './scripts/gate.mjs';
+import { AGENT_SPEC_PATTERN, browserWorkers } from './scripts/gate.mjs';
 
 import { resolveE2EPorts } from './playwright.ports.mjs';
 
@@ -29,14 +29,9 @@ export default defineConfig({
     {
       name: 'chromium-agent-run',
       testMatch: AGENT_SPEC_PATTERN,
-      testIgnore: LEGACY_AGENT_SPECS.map(name => `**/${name}`),
       use: { viewport: { height: 1000, width: 1440 } },
     },
-    {
-      name: 'chromium-agent-run-legacy',
-      testMatch: LEGACY_AGENT_SPECS.map(name => `**/${name}`),
-      use: { viewport: { height: 1000, width: 1440 } },
-    },
+
   ],
   reporter: 'list',
   retries: 0,

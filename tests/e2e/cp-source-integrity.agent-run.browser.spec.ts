@@ -86,7 +86,7 @@ test('CP18 public source integrity: a source Ask cannot admit refuses without co
   } else {
     // A refusal must leave an actionable exit rather than a dead surface.
     await expect(failure.first()).toBeVisible();
-    await expect(host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true })).toBeVisible();
+    await expect(host.getByRole('button', { name: /Agent Run/ })).toHaveCount(0);
   }
   const after = await getStatus(page);
   expect(after.structure).toEqual(before.structure);

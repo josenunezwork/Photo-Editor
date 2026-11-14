@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ASK_COPY, ASK_MODE_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { TASTE_COPY } from '@/ui/automation/agentRun/creative/partner/taste/tasteCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
-import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, openLegacyAgentRunFromAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor, revealAskOptions } from './helpers';
 
 for (const mode of ['guide', 'collaborate', 'finish-draft'] as const) {
@@ -89,14 +89,4 @@ test('CP18 public taste: distinct native comparisons publish nothing until the f
   expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(original));
   await attachCpEvidence(testInfo, 'cp-taste-review.png', await page.screenshot(), 'image/png');
   errors.assertClean();
-});
-
-test('CP18 public legacy fallback ends Ask without applying its draft', async ({ page }) => {
-  await openFreshEditor(page);
-  const original = await importCcFixture(page, 'CP18 explicit legacy fallback');
-  await openPublicAsk(page);
-  await submitPublicAsk(page, 'Make it warmer');
-  await openLegacyAgentRunFromAsk(page);
-  await expect(page.getByRole('region', { name: 'Interactive Agent Run', exact: true })).toBeVisible();
-  expect(await readCcDocument(page)).toEqual(original);
 });

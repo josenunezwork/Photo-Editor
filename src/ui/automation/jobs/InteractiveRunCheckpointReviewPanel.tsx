@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { Loader2, Play, RefreshCw, X } from 'lucide-react';
+import { Loader2, RefreshCw, X } from 'lucide-react';
 
 import { interactiveRunCheckpointJournalNeedsReview } from './interactiveRunCheckpointReview';
 import {
@@ -25,7 +25,6 @@ interface InteractiveRunCheckpointReviewProps {
   readonly stale: boolean;
   readonly onClose: () => void;
   readonly onRefresh: () => void;
-  readonly onOpenRecovery: () => void;
   readonly onRestoreFocus: () => void;
   readonly onBeginDelete: () => void;
   readonly onCancelDelete: () => void;
@@ -34,9 +33,9 @@ interface InteractiveRunCheckpointReviewProps {
 
 const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 
-/** Presents bounded checkpoint evidence; opening recovery remains an explicit, separately verified handoff. */
+/** Presents bounded checkpoint evidence and explicit deletion. */
 export function InteractiveRunCheckpointReview({
-  review, stale, onClose, onRefresh, onOpenRecovery, onRestoreFocus,
+  review, stale, onClose, onRefresh, onRestoreFocus,
   onBeginDelete, onCancelDelete, onConfirmDelete,
 }: InteractiveRunCheckpointReviewProps) {
   const copy = INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY;
@@ -48,7 +47,7 @@ export function InteractiveRunCheckpointReview({
   const rows = useMemo(() => snapshot?.journal.filter((row) => !needsReview || interactiveRunCheckpointJournalNeedsReview(row)) ?? [],
     [needsReview, snapshot]);
   const deletion = review?.deletion;
-  const busy = Boolean(review?.loading || review?.handoffPending || deletion?.status === 'pending');
+  const busy = Boolean(review?.loading || deletion?.status === 'pending');
   const deletionFeedback = deletion ? ({ confirm: null, pending: copy.deleting, deleted: copy.deleted,
     missing: copy.deleteMissing, conflict: copy.deleteConflict, corrupt: copy.deleteCorrupt,
     unconfirmed: copy.deleteUnconfirmed })[deletion.status] : null;
@@ -85,14 +84,7 @@ export function InteractiveRunCheckpointReview({
             <button className={CONTROL_CLASS} disabled={busy} onClick={onRefresh} type="button">
               {review?.loading ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}{copy.refresh}
             </button>
-            {snapshot?.canOpenRecovery ? <button
-              className={`${CONTROL_CLASS} border-accent bg-accent-surface hover:bg-accent-surface-strong`}
-              disabled={busy || review?.requiresRefresh || deletion?.status === 'confirm'}
-              onClick={onOpenRecovery}
-              type="button"
-            >{review?.handoffPending ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Play aria-hidden="true" className="h-4 w-4" />}
-              {review?.handoffPending ? copy.opening : copy.openRecovery}
-            </button> : null}
+
           </div>
           {review?.loading ? <p className="text-secondary" role="status">{snapshot ? copy.refreshing : copy.loading}</p> : null}
           {review?.loading && snapshot ? <p className="text-secondary">{copy.capturedEarlier}</p> : null}
@@ -129,7 +121,6 @@ export function InteractiveRunCheckpointReview({
               <h3 className="font-medium">{copy.prerequisites}</h3>
               <p className="leading-5 text-secondary">{interactiveRunCheckpointPrerequisites(snapshot)}</p>
               {snapshot.uncertainQuarantine ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-primary">{copy.quarantine}</p> : null}
-              {!snapshot.canOpenRecovery ? <p className="text-secondary">{copy.parkedOnly}</p> : null}
               <p className="leading-5 text-secondary">{copy.noAuthority}</p>
             </section>
             <ul className="grid gap-2 sm:grid-cols-2">{interactiveRunCheckpointCounterSummary(snapshot).map((summary) =>
@@ -178,3 +169,4 @@ export function InteractiveRunCheckpointReview({
     </Dialog.Portal>
   </Dialog.Root>;
 }
+

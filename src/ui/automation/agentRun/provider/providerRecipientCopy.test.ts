@@ -6,15 +6,7 @@ import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
   type AgentRunSourceV1,
 } from '@/lib/automation/agent/local/agentLocalPlanner';
-import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
-import {
-  agentRunDirectProviderConsentSentenceV1,
-  agentRunDirectProviderTransferSentenceV1,
-  agentRunProposalFeedbackDetailSentenceV1,
-  agentRunProviderConsentDetailSentenceV1,
-  agentRunProviderRecipientLabelV1,
-  agentRunProviderSegmentConsentSentenceV1,
-} from '@/ui/automation/agentRun/workspace/copy';
+import { agentRunProviderRecipientLabelV1 } from '@/ui/automation/agentRun/workspace/copy';
 
 /**
  * ADR 0046 regression pin.
@@ -74,15 +66,6 @@ describe('the workspace consent copy derives its recipient', () => {
     path,
     source: source.replace(/\s+/gu, ' '),
   }));
-  const streamRegionSource = readFileSync(
-    new URL('../run/AgentRunStreamRegion.tsx', import.meta.url),
-    'utf8',
-  ).replace(/\s+/gu, ' ');
-  const runDerivedStateSource = readFileSync(
-    new URL('../run/runDerivedState.ts', import.meta.url),
-    'utf8',
-  ).replace(/\s+/gu, ' ');
-
   it('writes no company name inline in a routed consent or transfer sentence', () => {
     // Scoped deliberately to the sentences that make a claim about where bytes
     // went. Other Gemini mentions (the local companion's own status copy, the
@@ -101,87 +84,9 @@ describe('the workspace consent copy derives its recipient', () => {
         );
   });
 
-  it('binds both typed-feedback disclosures to the active recipient', () => {
-    // Templates own the sentences; their render sites supply the recipient
-    // from the retained run rather than current source availability.
-    const owners = normalizedProductionSources.filter(({ source }) =>
-      source.includes('export function agentRunProviderConsentDetailSentenceV1('),
-    );
-    expect(owners).toHaveLength(1);
-    expect(
-      owners[0]?.path.endsWith(join('agentRun', 'workspace', 'copy.ts')),
-    ).toBe(true);
-    expect(streamRegionSource).toMatch(
-      /agentRunProviderConsentDetailSentenceV1\( providerRecipientLabel,? \)/u,
-    );
-    const decisionSource = normalizedProductionSources.find(({ path }) =>
-      path.endsWith(join('agentRun', 'run', 'AgentRunDecisionRegion.tsx')),
-    )?.source;
-    expect(decisionSource).toMatch(
-      /feedbackRecipientLabel=\{agentRunProviderRecipientLabelV1\( activeRunSource,? \)\}/u,
-    );
-    const conversationSource = normalizedProductionSources.find(({ path }) =>
-      path.endsWith(join('agentRun', 'AgentConversationThread.tsx')),
-    )?.source;
-    expect(conversationSource).toContain(
-      'agentRunProposalFeedbackDetailSentenceV1(feedbackRecipientLabel)',
-    );
-  });
 
-  it('derives the active recipient at the run-state boundary', () => {
-    expect(runDerivedStateSource).toMatch(
-      /const providerRecipientLabel = agentRunProviderRecipientLabelV1\(activeRunSource\)/u,
-    );
-  });
 
-  it('routes every direct-provider transfer claim through that derived label', () => {
-    // Before QR1b the direct transfer, generation consent, and segment-consent
-    // sentences called the label helper in JSX. After the legitimate
-    // copy-module move they call the three named copy templates with the
-    // already-derived prop. Count the anchored owners, not a repo-wide
-    // identifier that unrelated status code could satisfy.
-    const inlineLabelCalls = streamRegionSource.match(
-      /agentRunProviderRecipientLabelV1\( renderedPreview\.runSource,? \)/gu,
-    )?.length ?? 0;
-    const copyTemplateCalls = streamRegionSource.match(
-      /agentRun(?:DirectProvider(?:Transfer|Consent)|ProviderSegmentConsent)SentenceV1\( providerRecipientLabel,/gu,
-    )?.length ?? 0;
-    expect(inlineLabelCalls + copyTemplateCalls).toBe(3);
 
-    // The post-dispatch reassurance is another recipient-bearing sentence and
-    // remains bound to the same derived prop.
-    expect(streamRegionSource).toMatch(
-      /agentRunProviderDispatchSentenceV1\( providerRecipientLabel,? \)/u,
-    );
-  });
-});
-
-describe('recipient-bound consent copy', () => {
-  it('names the supplied recipient in every direct-provider sentence', () => {
-    const openai = [
-      agentRunDirectProviderTransferSentenceV1('OpenAI', true),
-      agentRunDirectProviderConsentSentenceV1(
-        'OpenAI',
-        AGENT_RUN_DEFAULT_BUDGET_V1,
-      ),
-      agentRunProviderSegmentConsentSentenceV1('OpenAI', 2),
-      agentRunProviderConsentDetailSentenceV1('OpenAI'),
-      agentRunProposalFeedbackDetailSentenceV1('OpenAI'),
-    ];
-    for (const sentence of openai) {
-      expect(sentence).toMatch(/OpenAI/);
-      expect(sentence).not.toMatch(/Gemini|Google/);
-    }
-  });
-
-  it('keeps the direct browser disclosure attached to the transfer route only', () => {
-    expect(agentRunDirectProviderTransferSentenceV1('OpenAI', true)).toMatch(
-      /directly from this browser, billed to your stored API key/,
-    );
-    expect(agentRunDirectProviderTransferSentenceV1('Google Gemini', false)).not.toMatch(
-      /stored API key/,
-    );
-  });
 });
 
 // A source added to the union without a considered recipient would silently

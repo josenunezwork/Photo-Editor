@@ -2,8 +2,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useRef, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-
-import { agentRunKeyTargetKind } from '@/lib/automation/agent/run/agentRunKeymap';
 import { AgentWorkspaceModalFrame } from './AgentWorkspaceModalFrame';
 
 afterEach(cleanup);
@@ -24,7 +22,7 @@ function Frame({ children, modalActive = true }: { children: ReactNode; modalAct
 }
 
 describe('AgentWorkspaceModalFrame', () => {
-  it('marks the owning dialog as the Agent keymap surface while nested dialogs still refuse', () => {
+  it('marks the owning dialog separately from nested dialogs', () => {
     render(
       <Frame>
         <button type="button">Prepare preview</button>
@@ -34,8 +32,6 @@ describe('AgentWorkspaceModalFrame', () => {
 
     const frame = screen.getByRole('dialog', { name: 'Agent Run' });
     expect(frame.getAttribute('data-agent-workspace-sheet')).toBe('open');
-    expect(agentRunKeyTargetKind(screen.getByRole('button', { name: 'Prepare preview' }))).toBe('surface');
-    expect(agentRunKeyTargetKind(screen.getByRole('button', { name: 'Nested decision' }))).toBe('modal');
   });
 
   it('keeps one dialog node and hands loading focus to the ready goal', async () => {
@@ -54,17 +50,17 @@ describe('AgentWorkspaceModalFrame', () => {
     const view = render(<Frame><button type="button">Cancel loading</button></Frame>);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel loading' })));
 
-    view.rerender(<Frame><button type="button">Open Autopilot</button></Frame>);
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open Autopilot' })));
+    view.rerender(<Frame><button type="button">Open Ask</button></Frame>);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open Ask' })));
 
     view.rerender(
       <Frame>
-        <button type="button">Open Autopilot</button>
-        <textarea aria-label="Autopilot task" data-creative-session-composer="true" />
+        <button type="button">Open Ask</button>
+        <textarea aria-label="Ask request" data-creative-session-composer="true" />
       </Frame>,
     );
 
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Autopilot task' })));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Ask request' })));
   });
 
   it('does not promote a later composer after the user operates the automatic fallback', async () => {
@@ -74,7 +70,7 @@ describe('AgentWorkspaceModalFrame', () => {
     view.rerender(
       <Frame>
         <button type="button">Cancel loading</button>
-        <button type="button">Open Autopilot</button>
+        <button type="button">Open Ask</button>
       </Frame>,
     );
     const fallback = screen.getByRole('button', { name: 'Cancel loading' });
@@ -85,8 +81,8 @@ describe('AgentWorkspaceModalFrame', () => {
     view.rerender(
       <Frame>
         <button type="button">Cancel loading</button>
-        <button type="button">Open Autopilot</button>
-        <textarea aria-label="Autopilot task" data-creative-session-composer="true" />
+        <button type="button">Open Ask</button>
+        <textarea aria-label="Ask request" data-creative-session-composer="true" />
       </Frame>,
     );
 
@@ -108,7 +104,7 @@ describe('AgentWorkspaceModalFrame', () => {
       <Frame>
         <button type="button">Cancel loading</button>
         <button type="button">Keep working</button>
-        <textarea aria-label="Autopilot task" data-creative-session-composer="true" />
+        <textarea aria-label="Ask request" data-creative-session-composer="true" />
       </Frame>,
     );
 
@@ -125,10 +121,10 @@ describe('AgentWorkspaceModalFrame', () => {
     view.rerender(
       <Frame>
         <button type="button">Cancel loading</button>
-        <textarea aria-label="Autopilot task" data-creative-session-composer="true" />
+        <textarea aria-label="Ask request" data-creative-session-composer="true" />
       </Frame>,
     );
-    const composer = screen.getByRole('textbox', { name: 'Autopilot task' });
+    const composer = screen.getByRole('textbox', { name: 'Ask request' });
     composer.focus();
 
     await new Promise((resolve) => requestAnimationFrame(resolve));

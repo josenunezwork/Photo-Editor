@@ -272,26 +272,12 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
 export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
   'agent-reviewed-areas',
-  'agent-request-composer',
   'agent-ask-draft',
   'agent-image-task',
   // Shared tool-name and limit constants remain their own initialization leaf
   // behind the existing Agent Run first-use boundary.
   'agent-run-contracts',
   'interactiveRunCheckpoint',
-  // The goal-preflight / planner-lexicon graph's only STATIC importers are the
-  // `agent-run` graph and `agentRunReplay.ts`, which now both emit in the
-  // existing Agent Run root. Its one other consumer is the Command Palette's
-  // debounced `await import()`,
-  // fired only after the outcome heuristic has already matched. It sat in
-  // `assets/` (install-precached) purely because this fail-closed exact-name
-  // registry never listed it, contradicting the intent its own consumer
-  // documents: commandPaletteAgentOffer.ts's header already states it "lives
-  // in the on-demand agent graph (ADR 0024)". Listing it makes the build agree
-  // with the reviewed boundary. Guarded by scripts/check-command-palette-boundary.ts,
-  // which bans it from CommandPalette-*.js and from every dist/assets/ chunk —
-  // the entry/boot shape guards cannot see a re-pin arriving via the palette.
-  'agentGoalPreflight',
 ] as const);
 
 /**
@@ -352,8 +338,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/agentExecutionPolicy.ts',
   'src/lib/automation/agent/review/agentOutcomeRecord.ts',
   'src/lib/automation/agent/review/agentRepairLoop.ts',
-  'src/lib/automation/agent/review/agentRepairLedger.ts',
-  'src/lib/automation/agent/review/agentPreauthorizedRepair.ts',
   'src/lib/automation/agent/layer/agentAdjustmentExecution.ts',
   'src/lib/automation/agent/layer/agentEffectExecution.ts',
   'src/lib/automation/agent/layer/agentLayerExecution.ts',
@@ -362,13 +346,9 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/selection/agentSelectionExecution.ts',
   'src/lib/automation/agent/layer/agentLayerMaskExecution.ts',
   'src/lib/automation/agent/local/agentLocalToolExecution.ts',
-  'src/lib/automation/agent/local/agentFanCandidates.ts',
   'src/lib/automation/agent/review/agentObservation.ts',
-  'src/lib/automation/agent/run/agentRunContinuation.ts',
-  'src/lib/automation/agent/run/agentSegmentTrain.ts',
   'src/lib/automation/agent/agentRunBudget.ts',
   'src/lib/automation/agent/run/agentRunReceipt.ts',
-  'src/automationRuntime/reviewedProcedureV3RunCoordinator.ts',
   'src/lib/automation/agent/run/agentConversation.ts',
   'src/automationRuntime/proposalPreviewCoordinator.ts',
   'src/lib/automation/agent/run/agentRunTelemetry.ts',
@@ -378,34 +358,15 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/run/agentRunRewindLedger.ts',
   'src/lib/automation/agent/run/agentRunHistoryEntryNames.ts',
   'src/lib/automation/agent/run/agentRunHistoryStore.ts',
-  'src/automationRuntime/agentAssignmentSegmentBridge.ts',
-  'src/automationRuntime/agentRunDocumentWitness.ts',
   'src/lib/automation/agent/trust/agentInstantSession.ts',
-  'src/lib/automation/agent/operation/agentTasteLedger.ts',
-  'src/lib/automation/agent/operation/agentTasteLedgerStore.ts',
-  'src/lib/automation/agent/run/agentRunLiveRewind.ts',
   'src/lib/automation/agent/local/agentLocalPlannerLexicon.ts',
   'src/lib/automation/agent/local/agentLocalPlannerRefusalCopy.ts',
   'src/lib/automation/agent/plan/agentPlanPresets.ts',
   'src/lib/automation/agent/local/agentLocalPlanner.ts',
-  'src/automationRuntime/agentInstantSurfacePort.ts',
-  'src/lib/automation/agent/capability/agentCapabilityStarters.ts',
-  'src/lib/automation/agent/agentGoalPreflight.ts',
-  'src/lib/automation/agent/selection/agentRegionBriefBinding.ts',
-  'src/lib/automation/agent/run/persistedAgentRunReceipt.ts',
-  'src/lib/automation/agent/run/agentRunInsights.ts',
-  'src/lib/automation/agent/local/agentCircleItNounPreflight.ts',
-  'src/lib/automation/agent/layer/agentLayerDuplicateExecution.ts',
-  'src/lib/automation/agent/local/agentReviewedRegionAdjustmentCapability.ts',
-  'src/lib/automation/agent/local/agentSelectionScopedAdjustmentExecution.ts',
   'src/lib/automation/agent/trust/agentBrowserProviderConsent.ts',
   'src/lib/automation/agent/run/agentRunRollback.ts',
   'src/lib/automation/procedure/agentProcedureDocumentEpochV2.ts',
-  'src/lib/automation/agent/run/agentRunProcedureRecorder.ts',
-  'src/lib/automation/agent/operation/agentOperationPolicyStore.ts',
-  'src/lib/automation/agent/run/agentRunKeymap.ts',
   'src/lib/automation/project/parameterCandidates.ts',
-  'src/automationRuntime/parameterCandidateCoordinator.ts',
   'src/lib/automation/procedure/agentProcedure.ts',
   'src/lib/automation/procedure/agentProcedureWorkspacePolicy.ts',
   'src/lib/automation/procedure/agentProcedureWorkspacePolicyV2.ts',
@@ -414,36 +375,18 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/procedure/agentProcedureVersionedWorkspacePolicy.ts',
   'src/lib/automation/procedure/agentProcedureRoleBindingV2.ts',
   'src/lib/automation/procedure/agentProcedureRoleExecutionV2.ts',
-  'src/ui/automation/agentRun/autopilot/steps/ProcedureRoleBindingsV2.tsx',
   'src/lib/automation/procedure/agentProcedureInterpreterV3.ts',
   'src/lib/automation/procedure/agentProcedureRoleBindingV3.ts',
   'src/lib/automation/procedure/procedureTerminalOutcomeProofV3.ts',
-  'src/ui/automation/agentRun/autopilot/steps/reviewedProcedureArrays.ts',
-  'src/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspaceV3.tsx',
   'src/lib/automation/project/memory/procedureSkillInstantiation.ts',
   'src/state/automationMemoryStore.ts',
-  'src/ui/automation/agentRun/autopilot/steps/ProcedureSkillLibraryPanel.tsx',
-  'src/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspace.tsx',
-  'src/ui/automation/agentBrief/agentBriefAttachmentBudget.ts',
-  'src/ui/automation/agentBrief/agentBriefAttachment.ts',
-  'src/ui/automation/agentBrief/agentBriefAttachmentDisclosure.ts',
-  'src/ui/automation/agentBrief/agentBriefAttachmentFacts.ts',
-  'src/ui/automation/agentBrief/AgentBriefAttachmentStrip.tsx',
   'src/lib/automation/agent/run/agentRunSpendDisclosure.ts',
   'src/lib/automation/agent/trust/agentExportAuthority.ts',
-  'src/lib/automation/agent/execution/placeLinkedDocument.ts',
   'src/lib/automation/core/reviewFence.ts',
-  'src/automationRuntime/agentOutputCoordinator.ts',
   'src/lib/automation/agent/plan/agentPlanEdit.ts',
-  'src/lib/automation/agent/run/agentRunBurndown.ts',
-  'src/lib/automation/agent/review/agentPlanPreviewDocument.ts',
-  'src/lib/automation/agent/run/agentRunNarration.ts',
-  'src/lib/automation/agent/run/agentRunRecipeMint.ts',
-  'src/lib/automation/agent/run/agentRunComparison.ts',
-  'src/lib/automation/agent/run/agentRunReplay.ts',
 ] as const);
 
-/** The 129 Replay sources shared by standalone, hosted, and agentic artifacts. */
+/** The retained colocated sources shared by standalone, hosted, and agentic artifacts. */
 export const AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS = Object.freeze(
   AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS.filter(
     (path) => path !== 'src/lib/library/providerKeyStore.ts',

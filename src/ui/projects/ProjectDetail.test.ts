@@ -32,10 +32,6 @@ const PROJECT_BRIEF_LAZY_ENTRY_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/agentProjectBriefEditorLazyEntry.ts'),
   'utf8',
 );
-const PROJECT_BRIEF_HANDOFF_SOURCE = readFileSync(
-  resolve(process.cwd(), 'src/lib/automation/agent/brief/agentBriefProjectHandoff.ts'),
-  'utf8',
-);
 const PROJECT_CONTEXT_LAZY_ENTRY_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/projectContextReturnMountLazyEntry.ts'),
   'utf8',
@@ -61,9 +57,9 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_AUTOMATION_LAUNCH_TOOLTIP).toBe('Choose an AI treatment, planning-only project request, local region treatment, or reusable recipe');
   });
 
-  it('pins the visible goal-transfer consent copy without naming a provider', () => {
+  it('describes project context without offering a run handoff', () => {
     expect(PROJECT_BRIEF_CONSENT_COPY).toBe(
-      'The brief becomes part of the visible Agent Run goal text. It leaves this device only after you approve the run’s exact preview.',
+      PROJECT_DETAIL_COPY.projectBriefStorage,
     );
     expect(PROJECT_BRIEF_LOAD_FAILURE_COPY).toBe(
       'The standing brief editor is not available offline. Reconnect and reload GIMPshop Web to edit it.',
@@ -92,7 +88,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_BRIEF_LAZY_ENTRY_SOURCE).toContain(
       "return import('@/ui/automation/agentRun/AgentProjectBriefEditor');",
     );
-    expect(PROJECT_BRIEF_HANDOFF_SOURCE).not.toMatch(/import\(\s*['"`]@\/ui\//u);
   });
 
   it('mounts saved project return only behind an explicit disclosure and the two-stage context handoff boundary', () => {

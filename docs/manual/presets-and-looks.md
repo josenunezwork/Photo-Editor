@@ -471,10 +471,7 @@ history command — but there is no hover audition from the palette.
 
 ## Presets, automation, and portable looks
 
-This section describes what happens to presets **outside** the interactive editor. Read
-`docs/CAPABILITY_MATRIX.md` for the authoritative availability and authority boundaries; the
-Agent Run surface in particular **ships in every build**. Its Gemini companion is local Vite
-`serve` only; the separate `agentic` artifact may offer explicitly selected BYO-key sources.
+This section describes presets in recipes and AI Treatment. See the [capability matrix](../CAPABILITY_MATRIX.md) for current boundaries.
 
 **Recipes.** Automation recipes have `apply-look-preset`, `apply-layer-style-preset`, and
 `apply-text-style-preset` steps, each taking a `presetId`. Several built-in recipes use looks
@@ -490,15 +487,10 @@ before use. A snapshotted job never falls back to the live registry — editing 
 editor preset after a plan was approved cannot change that plan's result.
 
 **Custom presets and automation.** A queued job can resolve a custom look by id from your
-editor state, but the closed portable-look policy — the one used by AI Treatment plans and by the
-Agent Run `apply_portable_look` tool — carries **built-in looks only**. Custom looks are not
-admissible there. The same is true of FX presets: the agent's `apply-style-preset` action accepts
-only built-in Layer Styles preset ids.
+editor state, but the closed portable-look policy — the one used by AI Treatment plans  — carries **built-in looks only**. Custom looks are not
+admissible there.
 
-**What the agent may and may not do.** Applying an audited built-in look is an agent-with-review
-capability. The four **Auto** corrections are not: they are classified reviewed-local, meaning
-the editor can perform them but a person triggers them. Restyling an existing text layer with a
-Type Style preset is also reviewed-local.
+
 
 **AI Treatment.** Its plan grammar admits **at most one** built-in look per plan, chosen from the
 audited portable-look policy, positioned after any safe photo actions. More than one look, a

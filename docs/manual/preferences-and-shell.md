@@ -157,7 +157,7 @@ From left to right:
 - A chip may show its keyboard shortcut in a small `kbd` badge at the widest sizes.
 - **Ask…** — the last slot, taking the third suggestion's seat. It opens Ask on the current photo and
   sends nothing; with a selection active it reads **Ask About This Area…**. It is absent while Ask is
-  already open or a live Agent Run holds the workspace, and in builds without Ask; when the canvas is
+  already open and in builds without Ask; when the canvas is
   narrow, suggestions drop before it does.
 - **More** — opens the command center (the same surface as **Cmd/Ctrl+K**). Its tooltip counts the
   catalog it is about to open — `Search <n> commands in the command center (Cmd+K)`.
@@ -418,7 +418,7 @@ are recomputed from the active layer, the selection, the tool, and whether the d
 changes. Once there are unsaved changes, one slot is reserved for **Save Project**.
 
 **"Shift+Cmd/Ctrl+H did nothing."** The global keymap stands down in three places: inside a text
-field or rich editor, inside the Agent Run / Automation workspace, and while the **Project Hub** is
+field or rich editor, inside the Ask / Automation workspace, and while the **Project Hub** is
 open (only the palette, New, the Hub toggle, and the cheat sheet stay live there). Click the canvas
 first. The palette entry **Copy Editor Handoff Pack** is still listed while the Hub is open, but
 disabled with *Continue editing before using this command*.

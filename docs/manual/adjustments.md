@@ -867,31 +867,7 @@ not supported by the current editor and cannot be soloed"*.
 
 ## Automation boundary
 
-Adjustment nodes are one of the few things a local Agent Run may touch, and the boundary is narrow.
-
-- Agent Run itself **ships in every build**. `__AGENT_RUNS__` is opt-*out*
-  (`GIMPSHOP_AGENT_RUNS !== '0'`, `scripts/agent-run-build-flags.ts:15`), so a static or hosted build
-  gets the workspace and its keyless on-device planner. The **Gemini companion** is
-  local-development-only (`command === 'serve' && GIMPSHOP_LOCAL_AI === '1'`); the separate
-  `agentic` artifact can instead offer explicitly selected BYO-key OpenAI or Gemini browser sources.
-  Neither route changes the adjustment allowlist or review requirements.
-- The effect vocabulary exposed to a provider is **derived from this same registry** and deliberately
-  narrowed: **3D LUT** is manual-only because a person must choose the local file; operations that
-  spawn with a random procedural seed (RGB Noise, HSV Noise, Spread, Film Grain, Clouds, Glitch) and
-  **Curves** are also excluded. The recorded rationale for Curves is that *"Curve-map params are not
-  scalar, so the op is outside the agent effect vocabulary."* Levels is admitted, with every channel
-  field range-checked.
-- Every agent mutation still gets a checkpoint, an exact local preview, and human review; the run's
-  mutation budget is unchanged by anything in this chapter. See `docs/CAPABILITY_MATRIX.md` for the
-  authoritative statement of what Agent Run may and may not do, and for the current admitted-operation
-  count.
-
-**Agent Run** opens as its own full-height workspace column beside the canvas, with **Ask**, **Watch**,
-and **Decide** regions stacked top to bottom plus a full-width **Ledger** drawer for history and
-receipts. The canvas stays visible. It no longer lives in the right-dock Automation accordion, and
-opening it no longer switches the workspace to Pro.
-
----
+Ask can prepare supported adjustment drafts for review. A draft enters the document only after **Keep**, and native Undo reverses the change. File-dependent and unsupported effects remain available through the editor where their own controls permit them. See [Ask](ask.md) and the [capability matrix](../CAPABILITY_MATRIX.md).
 
 ## What can go wrong
 

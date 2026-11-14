@@ -1,9 +1,8 @@
 /**
  * Preview-before-apply for validated agent proposals.
  *
- * Renders one bounded, uncommitted capture of what applying a proposal WOULD
- * look like, generalizing the transient-preview discipline of
- * `parameterCandidateCoordinator`: the proposal is applied only inside a
+ * Renders one bounded, uncommitted capture of what applying a proposal would
+ * look like. The proposal is applied only inside a
  * disposable Canvas-owned document/history branch (`withRevertedDocumentState`)
  * whose transient revision never survives the branch. No document revision is
  * published, no history entry remains, and no checkpoint or witness is minted —

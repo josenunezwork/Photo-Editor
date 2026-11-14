@@ -107,3 +107,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0098 | [SAM 3.1 as the Only Segmenter](0098-sam-3-1-only-segmenter.md) — supersedes 0095's model choice |
 | 0099 | [On-Device Ask Uses the Native Effect Ranges](0099-on-device-ask-uses-native-ranges.md) — amends 0082's bounds for person-typed, on-device requests |
 | 0100 | [On-Device Ask Above an Existing Layer Stack](0100-on-device-ask-layered-backdrop.md) — opaque whole-photo S4 drafts preserve all baseline layers |
+| 0101 | [Ask Is the AI Surface](0101-ask-only-ai-surface.md) — retires the reviewed-run workspace and Autopilot |

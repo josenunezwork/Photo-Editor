@@ -12,15 +12,12 @@ import type {
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,
 } from '@/lib/library/types';
-import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import {
   PROJECT_BRIEF_NEGATIVE_CONSTRUCTION,
   inspectLibraryProjectBriefGoalBlockV1,
   type LibraryProjectBriefGoalFailureV1,
 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
-import { handoffLibraryProjectBriefToAgentRunV1 } from '@/lib/automation/agent/brief/agentBriefProjectHandoff';
 
 const BRIEF_SAVE_DELAY_MS = 600;
 const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);
@@ -162,15 +159,12 @@ export function AgentProjectBriefEditor({
   const setProjectBrief = useLibraryStore((state) => state.setProjectBrief);
   const clearProjectBrief = useLibraryStore((state) => state.clearProjectBrief);
   const appendProjectDecision = useLibraryStore((state) => state.appendProjectDecision);
-  const activeDocument = useEditorStore((state) => state.document);
-  const setHubOpen = useEditorStore((state) => state.setHubOpen);
 
   const [draft, setDraft] = useState<ProjectBriefDraftV1>(() => draftFromBrief(brief));
   const [decisionNote, setDecisionNote] = useState('');
   const [decisionVerdict, setDecisionVerdict] = useState<LibraryProjectDecisionV1['verdict']>('kept');
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
-  const [publishBusy, setPublishBusy] = useState(false);
   const [closePending, setClosePending] = useState(false);
   const [notice, setNotice] = useState<EditorNotice | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
@@ -296,69 +290,8 @@ export function AgentProjectBriefEditor({
       : evaluation.inspection.ok
         ? null
         : compilerFailureCopy(evaluation.inspection.code));
-  const canPublish = evaluation.storageError === null && evaluation.inspection.ok;
-
-  const publishBrief = async () => {
-    if (closeRequest.current) return;
-    if (!canPublish || publishBusy || clearBusy) {
-      setNotice({ tone: 'error', text: invalidCopy ?? 'The standing brief is not ready.' });
-      return;
-    }
-    setPublishBusy(true);
-    const saved = await flushBrief();
-    if (!saved) {
-      setPublishBusy(false);
-      return;
-    }
-    const result = handoffLibraryProjectBriefToAgentRunV1(
-      projectName,
-      evaluation.nextBrief,
-      decisions,
-    );
-    if (result.code === 'draft-published') {
-      const link = activeDocument
-        ? getProjectDocumentLink(activeDocument.id)
-        : undefined;
-      const revealed = link?.projectId === projectId;
-      setNotice({
-        tone: 'success',
-        text: revealed
-          ? 'Brief copied into the visible Agent Run goal. Nothing started.'
-          : 'Brief copied into Agent Run. Open a document from this project to review it; nothing started.',
-      });
-      setPublishBusy(false);
-      if (revealed) {
-        setHubOpen(false);
-      }
-      return;
-    }
-    if (result.code === 'brief-queued') {
-      setNotice({
-        tone: 'neutral',
-        text: `Brief inbox position ${result.position.toString()}. Nothing started; it is waiting locally while Agent Run is busy.`,
-      });
-      setPublishBusy(false);
-      return;
-    }
-    if (result.code === 'draft-published-open-failed') {
-      setNotice({
-        tone: 'error',
-        text: 'The brief reached the goal, but Agent Run could not open. Open Ask from the top bar, then use Advanced Details to reopen Agent Run and review it; nothing started.',
-      });
-      setPublishBusy(false);
-      return;
-    }
-    setNotice({
-      tone: 'error',
-      text: result.code === 'resume-required'
-        ? 'The brief inbox could not accept this draft. Finish or park the current Agent Run, then try again.'
-        : invalidCopy ?? 'The standing brief could not be copied into the goal.',
-    });
-    setPublishBusy(false);
-  };
-
   const clearBrief = async () => {
-    if (closeRequest.current || clearBusy || publishBusy) return;
+    if (closeRequest.current || clearBusy) return;
     const preClearRevision = draftRevision.current;
     const capturedDraft = draftRef.current;
     const capturedProjectId = projectId;
@@ -434,7 +367,7 @@ export function AgentProjectBriefEditor({
     }
   };
 
-  const draftBusy = clearBusy || publishBusy;
+  const draftBusy = clearBusy;
   const editedDraftUnsaveable = draftRevision.current > 0 && (
     evaluation.storageError !== null ||
     (draftHasContent(draft) && !evaluation.inspection.ok)
@@ -579,20 +512,6 @@ export function AgentProjectBriefEditor({
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          aria-describedby="project-brief-consent-copy"
-          aria-disabled={!canPublish || draftBusy || closePending}
-          className={
-            'focus-ring inline-flex min-h-11 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover ' +
-            (!canPublish || draftBusy || closePending ? 'cursor-not-allowed opacity-50' : '')
-          }
-          data-project-brief-publish="true"
-          disabled={draftBusy || closePending}
-          onClick={() => void publishBrief()}
-          type="button"
-        >
-          {publishBusy ? 'Copying Brief…' : 'Brief the Agent'}
-        </button>
         <button
           className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           data-project-brief-clear="true"

@@ -670,71 +670,14 @@ describe('human-gesture isolation', () => {
     return files;
   }
 
-  it('is referenced only by the workspace anchor and its own lane files', () => {
+  it('is referenced only by the retained rollback contracts and their tests', () => {
     const allowed = new Set([
       'src/lib/automation/agent/run/agentRunRollback.ts',
       'src/lib/automation/agent/run/agentRunRollback.test.ts',
-      'src/ui/automation/agentRun/run/runRollback.ts',
-      'src/ui/automation/agentRun/run/runRollback.test.ts',
-      'src/ui/automation/agentRun/run/RunRollbackControl.tsx',
-      'src/ui/automation/agentRun/run/RunRollbackControl.test.tsx',
-      'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
-      // The workspace's own rewind-wiring suite: it renders the workspace and
-      // presses the same two human gestures a person would. It adds no port,
-      // no export, and no second entry path — it only asserts the one that
-      // exists behaves.
-      'src/ui/automation/agentRun/AgentRunWorkspace.rewind.test.tsx',
-      // IMP30 lane A — the workspace's region-layout suite. It reads
-      // AgentRunWorkspace.tsx as *text* to assert which region each control is
-      // rendered into; it never imports the module, never mounts it, and holds
-      // no port. Naming the two rollback controls is the whole point: it is
-      // what pins them to the DECISION region rather than somewhere a person
-      // could hit one without meaning to.
-      'src/ui/automation/agentRun/AgentRunWorkspace.regions.test.ts',
-      // IMP18 lane D — step-level rewind rides the same isolated surface.
       'src/lib/automation/agent/run/agentRunRewindLedger.ts',
       'src/lib/automation/agent/run/agentRunRewindLedger.test.ts',
-      // cr4 Half B's live-rewind proof (2026-09-03). The source module names
-      // `agentRunRollback.ts` in its header comment only — it imports nothing
-      // from the rollback cluster and holds no execution port (the workspace's
-      // `onConfirmRewind` seam drives the single port); its test compares its
-      // own plan against the human-gesture planner.
-      'src/lib/automation/agent/run/agentRunLiveRewind.ts',
-      'src/lib/automation/agent/run/agentRunLiveRewind.test.ts',
-      'src/ui/automation/agentRun/run/RunCheckpointList.tsx',
-      'src/ui/automation/agentRun/run/RunCheckpointList.test.tsx',
-      // IMP59 lane R3 — the hook-free Decision-region renderer moved the two
-      // existing human-gesture controls out of AgentRunWorkspace.tsx. It owns
-      // no port, exports no provider tool, and receives the workspace's one
-      // rollback/rewind pair only as explicit props at the original mount.
-      'src/ui/automation/agentRun/run/AgentRunDecisionRegion.tsx',
-      // IMP61D — the rewind cluster's authorised extraction target. The hook
-      // holds the single `executeRunRewind` port definition and its
-      // checkpoint-0 adapter after extraction; it owns no second port, exports
-      // no provider tool, and the cross-file occurrence sum below keeps
-      // proving no second entry path exists in the parent or here. Its
-      // sibling test exercises the hook through the same single port.
-      'src/ui/automation/agentRun/hooks/useRunRewind.ts',
-      'src/ui/automation/agentRun/hooks/useRunRewind.test.ts',
-      // The local-only history DB persists the rewind ledger. It imports the
-      // codec's TYPE and its opaque-shape guard; it holds no execution port,
-      // presses nothing, and cannot reach the workspace's single rewind port.
       'src/lib/automation/agent/run/agentRunHistoryStore.ts',
       'src/lib/automation/agent/run/agentRunHistoryStore.test.ts',
-      // AX2 — the Decision region's co-located membership declaration. Like
-      // the regions suite above, it reads the region modules as *text* to
-      // assert which file owns each mount; it never imports the component,
-      // never mounts it, and holds no port. Naming the two rollback controls
-      // is the whole point: it is what pins them to the DECISION region
-      // rather than somewhere a person could hit one without meaning to.
-      'src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts',
-      // OAS M4 — "reversal on every run". Like the two suites above it reads
-      // the region and workspace modules as *text*: it never imports the
-      // components, never mounts them, and holds no port. Naming the three
-      // reversal controls is the whole point — it is what pins them to ONE
-      // mount in the region every run renders, gated on what the run left
-      // behind rather than on which rung it declared.
-      'src/ui/automation/agentRun/run/agentRunReversal.everyRun.test.ts',
     ]);
     const referencing = sourceFiles(SRC_ROOT)
       .filter((path) =>
@@ -757,42 +700,4 @@ describe('human-gesture isolation', () => {
     expect(AGENT_TOOL_NAMES.some((tool) => /rewind/i.test(tool))).toBe(false);
   });
 
-  it('wires the port to the control alone inside the workspace', () => {
-    // IMP61D: the rewind cluster is authorised to extract into
-    // `agentRun/hooks/useRunRewind.ts`, so the counts below are a *sum* over the
-    // parent plus that one named module. Retargeting them at a single file
-    // would prove only that the names appear somewhere; the exact sum is what
-    // keeps a second entry path from reappearing in either file. A missing
-    // file contributes zero occurrences, so losing the port anywhere still
-    // fails the sum.
-    const PORT_UNIVERSE = [
-      'ui/automation/agentRun/AgentRunWorkspace.tsx',
-      'ui/automation/agentRun/hooks/useRunRewind.ts',
-    ];
-    const sources = PORT_UNIVERSE.map((path) => {
-      try {
-        return readFileSync(join(SRC_ROOT, path), 'utf8');
-      } catch {
-        return '';
-      }
-    });
-    const union = sources.join('\n');
-    const workspace = sources[0];
-    // One definition, one wiring site — the same meaning the IMP15 lane A
-    // count carried. `executeRunRollback` is the checkpoint-0 adapter over the
-    // single `executeRunRewind` port, so both keep an exact count, now summed
-    // across the port universe.
-    const rollbackOccurrences = union.match(/executeRunRollback/g) ?? [];
-    expect(rollbackOccurrences).toHaveLength(2);
-    // The mounts stay in the parent's JSX wherever the definitions live.
-    expect(workspace).toContain('onRollback={executeRunRollback}');
-    // Four, with the same meaning: one definition, one checkpoint-0 adapter
-    // body plus its dependency entry, and one wiring site. No second entry
-    // path into the port exists in either file of the universe.
-    const rewindOccurrences = union.match(/executeRunRewind/g) ?? [];
-    expect(rewindOccurrences).toHaveLength(4);
-    expect(workspace).toContain('onRewind={executeRunRewind}');
-    // The checkpoint-0 adapter body lives with the port definition.
-    expect(union).toContain('executeRunRewind(plan, 0)');
-  });
 });

@@ -29,7 +29,7 @@ const LAYOUTS = [
   { height: 800, label: '1440 x 800 compact regression', width: 1440 },
   { height: 820, label: '1440 x 820 exact compact edge', width: 1440 },
   { height: 821, label: '1440 x 821 exact full-chrome edge', width: 1440 },
-  { height: 801, label: '1440 x 801 Autopilot header regression', width: 1440 },
+  { height: 801, label: '1440 x 801 Ask header regression', width: 1440 },
   // The upper edge of the mid-band: 20 px above `ASK_SHORT_CHROME_MAX_HEIGHT`, where
   // nothing compacts and the full 248 px header has to fit on its own. Moving that
   // threshold has to come here and say what it did.
@@ -115,7 +115,7 @@ const EXPECTED_REACH: Readonly<Record<string, Readonly<Record<string, Reach>>>> 
   '1440 x 800 compact regression': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
   '1440 x 820 exact compact edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
   '1440 x 821 exact full-chrome edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
-  '1440 x 801 Autopilot header regression': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
+  '1440 x 801 Ask header regression': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
   '1440 x 840 above the compaction threshold': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
   '1440 x 500 short desktop': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
   '375 phone': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', options: 'reachable', send: 'reachable' },
@@ -164,12 +164,12 @@ const EXPECTED_OPTIONS_REACH: Readonly<Record<string, Reach>> = Object.fromEntri
  * only escape back to the manual dock without ending the assignment, measured
  * `covered by other chrome`.
  *
- * The rules now key to `ASK_SHORT_CHROME_MAX_HEIGHT` (820 after Autopilot) instead, a threshold separate
+ * The rules now key to `ASK_SHORT_CHROME_MAX_HEIGHT` (820 after Ask) instead, a threshold separate
  * from the sheet's 640, which does not move — a 1440 × 700 laptop becoming a modal sheet
  * is a much larger product change than this defect asks for. So 660 and 700 are columns
  * with compacted chrome and a header that `fits`, and 840 is the row above the new
  * threshold that proves the uncompacted header still fits on its own. A change to either
- * threshold has to come here and say what it did. The new Autopilot shell row
+ * threshold has to come here and say what it did. The new Ask shell row
  * left only 229/248 px at 801; the 820/821 edge rows now guard its extended
  * compaction, and 801 remains an explicit no-scroll regression case.
  */
@@ -185,7 +185,7 @@ const EXPECTED_HEADER: Readonly<Record<string, HeaderBand>> = {
   '1440 x 800 compact regression': 'fits',
   '1440 x 820 exact compact edge': 'fits',
   '1440 x 821 exact full-chrome edge': 'fits',
-  '1440 x 801 Autopilot header regression': 'fits',
+  '1440 x 801 Ask header regression': 'fits',
   '1440 x 840 above the compaction threshold': 'fits',
   '1440 x 500 short desktop': 'fits',
   '375 phone': 'fits',
@@ -236,7 +236,7 @@ const EXPECTED_LAUNCHER_BAND: Readonly<Record<string, LauncherBand>> = {
   '1440 x 800 compact regression': 'clear of the Ask column',
   '1440 x 820 exact compact edge': 'clear of the Ask column',
   '1440 x 821 exact full-chrome edge': 'clear of the Ask column',
-  '1440 x 801 Autopilot header regression': 'clear of the Ask column',
+  '1440 x 801 Ask header regression': 'clear of the Ask column',
   '1440 x 840 above the compaction threshold': 'clear of the Ask column',
   // R72 — the launcher did not move here; Ask did. A short desktop is a sheet now, and
   // the launcher is behind it exactly as it is at every other sheet size.
@@ -269,7 +269,7 @@ const EXPECTED_VIEW_PHOTO: Readonly<Record<string, ViewPhoto>> = {
   '1440 x 800 compact regression': 'not offered',
   '1440 x 820 exact compact edge': 'not offered',
   '1440 x 821 exact full-chrome edge': 'not offered',
-  '1440 x 801 Autopilot header regression': 'not offered',
+  '1440 x 801 Ask header regression': 'not offered',
   '1440 x 840 above the compaction threshold': 'not offered',
   '1440 x 500 short desktop': 'offered',
   '375 phone': 'offered',
@@ -506,7 +506,7 @@ test('the Ask canvas card shows only when Ask needs the person, states the truth
  * The band grows 1:1 with the viewport, so the uncompacted 248 px header first fits at
  * 775 = 109 editor chrome + 248 header + 221 composer + 96 body floor + 101 Keep card.
  *
- * Re-measured after the public Ask shell gained its 44 px Autopilot entry row: at
+ * Re-measured after the public Ask shell gained its 44 px Ask entry row: at
  * 1440 × 801 the header band is 229/248 and scrolls, while 1440 × 820 restores the full
  * 248/248 band. Extending compaction through 820 keeps the full header out of that 19 px
  * overflow window without changing its controls, targets, or mount identity, and leaves

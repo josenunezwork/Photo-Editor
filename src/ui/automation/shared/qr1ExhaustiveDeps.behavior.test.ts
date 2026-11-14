@@ -18,34 +18,7 @@ function sourceRegion(
 }
 
 describe('QR1a behavior-bearing hook dependencies', () => {
-  it('applies a pending Agent Run goal draft only when its sequence, lock, or recipient activity changes', () => {
-    const workspace = source('../agentRun/AgentRunWorkspace.tsx');
-    const effect = sourceRegion(
-      workspace,
-      'const drafted = consumeAgentWorkspaceGoalDraft();',
-      'const startContinuation = () =>',
-    );
 
-    // `524c2233` added the hidden-recipient guard, so the effect now also reads the
-    // `recipientActive` prop and must re-run when a hidden legacy recipient becomes
-    // visible. Those three are every reactive value the effect body reads: the two
-    // deliberate exclusions (render-local `updateGoal`, stable `focus` registry) stay
-    // justified by the retained `eslint-disable` comment above the list.
-    expect(effect).toContain(
-      '}, [pendingGoalDraftSeq, goalLocked, recipientActive]);',
-    );
-  });
-
-  it('resets Agent Output review state once per route task, not per render helper identity', () => {
-    const workspace = source('../agentRun/AgentOutputWorkspace.tsx');
-    const effect = sourceRegion(
-      workspace,
-      '// A new route is a new human-review boundary.',
-      'const prepare = async () =>',
-    );
-
-    expect(effect).toContain('}, [task]);');
-  });
 
   it('recomputes eligible project targets only when the complete project fingerprint changes', () => {
     const workspace = source('../projectMission/FullProjectRequestWorkspace.tsx');
@@ -89,18 +62,6 @@ describe('QR1a behavior-bearing hook dependencies', () => {
     expect(effect).toContain('}, [invalidationKey]);');
   });
 
-  it('refreshes Agent Run telemetry on journal, run-stage, status, recorder, or turn changes', () => {
-    const receiptHook = source('../agentRun/hooks/useAgentRunReceipt.ts');
-    const memo = sourceRegion(
-      receiptHook,
-      'const telemetryLive: AgentRunTelemetryLiveViewV1 | null = useMemo',
-      'const budgetMeterVisible =',
-    );
-
-    expect(memo).toContain(
-      '}, [fullRawJournal, stage, statusCode, telemetryRef, turns]);',
-    );
-  });
 
   it('seeds Export dialog defaults only on an open transition', () => {
     const dialog = source('../../dialogs/ExportDialog.tsx');

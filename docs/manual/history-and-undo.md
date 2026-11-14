@@ -209,7 +209,7 @@ and it does not substitute a different state's image.
 ### Annotations are never in the thumbnail
 
 Canvas annotations are pinned review notes, not pixels. They do not appear in exports, copied
-composites, flattened images, snapshots, **history thumbnails**, or Agent Run previews. Adding,
+composites, flattened images, snapshots, **history thumbnails**, or Ask drafts. Adding,
 moving, editing, or deleting an annotation *is* undoable — those actions push the commands **Add
 annotation**, **Move annotation**, **Edit annotation**, and **Delete annotation** — but toggling
 **View ▸ Show/Hide Annotations** changes neither the document nor its history.
@@ -510,20 +510,9 @@ Essentials/Pro switching, showing or hiding panels and annotations, effect **Sol
 inspector, and the history scrubber preview itself. Switching workspace never changes pixels or
 clears history.
 
-### Agent Run and history
+### Ask and history
 
-Agent Run ships in every build — it is opt-*out*, not opt-in — so a static or hosted build has the
-workspace and its keyless on-device planner. The Gemini companion needs a local Vite `serve`; the
-separate `agentic` artifact may offer explicitly selected BYO-key browser sources.
-Wherever it runs, it is bound to the same native history you use:
-its admitted mutations create ordinary undoable commands, and its checked whole-layer flip
-transaction is one history command with byte-exact undo and redo on the current renderer.
-
-Agent Run also has an explicit **repair** path (ADR 0026): when an edit states an expected
-measurement and misses it, the workspace offers **Undo & Try Again** beside **Keep Reviewing**,
-showing the measured shortfall in basis points. Under the default *Review Every Change* posture your
-own click performs the revert — the app does not undo agent work behind your back. A repair is
-capped at three attempts for one expectation and eight reverted attempts per run.
+An Ask draft does not create a History entry. Choosing **Keep** applies the checked edit as an ordinary History command; **Undo** reverses it. See [Ask](ask.md).
 
 ---
 
@@ -546,7 +535,7 @@ Three deliberate boundaries can absorb it:
   owns its own text-editing undo.
 - The **Project Hub** is open. Editor shortcuts are suspended there; only **Cmd/Ctrl+K**,
   **Cmd/Ctrl+N**, **Shift+Cmd/Ctrl+P**, and **?** / **F1** stay live.
-- Focus is inside the Automation or Agent Run workspace, which owns its own surfaces so that
+- Focus is inside the Automation or Ask surface, which owns its own surfaces so that
   Cmd/Ctrl+Z there cannot undo the isolated editor document.
 
 **A history row shows `—` and hovering previews nothing.**

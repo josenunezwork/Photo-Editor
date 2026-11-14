@@ -26,12 +26,7 @@
  */
 import { create } from 'zustand';
 
-/**
- * Mirrors `AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP` / the composer textarea's
- * `maxLength` (2 000). Written out literally because importing the agent
- * module here would pull the on-demand agent graph into the boot chunk;
- * `agentWorkspaceGoalDraft.test.ts` pins the two constants to each other.
- */
+/** Bounds the legacy mailbox without importing the on-demand agent graph. */
 export const AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP = 2_000;
 
 export interface AgentWorkspaceGoalDraftPending {

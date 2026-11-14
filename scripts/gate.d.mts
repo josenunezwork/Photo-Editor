@@ -11,7 +11,6 @@ export interface TestGroup {
 }
 export const TEST_GROUPS: TestGroup[];
 export const AGENT_SPEC_PATTERN: RegExp;
-export const LEGACY_AGENT_SPECS: string[];
 export function classifyUnitTest(file: string): string;
 export function listFiles(root?: string, folder?: string): string[];
 export function assertClassified(files: string[]): void;

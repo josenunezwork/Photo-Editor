@@ -4,10 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { agentRunAutomaticSourceSentence } from '@/ui/automation/agentRun/workspace/copy';
-import {
-  KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
-  KEYLESS_LOCAL_PLANNER_STARTERS_V1,
-} from '@/ui/automation/agentRun/workspace/keylessLocalPlannerPresentation';
 import { AgentRunSourceSelector } from './AgentRunSourceSelector';
 
 // Without this, every render in this file accumulated in one document, so a
@@ -324,16 +320,5 @@ describe('Agent Run source selector presentations', () => {
     );
   });
 
-  it('projects starters from the planner intent identities rather than a copied list', () => {
-    const singleEditStarters = KEYLESS_LOCAL_PLANNER_STARTERS_V1.filter(
-      (starter) => starter.kind === 'single-edit',
-    );
-    expect(singleEditStarters).toHaveLength(
-      KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length,
-    );
-    for (const starter of singleEditStarters) {
-      expect(KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1).toContain(starter.intent);
-      expect(starter.goal).toEqual(expect.any(String));
-    }
-  });
+
 });

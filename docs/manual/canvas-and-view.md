@@ -132,7 +132,7 @@ The view bar carries the live zoom permanently; the status bar does not repeat i
 | Navigator minimap: click or drag (Pro) | Recentres the view on the clicked document point at the current zoom; a click or drag into the empty margin beside the thumbnail recentres on the nearest document edge rather than panning off the document |
 | Navigator minimap: arrow keys (Pro) | Pans 10% of the visible span per press; **Shift+arrow** moves 50%; **Home** recentres on the whole document |
 
-Space-panning is suppressed while a text field has focus and while the Agent Run workspace owns the
+Space-panning is suppressed while a text field has focus and while the Ask surface owns the
 keyboard, so typing a space in a note or a goal never yanks the canvas.
 
 There is no scroll-to-pan: the wheel is always zoom.
@@ -474,7 +474,7 @@ is open. Annotations are shown by default.
   archive unreadable.
 - They survive the crash-recovery checkpoint.
 - They **never become pixels**. Exports, clipboard copies, flattened images, Library snapshots,
-  history thumbnails, and Agent Run preview captures are all produced from compositor bytes, and the
+  history thumbnails, and Ask draft captures are all produced from compositor bytes, and the
   annotation overlay is not an input to that boundary.
 - Placement and visibility are **operator-only** commands. They are deliberately absent from the
   agent-facing command catalog, so no automation can place, move, read, or hide a note; they remain
@@ -579,7 +579,7 @@ tab is hidden.
 **"Zoom won't go any further."** 2% and 6400% are hard clamps shared by every zoom route.
 
 **"Keyboard shortcuts stopped working."** They are suppressed inside text fields and rich editors,
-inside the Agent Run workspace, and — apart from a small allowlist — while the **Project Hub** is
+inside the Ask surface, and — apart from a small allowlist — while the **Project Hub** is
 open. Click the canvas first.
 
 **"Copy Navigator view summary failed."** The clipboard write is a browser operation and can be

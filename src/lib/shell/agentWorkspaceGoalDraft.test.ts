@@ -1,22 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP,
-  consumeAgentWorkspaceGoalDraft,
-  publishAgentWorkspaceGoalDraft,
-  useAgentWorkspaceGoalDraftStore,
-} from './agentWorkspaceGoalDraft';
-import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from '@/lib/automation/agent/agentGoalPreflight';
+import { AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP, consumeAgentWorkspaceGoalDraft, publishAgentWorkspaceGoalDraft, useAgentWorkspaceGoalDraftStore } from './agentWorkspaceGoalDraft';
 
 describe('agentWorkspaceGoalDraft', () => {
   beforeEach(() => {
     useAgentWorkspaceGoalDraftStore.setState({ pending: null });
-  });
-
-  it('pins its cap to the preflight goal cap so the two cannot drift', () => {
-    // The literal exists because importing the agent module from the draft
-    // mailbox would pull the on-demand agent graph onto the boot path.
-    expect(AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP).toBe(AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP);
   });
 
   it('publishes a trimmed draft and consumes it exactly once', () => {

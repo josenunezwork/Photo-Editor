@@ -2,11 +2,10 @@ import { writeFile } from 'node:fs/promises';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { manualChunkForPinnedSource } from '../../vite.config';
 import { isAgentExperienceOnDemandChunkName, isAgentLookOnDemandChunkName, isAgentRunOnDemandChunkName } from '../../scripts/chunk-policy';
 import { ccBytesHash, ccSourceFixture, expectCcHitTarget, readCcDocument } from './cc-fixtures';
-import { canvasArtifact, revealAskOptions, selectAgentIntakePace } from './helpers';
+import { canvasArtifact, revealAskOptions } from './helpers';
 
 /** Directory names include eager contracts; the reviewed chunk registry owns family membership. */
 export function cpIsAgentFamilyRequest(path: string): boolean {
@@ -94,33 +93,6 @@ export async function startMarkAreaFromOptions(host: Locator) {
   const mark = host.getByRole('button', { name: ASK_COPY.markArea, exact: true });
   await expectCcHitTarget(mark);
   await mark.click();
-}
-
-/**
- * Specialized legacy coverage must take the explicit public exit from Ask.
- *
- * The Ask host is NOT unmounted by that exit: since `524c2233` AgentWorkspaceShell
- * keeps it mounted behind `hidden` while the legacy surface owns the visible
- * workspace, so the public contract is "Ask is no longer displayed, legacy is, and
- * the unkept Ask draft was never applied" — not "the host element disappeared".
- */
-export async function openLegacyAgentRunFromAsk(page: Page) {
-  const host = page.locator('[data-creative-partner-host="true"]');
-  const before = await readCcDocument(page);
-  // ASK6: the exit sits in Ask's one More Options disclosure below the box; opened only if closed.
-  await revealAskOptions(host);
-  const legacy = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
-  await expectCcHitTarget(legacy);
-  await legacy.click();
-  await expect(host).toBeHidden();
-  // The legacy workspace's own region name is a literal in AgentRunWorkspace;
-  // that surface exports no copy module at this baseline.
-  const workspace = page.getByRole('region', { name: 'Interactive Agent Run', exact: true });
-  await expect(workspace).toBeVisible();
-  // OAS M4 (decision 16): the one pace step, inside the shared opener, so the
-  // reviewed-flow specs that import it change by zero lines.
-  await selectAgentIntakePace(workspace, 'review');
-  expect(await readCcDocument(page)).toEqual(before);
 }
 
 export async function submitPublicAsk(page: Page, text: string, expectedReview: 'complete' | 'partial' = 'complete') {

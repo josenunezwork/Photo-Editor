@@ -403,13 +403,14 @@ describe('CreativeStudioRoot', () => {
 
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByText(/one new local, unsaved editable tab/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Draft This Direction as an Agent Run Goal' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Create Editable Document' }));
     await waitFor(() => expect(actions.publishCreativeStudioSelection).toHaveBeenCalledOnce());
     expect(onPublished).toHaveBeenCalledOnce();
     expect(actions.showToast).toHaveBeenCalledWith('Creative Studio created a new local, unsaved editable document.', 'success');
   });
 
-  it('keeps the Agent Run goal draft and publication disabled before approval', async () => {
+  it('keeps publication unavailable before approval', async () => {
     const user = userEvent.setup();
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await fillBrief(user);
@@ -421,22 +422,6 @@ describe('CreativeStudioRoot', () => {
     }
     expect(screen.queryByRole('button', { name: 'Draft This Direction as an Agent Run Goal' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create Editable Document' })).toBeNull();
-  });
-
-  /**
-   * Deliberately unmocked. `CreativeStudioRoot.agentRunDraft.test.tsx` doubles
-   * the handoff to exercise every result code; this case proves the button is
-   * bound to the real module, by feeding it a stub intent the real controller
-   * has never issued and requiring the real refusal.
-   */
-  it('routes the Delivery gesture into the real handoff, which refuses an intent it never issued', async () => {
-    const user = userEvent.setup({ applyAccept: false });
-    const actions = makeStudioActions();
-    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPause={vi.fn()} /></Harness>);
-    await reachApprovedDelivery(user);
-    await user.click(screen.getByRole('button', { name: 'Draft This Direction as an Agent Run Goal' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('could no longer be verified'));
-    expect(actions.publishCreativeStudioSelection).not.toHaveBeenCalled();
   });
 
   it('admits one Create gesture while publication is pending and keeps a focused Cancel action', async () => {

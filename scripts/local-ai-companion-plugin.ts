@@ -38,7 +38,7 @@ import {
 //   8. Target Criteria and Provider Modules — Criteria submission plus region, MCP, and Agent Run loaders share provider adapters.
 //   9. Region Suggestion Contract        — Strict response parsing and the closed tool schema define the reviewed region route.
 //  10. Vite Plugin Entrypoint            — Middleware admission and route dispatch remain in the development-only plugin owner.
-// Search for "── N." to jump. Readers that parse this file as text: agent-run-live-browser-eval.test.ts, gemini-model-literal.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: gemini-model-literal.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Companion Constants and Routes ─────────────────────────────────────────

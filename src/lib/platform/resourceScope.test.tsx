@@ -2,7 +2,6 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AutomationJobCoordinatorProvider } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { recordAgentTasteVerdictSerializedV2 } from '@/lib/automation/agent/operation/agentTasteLedgerStore';
 import { AutomationExecutionGate, type AutomationLockManager } from '@/lib/automation/recipe/executionGate';
 import { subscribeProjectContextChangedV1 } from '@/lib/library/creativeContinuityDb';
 import { withTileIntegrityLock } from '@/lib/library/tileIntegrity';
@@ -113,17 +112,14 @@ describe('process coordination resource scope', () => {
     vi.stubGlobal('navigator', { locks: manager });
     const ambient = new AutomationExecutionGate();
     await ambient.runExclusive(() => undefined);
-    expect((await recordAgentTasteVerdictSerializedV2('non-destructive-effects', 'kept')).ok).toBe(true);
-    expect(names.splice(0)).toEqual(['gimpshop-automation-execution', 'gimpshop-agent-taste-ledger']);
+    expect(names.splice(0)).toEqual(['gimpshop-automation-execution']);
 
     setResourceScope('worker:ambient');
     await ambient.runExclusive(() => undefined);
-    expect((await recordAgentTasteVerdictSerializedV2('non-destructive-effects', 'undone')).ok).toBe(true);
-    expect(names.splice(0)).toEqual(['gimpshop-automation-execution:worker:ambient', 'gimpshop-agent-taste-ledger:worker:ambient']);
+    expect(names.splice(0)).toEqual(['gimpshop-automation-execution:worker:ambient']);
 
     await new AutomationExecutionGate({ lockManager: manager }).runExclusive(() => undefined);
     await new AutomationExecutionGate({ lockName: 'caller:exact' }).runExclusive(() => undefined);
-    expect((await recordAgentTasteVerdictSerializedV2('non-destructive-effects', 'kept', { lockManager: manager })).ok).toBe(true);
-    expect(names).toEqual(['gimpshop-automation-execution', 'caller:exact', 'gimpshop-agent-taste-ledger']);
+    expect(names).toEqual(['gimpshop-automation-execution', 'caller:exact']);
   });
 });

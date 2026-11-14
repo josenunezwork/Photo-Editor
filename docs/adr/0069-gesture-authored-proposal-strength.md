@@ -2,6 +2,8 @@
 
 ## Status
 
+The legacy reviewed-run workspace described here is retired as of 2026-11-13 under [ADR 0101](0101-ask-only-ai-surface.md). This note does not supersede shared contracts or other retained workflows.
+
 **Status: Accepted (2026-09-03), keyless-only.** Drafted the same day as Proposed; the owner accepted it with the orchestrator's recommendation ("go with your decisions, I agree"). Scope as accepted: a handle release over an already-admissible proposal on the keyless seat (`runSource === 'local-planner'`) in the three previewable families, re-validated through the same parser clamps, fingerprinted, one-use, recorded in the receipt; provider seats are not covered — extending it to unplanned provider proposals is a separate future decision with its own consent evidence. cr3's Cut 2 (the unplanned-keyless authority member) may now be built as its own lane.
 
 The number is not chosen by scanning this directory: 0069 is assigned to the cr3 lane by the

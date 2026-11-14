@@ -260,7 +260,7 @@ estimated working-set size, so regressions are visible while you edit.
   `window.gimpshopAutomation` API, DOM event bridge, preflight status snapshots, one-command agent canvas-and-recipe runs, schema/tool manifest, agent playbook, visible bridge self-test,
   direct task-pack run commands, creative-brief planning, deterministic browser AI-edit mocks, a direct `gimpshop_apply_photo_action` tool for single-step edits like denoise/dehaze/equalize, and live `list` / `preview` / guarded `run` editor-command tools that expose menus, tools, tool options, and presets through stable semantic ids. Promise-returning edits are awaited and explicit no-op receipts stop a run before later exports. The toolkit also includes a local task-pack CLI for config-file customization, queue-level job sheets, portable agent handoff bundles, local agent-kit exports, a machine-readable agent capability map, API-safe function tool definitions, local LLM tool-call conversion, ready Agent Command JSON emission, and a schema-backed Agent Command inbox with machine-readable results for sandboxes that can only type into the page.
   `npm run automation:validate` gives LLM/operator loops an offline preflight for generated recipes, commands, job sheets, creative briefs, and the shipped manifest contract.
-  Paste `automation-agent-kit/examples/openai-mock-edit-agent-command.json` into the Agent Command inbox for no-key deterministic browser proof. This recipe/command-inbox path accepts no browser provider credential and sends no image context to a provider. Agent Run is a separate reviewed surface with its own documented hosted, companion, and `agentic`-artifact provider boundaries.
+  Paste `automation-agent-kit/examples/openai-mock-edit-agent-command.json` into the Agent Command inbox for no-key deterministic browser proof. This recipe/command-inbox path accepts no browser provider credential and sends no image context to a provider. Ask has its own documented provider boundaries.
 - **61 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone/tritone/sepia…),
   blur, sharpen/clarity/high-pass, noise, stylize (emboss, edge-detect, halftone, oil paint, comic,
   glitch, lens flare…), and distort (twirl, ripple, pinch, polar, kaleidoscope, lens correction…).
@@ -471,51 +471,9 @@ To publish, `npm run build` and serve `dist/` as static files — see
 static-only build and the optional hosted control plane) and the host-portability
 caveats around `public/_headers`.
 
-### Agent Run
+### Ask
 
-Agent Run is a shipped, bounded inspect → propose → review surface. Its keyless deterministic local
-planner is available by default in standalone, hosted, installed, and offline builds; an operator
-can explicitly compile the surface out with `GIMPSHOP_AGENT_RUNS=0`. The local planner makes no
-network request, and each proposed edit still requires local review and remains an ordinary
-undoable editor command.
-
-Three provider boundaries are separate from that default:
-
-- The loopback Gemini companion is local-development-only and starts through the Keychain-backed
-  wrapper shown below. Provider credentials remain in the companion process, not browser storage.
-- A hosted build can offer **Gemini (hosted service)** only when its owner deployed and enabled the
-  service and the signed-in user is eligible. The service holds the provider credential.
-- Only the separate `agentic` artifact can store a user-supplied OpenAI or Gemini key on this
-  device and send a reviewed turn directly to that selected provider.
-
-```bash
-~/.config/ai-keys/run.zsh npm run automation:agent-companion
-```
-
-Saving a direct-provider key, connecting a companion, or being eligible for the hosted service
-grants no request or edit authority. A provider run still needs an explicit source, a reviewed
-exact preview, recipient-labelled consent for the bounded turn, and local review of every edit.
-Agent Run exposes no generic browser, filesystem, shell, export, or command-string authority.
-
-The current UI, budgets, recovery path, consent variants, and transport boundaries are documented
-in [Agent Run](./docs/manual/agent-run.md). The closed supported/unsupported capability boundary
-lives in the [Capability Matrix](./docs/CAPABILITY_MATRIX.md); provider and harness details live in
-[Automation and LLM Tooling](./docs/AUTOMATION.md#bounded-local-agent-runs-v2-surface).
-
-Reviewed Procedure V3 also provides a local **Procedure M** lane. Its default is
-review after every mutation and at most four mutations. When an import requests
-checked-local milestones and its compiled calls qualify, it can show a separate
-human-approved schedule. That acknowledgement permits an exact preview but does
-not run anything; the reviewed preview mints the one-use activation that running
-consumes. That route permits no more than four checked-local mutations in a
-milestone and no more than 16 in that procedure. It is in-tab only and has no
-provider, **Jobs**, file, project-scale, or spatial-treatment authority; final
-human review is still required. The default evidence-ladder CLI is deterministic
-and provider-free R1–R5 only. Its mounted evidence is a separate provider-free
-wrapper that validates a transient unique-temp source/spec-bound artifact and
-emits only `{ "status", "digest" }`, never an artifact path. Live-provider
-canaries remain separate commands; provider and deployment claims require
-separate evidence.
+Open **Ask** to describe a photo edit and review its checked draft. Nothing changes the document until **Keep**; native **Undo** reverses the kept change. The default on-device route requires no provider. The optional image engine and the separately built `agentic` artifact have their own explicit sharing and consent controls. See [Ask](./docs/manual/ask.md) and the [Capability Matrix](./docs/CAPABILITY_MATRIX.md). The earlier reviewed-run workspace and Autopilot are retired ([ADR 0101](./docs/adr/0101-ask-only-ai-surface.md)).
 
 For local image batches, **File → Prepare Image Sizes…** and the Project Hub
 open the same workflow for supported JPEG and PNG sources, named dimensions and
@@ -545,9 +503,9 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |
 | `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
-| `npm run gate` | Scoped landing proof: `verify`, editor units, default and Ask/image-engine browser journeys, UI census and bundle budget; includes worker, offline-pipeline and legacy Agent Run groups when affected. Unknown merge base or shared test infrastructure changes select everything. The result reports scope and skipped groups. |
+| `npm run gate` | Scoped landing proof: `verify`, editor units, default and Ask/image-engine browser journeys, UI census and bundle budget; includes worker and offline-pipeline groups when affected. Unknown merge base or shared test infrastructure changes select everything. The result reports scope and skipped groups. |
 | `npm run gate:full` | Run all gate groups; required before a release tag and after shared test infrastructure changes. Nightly also runs the complete unit and browser coverage. |
-| `npm run verify:full` | Run static/build gates, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks |
+| `npm run verify:full` | Run static/build gates, full unit coverage, default and Ask/image-engine browser suites, then standalone privacy and bundle checks |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | Type-check `src/` and `vite.config.ts` |
 | `npm run typecheck:scripts` | Type-check `scripts/`, `tests/`, and the Playwright/Vitest configs |
@@ -559,11 +517,11 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `npm run test:parallel` | Run the complete unit corpus with the qualified fresh source workers and exclusive process-boundary tests on a qualified runtime — used by `npm run gate:full` ([limits and qualification](./tests/runner/README.md)) |
 | `npm run test:runner:qualify` | Check fresh worker isolation and native-load refusal for a candidate serial test runtime ([qualification guide](./tests/runner/README.md)) |
 | `npm run test:e2e` | Run the Chromium canaries across desktop, narrow, and hosted profiles |
-| `npm run test:e2e:agent-run` | Run both Agent Run browser projects (`playwright.agent.config.ts`; all seven Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
+| `npm run test:e2e:agent-run` | Run the retained Ask browser project (`playwright.agent.config.ts`; all seven Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
 | `npm run ui:census` | Tour the UI at five viewports and fail if a layout, contrast, naming or overlap count rose against the committed baseline ([method](./docs/agents/ui-census.md); `npm run ui:census:update` rewrites the baseline) |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
-| `npm run automation:agent-companion` | Start the separately enabled loopback Agent Run companion; run through the Keychain wrapper above |
+| `npm run automation:agent-companion` | Start the separately enabled local-development companion using the Keychain wrapper |
 | `npm run automation:agent-eval-ladder` | Produce deterministic, provider-free R1–R5 local evidence; it does not run provider, browser, file, or native/visual-mutation work |
 | `npx vite-node scripts/run-agent-ladder-mounted-evidence.ts` | Validate the separate provider-free transient unique-temp source/spec-bound artifact for its exact local browser scenario; output is only `{ "status", "digest" }`, never an artifact path |
 | `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity` | Run the one-dispatch, proposal-only layer-opacity transport canary |
@@ -618,10 +576,10 @@ and untracked files. Inspect its decisions with `npm run gate -- --plan`; use
 other active gate, Vitest or Playwright jobs; wait or explicitly use `--allow-concurrent`.
 Historical timings: the full unit corpus took 680 s on a loaded machine (26,646 cases, 2,132
 files), compared with an older quiet-machine 191 s; the default browser suite took about 4 minutes
-(225 cases) and Agent Run about 12.9 minutes (285 cases). Fresh scoped and full timings are pending.
+(225 cases) and the former Agent Run suite about 12.9 minutes (285 cases). Fresh scoped and full timings are pending.
 
 Use `npm run verify:full` for integrated local acceptance. It runs `verify`, the full Vitest
-suite with coverage, both default and Agent Run browser suites, then standalone privacy and bundle
+suite with coverage, both default and Ask/image-engine browser suites, then standalone privacy and bundle
 checks in sequence, stopping at the first failing command. The coverage run supplies full unit
 acceptance and enforces the existing coverage floors, so a second ordinary full-suite run is
 unnecessary for this gate. Keep `npm test` for focused diagnosis and uninstrumented performance

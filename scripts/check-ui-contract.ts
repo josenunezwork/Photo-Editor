@@ -482,7 +482,6 @@ export const PLURAL_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
   'src/model/Document.ts': 2,
   // Mean and median turns are decimal measures (`2.4 turns`), like stops: a
   // count helper that floors would render them wrong.
-  'src/ui/automation/agentRun/AgentRunInsightsPanel.tsx': 2,
 };
 
 export function buildRules(configSource: string): Rule[] {
@@ -1277,8 +1276,6 @@ const OWN_BACKGROUND_UTILITIES: ReadonlySet<string> = new Set([
  */
 const PROSE_ON_RAISED_BACKLOG: Readonly<Record<string, number>> = {
   'src/automationRuntime/AutomationWorkspaceHost.tsx': 1,
-  'src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.tsx': 1,
-  'src/ui/automation/agentRun/workspace/DeferredMilestoneReview.tsx': 1,
   'src/ui/automation/aiTreatment/AiTreatmentRunOverlay.tsx': 3,
   'src/ui/automation/jobs/AutomationJobsDialog.tsx': 3,
   'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx': 5,
@@ -1504,7 +1501,6 @@ export const BARE_PLURAL_AST_BACKLOG: Readonly<Record<string, number>> = {
   // `mean 2.4 proven edits` is a decimal measure, like the mean turns the line
   // arm's backlog already records here. `countNoun` floors, so it would print
   // the wrong number.
-  'src/ui/automation/agentRun/AgentRunInsightsPanel.tsx': 1,
   // `N of M layer styles presets visible`: the counted noun is `presets`, which
   // the file already inflects — `layer styles` is the modifier in front of it.
   'src/ui/panels/PropertiesPanel.tsx': 1,

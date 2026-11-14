@@ -2,6 +2,8 @@
 
 ## Status
 
+Superseded 2026-11-13 by [ADR 0101](0101-ask-only-ai-surface.md) for the retired reviewed-run workspace and Autopilot. The text below records the earlier decision.
+
 Accepted for implementation, 2026-09-16, under the owner's direction: "rungs 1–3 aren't as good as
 4 and 4 can replace them but inherit some qualities; they can be more cohesive and work with each
 other better, not needing their own workspace." Symbol OAS-A is assigned 0088 by the committed

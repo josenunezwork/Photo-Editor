@@ -1,6 +1,4 @@
 export const docsScreenshotManualHomes = [
-  { name: 'agent-run-local-preview.jpg', manual: 'docs/manual/agent-run.md' },
-  { name: 'agent-run-local-proposal-review.jpg', manual: 'docs/manual/agent-run.md' },
   { name: 'ask-checked-draft.jpg', manual: 'docs/manual/ask.md' },
   { name: 'command-center.jpg', manual: 'docs/manual/shortcuts-and-command-palette.md' },
   { name: 'essentials-workspace.jpg', manual: 'docs/manual/overview.md' },

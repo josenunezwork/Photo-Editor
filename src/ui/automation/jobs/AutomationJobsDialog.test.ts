@@ -2,20 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
-import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
-import {
-  clearInteractiveAgentRunRecoveryBridgeForTests,
-  subscribeInteractiveAgentRunRecovery,
-} from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 
 import {
   AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS,
   AUTOMATION_JOBS_EMPTY_COPY,
-  AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
   automationJobResumeAvailability,
   automationJobResumeHandoff,
   automationJobsExactTargetResolution,
@@ -36,8 +30,6 @@ import {
   automationJobsDialogHealthPresentation,
   automationJobsRefreshFeedback,
   automationJobsVisibleRefreshFeedback,
-  dispatchAutomationJobsContinueInteractiveAgentRun,
-  openInteractiveAgentRunRecovery,
   refreshAutomationJobsWithoutUnhandledRejection,
 } from './AutomationJobsDialog';
 import { automationJobsHealth } from './automationJobsHealth';
@@ -218,86 +210,15 @@ describe('Review to Jobs exact-row handoff', () => {
   });
 });
 
-describe('interactive Agent Run handoff event', () => {
-  afterEach(() => clearInteractiveAgentRunRecoveryBridgeForTests());
-  it('emits only the verified local checkpoint locator and grants no authority', () => {
-    const receive = vi.fn();
-    window.addEventListener(
-      AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
-      receive,
-      { once: true },
-    );
-
-    dispatchAutomationJobsContinueInteractiveAgentRun({
-      jobId: 'interactive-job',
-      checkpointDigest: 'a'.repeat(64),
-      authorityGranted: false,
-    });
-
-    expect(receive).toHaveBeenCalledTimes(1);
-    const event = receive.mock.calls[0]?.[0] as CustomEvent;
-    expect(event.detail).toEqual({
-      jobId: 'interactive-job',
-      checkpointDigest: 'a'.repeat(64),
-      authorityGranted: false,
-    });
-    expect(Object.keys(event.detail)).toEqual([
-      'jobId',
-      'checkpointDigest',
-      'authorityGranted',
-    ]);
-  });
-
-  it('opens and focuses mounted narrow Automation before delivering recovery', () => {
-    const goal = document.createElement('textarea');
-    goal.id = 'agent-run-goal';
-    document.body.append(goal);
-    const sequence: string[] = [];
-    const focusPanel = (event: Event) => {
-      const detail = (event as CustomEvent<{ command?: string }>).detail;
-      if (detail?.command !== 'focus') return;
-      sequence.push('panel-focus');
-      goal.focus();
-    };
-    const receiveRecovery = () => sequence.push('recovery');
-    window.addEventListener(AUTOMATION_PANEL_COMMAND_EVENT, focusPanel);
-    window.addEventListener(
-      AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
-      receiveRecovery,
-    );
-
-    try {
-      openInteractiveAgentRunRecovery({
-        jobId: 'interactive-job',
-        checkpointDigest: 'b'.repeat(64),
-        authorityGranted: false,
-      });
-      expect(sequence).toEqual(['panel-focus', 'recovery']);
-      expect(document.activeElement).toBe(goal);
-    } finally {
-      window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, focusPanel);
-      window.removeEventListener(
-        AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
-        receiveRecovery,
-      );
-      goal.remove();
-    }
-  });
-
-  it('queues a verified recovery locator until a lazy Agent Run host mounts', () => {
-    dispatchAutomationJobsContinueInteractiveAgentRun({
-      jobId: 'interactive-job',
-      checkpointDigest: 'd'.repeat(64),
-      authorityGranted: false,
-    });
-    const receive = vi.fn();
-    subscribeInteractiveAgentRunRecovery(receive);
-    expect(receive).toHaveBeenCalledOnce();
-    expect(receive.mock.calls[0]?.[0]).toEqual({
-      jobId: 'interactive-job',
-      checkpointDigest: 'd'.repeat(64),
-      authorityGranted: false,
-    });
+describe('retired recovery entry', () => {
+  it('does not expose a recovery handoff while keeping checkpoint review', () => {
+    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
+    expect(source).toContain('onOpenCheckpointReview');
+    expect(source).not.toContain('Open Recovery in Agent Run');
+    expect(source).not.toContain('enqueueInteractiveAgentRunRecovery');
+    const panel = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/InteractiveRunCheckpointReviewPanel.tsx'), 'utf8');
+    expect(panel).toContain('onRefresh');
+    expect(panel).not.toContain('onOpenRecovery');
   });
 });
 

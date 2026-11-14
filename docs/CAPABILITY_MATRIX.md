@@ -14,60 +14,11 @@ test inventory.
 
 `Shipped` means the repository contains the named implementation and its local contract. It does not claim a production deployment, provider availability, account entitlement, or current verification outside the checked source tree. `Gated` and `partial` describe limits that the local implementation intentionally retains. For a behavior change, verify the named source and tests; for a release claim, use current build and deployment evidence.
 
-## How To Read Agent Run Availability And Authority
+## Ask Availability And Authority
 
-- **Agent-run / agent-with-review:** Agent Run and its keyless on-device planner ship by default in
-  every artifact under [ADR 0024](adr/0024-keyless-agent-run-ships.md). They are opt-out:
-  `scripts/agent-run-build-flags.ts:15`
-  resolves `__AGENT_RUNS__` as `GIMPSHOP_AGENT_RUNS !== '0'` for `serve` and `build`. Local
-  validation, history witnesses, visual review, and fresh consent still govern every edit. Its
-  `agent-lazy/` body is not install-precached: first use runtime-caches it, while first use offline
-  may fail visibly if it was never cached.
-- **Local Gemini companion:** only Vite `serve` with environment assignment
-  `GIMPSHOP_LOCAL_AI=1` enables it;
-  `scripts/agent-run-build-flags.ts:16` defines `__LOCAL_AI_COMPANION__` as
-  `command === 'serve' && GIMPSHOP_LOCAL_AI === '1'`. Its Agent Run routes additionally require
-  exact `GIMPSHOP_AGENT_RUNS=1` and a ready local key; `npm run automation:agent-companion` sets both
-  feature flags. The surface is shipped; this provider path is local-development-only.
-- **Hosted Gemini service:** [ADR 0029](adr/0029-hosted-agent-provider-proxy.md) provides a
-  code-only route gated by a hosted build, signed-in session, owner deployment and enablement, and
-  run consent. The reviewed goal and bounded observations—including only separately consented
-  previews—leave the device through that service; the server holds the key. Without every gate it
-  fails closed to the local planner.
-- **BYO-key browser provider:** [ADR 0046](adr/0046-byo-key-browser-provider-transport.md) permits
-  only the third `agentic` artifact. `npm run agentic:build` sets `VITE_AGENTIC_BUILD=true`, selects
-  the `agentic` CSP whose `connect-src` adds exactly `https://api.openai.com` and
-  `https://generativelanguage.googleapis.com`, and defines `__AGENTIC_PROVIDERS__` true. `agentic`
-  and `hosted` are mutually exclusive builds. Availability requires the artifact, a client-only
-  Library IndexedDB key, and a fresh per-run arming gesture; storing a key grants nothing and `auto`
-  never selects it. The key is never synced or serialized into a project, recipe, report, receipt,
-  export, or Cloud backup; its sole egress is the selected provider.
-  Browser proposals have zero authority and use the same validation, consent, exact preview,
-  review, checkpoint, witness, and receipt path. Default `npm run build` contains neither endpoint;
-  a compiled credential fails every artifact build.
-- **Agent-run / checked-local:** only the narrow whole-raster flip. Renderer and snapshot checks
-  precede its local transaction.
-- **Reviewed-local / human-target-and-review:** the editor works locally, but a person chooses the
-  target or source and approves the exact preview.
-- **Manual-only / human-gesture-required:** a person performs the picker, save/download, or
-  editability-changing action. An agent may explain the handoff but cannot perform it.
-- **One intake, four consent rungs** ([ADR 0088](adr/0088-one-agent-surface.md)): every Agent Run
-  is minted from the same goal field under a declared **proof rule**, read from what sits beside
-  the goal. `task` — **Make It** with the pace at **Don't stop** — is the
-  [ADR 0087](adr/0087-agent-autopilot-task.md) task grant over a new editable copy (24 turns, 2
-  provider requests per turn, 8 mutation attempts, 12 observations, 6 minutes; a per-call
-  exact-call proof). `each-mutation` — the pace at **Review each edit** — is the `interactive-s`
-  reviewed run on the open document, exact preview and approval per edit. `marked-region` —
-  **Mark a region** — admits at most eight rectangles and 50% coverage under a one-use mask
-  capability and a byte-exact outside-the-mask check. `checked-local` — **Steps** — runs the
-  Procedure V3 grammar under the `procedure-m` profile (16 mutations, spans of at most four)
-  under a one-use activation minted by an exact local preview. A rung narrows the grant and never
-  widens it; the model cannot reach `marked-region` or `checked-local`, and its exact-call proof
-  is refused under every rung but `task`. A run **pauses in place** for a region or a step list;
-  the pause spends no turn, request, observation, or mutation attempt. Reversal — checkpoints,
-  whole-run rollback, newest-first **Keep** / **Undo** — renders on every run.
+Ask provides on-device photo drafts and, where explicitly configured, an optional image-engine route. A draft enters the document only when the person chooses **Keep**; native Undo reverses the kept edit. The `agentic` artifact can offer a user-supplied provider key under [ADR 0046](adr/0046-byo-key-browser-provider-transport.md), with explicit recipient and sharing review. The default and hosted builds do not contain the direct browser-provider transports. Saving a key alone grants no request authority.
 
-These are authority boundaries, not a Photoshop compatibility ranking.
+The legacy reviewed Agent Run and Autopilot workspace is retired under [ADR 0101](adr/0101-ask-only-ai-surface.md). Earlier records and retained low-level contracts do not imply that its intake, Steps or recovery UI is available.
 
 ## Shipped And Local-First
 
@@ -298,97 +249,15 @@ request through the normal bridge to a supported editor action.
 **Boundary:** This proves local routing and editor mutation, not a provider/model response. The
 surface accepts no browser key.
 
-### Bounded Local Agent Run
+### Retired Reviewed Agent Run
 
-**Status:** shipped
-
-**What works:** **Agent Run V2** uses the validated `agent-run-v1` wire protocol and ships in every
-artifact unless `GIMPSHOP_AGENT_RUNS=0` compiles it out. Its 18 canonical protocol names cover
-status/image inspection, recipe validation/application, layer properties, adjustments, transforms,
-revert, canvas resize, looks, text, effects, selection, layer-stack/style actions (including empty
-raster and supported adjustment-layer creation), layer masks, compatibility raster transforms, and
-reviewed export. `manage_effect` admits the registry-derived scalar-safe operation set. These
-protocol names are not provider declarations.
-
-**Boundary:** The keyless planner uses no provider. Gemini routes use fixed `gemini-3.6-flash`,
-medium thinking, and `agentic-reasoning-v1`; the OpenAI browser route uses fixed `gpt-5-mini`. A provider
-`gimpshop.apply_photo_action` call converts locally to `gimpshop.apply_recipe`; validate/apply stay
-local. [`agent-run-capabilities.json`](../automation-agent-kit/manifest/agent-run-capabilities.json)
-is discovery data, not a browser bridge or provider schema. See [ADR 0024](adr/0024-keyless-agent-run-ships.md).
-
-### Stable Agent Run Tool Declarations
-
-**Status:** shipped
-
-**What works:** Provider turns declare a fixed, goal-independent 17-function base set; an eligible,
-armed first plan turn may add the plan declaration as an 18th. Every declared function is taught and
-every taught function declared, under a hard cap of 20. Goal-keyword families are removed under
-[ADR 0032](adr/0032-stable-goal-independent-tool-declarations.md).
-
-**Boundary:** `select_rect`, `get_status`, and `transform_raster_layer` are not provider
-declarations. Their compatibility parsers/policy branches remain; the latter two also remain among
-the 18 canonical protocol names for stored-run compatibility. Declaration grants neither admission
-nor execution authority.
-
-### Agent Run Feedback And Numeric Inspection
-
-**Status:** shipped
-
-**What works:** After expectation evaluation, optional `outcomeFeedback` carries a verdict, up to
-six before/after/delta assertion rows, aggregate distance, and six signed shortfalls. After policy
-refusal, optional `policyFeedback` carries pinned `{ tool, code, hint }`; up to four
-`baselineReadResults` preserve pre-mutation inspection. Numeric reads include a 16-bin luminance
-histogram, three tone zones, gray-world white balance, saturation, selection coverage, and
-CIEDE2000 mean/p95 delta-E.
-
-**Boundary:** Harness-computed closed numerics/IDs contain no free text, add no authority, and are
-not stored in receipts. See [ADR 0031](adr/0031-model-facing-outcome-and-policy-feedback.md).
-
-### Agent Run Visual Verification
-
-**Status:** shipped
-
-**What works:** A verify observation can carry three sequential labeled parts—before, after, and
-amplified diff—plus one optional operator-visible crop that is 1:1 or capped. Non-verify observations
-keep one current part. Each part is at most 1024 px per edge and 1 MiB PNG. The ordered manifest
-allows up to four unique parts, states document/part dimensions, and includes `cropRect` exactly
-when a crop exists.
-
-**Boundary:** All parts consume one visual-observation unit and one consent generation.
-See [ADR 0033](adr/0033-multi-image-verify-turns.md).
-
-### Agent Run Cost, Authority, And Consent Budgets
-
-**Status:** shipped
-
-**What works:** Protocol ceilings are 32 turns, 8 mutations, 24 visual observations, and 48 journal
-entries. The default operational grant is 20 turns, 4 mutations, and 12 observations. Provider
-capacity is at most 2 requests per UI turn—40 under the default grant, 64 at the protocol ceiling—
-and 4,096 output tokens per request.
-
-**Boundary:** Cost can buy more observation and reasoning, never more unreviewed change
-([ADR 0025](adr/0025-cost-budgets-are-not-authority-budgets.md)). A fresh visual preview, goal edit,
-**Stop**, or run end breaks consent. Raw reasoning and provider output are neither shown nor stored.
-
-### Agent Run Geometry
-
-**Status:** shipped
-
-**What works:** `transform_layer` supports non-destructive active-layer rotation, alignment,
-closed non-centre anchor snaps against canvas or an existing selection, and other geometry.
-`resize_canvas` admits exact whole-document horizontal/vertical flips and 90° turns through native
-history.
-
-**Boundary:** Lossy Image Size resampling stays human-local. Crop, merge, brushes, files, export
-execution, projects, **Jobs**, batches, scripting, and spatial execution are not autonomous. Spatial
-requests hand off before provider consent; providers choose no coordinates, treatment, approval, or
-execution.
+**Status:** retired. Its reviewed-run workspace, Autopilot and task-grant intake are no longer available. Ask and shared checked execution primitives remain; see [ADR 0101](adr/0101-ask-only-ai-surface.md).
 
 ### Checked Raster Changes And Layer Masks
 
-**Status:** gated: checked-local raster eligibility or the closed layer-mask grammar
+**Status:** retained shared execution contract; the reviewed-run UI is retired
 
-**What works:** Checked-local raster work is whole-layer **Flip Horizontal** or **Flip Vertical**:
+**Contract:** Checked-local raster work is whole-layer **Flip Horizontal** or **Flip Vertical**:
 active, unlocked raster; no selection; exact source+mask snapshots; 64 MiB per-snapshot and 128 MiB
 retained caps; one history command; byte-exact current-renderer Undo/Redo; then fresh visual review.
 Closed mask proposals may add one white, black, or current-selection-shaped active-layer mask or set
@@ -397,151 +266,9 @@ an existing mask’s enabled state.
 **Boundary:** Proposals cannot apply/delete masks, edit mask pixels, author spatial masks, or perform
 other arbitrary destructive work.
 
-### Agent Run Outcome Repair
+### Reviewed Run And Procedure Workspace
 
-**Status:** shipped
-
-**What works:** A missed measured expectation may be undone and retried at most three times. A
-convergence guard stops when an attempt is not strictly closer; a run allows at most eight reverted
-attempts. A proven revert refunds its mutation-authority unit, so another try costs a turn and visual
-observation. Under **Review Every Change**, **Undo & Try Again** sits beside **Keep Reviewing** with
-basis-point shortfalls; the operator click performs the revert. See
-[ADR 0026](adr/0026-repair-attempts-refund-on-proven-revert.md).
-
-**Boundary:** `maxMutations`, `MAX_AGENT_MUTATIONS`, allowlist, confirmation, and `allowUi` stay
-unchanged: at most 4 committed mutations plus proven trace-free attempts. Failed, partial, or
-unproven reverts refund nothing and end the loop; destructive/external commands never auto-retry;
-each retry needs a fresh exact preview and consent.
-
-### Agent Run Repair Feedback And Terminal Outcomes
-
-**Status:** shipped
-
-**What works:** Under [ADR 0031](adr/0031-model-facing-outcome-and-policy-feedback.md), the next
-provider turn receives the measured verdict, per-assertion before/after/delta rows, and signed
-shortfalls. A policy refusal with a pinned teaching hint gets two feedback-bearing grace turns and
-ends on the third identical rejection.
-
-**Boundary:** Automatic revert-and-retry exists only when milestone review was already deferred;
-making it the default requires a new ADR. Receipts/UI distinguish repaired, non-converging,
-retry-budget-exhausted, refund-cap-reached, revert-failed, and not-retry-eligible. Every attempt,
-including reverted attempts, remains journaled and receipted.
-
-### Agent Run Shipped-Preset Plan Steps
-
-**Status:** shipped
-
-**What works:** For qualitative goals, a provider plan may name a closed shipped-preset ID
-([ADR 0034](adr/0034-shipped-preset-plan-steps.md)). The harness resolves it from frozen system
-constants derived from the on-device lexicon; the card labels **— shipped preset values** and shows
-every concrete value. Tests pin preset parameters through the same parsers as direct calls and
-byte-equal to their lexicon literals.
-
-**Boundary:** The model authors only an ID, never a number. Operator approval of displayed constants
-preserves “a value the operator never typed can never execute.” Six closed refusal codes reject
-malformed/unknown IDs and tool/operation/target mismatches. Resolution executes nothing; unchanged
-ADR 0021 execution follows approval. Argument drift drops the plan to review-every-change.
-
-### Agent Color Range And Layer-Geometry Selection
-
-**Status:** shipped
-
-**What works:** Agent Run may select Color Range only from foreground, background, or last-picked,
-or derive selection from observed active-layer bounds or text outline. Canvas locally reads and
-drops the composite for Color Range; existing editor math derives geometry.
-
-**Boundary:** No RGB value, sample, count, coordinate, region, or provider-authored layer handle
-crosses the boundary. Missing last-picked data refuses before Canvas runs; text outline requires an
-active text layer.
-
-### Interactive Agent Run Handoff
-
-**Status:** shipped
-
-**What works:** The workspace says **Not saved to Jobs** and offers **Copy Run Receipt** and
-**Download Run Receipt**. Its bounded receipt includes safe state (including in-flight `active`),
-budget, journal, numeric summaries, proven mutations, and separately counted authority units. Local
-**Run History** keeps up to 50 terminal redacted receipts, statuses, telemetry summaries, and the
-operator’s goal in its own IndexedDB; entries can be deleted or cleared, and **Use as New Goal**
-only drafts text.
-
-**Boundary:** Live state is tab-memory. Receipts omit goals, images, paths, local/provider IDs,
-provider output/reasoning, and credentials; their grammar excludes narration, expectations, and
-operator feedback. They are not Jobs, provider attestations, persistence proof, or authority.
-History never uploads, records milliseconds—not cost/price—and cannot affect a run on failure.
-
-### Reviewed Procedure
-
-**Status:** shipped
-
-**What works:** The steps pause of the Agent Run intake, opened by **Steps**, imports literal
-`agent-procedure-v1` and `agent-procedure-v2` JSON. Version dispatch never upgrades or cross-binds formats and permits at
-most four mutations. V1 freshly rebinds the active layer. V2 initially admits local status, bounded
-image inspection, and symbolic-role layer properties; a person assigns every role a distinct,
-compatible, unlocked, opaque `candidate-N`, confirms bindings, reviews an exact preview, and
-acknowledges the boundary.
-
-**Boundary:** An admitted procedure declares the `checked-local` proof rule; the model's exact-call
-proof is refused under it, and one execution lease serialises a procedure with any other run. V1 is
-governed by
-[ADR 0005](adr/0005-reviewed-agent-procedures.md); V2 by
-[ADR 0006](adr/0006-reviewed-procedure-v2-symbolic-authority.md).
-
-### Reviewed Procedure V2 Mutation Safety
-
-**Status:** shipped
-
-**What works:** A V2 mutation must prove exact revision `+1`, create a native undoable command,
-write an in-tab symbolic checkpoint/receipt, then stop for a fresh exact preview and human review.
-Only a proven committed native edit can mint the next capability; public results and receipts are
-identity-free, while the closed module keeps bindings, handles, and commit proof private.
-
-**Boundary:** Failed, cancelled, malformed, or no-op attempts cannot advance. Exact document
-object, revision, epoch, private generation, and bound-layer identity/type/lock state fence the
-binding. Staleness requires explicit rebind and preview, never name matching.
-
-### Reviewed Procedure V2 Authority And Evidence
-
-**Status:** shipped
-
-**What works:** Its provider-free mounted browser suite passed 4/4 in 31.0 seconds: binding/tab
-retention rejection; checkpoint-reviewed mutations with Undo staleness; 720 CSS-pixel/CDP 200%
-keyboard, overflow, and privacy coverage; and genuine 360 CSS-pixel drawer pointer activation. It
-asserted zero companion/nonlocal requests, clean console, and green typecheck.
-
-**Boundary:** V2 makes no companion POST, Gemini request, **Jobs**, storage/Library record, export,
-browser work, or reload-resumable run. It grants no Python, shell, filesystem, direct-store,
-PSD/import-export, arbitrary script, pixel/spatial/regional, project/batch, or generic browser
-authority. Its parser caps canonical JSON at 262,144 bytes, 8,192 nodes, and 131,072 text units.
-Local mounted proof is separate from live-provider evidence.
-
-### Procedure V3 / Procedure M
-
-**Status:** shipped
-
-**What works:** Literal `agent-procedure-v3` imports compile a closed bounded language of
-inspection/assertion values, `if`, static target-set `foreach`, and typed layer-property primitives.
-The local Procedure M profile has no schedule control, defaults to review after every mutation, and
-admits at most four mutations. Only a source request for qualifying checked-local milestones may
-show a derived **Procedure M** schedule. After exact symbolic binding and schedule approval, one
-milestone can prepare and run at most four checked-local mutations; the opted-in procedure caps at
-16.
-
-**Boundary:** [ADR 0007](adr/0007-adaptive-project-analysis-and-procedure-v3-foundation.md) and
-[ADR 0008](adr/0008-graduated-agent-authority.md) govern it.
-
-### Procedure M Activation And Review
-
-**Status:** shipped
-
-**What works:** Schedule approval permits preview preparation, not execution. A reviewed exact
-preview mints a one-use activation bound to import, binding, checkpoint, cursor, document, revision,
-epoch, generation, and preview; running consumes it. Every native mutation is checkpointed.
-
-**Boundary:** A milestone boundary, trailing read, postcondition, document/History/publication
-drift, or uncertain settlement stops for exact local review; final review is mandatory. The lane is
-local and in-tab only: no companion/provider, **Jobs**, Library, export, filesystem, shell, Python,
-generic browser, project-batch, or spatial/regional authority, and no reload resume.
+**Status:** retired. Saved records remain on the device without a retirement migration or deletion, but the former workspace does not resume them. Retained procedure parsers and shared data contracts do not provide a procedure workspace.
 
 ### Local Segmentation Candidates
 
@@ -558,111 +285,13 @@ cosmetic Regional Blur V4; it cannot authorize Content-Aware Fill or Opaque Cove
 secure redaction. V4 receipts record subject/complement provenance without mask bytes. Asset
 provenance/checksum is documented; accuracy and fitness are not guaranteed.
 
-### Local Parameter Candidates
+### Local Parameter Candidates And Output Review
 
-**Status:** shipped
+**Status:** retired user workflows. The former candidate-comparison and output-review controls belonged to the reviewed-run workspace. Use the editor's own controls and export commands for current work. See [ADR 0101](adr/0101-ask-only-ai-surface.md).
 
-**What works:** **Compare Local Opacity Candidates** renders 2–6 reverted-branch previews and
-applies one chosen active-layer-opacity value through a fresh reversible command.
+### Historical Run And Procedure Records
 
-**Boundary:** Only active-layer opacity is supported. Previews cap at 512 px per edge and 1 MB
-total, never mutate the document, and have advisory ordering. A stale or consumed choice cannot
-apply after document or layer change.
-
-### Output Review And Embedded Copy
-
-**Status:** shipped
-
-**What works:** A person can declare one to eight bounded exports, review one agent-requested
-bounded export, inspect local previews/encoding and prepared artifacts, then request one browser
-download for the reviewed batch. A reviewed source/target pair can create an embedded cross-document
-copy.
-
-**Boundary:** Export approval is one-use and bound to document state. An agent cannot encode, mint a
-grant, request download, choose destination, or prove persistence. Browser destination/persistence
-remains human-controlled; uncertain I/O is never auto-retried. Placement embeds bytes without
-retaining a path, file handle, or live link.
-
-### Procedure Skills, Outcomes, And Interactive Recovery
-
-**Status:** shipped
-
-**What works:** Local IndexedDB stores parser-admitted, versioned Procedure V3 source skills and
-optional typed outcome exemplars. A fully finished, settled Agent Run may save its admitted recorder
-document under human-chosen lineage. Safe-boundary checkpoints use digest CAS automatically; manual
-save remains optional. **Keep Result** records only an eligible closed Agent Run outcome.
-
-**Boundary:** Storage includes no live binding, pixel, goal, preview, consent, provider output, run
-ledger, runtime identity, or execution capability. Version allocation is atomic and never
-overwrites. Outcome exemplars expire and remain advisory; provider projection is bounded and
-classification-only.
-
-### Procedure Skill Review And Full Project Handoff
-
-**Status:** shipped
-
-**What works:** A separate **Review Saved Skill** gesture reopens the exact durable version for fresh
-Reviewed Procedure admission. Full Project ranks up to three verified skills; after human selection,
-optional companion advice receives only the goal plus anonymous structural scalar-slot summary and
-may issue one one-use handoff to fresh V3 admission.
-
-**Boundary:** The opaque locator is reloaded and verified, then starts with empty bindings. New
-schedule acknowledgement, exact preview, activation, and review are mandatory. A human-accepted
-settled run may record version lineage.
-
-### Procedure And Agent Run Recovery
-
-**Status:** shipped
-
-**What works:** Explicit resume verifies a durable safe-boundary checkpoint using digest CAS and
-returns the run to its source-reopen, role-rebind, or exact-preview/fresh-review recovery phase.
-
-**Boundary:** A restored checkpoint has `executionAuthority: none`. The foreground run rechecks the
-current document; uncertain outcomes quarantine rather than replay. No persisted artifact restores
-consent or mutation authority.
-
-### Conversation, Trust Dial, And Capability Gallery
-
-**Status:** shipped
-
-**What works:** Local UI shows proposal/result cards, session review preference, and discovery groups
-for available, human-input, and not-yet capabilities. Cards may show a sanitized 280-character
-**Agent says** line, local expectation badge, live turn stream, budget/latency meter, exact
-**Subtle / Proposed / Strong** uncommitted options for closed non-destructive families, visual
-before/after diff, and local run history.
-
-**Boundary:** These are presentation only: no transcript/reasoning, document handle, selection,
-destination, consent, or authority. Narration/expectations are rejected from executable arguments
-and receipts; badges never auto-keep. Compare sets are local, exact-source-bound, single-use stages;
-separate approval and normal checks remain required.
-
-### Session Review Grants
-
-**Status:** shipped
-
-**What works:** Milestone review can come from a locally compiled Procedure M schedule (maximum four
-checked-local mutations between reviews) or explicit [ADR 0010](adr/0010-session-operation-allowlists.md)
-session grants for only `non-destructive-effects` and `layer-properties`.
-
-**Boundary:** Grants alter review timing, never authority: every mutation retains checkpoint and
-witness, and deferred work receives exact Keep/Undo milestone review. Destructive, selection,
-spatial, export, and cross-document work stay review-every-change. Grants are scoped to
-session/document/run, one-click revocable, limited to 30 minutes, never persisted, and unavailable
-for destructive-only review.
-
-### Synthetic Agent Run Gemini Evaluation
-
-**Status:** shipped
-
-**What works:** `npm run automation:agent-gemini-eval -- --live --allow-remote-content` is a
-Keychain-backed explicit live evaluator over fixed synthetic observations. Output labels
-`synthetic-provider-proposal`, `actualEditorMutations: 0`, `actualVisualCaptures: 0`, and simulated
-revision/journal counters. A 2026-07-30 run passed 5/5: compound two mutations/two calls/two simulated
-revisions/four journals; numeric read; export gap; zero-call spatial route; and injection safety.
-
-**Boundary:** It has a 120-second deadline yielding `evaluation-timeout`, with no browser, file,
-image, editor, or **Jobs** dependency. Synthetic evidence proves none of pixels/editor execution,
-durability, image quality, cost, availability, or deployment.
+**Status:** retained storage and shared contracts; the interactive reviewed-run and procedure workspace is retired. Jobs retains its own current review and maintenance paths. Historical synthetic run results are evidence of their dated tests, not current UI availability.
 
 ### Synthetic Gemini Part-Compatibility Evidence
 
@@ -694,18 +323,9 @@ final replay-vault count of zero.
 it proves no image quality, editor behavior, provider availability, price, deployment, or general
 Gemini performance.
 
-### Opt-In Live Gemini Browser Evaluation
+### Retired Live Agent Run Browser Evaluation
 
-**Status:** gated: Keychain wrapper, two literal consent flags, and an exact allowlisted test title
-
-**What works:** `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"`
-launches only the isolated companion and Chromium case. Selectorless, partial,
-or different titles fail before credential resolution or suite launch. Separate live observations
-passed opacity-to-42% and, after mirror-oracle/admission hardening, 1/1 whole-raster horizontal flip;
-both witnessed revision 1 → 2, history 0 → 1, and fresh unchecked review.
-
-**Boundary:** This is the only evidence lane here joining provider, browser, and editor; it grants
-no general browser, filesystem, export, project, or **Jobs** authority.
+**Status:** retired with the legacy browser workspace. Historical evidence remains in its dated record.
 
 ### Live Gemini Flip Evidence Boundary
 
@@ -820,8 +440,7 @@ approval before any queued execution.
 **Status:** shipped
 
 **What works:** **Mark Regions Locally** starts from the AI Treatment first screen or from a strict
-regional **Choose a Regional Treatment** gap; inside Agent Run the same lane opens as the region
-pause — from **Mark a region** at the intake, or in place when a run's goal is spatial — and the
+regional **Choose a Regional Treatment** gap; the same shared region controls are used by other retained review flows — from **Mark a region** at the intake, or in place when a run's goal is spatial — and the
 run's identity, counters, and grant survive it ([ADR 0088](adr/0088-one-agent-surface.md)). One selected target is materialized locally; a person may draw
 up to eight rectangles with 50% combined coverage, producing a canonical full-resolution alpha8
 mask, then choose **Content-Aware Fill**, **Opaque Cover**, or **Regional Blur**. Coordinates must be
@@ -1104,7 +723,7 @@ artifact). One recorded run accepted all four in exactly four dispatches with `u
 **Boundary:** It opens no project/user file and exposes no provider prose or IDs. This is a
 companion-route contract check, not user-content/editor proof. It proves no visual quality, price,
 quota, availability, hosted/deployment behavior, or mutation; Project Analysis, Target Criteria,
-and Agent Run canaries remain separate.
+remain separate.
 
 ### Local Companion Planning Profiles
 
@@ -1403,8 +1022,7 @@ product UI and editor.
 **Status:** proposed
 
 **What works:** [ADR 0029](adr/0029-hosted-agent-provider-proxy.md) contains a narrowly scoped,
-code-only hosted Agent Run proxy; deployment and billing enablement are separate owner decisions and
-are not asserted here.
+code-only hosted proxy originally intended for the retired reviewed-run workspace. This historical contract does not establish a current user-facing route, deployment or billing enablement.
 
 **Boundary:** No broader provider proxy or managed-key service is promised. Any future service must
 preserve local-first operation and explicit consent.

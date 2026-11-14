@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { OUTCOME_TOOL_MAP } from '@/ui/automation/agentRun/workspace/outcomeProjection';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
 import {
   AGENT_CAPABILITY_CATALOG_V1,
@@ -140,11 +139,6 @@ describe('closed copy and class tables', () => {
     }
   });
 
-  it('agrees with the workspace outcome projection wherever both map a tool', () => {
-    for (const [tool, projection] of Object.entries(OUTCOME_TOOL_MAP)) {
-      expect(AGENT_STEP_TOOL_CLASS_V1[tool as AgentToolNameV1]).toBe(projection.capabilityId);
-    }
-  });
 
   it('keeps every enum-driven copy table exhaustive over its closed union', () => {
     expect(Object.keys(AGENT_STEP_SCOPE_COPY_V1).sort()).toEqual([...AGENT_STEP_SCOPE_KINDS_V1].sort());

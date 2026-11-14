@@ -3,6 +3,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
+  projectBriefStorage: 'Saved as project context. Editing this brief does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',

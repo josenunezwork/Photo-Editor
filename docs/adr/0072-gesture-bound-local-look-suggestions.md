@@ -2,6 +2,8 @@
 
 ## Status
 
+The legacy reviewed-run workspace described here is retired as of 2026-11-13 under [ADR 0101](0101-ask-only-ai-surface.md). This note does not supersede shared contracts or other retained workflows.
+
 **Status: Accepted (2026-09-03)** by the Canvas Reply orchestrator under delegated authority.
 
 The number is not chosen by scanning this directory: 0072 is assigned to the cr6 lane by the

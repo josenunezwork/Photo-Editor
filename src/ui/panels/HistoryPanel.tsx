@@ -1917,9 +1917,8 @@ function HistoryRowBase({
 }
 
 export function historyRowPropsAreEqual(previous: HistoryRowProps, next: HistoryRowProps): boolean {
-  // The installed Agent Run projection mints a fresh frozen annotation per call
-  // (src/automationRuntime/agentInstantSurfacePort.ts), so identity comparison here would defeat
-  // the memo whenever an Agent Run session is live. Compare it by value.
+  // Annotation producers may return equal new objects. Compare their displayed
+  // values so row memoization does not depend on annotation object identity.
   if (previous.annotation?.badge !== next.annotation?.badge) return false;
   if (previous.annotation?.accessibleSuffix !== next.annotation?.accessibleSuffix) return false;
   return previous.command === next.command

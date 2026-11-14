@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildSourcePinInventory,
   danglingSourcePinEntries,
+  retiredHistoricalSourcePinExists,
   filterSourcePinInventory,
   formatSourcePinInventory,
   isDirectSourcePinEntry,
@@ -576,22 +577,23 @@ describe('live source-pin inventory', () => {
     expect(byPath.get('tests/e2e/agent-run-live-score.ts')?.dependents).toContain(
       'sha-pin:current',
     );
-    expect(byPath.get('src/ui/automation/agentRun/AgentRunWorkspace.tsx')?.dependents).toContain(
-      'source-reader:src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts',
-    );
-    expect(byPath.get('src/ui/automation/agentRun/AgentRunWorkspace.tsx')?.dependents)
-      .toEqual(expect.arrayContaining([
-        'source-reader:src/ui/automation/agentRun/AgentRunWorkspace.regions.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunHistoryRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunIntakeRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunReceiptRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunStreamRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/workspace/AgentBriefScopePill.test.tsx',
-      ]));
     expect(byPath.get('src/ui/automation/projectMission/ProjectMissionWorkspace.tsx')?.dependents).toContain(
       'source-reader:src/ui/automation/shared/qr1abExhaustiveDeps.behavior.test.ts',
     );
     expect(await danglingSourcePinEntries(inventory, repositoryRoot)).toEqual([]);
+  });
+});
+
+
+describe('retired evaluator source pins', () => {
+  const entry = { path: 'tests/e2e/agent-run.live-gemini.spec.ts', matches: ['exact' as const], dependents: ['sha-pin:historical' as const] };
+  it('resolves only the exact retired historical source from its committed revision', () => {
+    expect(retiredHistoricalSourcePinExists(entry, repositoryRoot)).toBe(true);
+    expect(retiredHistoricalSourcePinExists({ ...entry, path: 'tests/e2e/unknown.spec.ts' }, repositoryRoot)).toBe(false);
+  });
+  it('does not excuse current readers, browser imports, or unavailable history', () => {
+    expect(retiredHistoricalSourcePinExists({ ...entry, dependents: ['sha-pin:current'] }, repositoryRoot)).toBe(false);
+    expect(retiredHistoricalSourcePinExists({ ...entry, dependents: ['sha-pin:historical', 'browser-module:active.spec.ts'] }, repositoryRoot)).toBe(false);
+    expect(retiredHistoricalSourcePinExists(entry, tmpdir())).toBe(false);
   });
 });

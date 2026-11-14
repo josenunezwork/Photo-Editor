@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
-  unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, LEGACY_AGENT_SPECS, assertClassified, changedFiles,
+  unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, testSteps,
 } from './gate.mjs';
@@ -49,9 +49,10 @@ describe('gate scope', () => {
     expect(planGroups({}, ['src/lib/guards.ts'], dependencies).find(group => group.id === 'engine-worker')?.selected).toBe(true);
     expect(planGroups({}, ['src/lib/unrelated.ts'], dependencies).find(group => group.id === 'engine-worker')?.selected).toBe(false);
   });
-  it('includes legacy journeys for their driven source and not an unrelated tool', () => {
-    expect(selected(['src/ui/automation/agentRun/ghost/Preview.tsx'])).toContain('legacy-agent-run');
-    expect(selected(['src/ui/panels/ColorPanel.tsx'])).not.toContain('legacy-agent-run');
+  it('keeps Ask coverage while rejecting the retired browser group', () => {
+    expect(selected(['src/ui/automation/agentRun/creative/Preview.tsx'])).toContain('ask-engine');
+    expect(TEST_GROUPS.some(group => group.id === 'legacy-agent-run')).toBe(false);
+    expect(() => parseOptions(['--only', 'legacy-agent-run'])).toThrow();
   });
   it('fails open when the base cannot be read', () => {
     expect(selected(null)).toHaveLength(TEST_GROUPS.length);
@@ -93,20 +94,19 @@ describe('test inventory', () => {
     expect(excludedUnitTests(['offline-pipelines'], ['src/ui/App.test.tsx'])).toContain('src/ui/App.test.tsx');
     expect(excludedUnitTests(['editor-unit'], listFiles())).not.toContain('scripts/check-docs.test.ts');
   });
-  it('keeps the legacy and active agent spec sets disjoint and their union identical', () => {
+  it('retains the Ask and engine browser inventory', () => {
     const files = listFiles(undefined, 'tests/e2e').filter(file => AGENT_SPEC_PATTERN.test(file));
-    const legacy = files.filter(file => LEGACY_AGENT_SPECS.includes(file.split('/').at(-1)!));
-    expect(legacy).toHaveLength(LEGACY_AGENT_SPECS.length);
-    const active = files.filter(file => !legacy.includes(file));
-    expect(new Set([...active, ...legacy]).size).toBe(files.length);
-    expect(active.some(file => /cp-|general-image/.test(file))).toBe(true);
+    expect(files.some(file => /cp-/.test(file))).toBe(true);
+    expect(listFiles(undefined, 'tests/e2e').some(file => /general-image/.test(file))).toBe(true);
+    expect(TEST_GROUPS.find(group => group.id === 'ask-engine')?.projects).toEqual(['chromium-agent-run']);
   });
   it('uses one unit invocation and the exact selected browser projects', () => {
     const full = testSteps(TEST_GROUPS.map(group => group.id));
     expect(full).toHaveLength(3);
     expect(full.flatMap(step => step.name.split('+')).sort()).toEqual(TEST_GROUPS.map(group => group.id).sort());
     expect(full[0].env.GATE_UNIT_GROUPS).toBe('editor-unit,engine-worker,offline-pipelines');
-    expect(full[2].args).toContain('--project=chromium-agent-run-legacy');
+    expect(full[2].args).toContain('--project=chromium-agent-run');
+    expect(full[2].args).not.toContain('--project=chromium-agent-run-legacy');
     const scoped = testSteps(['editor-unit', 'ask-engine']);
     expect(scoped).toHaveLength(2);
     expect(scoped[1].args).not.toContain('--project=chromium-agent-run-legacy');
@@ -231,7 +231,7 @@ it('retains complete nightly unit discovery and both browser partitions', () => 
   const workflow = readFileSync('.github/workflows/nightly.yml', 'utf8');
   expect(workflow).toContain('run: npm run test:coverage:ci');
   expect(workflow).toContain('run: npm run test:e2e -- ${{ matrix.args }}');
-  expect(workflow).toContain('run: npm run test:e2e:agent-run -- --project=chromium-agent-run --project=chromium-agent-run-legacy ${{ matrix.args }}');
+  expect(workflow).toContain('run: npm run test:e2e:agent-run -- --project=chromium-agent-run ${{ matrix.args }}');
   expect(workflow).not.toContain('--only');
 });
 

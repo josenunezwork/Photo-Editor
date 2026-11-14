@@ -15,9 +15,7 @@ import {
   readAgentReviewInboxRows,
   subscribeAgentReviewInboxRows,
 } from '@/lib/automation/agent/review/agentReviewInboxChannel';
-import { listAgentAssignmentsV1 } from '@/lib/automation/agent/delegation/agentAssignmentStore';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 
 import {
@@ -30,29 +28,7 @@ function destinationLabel(
   destination: AgentReviewInboxDestinationV1,
 ): string {
   if (destination.kind === 'automation-jobs-critic') return 'View in Jobs';
-  return destination.kind === 'automation-jobs-attention'
-    ? 'Open in Jobs'
-    : 'Open in Agent Run';
-}
-
-function assignmentRows(
-  assignments: Awaited<ReturnType<typeof listAgentAssignmentsV1>>,
-): readonly AgentReviewInboxRowV1[] {
-  if (assignments.status !== 'ready') return [];
-  return assignments.assignments
-    .filter((assignment) => assignment.lifecycle === 'parked')
-    .map((assignment) => ({
-      key: `assignment:${assignment.id}`,
-      source: 'assignment',
-      waitingOn: 'assignment',
-      subject: assignment.title,
-      since: assignment.updatedAt,
-      consequence: 'work-stays-parked',
-      destination: {
-        kind: 'assignment',
-        assignmentId: assignment.id,
-      },
-    }));
+  return 'Open in Jobs';
 }
 
 function jobRows(
@@ -131,32 +107,18 @@ export default function AgentReviewInboxPanel() {
         if (active) publishAgentReviewInboxRows('job', []);
       }
     })();
-    void listAgentAssignmentsV1().then(
-      (assignments) => {
-        if (!active) return;
-        publishAgentReviewInboxRows(
-          'assignment',
-          assignmentRows(assignments),
-        );
-      },
-      () => {
-        if (active) publishAgentReviewInboxRows('assignment', []);
-      },
-    );
     return () => {
       active = false;
       unsubscribe?.();
       publishAgentReviewInboxRows('job', []);
-      publishAgentReviewInboxRows('assignment', []);
     };
   }, []);
 
   const now = Date.now();
-  const projected = agentReviewInboxProjection(publishedRows, now);
+  const projected = agentReviewInboxProjection(publishedRows.filter(row => row.destination.kind === 'automation-jobs-attention' || row.destination.kind === 'automation-jobs-critic'), now);
   const openDestination = (destination: AgentReviewInboxDestinationV1) => {
     openAgentReviewInboxDestination(
       destination,
-      openAgentWorkspace,
       openJobsAttention,
       () => useEditorStore.getState().setHubOpen(false),
       openJobsCritic,

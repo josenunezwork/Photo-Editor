@@ -18,16 +18,12 @@ import { relative, resolve } from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-
-import { buildAgentDelegationTrackRecordV1 } from '@/lib/automation/agent/delegation/agentDelegationTrackRecord';
-import { compareAgentRuns } from './agentRunComparison';
 import {
   AgentRunHistoryStore,
   type AgentRunHistoryAppendInputV1,
   type AgentRunHistoryEntryV1,
 } from './agentRunHistoryStore';
 import { AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES } from './agentRunHistoryEntryNames';
-import { buildAgentRunInsightsV1 } from './agentRunInsights';
 import { AGENT_RUN_RESTORE_POINT_VERSION } from './agentRunRestorePoint';
 
 const HISTORY_ENTRY_REQUIRED_NAMES = [
@@ -41,10 +37,7 @@ const HISTORY_ENTRY_REQUIRED_NAMES = [
 ] as const;
 
 const EXPECTED_HISTORY_ENTRY_READERS = [
-  'lib/automation/agent/delegation/agentDelegationTrackRecord.ts',
-  'lib/automation/agent/run/agentRunComparison.ts',
   'lib/automation/agent/run/agentRunHistoryStore.ts',
-  'lib/automation/agent/run/agentRunInsights.ts',
 ] as const;
 
 const SHARED_OPTIONAL_NAMES_IDENTIFIER =
@@ -346,28 +339,6 @@ describe('stored run-history entry optional-key parity', () => {
     expect(autopilot).not.toHaveProperty('outcome');
     expect(autopilot).not.toHaveProperty('restorePoint');
     expect(autopilot).not.toHaveProperty('planBoard');
-  });
-
-  it('compares a rewind + restorePoint row instead of refusing it', async () => {
-    const entries = await storedEntries();
-    const later = entries.find((entry) => entry.id === 'run-later');
-    const earlier = entries.find((entry) => entry.id === 'run-earlier');
-    if (!later || !earlier) throw new Error('expected both stored rows');
-    expect(compareAgentRuns(earlier, later).status).toBe('compared');
-  });
-
-  it('includes a rewind + restorePoint row in Insights', async () => {
-    const insights = buildAgentRunInsightsV1(await storedEntries());
-    expect(insights.runsAnalyzed).toBe(3);
-    expect(insights.excludedEntries).toBe(0);
-  });
-
-  it('includes a rewind + restorePoint row in the delegation record', async () => {
-    const delegation = buildAgentDelegationTrackRecordV1(
-      await storedEntries(),
-    );
-    expect(delegation.runsAnalyzed).toBe(3);
-    expect(delegation.excludedEntries).toBe(0);
   });
 
   it('discovers the complete reader set and requires the shared optional-name constant', () => {

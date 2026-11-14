@@ -2,18 +2,11 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { inspectLibraryProjectBriefGoalBlockV1 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { RECOVERY_REVIEW_COPY } from '@/ui/canvas/recoverySessionCopy';
-import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
-import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
 import { AUTOMATION_JOB_LATE_CANCEL_COPY } from '@/ui/automation/jobs/automationJobsViewModel';
 import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
-
-const R2_BACKGROUND_GOAL = 'Select the background, mask it, and add a vignette.';
 
 /**
  * IMP24 integration: the flag split, the agent-lazy segment, and the precache
@@ -96,10 +89,6 @@ async function shippedStatus(page: Page): Promise<ShippedStatus> {
   });
 }
 
-function agentRunWorkspace(page: Page): Locator {
-  return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
-}
-
 /**
  * CP17 made Ask the public general entry. The top-bar control is the same seat,
  * but it now names and opens Ask, so the shipped artifact's entry proofs go
@@ -124,29 +113,6 @@ async function openShippedAsk(page: Page): Promise<Locator> {
   await entry.click();
   await expect(askComposer(page)).toBeVisible();
   return askHost(page);
-}
-
-/**
- * The legacy exit lives inside Ask's one More Options disclosure (ASK6 folded
- * Advanced Details into it) once a session is live, and directly in the host's
- * own loading/failure state; a closed `<details>` keeps its contents out of
- * the accessibility tree entirely.
- */
-async function openLegacyFromShippedAsk(page: Page): Promise<Locator> {
-  const host = await openShippedAsk(page);
-  const legacy = host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true });
-  const advanced = host.getByText(ASK_COPY.moreOptions, { exact: true });
-  await expect
-    .poll(async () => (await advanced.count()) + (await legacy.count()))
-    .toBeGreaterThan(0);
-  if ((await advanced.count()) > 0) {
-    await advanced.click();
-  }
-  await expect(legacy).toBeEnabled();
-  await legacy.click();
-  const workspace = agentRunWorkspace(page);
-  await expect(workspace).toBeVisible();
-  return workspace;
 }
 
 async function openShippedEditor(page: Page): Promise<void> {
@@ -195,133 +161,6 @@ async function prepareProLayeredDocument(page: Page): Promise<void> {
   await expect(askShortcut(page)).toBeVisible();
 }
 
-async function openWorkspace(page: Page): Promise<Locator> {
-  await prepareProLayeredDocument(page);
-  const workspace = await openLegacyFromShippedAsk(page);
-  await expect(workspace.getByLabel('Agent Run goal')).toBeVisible();
-  /*
-    OAS M4 (ADR 0088, root's decision 16) — the one pace step. The one intake
-    has one seat and its label follows the rung; the default pace is
-    `dont-stop`, which reads "Make It". Every case in this file exercises ADR
-    0004/0024's reviewed tempo — Prepare Exact Preview, run consent, plan
-    review, per-mutation approval — and that tempo IS rung B, so the pace this
-    file wants is `review`. One step, in this file's own opener, with every
-    assertion after it byte-identical.
-  */
-  const reviewPace = workspace.locator('[data-agent-run-pace="review"]');
-  await expect(reviewPace).toBeVisible();
-  await reviewPace.check();
-  await expect(reviewPace).toBeChecked();
-  // Hand focus back to the one prompt: checking a radio focuses it, and the
-  // cases below assert what the surface does, not what this helper pressed.
-  await workspace.locator('#agent-run-goal').focus();
-  return workspace;
-}
-
-async function waitForQuietGround(workspace: Locator): Promise<void> {
-  const primary = workspace.locator('[data-agent-run-primary-action]');
-  await expect.poll(async () => (await primary.count()) === 1 && await primary.isEnabled()).toBe(true);
-}
-
-async function chooseLocalPlanner(workspace: Locator): Promise<void> {
-  const source = workspace.getByTestId('agent-run-source-disclosure');
-  await source.locator("summary[aria-label^='Run source — ']").click();
-  const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
-  await expect(localPlanner).toBeEnabled();
-  await localPlanner.check();
-}
-
-/**
- * Arms Plan Mode, states the composite background goal, and approves the
- * resulting five-step plan (one baseline read plus four working steps) with
- * standing preview consent.
- *
- * The composite recipe needs real pixels: on a blank document color-range
- * yields an empty selection and the mask step refuses, so every caller runs on
- * the layered sample.
- */
-async function startStandingConsentPlan(workspace: Locator): Promise<void> {
-  await chooseLocalPlanner(workspace);
-  // OAS M6 — Plan Mode is the pace's "Review the plan, then run" position.
-  const planPace = workspace.locator('[data-agent-run-pace="plan"]');
-  await expect(planPace).toBeEnabled();
-  await planPace.check();
-  await expect(planPace).toBeChecked();
-  await workspace.getByLabel('Agent Run goal').fill(R2_BACKGROUND_GOAL);
-  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
-  // The run consent checkbox carries the same testid for both run sources, so
-  // the keyless claim rides its WORDING, not its presence: on the local planner
-  // it must promise the preview never leaves the browser, and Interactive S's
-  // provider disclosure must not be on screen at all.
-  const runConsent = workspace.getByTestId('agent-run-interactive-s-consent');
-  await expect(runConsent).toBeVisible({ timeout: 30_000 });
-  await expect(runConsent).toHaveAccessibleName(/Nothing leaves the browser/u);
-  await expect(workspace.getByText(/Interactive S sends Google Gemini/u)).toHaveCount(0);
-  await runConsent.check();
-  await waitForQuietGround(workspace);
-  const primary = workspace.locator('[data-agent-run-primary-action]');
-  await expect(primary).toHaveAccessibleName('Ask Local Planner For A Proposal');
-  await primary.click();
-  const card = workspace.getByTestId('agent-run-plan-review');
-  await expect(card).toBeVisible();
-  await expect(
-    workspace
-      .locator('[data-agent-run-region="decision"]')
-      .getByTestId('agent-run-plan-review'),
-  ).toHaveCount(1);
-  const planHeading = card.getByRole('heading', { name: 'Review This Plan' });
-  await expect(planHeading).toBeFocused();
-  await expect(primary).toHaveAccessibleName('Go to Plan Review ↓');
-  await expect(primary).toBeEnabled();
-  await primary.click();
-  await expect(planHeading).toBeFocused();
-  const steps = card.locator('[data-agent-plan-step-tool]');
-  await expect(steps).toHaveCount(5);
-  await expect(steps.first()).toHaveAttribute(
-    'data-agent-plan-step-tool',
-    'gimpshop.inspect_image',
-  );
-  await expect(steps.first()).toHaveAttribute(
-    'data-agent-plan-step-prediction',
-    'read-only',
-  );
-  await expect(steps.first()).toContainText('read only · no document change');
-  const predictions = card.getByTestId('agent-run-plan-step-prediction');
-  await expect(predictions).toHaveCount(4);
-  await expect(predictions.last()).toHaveText(
-    'Agent predicts: median brightness decreases',
-  );
-  await card
-    .getByRole('checkbox', {
-      name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
-    })
-    .check();
-  await expect(
-    card.getByRole('checkbox', {
-      name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
-    }),
-  ).toBeFocused();
-  await card.getByRole('button', { name: 'Approve Plan' }).click();
-  await expect(workspace.getByTestId('agent-run-plan-preview-consent-chip')).toBeVisible();
-  // Reads never inherit plan deferral. Approve the one baseline inspection
-  // explicitly, then the four listed reversible mutations may continue under
-  // the reviewed plan. This is a separate human gesture from plan approval.
-  const conversation = workspace.getByRole('region', {
-    exact: true,
-    name: 'Agent Run Conversation',
-  });
-  const approveRead = conversation.getByRole('button', { name: 'Approve' });
-  await expect(approveRead).toBeVisible();
-  await approveRead.click();
-  await expect(approveRead).toHaveCount(0);
-}
-
-async function awaitFinishedRun(workspace: Locator): Promise<void> {
-  await expect
-    .poll(() => workspace.locator("[data-agent-run-stage='finished']").count(), { timeout: 90_000 })
-    .toBe(1);
-}
-
 async function distFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const nested = await Promise.all(entries.map(async (entry) => {
@@ -335,15 +174,15 @@ async function expectServiceWorkerControlled(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
 }
 
-test('ships Ask through the top-bar, Window menu, and keyboard-activated shortcut, and keeps the legacy exit', async ({ page }) => {
+test('ships Ask through the top-bar, Window menu, and keyboard-activated shortcut', async ({ page }) => {
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
 
   // 1. The top-bar shortcut — and, from that same host, the explicit exit the
   //    specialized legacy workflows depend on.
   await prepareProLayeredDocument(page);
-  await openLegacyFromShippedAsk(page);
-  await expect(askHost(page)).toBeHidden();
+  await openShippedAsk(page);
+  await expect(askComposer(page)).toBeVisible();
 
   // 2. Window ▸ Panels ▸ Ask… — a fresh boot, so the surface it opens cannot be
   //    the one the top bar already opened.
@@ -364,98 +203,6 @@ test('ships Ask through the top-bar, Window menu, and keyboard-activated shortcu
   await page.keyboard.press('Enter');
   await expect(askComposer(page)).toBeVisible();
   errors.assertClean();
-});
-
-test('keeps the keyless starter disclosure controlled and focusable during a spatial handoff', async ({
-  page,
-}) => {
-  expectMergedArtifact();
-  const errors = collectBrowserErrors(page);
-  const workspace = await openWorkspace(page);
-  const initialUndoCount = (await shippedStatus(page)).history.undoCount;
-  const explorer = workspace.getByRole('button', {
-    name: /Explore Local Planner/u,
-  });
-
-  await expect(explorer).not.toHaveAttribute('aria-haspopup');
-  await expect(explorer).toHaveAttribute(
-    'aria-controls',
-    'agent-run-goal-help-disclosure',
-  );
-  const target = workspace.locator('#agent-run-goal-help-disclosure');
-  await expect(target).toHaveCount(1);
-  const originalTarget = await target.elementHandle();
-  expect(originalTarget).not.toBeNull();
-  const summary = target.locator(
-    "summary[aria-label='Goal starters and recent goals']",
-  );
-  if ((await target.getAttribute('open')) !== null) {
-    await summary.click();
-    await expect(target).not.toHaveAttribute('open');
-  }
-
-  await workspace
-    .getByRole('textbox', { name: 'Agent Run goal' })
-    .fill('Remove the background.');
-  // OAS M4c (ruling 5b): a spatial goal has no separate "Continue in Local
-  // Region Review" affordance; its route is the intake's Mark into M2's pause.
-  await expect(
-    workspace.getByRole('heading', { name: 'Continue in Local Region Review' }),
-  ).toHaveCount(0);
-  await expect(
-    workspace.getByRole('button', { name: AGENT_INTAKE_MARK_COPY, exact: true }),
-  ).toBeVisible();
-  expect(
-    await originalTarget!.evaluate(
-      (node, id) => node.isConnected && node === document.getElementById(id),
-      'agent-run-goal-help-disclosure',
-    ),
-  ).toBe(true);
-
-  await explorer.click();
-  await expect(target).toHaveAttribute('open', '');
-  await expect(summary).toBeFocused();
-  await expect(
-    workspace.getByTestId('agent-run-interactive-s-consent'),
-  ).toHaveCount(0);
-  expect((await shippedStatus(page)).history.undoCount).toBe(initialUndoCount);
-  errors.assertClean();
-});
-
-test('runs the composite local plan keylessly in the shipped artifact and native Undo reverses it', async ({ page }) => {
-  expectMergedArtifact();
-  const errors = collectBrowserErrors(page);
-  const workspace = await openWorkspace(page);
-  // Document/history evidence comes from the shipped automation bridge, the
-  // only store window a production build exposes.
-  const before = await shippedStatus(page);
-  expect(before.document).not.toBeNull();
-  await startStandingConsentPlan(workspace);
-  await awaitFinishedRun(workspace);
-  const after = await shippedStatus(page);
-  expect(after.history.undoCount).toBeGreaterThan(before.history.undoCount);
-  expect(after.document?.revision ?? 0).toBeGreaterThan(before.document?.revision ?? 0);
-  await page.locator('#canvas-workspace').focus();
-  await expect(page.locator('#canvas-workspace')).toBeFocused();
-  await page.keyboard.press('Control+z');
-  await expect
-    .poll(async () => (await shippedStatus(page)).history.undoCount)
-    .toBeLessThan(after.history.undoCount);
-  await expect.poll(async () => (await shippedStatus(page)).history.redoCount).toBeGreaterThan(0);
-  errors.assertClean();
-});
-
-test('makes no cross-origin network request while a keyless plan runs', async ({ page }) => {
-  expectMergedArtifact();
-  const foreignRequests: string[] = [];
-  const origin = new URL(test.info().project.use.baseURL as string).origin;
-  page.on('request', (request) => {
-    if (new URL(request.url()).origin !== origin) foreignRequests.push(request.url());
-  });
-  const workspace = await openWorkspace(page);
-  await startStandingConsentPlan(workspace);
-  await awaitFinishedRun(workspace);
-  expect(foreignRequests).toEqual([]);
 });
 
 test('contains neither provider nor companion strings in the emitted artifact', async () => {
@@ -484,7 +231,7 @@ test('contains neither provider nor companion strings in the emitted artifact', 
   expect(agentText).not.toContain(['gemini', '3.6', 'flash'].join('-'));
 });
 
-test('keeps agent-lazy chunks out of install precache and fetches them only when Agent Run opens', async ({ page }) => {
+test('keeps Ask chunks out of install precache and fetches them only when Ask opens', async ({ page }) => {
   // Regression guard for a defect the shipped-artifact suite found at IMP24
   // integration: LocalAgentRunShortcut (a ~1 kB top-bar button rendered
   // whenever the Project Hub is closed) had been assigned to the `agent-run`
@@ -507,7 +254,7 @@ test('keeps agent-lazy chunks out of install precache and fetches them only when
   expect(lazyRequests.length).toBeGreaterThan(0);
 });
 
-test('works offline after first Agent Run open and reports the honest first-open offline degradation', async ({ browser }) => {
+test('works offline after first Ask open and reports the honest first-open offline degradation', async ({ browser }) => {
   // Regression guard: the worker's cache lookup must ignore Vary. Precache
   // entries are stored from SW-issued requests (no Origin); page module-script
   // requests carry one, so strict vary-matching rejected every entry and
@@ -1108,27 +855,6 @@ const SHIPPED_BRIEF_SUCCESS = ['Every photo reads as one evening set'];
 
 type ShippedBriefField = 'objective' | 'keep' | 'avoid' | 'successChecks';
 
-/** The exact goal block the shipped product will compile from the four fields. */
-function shippedBriefGoalBlock(): string {
-  const inspection = inspectLibraryProjectBriefGoalBlockV1(
-    SHIPPED_BRIEF_PROJECT,
-    {
-      avoid: SHIPPED_BRIEF_CONSTRAINTS,
-      keep: SHIPPED_BRIEF_KEEP,
-      objective: SHIPPED_BRIEF_OBJECTIVE,
-      successChecks: SHIPPED_BRIEF_SUCCESS,
-      updatedAt: 0,
-    },
-    [],
-  );
-  if (!inspection.ok) {
-    throw new Error(
-      `The fixture brief is not publishable by the product compiler: ${inspection.code}`,
-    );
-  }
-  return inspection.text;
-}
-
 /** Startup recovery leaves the hub usable without opening its review dialog. */
 async function dismissShippedRecoveryPrompt(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label })).toHaveCount(0);
@@ -1157,12 +883,20 @@ async function fillShippedBrief(editor: Locator): Promise<void> {
   await shippedBriefField(editor, 'keep').fill(SHIPPED_BRIEF_KEEP.join('\n'));
   await shippedBriefField(editor, 'avoid').fill(SHIPPED_BRIEF_CONSTRAINTS.join('\n'));
   await shippedBriefField(editor, 'successChecks').fill(SHIPPED_BRIEF_SUCCESS.join('\n'));
-  // Blur the last field so the editor's own `onBlur` flush runs: the debounced
-  // save is a timer, and the reload assertion below must not race it.
-  await editor.locator('[data-project-brief-publish="true"]').focus();
+  // Blur flushes the last field; remounting reads the saved project rather than the form draft.
+  await shippedBriefField(editor, 'objective').focus();
+  const toggle = editor.page().locator('[data-project-brief-toggle="true"]');
+  await expect(toggle).toHaveCount(1);
+  await expect.poll(async () => {
+    await toggle.click();
+    await expect(editor).toBeHidden();
+    await toggle.click();
+    await expect(editor).toBeVisible();
+    return shippedBriefField(editor, 'successChecks').inputValue();
+  }).toBe(SHIPPED_BRIEF_SUCCESS.join('\n'));
 }
 
-test('ships the Standing Brief handoff: a member document reveals the compiled goal in the legacy workspace, and the brief persists then clears', async ({
+test('saves and clears a project brief without changing the member document', async ({
   page,
 }) => {
   // CP3 §12 row "Standing Brief": persistence, deletion, disclosure and
@@ -1197,29 +931,14 @@ test('ships the Standing Brief handoff: a member document reveals the compiled g
   const hubDetail = await openShippedProjectDetail(page, project.id);
   const editor = await openShippedBriefEditor(hubDetail);
 
-  // Disclosure: the consent sentence is displayed, and the publish control is
-  // described by that exact element rather than by an unlabelled tooltip.
   const consent = editor.locator('#project-brief-consent-copy');
   await expect(consent).toBeVisible();
-  expect((await consent.innerText()).trim().length).toBeGreaterThan(0);
-  const publish = editor.locator('[data-project-brief-publish="true"]');
-  await expect(publish).toHaveAttribute('aria-describedby', 'project-brief-consent-copy');
-
   await fillShippedBrief(editor);
-  await expect(publish).toHaveAttribute('aria-disabled', 'false');
-  await publish.click();
-
-  // The handoff opened the LEGACY workspace with the compiled brief drafted,
-  // and started nothing: no history entry, no document revision.
-  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
-  const workspace = agentRunWorkspace(page);
-  await expect(workspace).toBeVisible();
-  await expect(workspace.getByLabel('Agent Run goal')).toHaveValue(shippedBriefGoalBlock());
-  // Membership from the other side: the compiled block names its own project.
-  expect(shippedBriefGoalBlock()).toContain(SHIPPED_BRIEF_PROJECT);
-  const afterHandoff = await shippedStatus(page);
-  expect(afterHandoff.history).toEqual(beforeHandoff.history);
-  expect(afterHandoff.document?.revision).toBe(beforeHandoff.document?.revision);
+  await expect(hubDetail.locator('[data-project-brief-toggle="true"]')).toContainText('Brief set');
+  await expect(editor.locator('[data-project-brief-publish="true"]')).toHaveCount(0);
+  const afterSave = await shippedStatus(page);
+  expect(afterSave.history).toEqual(beforeHandoff.history);
+  expect(afterSave.document?.revision).toBe(beforeHandoff.document?.revision);
 
   // Persistence: a full reload of the built artifact, then back through the
   // public hub route.
@@ -1257,7 +976,7 @@ test('ships the Standing Brief handoff: a member document reveals the compiled g
   errors.assertClean();
 });
 
-test('states the honest inbox position instead of revealing a standing brief to a non-member document', async ({
+test('saving another project brief leaves the current document and hub unchanged', async ({
   page,
 }) => {
   // Membership, negatively: with a live document on screen the handoff COULD
@@ -1286,25 +1005,13 @@ test('states the honest inbox position instead of revealing a standing brief to 
   const project = await createShippedProject(page, SHIPPED_BRIEF_PROJECT);
   const detail = await openShippedProjectDetail(page, project.id);
   const editor = await openShippedBriefEditor(detail);
+  const beforeSave = await shippedStatus(page);
   await fillShippedBrief(editor);
 
-  const publish = editor.locator('[data-project-brief-publish="true"]');
-  await publish.click();
-
-  // The open document is not a member of this project, so the goal is NOT
-  // revealed: the hub keeps the surface and the legacy workspace never takes it.
-  await expect(editor.locator('[data-project-brief-notice="success"]')).toBeVisible();
+  await expect(detail.locator('[data-project-brief-toggle="true"]')).toContainText('Brief set');
+  await expect(editor.locator('[data-project-brief-publish="true"]')).toHaveCount(0);
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
-  await expect(agentRunWorkspace(page)).toHaveCount(0);
-
-  // A second copy cannot overwrite the waiting one. The honest answer is a
-  // queue position, and it still starts nothing.
-  await publish.click();
-  const queued = editor.locator('[data-project-brief-notice="neutral"]');
-  await expect(queued).toBeVisible();
-  await expect(queued).toContainText('1');
-  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
-  await expect(agentRunWorkspace(page)).toHaveCount(0);
+  expect(await shippedStatus(page)).toEqual(beforeSave);
   errors.assertClean();
 });
 

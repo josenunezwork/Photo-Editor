@@ -1,9 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
-import { deriveAgentIntakeProofRuleV1 } from '@/ui/automation/agentRun/autopilot/agentIntakeProofRule';
 import {
   agentAutopilotCallProofRefusalV1,
   createAgentAutopilotTaskGrantV1,
@@ -30,45 +26,8 @@ import {
  *     narrows the run rather than widening it.
  */
 
-const ROOT = resolve(import.meta.dirname, '..', '..', '..', '..');
-const workspace = readFileSync(
-  join(ROOT, 'ui/automation/agentRun/AgentRunWorkspace.tsx'),
-  'utf8',
-)
-  .replace(/\/\*[\s\S]*?\*\//gu, (block) => block.replace(/[^\n]/gu, ' '))
-  .replace(/^[ \t]*\/\/.*$/gmu, (line) => line.replace(/./gu, ' '));
-
 describe('the pre-run Mark declares rung C, and only on a settlement', () => {
-  it('has one writer, in the pause settlement, behind the no-live-run test', () => {
-    // One true-writing call site, and it is reached only when no Autopilot
-    // task is live — i.e. exactly when the pause was the PRE-RUN Mark. A pause
-    // inside a live run resumes that run instead, through the dispatch flag.
-    expect(workspace.match(/setRegionMarked\(true\)/gu)?.length).toBe(1);
-    const settled = workspace.slice(
-      workspace.indexOf('onSettled: () => {'),
-      workspace.indexOf('const [regionPauseProject, setRegionPauseProject]'),
-    );
-    expect(settled).not.toBe('');
-    expect(settled).toContain('if (autopilotTaskRef.current === null) {');
-    expect(settled).toContain('setRegionMarked(true);');
-    // The cancel path writes nothing: a cancelled Mark leaves the intake
-    // exactly where it found it, so the next press still derives `task`.
-    const cancelled = workspace.slice(
-      workspace.indexOf('onCancelled: () => {'),
-      workspace.indexOf('onSettled: () => {'),
-    );
-    expect(cancelled).not.toBe('');
-    expect(cancelled).not.toContain('setRegionMarked');
-  });
 
-  it('derives the rung from the mark, and nothing from a cancelled one', () => {
-    expect(
-      deriveAgentIntakeProofRuleV1({ pace: 'dont-stop', procedure: false, region: true }),
-    ).toBe('marked-region');
-    expect(
-      deriveAgentIntakeProofRuleV1({ pace: 'dont-stop', procedure: false, region: false }),
-    ).toBe('task');
-  });
 
   it('reaches no model turn at all once it is declared', () => {
     /*

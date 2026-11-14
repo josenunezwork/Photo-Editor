@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +22,6 @@ const editorState = vi.hoisted(() => ({
   setHubOpen: vi.fn(),
 }));
 
-const handoff = vi.hoisted(() => vi.fn());
 const getProjectDocumentLink = vi.hoisted(() => vi.fn());
 
 vi.mock('@/state/libraryStore', () => ({
@@ -32,15 +32,11 @@ vi.mock('@/state/editorStore', () => ({
   useEditorStore: (selector: (state: typeof editorState) => unknown) => selector(editorState),
 }));
 
-vi.mock('@/lib/automation/agent/brief/agentBriefProjectHandoff', () => ({
-  handoffLibraryProjectBriefToAgentRunV1: handoff,
-}));
-
 vi.mock('@/ui/projects/projectDocumentLinkage', () => ({
   getProjectDocumentLink,
 }));
 
-const CONSENT_COPY = 'The brief becomes part of the visible Agent Run goal text. It leaves this device only after you approve the run’s exact preview.';
+const CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorage;
 
 const BRIEF: LibraryProjectBriefV1 = {
   objective: 'Finish a warm editorial portrait',
@@ -85,7 +81,6 @@ beforeEach(() => {
   libraryState.appendProjectDecision.mockResolvedValue(undefined);
   libraryState.clearProjectBrief.mockResolvedValue(undefined);
   libraryState.setProjectBrief.mockResolvedValue(undefined);
-  handoff.mockReturnValue({ code: 'draft-published', text: 'compiled' });
 });
 
 afterEach(() => {
@@ -99,7 +94,7 @@ describe('AgentProjectBriefEditor', () => {
 
     expect(screen.getByText(CONSENT_COPY)).not.toBeNull();
     expect(screen.getByLabelText('Project brief objective')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Brief the Agent' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Brief the Agent' })).toBeNull();
   });
 
   it('renders persisted context and lists decisions newest first without ranking them', () => {
@@ -189,8 +184,6 @@ describe('AgentProjectBriefEditor', () => {
     expect(libraryState.setProjectBrief).not.toHaveBeenCalled();
     expect(screen.getByText('Rephrase each brief line as what you want, not what you don’t.')).not.toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
-    expect(handoff).not.toHaveBeenCalled();
   });
 
   it('clears an emptied structured brief while preserving the decision ledger', () => {
@@ -226,19 +219,6 @@ describe('AgentProjectBriefEditor', () => {
     expect(screen.getByText('Decision recorded on this device.')).not.toBeNull();
   });
 
-  it('settles the pending local save before handing off or navigating away', async () => {
-    libraryState.setProjectBrief.mockRejectedValueOnce(new Error('storage unavailable'));
-    renderEditor();
-    fireEvent.change(screen.getByLabelText('Project brief objective'), {
-      target: { value: 'A durable handoff result' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
-
-    expect(await screen.findByText('The standing brief could not be saved on this device.')).not.toBeNull();
-    expect(handoff).not.toHaveBeenCalled();
-    expect(editorState.setHubOpen).not.toHaveBeenCalled();
-  });
-
   it('prevents newer brief and decision input from racing slow destructive completions', async () => {
     const clear = deferred<undefined>();
     libraryState.clearProjectBrief.mockReturnValueOnce(clear.promise);
@@ -264,49 +244,4 @@ describe('AgentProjectBriefEditor', () => {
     await waitFor(() => expect(note.value).toBe(''));
   });
 
-  it('reveals Agent Run only for an exact same-project document link after direct publication', async () => {
-    editorState.document = { id: 'document-1' };
-    getProjectDocumentLink.mockReturnValue({ projectId: 'project-1', refId: 'ref-1' });
-    renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
-    fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
-
-    await waitFor(() => expect(handoff).toHaveBeenCalledWith('Autumn Portraits', BRIEF, DECISIONS));
-    expect(editorState.setHubOpen).toHaveBeenCalledWith(false);
-    expect(screen.getByText('Brief copied into the visible Agent Run goal. Nothing started.')).not.toBeNull();
-  });
-
-  it('states when the exact goal was published but Agent Run could not open', async () => {
-    handoff.mockReturnValue({ code: 'draft-published-open-failed', text: 'compiled' });
-    renderEditor(project({ brief: BRIEF }));
-    fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
-
-    expect(await screen.findByText(/brief reached the goal, but Agent Run could not open/i)).not.toBeNull();
-    // The recovery instruction has to name a route that exists. CP17 made Ask
-    // the top bar's Agent entry and put the specialized legacy workspace behind
-    // Ask's own Advanced Details exit, so telling the reader to "Open Agent Run"
-    // pointed at a control the product no longer has.
-    expect(await screen.findByText(/Open Ask from the top bar, then use Advanced Details to reopen Agent Run/)).not.toBeNull();
-    expect(editorState.setHubOpen).not.toHaveBeenCalled();
-  });
-
-  it('keeps the Hub visible for an unlinked document and reports queued and refused inbox outcomes', async () => {
-    editorState.document = { id: 'document-1' };
-    getProjectDocumentLink.mockReturnValue({ projectId: 'project-2', refId: 'ref-2' });
-    const first = renderEditor(project({ brief: BRIEF }));
-    fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
-    expect(await screen.findByText(/Open a document from this project to review it/)).not.toBeNull();
-    expect(editorState.setHubOpen).not.toHaveBeenCalled();
-
-    first.unmount();
-    handoff.mockReturnValue({ code: 'brief-queued', position: 2, text: 'compiled' });
-    const second = renderEditor(project({ brief: BRIEF }));
-    fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
-    expect(await screen.findByText(/Brief inbox position 2/)).not.toBeNull();
-    second.unmount();
-
-    handoff.mockReturnValue({ code: 'resume-required' });
-    renderEditor(project({ brief: BRIEF }));
-    fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
-    expect(await screen.findByText(/brief inbox could not accept this draft/i)).not.toBeNull();
-  });
 });

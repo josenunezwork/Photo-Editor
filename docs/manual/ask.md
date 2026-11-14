@@ -4,10 +4,7 @@
 prepares a draft on your own photo, checks it, and shows it to you. Nothing enters your document
 until you press **Keep** — and a Keep is one ordinary editor change that native **Undo** reverses.
 
-This chapter is the reference for Ask itself. The older, step-by-step
-[Agent Run](agent-run.md) workspace is a separate surface reached from inside Ask through
-**End Ask & Open Agent Run** (inside **More Options**); if you are looking for proposal cards, the trust
-dial, the Ledger drawer or Reviewed Procedures, that is the chapter you want.
+This chapter describes Ask and its optional image engine. The older reviewed-run workspace is retired; see [ADR 0101](../adr/0101-ask-only-ai-surface.md).
 
 ---
 
@@ -56,10 +53,7 @@ out, which removes every entry point described below rather than showing one tha
 | Menu | **Window ▸ Panels ▸ Ask…** |
 | Command palette | `Cmd/Ctrl+K`, then search for **Ask** — *agent run* still matches it as a keyword. |
 
-Opening Ask does not switch you to the Pro workspace and does not rearrange your docks. While a run
-of the specialized Agent Run workspace is still active, the hub button, the top-bar button and the
-menu item are all disabled and say why: **Finish or stop the current Agent Run before opening
-Ask**.
+Opening Ask does not switch you to the Pro workspace or rearrange your docks.
 
 ### Drafting a request from the command palette
 
@@ -110,13 +104,11 @@ to the layout where Ask replaces the panels. It always has the same four bands:
    explicit sharing choice. Everything else is in the one closed **More Options** disclosure below
    the composer: the view switcher, **How Ask Works With You**, a short description of what Ask does
    (nothing changes your document until you choose **Keep**), the model controls where the build has
-   them, and **End Ask & Open Agent Run**. A picture of the photo appears only where Ask covers the
+   them. A picture of the photo appears only where Ask covers the
    canvas. With no photo open, the same space shows where to drop or choose one, and **Try a Sample**
    opens the bundled sample document.
 
-   Problems answer a request rather than precede it. Ask's quick edits work on a single-layer photo:
-   after you send a request on a layered document, the panel says so and offers **Flatten Image**
-   (Undo restores the layers). The engine's status line appears the same way, after a send or while
+   Problems answer a request rather than precede it. Ask checks whether the current photo and layer stack can admit the requested draft. The engine's status line appears the same way, after a send or while
    **More Options** is open. If a request is one the quick edits cannot make, the panel lists what
    they can change and offers the same starting points.
 
@@ -753,25 +745,9 @@ Stop, so you can go on correcting *that* draft rather than starting over.
 
 ---
 
-## More Options, and the specialized workspace
+## More Options
 
-**More Options** is Ask's one collapsed section, below the composer. Before and after a first
-request it holds the view switcher and **How Ask Works With You**; before one it also holds the
-supported-treatment description, and after one the secondary actions (**Latest Request**, **Mark
-Area**, **Reviewed Areas…**, **Follow This Edit…**, **Compare Two Treatments**, **Do the rest like
-this**). In every state it holds the **Editing Method** controls described above and
-**End Ask & Open Agent Run**, which opens the specialized workspace with pace and review controls.
-
-It ends the Ask session — its draft is not carried across — and opens the
-[Agent Run](agent-run.md) intake, where **Make It**, the pace, **Mark a region** and **Steps** sit
-beside the goal with the Agent Run intake and the **Watch / Decide** regions, Ledger drawer and trust dial. It refuses
-while a Keep is still settling: *Wait for this Keep to settle before ending Ask*.
-
-If Ask itself cannot load, it says so without touching your work — *Ask could not load. Your
-current photo and edits are unchanged.* — and offers **Try Again** alongside the same
-**End Ask & Open Agent Run** exit.
-
----
+**More Options** contains the view switcher, **How Ask Works With You**, available secondary actions, and the editing-method controls. If Ask cannot load, **Try Again** retries without changing the current photo or edits.
 
 ## What leaves your device
 
@@ -793,8 +769,6 @@ statement of what each build sends.
 
 ## Related reading
 
-- [Agent Run](agent-run.md) — the specialized workspace reached from the conversation, with
-  per-step proposals, budgets, rollback and run history.
 - [Common workflows](common-workflows.md) — the shortest routes through the app, including this one.
 - [History, undo, and the visual scrubber](history-and-undo.md) — where a kept Ask edit lands.
 - [The Project Hub](project-hub.md) — projects, saved versions and the Library that

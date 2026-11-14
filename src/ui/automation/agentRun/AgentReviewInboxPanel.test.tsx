@@ -3,15 +3,6 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  appendPendingAgentAssignmentSegmentV1,
-  setAgentAssignmentLifecycleV1,
-} from '@/lib/automation/agent/delegation/agentAssignmentRecord';
-import {
-  AGENT_ASSIGNMENT_STORAGE_KEY,
-  createAgentAssignmentV1,
-  updateAgentAssignmentV1,
-} from '@/lib/automation/agent/delegation/agentAssignmentStore';
 import type { AgentReviewInboxRowV1 } from '@/lib/automation/agent/review/agentReviewInbox';
 import {
   clearAutomationJobCriticNotificationsForTests,
@@ -89,46 +80,6 @@ function attentionJob(
     outcome: null,
     ...overrides,
   };
-}
-
-async function storeParkedAssignment(): Promise<string> {
-  const created = await createAgentAssignmentV1(
-    {
-      title: 'Hero image polish',
-      brief: 'Polish the hero image for the spring campaign.',
-      constraints: [],
-      successChecks: [],
-      scope: { kind: 'active-document' },
-    },
-    { now: Date.now() - 20_000 },
-  );
-  if (created.status !== 'stored') throw new Error('assignment create failed');
-
-  const active = await appendPendingAgentAssignmentSegmentV1(created.record, {
-    now: Date.now() - 15_000,
-  });
-  if (!active.ok) throw new Error('assignment activation failed');
-  const storedActive = await updateAgentAssignmentV1({
-    id: created.record.id,
-    expectedRecordDigest: created.record.recordDigest,
-    next: active.record,
-  });
-  if (storedActive.status !== 'updated')
-    throw new Error('assignment activation store failed');
-
-  const parked = await setAgentAssignmentLifecycleV1(storedActive.record, {
-    lifecycle: 'parked',
-    now: Date.now() - 10_000,
-  });
-  if (!parked.ok) throw new Error('assignment park failed');
-  const storedParked = await updateAgentAssignmentV1({
-    id: storedActive.record.id,
-    expectedRecordDigest: storedActive.record.recordDigest,
-    next: parked.record,
-  });
-  if (storedParked.status !== 'updated')
-    throw new Error('assignment park store failed');
-  return storedParked.record.id;
 }
 
 beforeEach(() => {
@@ -238,18 +189,6 @@ describe('AgentReviewInboxPanel', () => {
     window.removeEventListener('gimpshop:open-automation-jobs', listener);
   });
 
-  it('keeps the lower-bound empty state when Assignment storage is unavailable', async () => {
-    vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => {
-      throw new Error('storage blocked');
-    });
-
-    render(<AgentReviewInboxPanel />);
-
-    expect(
-      await screen.findByText(AGENT_REVIEW_INBOX_EMPTY_COPY.title),
-    ).toBeTruthy();
-  });
-
   it('keeps the lower-bound empty state when Jobs is unavailable', async () => {
     useAutomationJobsStore.setState({
       error: 'local jobs unavailable',
@@ -264,82 +203,14 @@ describe('AgentReviewInboxPanel', () => {
     ).toBeTruthy();
   });
 
-  it('routes a run decision to the existing Agent Run workspace', async () => {
-    publishAgentReviewInboxRows('run-decision', [
-      jobRow({
-        key: 'run-decision:one',
-        source: 'run-decision',
-        waitingOn: 'run-decision',
-        subject: 'Portrait retouch',
-        consequence: 'blocks-next-run',
-        destination: { kind: 'agent-run-decision' },
-      }),
-    ]);
-
-    render(<AgentReviewInboxPanel />);
-    await userEvent.click(
-      screen.getByRole('button', {
-        name: 'Open in Agent Run: Portrait retouch',
-      }),
-    );
-
-    expect(useAgentWorkspaceStore.getState().open).toBe(true);
-  });
-
-  it('opens Agent Run for an Assignment without changing its stored bytes', async () => {
-    await storeParkedAssignment();
-    const before = localStorage.getItem(AGENT_ASSIGNMENT_STORAGE_KEY);
-
-    render(<AgentReviewInboxPanel />);
-    expect(await screen.findByText('Hero image polish')).toBeTruthy();
-    await userEvent.click(
-      screen.getByRole('button', {
-        name: 'Open in Agent Run: Hero image polish',
-      }),
-    );
-
-    expect(useAgentWorkspaceStore.getState().open).toBe(true);
-    expect(localStorage.getItem(AGENT_ASSIGNMENT_STORAGE_KEY)).toBe(before);
-  });
-
-  it('clears its Assignment and Jobs sources on unmount without clearing a sibling', async () => {
-    const assignmentId = await storeParkedAssignment();
-    useAutomationJobsStore.setState({ jobs: [attentionJob()] });
-    publishAgentReviewInboxRows('run-decision', [
-      jobRow({
-        key: 'run-decision:retained',
-        source: 'run-decision',
-        waitingOn: 'run-decision',
-        destination: { kind: 'agent-run-decision' },
-      }),
-    ]);
-
+  it('hides retired run and assignment rows without clearing them', async () => {
+    const row = jobRow({ key: 'assignment:one', source: 'assignment', waitingOn: 'assignment', destination: { kind: 'assignment', assignmentId: 'one' } });
+    publishAgentReviewInboxRows('assignment', [row]);
     const view = render(<AgentReviewInboxPanel />);
-
-    expect(await screen.findByText('Hero image polish')).toBeTruthy();
-    await waitFor(() => {
-      expect(
-        readAgentReviewInboxRows().some(
-          (item) => item.key === `assignment:${assignmentId}`,
-        ),
-      ).toBe(true);
-    });
-
+    expect(await screen.findByText(AGENT_REVIEW_INBOX_EMPTY_COPY.title)).toBeTruthy();
+    expect(screen.queryByText(row.subject)).toBeNull();
     view.unmount();
-
-    expect(
-      readAgentReviewInboxRows().some(
-        (item) => item.source === 'assignment',
-      ),
-    ).toBe(false);
-    expect(readAgentReviewInboxRows().some((item) => item.source === 'job')).toBe(
-      false,
-    );
-    expect(
-      readAgentReviewInboxRows().some(
-        (item) => item.key === 'run-decision:retained',
-      ),
-    ).toBe(true);
+    expect(readAgentReviewInboxRows()).toContainEqual(row);
   });
 
   it('answers emptiness with the card its two hub siblings use', async () => {
@@ -377,14 +248,7 @@ describe('AgentReviewInboxPanel', () => {
     });
 
     act(() => {
-      publishAgentReviewInboxRows('run-decision', [
-        jobRow({
-          key: 'run-decision:arriving',
-          source: 'run-decision',
-          waitingOn: 'run-decision',
-          destination: { kind: 'agent-run-decision' },
-        }),
-      ]);
+      useAutomationJobsStore.setState({ jobs: [attentionJob()] });
     });
 
     await waitFor(() => {

@@ -6,16 +6,10 @@ documents describing a designer loop), the **Automation panel** that runs them, 
 reports** that record what happened, and **project batch automation** with its durable **Jobs**
 ledger, pause, cancel, and recovery.
 
-Recipes are validated locally and execute the same editor actions you can drive by hand. Their
-exports use the ordinary browser download path. No recipe step contacts a model provider, and this
-recipe surface accepts no provider key. A recipe cannot enable Cloud backup or use its project
-upload authority. Agent Run's separate `agentic` artifact boundary is described in its own chapter.
+Recipes are validated locally and execute the same editor actions you can drive by hand. Their exports use the ordinary browser download path. No recipe step contacts a model provider, and this recipe surface accepts no provider key. A recipe cannot enable Cloud backup or use its project upload authority. See [Ask](ask.md) for its separate model and image-engine sharing choices.
 
-Two neighbouring surfaces are deliberately *not* covered here:
+Other workflows include:
 
-- **Agent Run** is a separate, natural-language surface with its own full-height workspace
-  (the one intake, Watch / Decide, plus a Ledger drawer). The Automation panel keeps a link to it, but opening
-  it no longer switches the workspace to Pro. See the Agent Run chapter.
 - **AI Treatment**, **Full Project Request**, **Mark Regions Locally**, and **Adaptive Batch
   Treatment** are the provider-planned and human-region lanes of the **AI & Automation** workspace.
   This chapter covers only that workspace's fourth lane — the reusable recipe.
@@ -349,11 +343,8 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 
 - **Window ▸ Panels ▸ Show Automation Panel** (the item reads **Hide Automation Panel** when the
   panel is already expanded).
-- **Window ▸ Focus Panel ▸ Focus Automation Panel** opens and focuses the dedicated Agent workspace
-  in the default build. In builds with Agent Run disabled, it only reveals the Automation panel.
-  The retained *Automation is already focused* availability check refers to Automation being the
-  sole expanded dock panel, rather than its keyboard focus. **Open Ask** provides direct access to
-  the Agent workspace when that menu item is unavailable.
+- **Window ▸ Focus Panel ▸ Focus Automation Panel** focuses its current destination. **Open Ask** opens Ask directly.
+
 - In the command palette (**Cmd/Ctrl+K**) the two items are aliased as **Toggle Automation Panel**
   and **Focus Automation Panel**.
 
@@ -662,7 +653,6 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | **Resume** | Job is eligible to resume | Resumes only the remaining pending targets |
 | **Cancel** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Cancel Requested** while pending |
 | **Review Project** | Job needs review and the project is available | Opens the project |
-| **Open Recovery in Agent Run** | An interactive recovery job has a continuable local checkpoint | Opens the recovery handoff in Agent Run; it does not resume or mutate by itself |
 | **Review Recovery Checkpoint** | Interactive checkpoint jobs, including interrupted and acknowledged records | Inspect recorded operation outcomes and recovery requirements without starting work |
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
 | **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
@@ -691,20 +681,14 @@ History. Settlement receipts can include reversals; they do not count edits stil
 document. The checkpoint contains no document locator or image, so it cannot identify your current
 document for you.
 
-Recorded requirements explain any source reopening, role binding or preview review that remains.
-For an eligible paused checkpoint, **Open Recovery in Agent Run** rereads and requires the exact
-checkpoint you reviewed before the existing handoff. A changed checkpoint requires **Refresh
-Checkpoint**. Opening recovery grants no execution and resumes nothing. Close retires presentation;
-an already-started local read may finish. A failed refresh can leave an explicitly older capture
-visible. Target Results and Recovery Review open one at a time.
+Recorded requirements describe the saved checkpoint. The retired reviewed-run workspace cannot resume it. **Refresh Checkpoint** rereads its saved state; an unsuccessful refresh can leave an older capture visible. Target Results and Recovery Review open one at a time.
 
 **Delete Recovery Checkpoint…** opens a second confirmation for the exact reviewed record.
 **Delete This Checkpoint** deletes its local recovery checkpoint and job history, preserving document
 edits and native Undo. This deletion cannot be undone. A changed record is refused and must be
 refreshed and reviewed again. The review retains the actual deleted, already absent, changed,
 corrupt or unconfirmed result while Jobs refreshes; an unconfirmed result asks for inspection before
-another attempt. If a live run later confirms its checkpoint is missing, Agent Run offers a separate
-explicit replacement save at a safe boundary. Deletion grants no recovery or execution authority.
+another attempt. Deletion grants no recovery or execution authority.
 
 While a control is pending the row states it plainly: *Cancel request pending at the next safe
 checkpoint.* or *Pausing after the current target reaches a safe checkpoint.*
@@ -963,8 +947,7 @@ parameters has no **Parameters** section. The variants report is the exception: 
 ## Agent Command, the bridge, and handoff files
 
 The human **Ungroup Layer** command opens an impact review. Generic editor-command callers must
-allow UI input to use that menu route. Agent Run's typed layer-stack operation retains its own
-observed, unlocked, unmasked-group requirements; the review adds no headless bypass or wider grant.
+allow UI input to use that menu route. The review adds no headless bypass or wider grant.
 
 Everything in this section lives inside the **Developer & Agent Integrations** disclosure at the
 bottom of the panel.
@@ -1092,9 +1075,7 @@ Three buttons run a deterministic local responder through the ordinary bridge:
   local source-image import path.
 
 None of the three makes a provider request, accepts a provider credential, or sends your canvas,
-source image, or project files anywhere. The separate `agentic` artifact's stored BYO key and the
-hosted Agent Run service's server-side credential belong to **Agent Run**; neither changes these
-mock controls. Browser agents reach the same proof through
+source image, or project files anywhere. Ask's optional model sharing does not change these mock controls. Browser agents reach the same proof through
 `window.gimpshopAutomation.runOpenAiMockEdit(...)`, by pasting
 `automation-agent-kit/examples/openai-mock-edit-agent-command.json` into Agent Command, or with a
 visible `run-openai-mock-edit` command.

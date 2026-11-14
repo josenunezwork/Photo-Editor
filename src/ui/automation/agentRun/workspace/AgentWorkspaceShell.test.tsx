@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
-  AgentRunWorkspace: () => {
+vi.mock('@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost', () => ({
+  CreativePartnerWorkspaceHost: () => {
+    const [ready, setReady] = useState(askComposerInitiallyReady.value);
+    revealAskComposer.current = () => setReady(true);
     // CR1 — the mock registers a peek owner the way the real workspace does,
     // so the Shell's peek transition can be exercised without the run loop.
     const peek = useAgentWorkspacePeek();
@@ -63,24 +66,6 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
         settle: () => setLookMarksOwner(false),
       });
     }, [lookMarksOwner, peek]);
-    return (
-      <>
-        <textarea
-          aria-label="Mock Agent Run goal"
-          id="agent-run-goal"
-        />
-        <button data-agent-run-primary-action="true" type="button">
-          Mock primary action
-        </button>
-      </>
-    );
-  },
-}));
-
-vi.mock('@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost', () => ({
-  CreativePartnerWorkspaceHost: () => {
-    const [ready, setReady] = useState(askComposerInitiallyReady.value);
-    revealAskComposer.current = () => setReady(true);
     return <div data-testid="creative-partner-workspace">
       {ready ? <textarea aria-label="Mock Ask composer" data-creative-session-composer="true" /> : null}
     </div>;
@@ -121,8 +106,6 @@ import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { AgentWorkspaceShell, type AgentWorkspaceShellProps } from './AgentWorkspaceShell';
 import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
 import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from './copy';
-import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
-import { registerUnsubmittedGoalCapture } from './retainedGoalDraft';
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -158,13 +141,8 @@ afterEach(() => {
   });
 });
 
-function renderShell(onClose = vi.fn()) {
-  render(
-    <TooltipProvider>
-      <AgentWorkspaceShell onClose={onClose} presentation="column" />
-    </TooltipProvider>,
-  );
-  return onClose;
+function renderShell() {
+  return render(<TooltipProvider><AgentWorkspaceShell onClose={vi.fn()} presentation="column" /></TooltipProvider>);
 }
 
 function FramedShell(props: AgentWorkspaceShellProps) {
@@ -207,6 +185,7 @@ function ModalHarness() {
       <button aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask onClick={() => setOpen(true)} type="button">
         {ASK_ENTRY_COPY.label}
       </button>
+      <button onClick={() => setOpen(false)} type="button">Close test frame</button>
       {open ? (
         <FramedShell
           onClose={() => setOpen(false)}
@@ -214,17 +193,6 @@ function ModalHarness() {
         />
       ) : null}
     </>
-  );
-}
-
-/**
- * The header's own controls, in document order, named the way a person reads
- * them. Used to prove F6-2 put the return in the seat the entry vacated rather
- * than adding a control beside it.
- */
-function headerControls(): readonly string[] {
-  return Array.from(document.querySelectorAll('header button')).map(
-    button => button.getAttribute('aria-label') ?? button.textContent?.trim() ?? '',
   );
 }
 
@@ -250,6 +218,14 @@ function controlAnimationFrames() {
     restore() { request.mockRestore(); cancel.mockRestore(); },
   };
 }
+
+describe('Ask workspace boundary', () => {
+  it('mounts Ask and does not import or render the retired workspace', () => {
+    const source = readFileSync('src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx', 'utf8');
+    expect(source).toContain('<CreativePartnerWorkspaceHost');
+    expect(source).not.toMatch(/import\s+\{\s*AgentRunWorkspace\s*\}|<AgentRunWorkspace\b/);
+  });
+});
 
 describe('AgentWorkspaceShell opening focus', () => {
   it('focuses the Ask composer when its session mounts after the initial frame window', async () => {
@@ -317,275 +293,7 @@ describe('AgentWorkspaceShell opening focus', () => {
   });
 });
 
-describe('AgentWorkspaceShell header seat', () => {
-  /*
-   * OAS M4 (ADR 0088, decision 5 of the milestone) — what this seat used to
-   * hold, and why it holds nothing now.
-   *
-   * F6-2 put two buttons in one seat: an entry into the Autopilot posture,
-   * and — from inside that posture — a return, because entering replaced this
-   * workspace whole (the pre-run chrome, the mode tabs and every run region
-   * gave way to one panel) and this header withdrew the ledger with them, so
-   * the posture rendered no way back. There is one surface now. There is
-   * nothing to enter and nothing to return from, so both buttons are gone
-   * along with the posture that needed them, and the ledger — a run's receipt
-   * — stands for every rung.
-   */
-  it('offers one route out of the legacy surface and no posture switch', () => {
-    useAgentWorkspaceStore.setState({ open: true, surface: 'legacy' });
-    renderShell();
-    expect(headerControls()).toEqual([
-      CREATIVE_PARTNER_HOST_COPY.openPilot, 'Ledger', 'Close the Agent workspace',
-    ]);
-    expect(document.querySelector('[data-agent-workspace-return]')).toBeNull();
-  });
-
-  it('keeps the run ledger reachable, because every run leaves one', () => {
-    useAgentWorkspaceStore.setState({ open: true, surface: 'legacy' });
-    renderShell();
-    expect(screen.getByRole('button', { name: 'Ledger' })).toBeTruthy();
-  });
-});
-
-describe('AgentWorkspaceShell close guard', () => {
-  /*
-    Both doors out of Ask now stand together in the panel's Advanced Details — the exit
-    into Autopilot moved to join the one into Agent Run, which already lived there. The
-    shell's header is legacy chrome again, so on Ask it offers nothing at all; the two
-    navigation cases those clicks used to prove are pinned on the host that now owns them
-    (`CreativePartnerWorkspaceHost.test.tsx`).
-  */
-  it('leaves the Ask surface no header chrome of its own', () => {
-    const safeAskExit = vi.fn(() => true);
-    useAgentWorkspaceStore.setState({ askLegacyNavigation: safeAskExit, open: true, surface: 'ask' });
-    renderShell();
-    expect(screen.getByTestId('creative-partner-workspace')).not.toBeNull();
-    expect(screen.queryByTestId('agent-workspace-ledger-toggle')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Close the Agent workspace' })).toBeNull();
-    expect(headerControls()).toEqual([]);
-    expect(safeAskExit).not.toHaveBeenCalled();
-  });
-
-  it('preserves the same live run subtree across column and sheet presentations', async () => {
-    const user = userEvent.setup();
-    const view = render(
-      <TooltipProvider>
-        <FramedShell onClose={() => undefined} presentation="column" />
-      </TooltipProvider>,
-    );
-    const goal = screen.getByRole('textbox', { name: 'Mock Agent Run goal' });
-    await user.type(goal, 'Keep this pending review');
-
-    view.rerender(
-      <TooltipProvider>
-        <FramedShell onClose={() => undefined} presentation="sheet" />
-      </TooltipProvider>,
-    );
-
-    expect(screen.getByRole('dialog', { name: 'Agent Run' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Mock Agent Run goal' })).toBe(
-      goal,
-    );
-    expect((goal as HTMLTextAreaElement).value).toBe(
-      'Keep this pending review',
-    );
-
-    const ledger = screen.getByRole('button', { name: 'Ledger' });
-    ledger.focus();
-    expect(document.activeElement).toBe(ledger);
-
-    view.rerender(
-      <TooltipProvider>
-        <FramedShell onClose={() => undefined} presentation="column" />
-      </TooltipProvider>,
-    );
-    expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Mock Agent Run goal' })).toBe(
-      goal,
-    );
-    await waitFor(() => expect(document.activeElement).toBe(ledger));
-  });
-
-  it('states the loss, preserves the run on cancel, and closes only after confirmation', async () => {
-    useAgentWorkspaceStore.setState({ liveRunGuard: true });
-    const capture = vi.fn();
-    const unregister = registerUnsubmittedGoalCapture(capture);
-    const onClose = renderShell();
-    const user = userEvent.setup();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close the Agent workspace' }),
-    );
-    const confirm = await screen.findByRole('alertdialog', {
-      name: 'Close the Agent Workspace?',
-    });
-    expect(confirm.textContent).toContain(
-      'discards this run, its receipts, and its journal',
-    );
-    expect(confirm.textContent).toContain('stay undoable in History');
-
-    await user.click(screen.getByRole('button', { name: 'Keep Working' }));
-    expect(onClose).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole('alertdialog', {
-        name: 'Close the Agent Workspace?',
-      }),
-    ).toBeNull();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close the Agent workspace' }),
-    );
-    await user.click(
-      await screen.findByRole('button', { name: 'Close & Discard Run' }),
-    );
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(capture).not.toHaveBeenCalled();
-    unregister();
-  });
-
-  it('lets a focused close tooltip dismiss before a second Escape asks to close', async () => {
-    useAgentWorkspaceStore.setState({ liveRunGuard: true });
-    const user = userEvent.setup();
-    render(
-      <TooltipProvider>
-        <FramedShell onClose={vi.fn()} presentation="sheet" />
-      </TooltipProvider>,
-    );
-
-    const close = screen.getByRole('button', { name: 'Close the Agent workspace' });
-    close.focus();
-    await screen.findByRole('tooltip');
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-    expect(
-      screen.queryByRole('alertdialog', { name: 'Close the Agent Workspace?' }),
-    ).toBeNull();
-
-    await user.keyboard('{Escape}');
-
-    expect(
-      await screen.findByRole('alertdialog', { name: 'Close the Agent Workspace?' }),
-    ).toBeTruthy();
-  });
-
-  it('offers Park Run & Close only while a park can actually be written', async () => {
-    // AX9 criterion 3. The third door appears iff the workspace published a
-    // park callback AND the checkpoint writer's own predicate says a save
-    // would not be refused — a Park offered anywhere else is a button that
-    // lies.
-    useAgentWorkspaceStore.setState({
-      liveRunGuard: true,
-      parkable: true,
-      parkRun: async () => 'parked' as const,
-    });
-    const onClose = renderShell();
-    const user = userEvent.setup();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close the Agent workspace' }),
-    );
-    const confirm = await screen.findByRole('alertdialog', {
-      name: 'Close the Agent Workspace?',
-    });
-    expect(
-      screen.getByRole('button', { name: 'Park Run & Close' }),
-    ).toBeTruthy();
-    expect(confirm.textContent).toContain(
-      'discards this run, its receipts, and its journal',
-    );
-    expect(confirm.textContent).toContain('stay undoable in History');
-    expect(confirm.textContent).toContain('saves a local recovery checkpoint');
-    expect(onClose).not.toHaveBeenCalled();
-
-    // Mid-action (the writer would refuse): exactly today's two-button form.
-    useAgentWorkspaceStore.setState({ parkable: false });
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: 'Park Run & Close' }),
-      ).toBeNull(),
-    );
-    expect(
-      screen.getByRole('button', { name: 'Close & Discard Run' }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Keep Working' }),
-    ).toBeTruthy();
-  });
-
-  it('parks, then closes, only after the park settled as parked', async () => {
-    const settled: string[] = [];
-    let resolvePark: ((result: 'parked' | 'unavailable') => void) | undefined;
-    useAgentWorkspaceStore.setState({
-      liveRunGuard: true,
-      parkable: true,
-      parkRun: () =>
-        new Promise((resolve) => {
-          resolvePark = (result) => {
-            settled.push(result);
-            resolve(result);
-          };
-        }),
-    });
-    const onClose = renderShell();
-    const user = userEvent.setup();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close the Agent workspace' }),
-    );
-    await user.click(
-      await screen.findByRole('button', { name: 'Park Run & Close' }),
-    );
-    // The write has not settled: nothing may close yet.
-    expect(onClose).not.toHaveBeenCalled();
-    resolvePark?.('parked');
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(settled).toEqual(['parked']);
-  });
-
-  it('never closes on a failed park: the dialog stays open with a recovery alert', async () => {
-    // AX9 criterion 5 / mutation M2. Closing on a failed park is the exact
-    // silent-discard bug this lane exists to kill.
-    useAgentWorkspaceStore.setState({
-      liveRunGuard: true,
-      parkable: true,
-      parkRun: async () => 'unavailable' as const,
-    });
-    const onClose = renderShell();
-    const user = userEvent.setup();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close the Agent workspace' }),
-    );
-    await user.click(
-      await screen.findByRole('button', { name: 'Park Run & Close' }),
-    );
-
-    await screen.findByRole('alert');
-    expect(onClose).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole('alertdialog', { name: 'Close the Agent Workspace?' }),
-    ).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toContain(
-      'could not be saved',
-    );
-  });
-
-  it('keeps an idle workspace a one-click close', async () => {
-    const capture = vi.fn();
-    const unregister = registerUnsubmittedGoalCapture(capture);
-    const onClose = renderShell();
-    const user = userEvent.setup();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Close the Agent workspace' }),
-    );
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(capture).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    unregister();
-  });
-
+describe('AgentWorkspaceShell modal focus', () => {
   it('claims focus from its opener, contains focus, and restores the opener on close', async () => {
     const user = userEvent.setup();
     render(
@@ -599,8 +307,8 @@ describe('AgentWorkspaceShell close guard', () => {
     const opener = entries[1]!;
     await user.click(opener);
 
-    const dialog = await screen.findByRole('dialog', { name: 'Agent Run' });
-    const goal = screen.getByRole('textbox', { name: 'Mock Agent Run goal' });
+    const dialog = await screen.findByRole('dialog', { name: 'Ask' });
+    const goal = screen.getByRole('textbox', { name: 'Mock Ask composer' });
     await waitFor(() => expect(document.activeElement).toBe(goal));
 
     const background = document.createElement('button');
@@ -613,18 +321,10 @@ describe('AgentWorkspaceShell close guard', () => {
     expect(document.activeElement).not.toBe(background);
     background.remove();
 
-    const first = screen.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.openPilot });
-    const last = screen.getByRole('button', { name: 'Mock primary action' });
-    last.focus();
+    goal.focus();
     await user.tab();
-    expect(document.activeElement).toBe(first);
-    await user.tab({ shift: true });
-    expect(document.activeElement).toBe(last);
-
-    await user.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull(),
-    );
+    expect(document.activeElement).toBe(goal);
+    fireEvent.click(screen.getByRole('button', { name: 'Close test frame' }));
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
@@ -653,7 +353,7 @@ describe('AgentWorkspaceShell close guard', () => {
         <FramedShell onClose={() => undefined} presentation="sheet" />
       </TooltipProvider>,
     );
-    await screen.findByRole('dialog', { name: 'Agent Run' });
+    await screen.findByRole('dialog', { name: 'Ask' });
 
     opener.remove();
     view.unmount();
@@ -661,51 +361,6 @@ describe('AgentWorkspaceShell close guard', () => {
     expect(document.activeElement).not.toBe(canvas);
     entry.remove();
     canvas.remove();
-  });
-
-  it('lets its marked nested alertdialog own focus', async () => {
-    useAgentWorkspaceStore.setState({ liveRunGuard: true });
-    const user = userEvent.setup();
-    render(
-      <TooltipProvider>
-        <FramedShell onClose={() => undefined} presentation="sheet" />
-      </TooltipProvider>,
-    );
-
-    const goal = screen.getByRole('textbox', { name: 'Mock Agent Run goal' });
-    await waitFor(() => expect(document.activeElement).toBe(goal));
-    await user.click(
-      screen.getByRole('button', { name: 'Close the Agent workspace' }),
-    );
-    const alert = await screen.findByRole('alertdialog', {
-      name: 'Close the Agent Workspace?',
-    });
-    const cancel = screen.getByRole('button', { name: 'Keep Working' });
-    await waitFor(() => expect(document.activeElement).toBe(cancel));
-    expect(alert.contains(document.activeElement)).toBe(true);
-  });
-
-  it('contains a key event from DOM-portalled ledger content', async () => {
-    useAgentWorkspaceStore.setState({ ledgerOpen: true });
-    const user = userEvent.setup();
-    render(
-      <TooltipProvider>
-        <FramedShell onClose={() => undefined} presentation="sheet" />
-      </TooltipProvider>,
-    );
-    const ledgerHost = document.querySelector<HTMLElement>(
-      '#agent-workspace-ledger > div',
-    );
-    if (!ledgerHost) throw new Error('Ledger host unavailable.');
-    const portalledAction = document.createElement('button');
-    portalledAction.textContent = 'Portalled receipt action';
-    ledgerHost.append(portalledAction);
-
-    portalledAction.focus();
-    await user.tab();
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.openPilot }),
-    );
   });
 
   it('disables modal ownership while a preserved sheet is inactive', async () => {
@@ -724,7 +379,7 @@ describe('AgentWorkspaceShell close guard', () => {
 
     outside.focus();
     expect(document.activeElement).toBe(outside);
-    expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ask' })).toBeNull();
     outside.remove();
   });
 });
@@ -784,8 +439,7 @@ describe('AgentWorkspaceShell phone peek', () => {
     expect(sheet.className).toContain('top-auto');
 
     const column = document.querySelector('[data-agent-workspace-column]')!;
-    const ledger = document.querySelector('[data-agent-workspace-ledger]')!;
-    for (const node of [column, ledger]) {
+    for (const node of [column]) {
       expect(node.hasAttribute('inert')).toBe(true);
       expect(node.getAttribute('aria-hidden')).toBe('true');
     }
@@ -803,10 +457,7 @@ describe('AgentWorkspaceShell phone peek', () => {
     });
     const host = document.querySelector('[data-agent-canvas-reply-peek-host]')!;
     const column = document.querySelector('[data-agent-workspace-column]')!;
-    const ledger = document.querySelector('[data-agent-workspace-ledger]')!;
-
     expect(column.contains(host)).toBe(false);
-    expect(ledger.contains(host)).toBe(false);
     expect(host.parentElement).toBe(column.parentElement);
     // It is the focus target for peek entry, and it carries the keyboard
     // ownership marker so editor shortcuts yield inside it.
@@ -826,7 +477,7 @@ describe('AgentWorkspaceShell phone peek', () => {
     });
     // AppShell still owns the committed peek snapshot until it applies the
     // request above; the lazy shell must not reintroduce modal semantics early.
-    expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ask' })).toBeNull();
   });
 
   /**
@@ -994,7 +645,7 @@ describe('AgentWorkspaceShell phone peek — the run-history owner', () => {
     // inert review subtree, sibling host — are CR1's and are unchanged.
     expect(sheet.getAttribute('role')).toBeNull();
     expect(sheet.getAttribute('aria-modal')).toBeNull();
-    for (const selector of ['[data-agent-workspace-column]', '[data-agent-workspace-ledger]']) {
+    for (const selector of ['[data-agent-workspace-column]']) {
       expect(document.querySelector(selector)!.hasAttribute('inert')).toBe(true);
     }
   });
@@ -1120,7 +771,7 @@ describe('AgentWorkspaceShell phone peek — the run-history owner', () => {
       expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
     });
     expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
-    expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ask' })).toBeNull();
   });
 });
 

@@ -230,7 +230,7 @@ again** (or just carry on working) and it will pick the change up.
 
 ## The hosted account button
 
-Once you are inside, a chip appears in the menu bar's right-hand group — after the **Agent Run**
+Once you are inside, a chip appears in the menu bar's right-hand group — after the **Ask**
 button, before the Essentials/Pro control. It is present in both workspaces and on every screen,
 including the Project Hub.
 
@@ -410,7 +410,7 @@ convention: the shipped Content-Security-Policy pins `connect-src` and `default-
 so the page cannot open a connection to any other host. No analytics, no telemetry, no tracker,
 no account.
 
-### Hosted build: identity, admission, billing, optional backup, and reviewed Agent Run
+### Hosted build: identity, admission, billing, and optional backup
 
 A hosted build permits connections to the deployment's Supabase project and to Cloudflare's
 Turnstile endpoint, and nothing else. Across those connections travel:
@@ -423,16 +423,11 @@ Turnstile endpoint, and nothing else. Across those connections travel:
 | Your app's own return URL | When you open checkout or the billing portal | The deployment's billing function, then Stripe |
 | The confirmation email you typed | When you delete your account | The deployment's account-deletion function |
 | **Cloud backup content — opt-in, per project, off by default** | Only for a project you explicitly enable | Owner-scoped storage in your account |
-| **Bounded Agent Run turn — selected and consented per run** | Only when Hosted Gemini is configured, eligible, selected, armed, and the exact reduced preview is approved | The deployment's hosted Agent Run function, then Google Gemini |
 
 Payment details are never handled by the app: checkout and the portal are Stripe's own pages,
 reached by navigation.
 
-Cloud backup is the only path that uploads project files or Library project content. A hosted Agent
-Run turn is separate: it can carry the displayed goal, provider-safe observations, bounded progress
-receipts, and the exact reduced preview you reviewed, but not full-resolution pixels or project
-files. Undo history, crash-recovery data, recents and their thumbnails, remembered file handles,
-per-document version history, and on-device analytics are never uploaded.
+Cloud backup is the project-content path and is enabled per project. Undo history, crash-recovery data, recents and their thumbnails, remembered file handles, per-document version history, and on-device analytics are not included.
 
 Cloud backup's project-content path is a per-project switch in the Project Hub, not an account
 setting — including which of your data it does and does not carry. It is covered in

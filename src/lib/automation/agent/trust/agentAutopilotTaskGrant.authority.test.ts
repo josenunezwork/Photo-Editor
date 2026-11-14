@@ -13,11 +13,11 @@ function productionSources(directory: string): readonly string[] {
 }
 
 describe('Autopilot task grant authority', () => {
-  it('keeps minting out of generic production paths and retires per-request reservations', () => {
+  it('has no production minting or per-request reservation entry after retirement', () => {
     const sources = productionSources(sourceRoot).filter((path) => !path.endsWith(join('trust', 'agentAutopilotTaskGrant.ts')));
     const mintCallers = sources.filter((path) => readFileSync(path, 'utf8').includes('createAgentAutopilotTaskGrantV1('));
     const legacyReservations = sources.filter((path) => readFileSync(path, 'utf8').includes('reserveAgentAutopilotProviderRequestV1('));
-    expect(mintCallers).toEqual([join(sourceRoot, 'ui', 'automation', 'agentRun', 'AgentRunWorkspace.tsx')]);
+    expect(mintCallers).toEqual([]);
     expect(legacyReservations).toEqual([]);
     expect(statSync(join(sourceRoot, 'lib', 'automation', 'agent', 'trust', 'agentAutopilotTaskGrant.ts')).isFile()).toBe(true);
   });

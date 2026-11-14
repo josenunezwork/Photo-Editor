@@ -202,7 +202,7 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    measuring **more than 2 kB** stops and escalates to the orchestrator before landing; it does not
    raise a fence, and it does not quietly spend a neighbour's share.
 3. **Choose your root by who fetches the module, never by which lane you are.**
-   - Reached only after the Agent Run workspace is open, and internal to it → `agent-lazy/`.
+   - Reached only after the Ask is open, and internal to it → `agent-lazy/`.
    - Reached only after the workspace is open, but belonging to a family → the family root:
      intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
      `agent-project-lazy/`, learning `agent-learn-lazy/`, Canvas Reply's Look `agent-look-lazy/`.
@@ -212,20 +212,20 @@ quotes to know how to measure its own cost and which root its bytes belong in.
      `agent-lazy`, which is contention by design. The earlier 355 → 430 kB decision on
      2026-09-03 and subsequent reprices are recorded on the executable constants in
      `check-bundle-budget.ts`. The current limit does **not** relax rule 2's 2 kB per-lane stop.
-   - **Rendered by the Project Hub before Agent Run opens** (a queued-brief badge, a review-inbox
+   - **Rendered by the Project Hub before Ask opens** (a queued-brief badge, a review-inbox
      count, an assignment row) → install-precache-charged, where headroom was measured at
      **0.26 kB** on 2026-08-27. The default answer is *do not add a module there*: read
      hub-visible state through storage the precached graph already carries, or fetch the surface
      behind `await import()` from the gesture that opens it. If neither works, escalate — never
      raise the fence.
-   - **Reached from the editor's own menus or canvas, with no Agent Run workspace open** → an
+   - **Reached from the editor's own menus or canvas, with Ask closed** → an
      editor-side first-use root, charged to the non-Agent aggregate
      (`NON_AGENT_ON_DEMAND_JS_ROOTS`): `whole-layer-filters-lazy/` (the 22 CPU filters behind
      Image > Filters), `editor-coach-lazy/` (CR8's Guard), `project-automation-lazy/` (the AI
      Treatment / Full Project Request / Local Region Cleanup workspace, evicted from install
      precache 2026-09-05), `agent-provider-lazy/` (the OpenAI-shaped provider seat, same lane —
      charged here and NOT to the Agent family, because the fetcher is the Automation panel's
-     harness, even though an opened Agent Run is a second fetcher of the same protocol),
+     harness, even though Ask can be a second fetcher of the same protocol),
      `lut-lazy/`, `provenance-lazy/`, `segmentation-lazy/`, `cull-lazy/`, `creative-studio-lazy/`,
      `performance-lazy/`, `history-recorder-lazy/`, `project-mission-lazy/`,
      `text-format-lazy/` (selected-word formatting), `color-comparison-lazy/` (captured

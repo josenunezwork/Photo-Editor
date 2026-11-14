@@ -5,7 +5,6 @@ import { PNG } from 'pngjs';
 
 import type { AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { COLOR_PANEL_MORE_COPY } from '@/ui/panels/color/colorPanelMoreCopy';
 
 export interface CanaryStatus {
@@ -545,14 +544,9 @@ export function askEntryButton(page: Page): Locator {
   return page.locator('[data-agent-run-topbar-shortcut]');
 }
 
-/** The Ask host element; it stays mounted (hidden) behind the legacy workspace. */
+/** The Ask host element inside its stable shared shell. */
 export function askHost(page: Page): Locator {
   return page.locator('[data-creative-partner-host="true"]');
-}
-
-/** The specialized legacy Agent Run workspace's own region. */
-export function legacyAgentRunWorkspace(page: Page): Locator {
-  return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
 }
 
 /** Click the public Ask entry without waiting for what it opens. */
@@ -574,56 +568,6 @@ export async function expectAskReady(page: Page): Promise<Locator> {
 export async function openAskFromTopBar(page: Page): Promise<Locator> {
   await clickAskEntry(page);
   return expectAskReady(page);
-}
-
-/**
- * The public route to the *specialized legacy* Agent Run workspace: Ask's own
- * explicit `End Ask & Open Agent Run` exit in the conversation. Returns once
- * the legacy workspace is displayed.
- *
- * The Ask host is NOT unmounted by that exit — since `524c2233`
- * AgentWorkspaceShell keeps it mounted behind `hidden` while the legacy surface
- * owns the visible workspace — so the contract asserted here is "Ask is no
- * longer displayed and the legacy workspace is", not "the host element is gone".
- */
-/*
- * ── OAS M4 (ADR 0088, root's decision 16) — the one pace step ────────────────
- *
- * The one Agent Run intake has one seat and its label follows the rung. The
- * default pace is `dont-stop` (decision 8), so a freshly opened workspace
- * offers "Make It". A spec that exercises ADR 0004/0024's REVIEWED tempo —
- * Prepare Exact Preview, consent, Run, approve each mutation — is exercising
- * rung B, and rung B is exactly what this control selects. OAS M6 (decision
- * 18) gave the pace a third position, `plan` — ADR 0013's Plan Mode, which
- * used to be a checkbox — so a spec that armed Plan Mode selects that instead.
- *
- * So the step lives inside the shared openers below, after the one surface has
- * opened and before they return: every spec that reaches the workspace through
- * them keeps every assertion byte-identical and changes by zero lines. A spec
- * that wants a different rung calls this itself with the pace it wants.
- *
- * This is a person's click on a radio. There is no way to set the pace that a
- * person does not have, and the pace is session-only: it reaches no durable
- * trust memory (ADR 0065) and is never an `AgentTrustModeV1`.
- */
-export async function selectAgentIntakePace(
-  workspace: Locator,
-  pace: 'dont-stop' | 'plan' | 'review',
-): Promise<void> {
-  const radio = workspace.locator(`[data-agent-run-pace="${pace}"]`);
-  await expect(radio).toBeVisible();
-  await radio.check();
-  await expect(radio).toBeChecked();
-  /*
-    Hand focus back to the one prompt. Checking a radio focuses it, and the
-    specs that follow this step assert what the workspace does on OPEN — that
-    the goal field takes focus, that it is on the first screen beside the
-    current next action, that the modal scope contains it. Leaving focus on a
-    control this helper pressed would make those assertions about the helper
-    rather than about the surface. It is where the surface itself puts focus
-    when it opens, so nothing is being arranged that a person would not see.
-  */
-  await workspace.locator('#agent-run-goal').focus();
 }
 
 /**
@@ -675,28 +619,4 @@ export async function revealAskOptions(host: Locator): Promise<void> {
     const details = host.locator(selector);
     if (await details.count() === 1 && await details.getAttribute('open') === null) await details.locator('summary').click();
   }
-}
-
-export async function endAskAndOpenLegacyAgentRun(page: Page): Promise<Locator> {
-  const host = askHost(page);
-  await revealAskOptions(host);
-  const legacy = host.getByRole('button', { exact: true, name: CREATIVE_PARTNER_HOST_COPY.legacy });
-  await expectHitTarget(legacy);
-  await legacy.click();
-  await expect(host).toBeHidden();
-  const workspace = legacyAgentRunWorkspace(page);
-  await expect(workspace).toHaveCount(1);
-  await expect(workspace).toBeVisible();
-  await selectAgentIntakePace(workspace, 'review');
-  return workspace;
-}
-
-/**
- * One hop from the editor to the legacy Agent Run workspace through the public
- * route. Every legacy Agent Run spec opens the workspace through this helper;
- * no build exposes a direct opener any more.
- */
-export async function openLegacyAgentRunWorkspace(page: Page): Promise<Locator> {
-  await openAskFromTopBar(page);
-  return endAskAndOpenLegacyAgentRun(page);
 }

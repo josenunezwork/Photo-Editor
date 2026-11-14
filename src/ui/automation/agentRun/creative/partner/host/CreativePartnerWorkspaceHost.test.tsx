@@ -153,7 +153,7 @@ describe('Ask session Retry focus', () => {
   it('returns keyboard focus to the composer after a successful retry without submitting its draft', async () => {
     const { dispatch } = sessionFixture();
     actions.createCreativePartnerSession.mockRejectedValueOnce(new Error('first start unavailable'));
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const retry = await screen.findByRole('button', { name: HOST_COPY.retry });
     retry.focus();
     await userEvent.keyboard('{Enter}');
@@ -168,16 +168,18 @@ describe('Ask session Retry focus', () => {
     let finishRetry!: (session: CreativePartnerCanvasSessionV1) => void;
     actions.createCreativePartnerSession.mockRejectedValueOnce(new Error('first start unavailable'));
     actions.createCreativePartnerSession.mockImplementationOnce(() => new Promise(resolve => { finishRetry = resolve; }));
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const retry = await screen.findByRole('button', { name: HOST_COPY.retry });
     retry.focus();
     await userEvent.keyboard('{Enter}');
-    const laterFocus = screen.getByRole('button', { name: HOST_COPY.legacy });
+    const laterFocus = document.createElement('button');
+    document.body.append(laterFocus);
     laterFocus.focus();
     await act(async () => { finishRetry(session); });
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     expect(document.activeElement).not.toBe(composer);
     expect(dispatch).not.toHaveBeenCalled();
+    laterFocus.remove();
   });
 });
 
@@ -199,7 +201,7 @@ describe('Follow This Edit host rebinding', () => {
     const { controller: demonstration } = demonstrationWorkspaceFixtureV1(() => { adopt(); });
     const live = liveSessionFixture(demonstration);
     adopt = live.adoptAnchor;
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel }) as HTMLTextAreaElement;
     const pendingWords = 'Make it a little warmer';
     fireEvent.change(composer, { target: { value: pendingWords } });
@@ -219,7 +221,7 @@ describe('Follow This Edit host rebinding', () => {
 
   it('leaves the words unsendable when the adopted anchor is never rebound', async () => {
     const live = liveSessionFixture();
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel }) as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Make it a little warmer' } });
     act(() => { live.adoptAnchor(); });
@@ -249,7 +251,7 @@ describe('Ask series mount and saved Activity', () => {
 
   it('creates the app-lifetime helper only on the explicit Review a Series action and never disposes it', async () => {
     const { session } = sessionFixture();
-    const mounted = render(<HostedAccessGate><CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} /></HostedAccessGate>);
+    const mounted = render(<HostedAccessGate><CreativePartnerWorkspaceHost active presentation="column" /></HostedAccessGate>);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     expect(seriesHost.get).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
@@ -267,8 +269,9 @@ describe('Ask series mount and saved Activity', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.conversation }));
     useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
     act(openAgentWorkspace);
-    expect(session.dispose).toHaveBeenCalledOnce();
+    expect(session.dispose).not.toHaveBeenCalled();
     mounted.unmount();
+    expect(session.dispose).toHaveBeenCalledOnce();
     expect(seriesHost.runtime.dispose).not.toHaveBeenCalled();
     expect(seriesHost.runtime.stop).not.toHaveBeenCalled();
   });
@@ -277,7 +280,7 @@ describe('Ask series mount and saved Activity', () => {
     sessionFixture({ manifest: contextManifest, dependencies: [] });
     savedRecords.list.mockImplementation(async (projectId: string) => projectId === 'project-1'
       ? { status: 'ready', records: [savedManifestRecord('project-1')], unknownRecords: 0 } : { status: 'unavailable' });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
     const heading = await screen.findByRole('heading', { name: /Saved Series/ });
@@ -295,7 +298,7 @@ describe('Ask series mount and saved Activity', () => {
   it('treats omitted saved rows as partial metadata and refreshes without starting work', async () => {
     sessionFixture({ manifest: contextManifest, dependencies: [] });
     savedRecords.list.mockResolvedValue({ status: 'ready', records: [], unknownRecords: 1 });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
     expect(await screen.findByText(HOST_COPY.savedSeriesPartial)).toBeTruthy();
@@ -339,7 +342,7 @@ describe('Ask written intention dispatch', () => {
 describe('Ask production workspace host', () => {
   it('keeps one composer and its words across body and presentation changes', async () => {
     const { session } = sessionFixture();
-    const props = { active: true, onLegacy: vi.fn() };
+    const props = { active: true };
     const mounted = render(<CreativePartnerWorkspaceHost {...props} presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Keep this unsent direction' } });
@@ -366,7 +369,7 @@ describe('Ask production workspace host', () => {
     const context: AgentWorkspacePeekContextValue = { effectiveSheetMode: 'review', sheetPresentation: false, peekHost, registerPeek };
     const host = () => (
       <AgentWorkspacePeekProvider value={context}>
-        <CreativePartnerWorkspaceHost active onLegacy={vi.fn()} presentation="editor-panels" />
+        <CreativePartnerWorkspaceHost active presentation="editor-panels" />
       </AgentWorkspacePeekProvider>
     );
 
@@ -397,9 +400,10 @@ describe('Ask production workspace host', () => {
    */
   it('offers View Photo only where a surface is actually covering the photo', async () => {
     sessionFixture();
-    const props = { active: true, onLegacy: vi.fn() };
+    const props = { active: true };
     const mounted = render(<CreativePartnerWorkspaceHost {...props} presentation="column" />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect(screen.queryByRole('button', { name: HOST_COPY.legacy })).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_COPY.viewPhoto })).toBeNull();
     // The other escape is unconditional, so its presence tells a withdrawn control
     // apart from a header that failed to render.
@@ -430,7 +434,7 @@ describe('Ask production workspace host', () => {
   it('offers one escape to the editor panels and no control named for a close it does not perform', async () => {
     sessionFixture();
     useAgentWorkspaceStore.setState({ open: true, surface: 'ask', editorPanelsVisible: false });
-    render(<CreativePartnerWorkspaceHost active presentation="sheet-review" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
 
     expect(screen.queryByRole('button', { hidden: true, name: ASK_COPY.close })).toBeNull();
@@ -447,7 +451,7 @@ describe('Ask production workspace host', () => {
   it('does not offer Compare Two Treatments while it is unavailable, and offers it inside More Options once it is', async () => {
     const assigned = creativeAssignmentViewFixtureV1();
     sessionFixture(null, { brief: assigned.brief });
-    const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
     await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
     expect(screen.queryByRole('button', { name: TASTE_COPY.compare })).toBeNull();
     expect(screen.queryByText(TASTE_COPY.comparisonUnavailable)).toBeNull();
@@ -461,7 +465,7 @@ describe('Ask production workspace host', () => {
         operations: checked.currentDraft!.graph.operations.filter(operation => operation.kind === 'temperature' && operation.scope.kind === 'whole-photo') } });
     expect(draft).not.toBeNull();
     sessionFixture(null, { ...checked, currentDraft: draft, actions: { ...checked.actions, 'start-taste': { enabled: true } } });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const offered = await screen.findByRole('button', { name: TASTE_COPY.compareWarmth }) as HTMLButtonElement;
     expect(offered.getAttribute('aria-disabled')).toBe('false');
     expect(offered.closest('details')).toBe(screen.getByText(ASK_COPY.moreOptions).closest('details'));
@@ -478,8 +482,8 @@ describe('Ask production workspace host', () => {
       graph: { ...checked.currentDraft!.graph, regions: [],
         operations: checked.currentDraft!.graph.operations.filter(operation => operation.kind === 'temperature' && operation.scope.kind === 'whole-photo') } });
     sessionFixture(null, { ...checked, currentDraft: draft, actions: { ...checked.actions, 'start-taste': { enabled: true } } });
-    render(<><CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />
-      <CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} /></>);
+    render(<><CreativePartnerWorkspaceHost active presentation="column" />
+      <CreativePartnerWorkspaceHost active presentation="column" /></>);
     await waitFor(() => { expect(screen.getAllByRole('button', { name: TASTE_COPY.compareWarmth })).toHaveLength(2); });
     const ids = screen.getAllByRole('button', { name: TASTE_COPY.compareWarmth }).map(node => node.getAttribute('aria-describedby'));
     expect(new Set(ids).size).toBe(2);
@@ -489,15 +493,15 @@ describe('Ask production workspace host', () => {
   it('consumes an Ask-only draft once on activation without admission or execution', async () => {
     const { dispatch, admitSource } = sessionFixture();
     expect(publishAskWorkspaceDraft('A softer portrait')).toBe('published');
-    const mounted = render(<CreativePartnerWorkspaceHost active={false} presentation="column" onLegacy={vi.fn()} />);
+    const mounted = render(<CreativePartnerWorkspaceHost active={false} presentation="column" />);
     expect(useAskWorkspaceDraftStore.getState().pending?.text).toBe('A softer portrait');
-    mounted.rerender(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    mounted.rerender(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     expect((composer as HTMLTextAreaElement).value).toBe('A softer portrait');
     expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
     expect(publishAskWorkspaceDraft('Replace it')).toBe('occupied');
     expect(dispatch).not.toHaveBeenCalled(); expect(admitSource).not.toHaveBeenCalled();
-    mounted.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" onLegacy={vi.fn()} />);
+    mounted.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" />);
     expect(publishAskWorkspaceDraft('Replace hidden words')).toBe('occupied');
     mounted.unmount();
     expect(useAskWorkspaceDraftStore.getState().composerOccupied).toBe(false);
@@ -505,7 +509,7 @@ describe('Ask production workspace host', () => {
 
   it('retains a queued project selection while words are unsent and claims only on the explicit review click', async () => {
     const { session, dispatch, admitSource } = sessionFixture();
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Keep my current words' } });
     act(() => { publishProjectContextHandoffV1({ projectId: 'review-project', projectRevision: 1, records: [], briefRevision: null }, 'edit-context'); });
@@ -517,42 +521,6 @@ describe('Ask production workspace host', () => {
     fireEvent.click(screen.getByRole('button', { name: HOST_COPY.reviewProjectContext }));
     expect(useProjectContextHandoffStore.getState().pending).toBeNull();
     expect(session.context.install).not.toHaveBeenCalled(); expect(dispatch).not.toHaveBeenCalled(); expect(admitSource).not.toHaveBeenCalled();
-  });
-
-  it('refuses legacy navigation during native publication and exits through the same safe disposer afterward', async () => {
-    const { session } = sessionFixture();
-    const onLegacy = vi.fn();
-    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={onLegacy} />);
-    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-    const original = session.client.getView();
-    const getView = vi.spyOn(session.client, 'getView');
-    getView.mockReturnValue({ ...original, publication: 'committing' });
-    act(openAgentWorkspace);
-    expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
-    expect(session.dispose).not.toHaveBeenCalled(); expect(onLegacy).not.toHaveBeenCalled();
-    getView.mockReturnValue({ ...original, publication: 'uncertain' });
-    act(openAgentWorkspace);
-    expect(session.dispose).not.toHaveBeenCalled();
-    getView.mockReturnValue(original);
-    act(openAgentWorkspace);
-    expect(session.dispose).toHaveBeenCalledOnce(); expect(onLegacy).toHaveBeenCalledOnce();
-    expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
-  });
-
-  it('carries one guarded Agent Run exit, inside More Options below the box', async () => {
-    sessionFixture();
-    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
-    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-
-    const legacy = screen.getByRole('button', { name: HOST_COPY.legacy });
-    // ASK6: the exit to the older workspace is inside Ask's one disclosure, below the box, before and after a request.
-    const disclosure = legacy.closest('details');
-    expect(disclosure).toBe(screen.getByText(ASK_COPY.moreOptions).closest('details'));
-    expect(disclosure?.closest('[data-ask-composer-band="true"]')).not.toBeNull();
-    expect(screen.getByText(HOST_COPY.legacyMeaning)).not.toBeNull();
-    expect(screen.getAllByRole('button', { name: HOST_COPY.legacy })).toHaveLength(1);
   });
 
   /**
@@ -568,7 +536,7 @@ describe('Ask production workspace host', () => {
     const base = createBlankDocument(9, 5, 'Sample');
     useEditorStore.setState({ document: { ...base, layers: Array.from({ length: 7 }, (_, index) => ({ ...base.layers[0]!, id: `layer-${index.toString()}` })) } });
     try {
-      render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       const shown = (element: Element) => !element.closest('[hidden]') && !element.closest('.sr-only')
         && !(element.parentElement?.closest('details:not([open])') && !element.closest('summary'));
@@ -594,62 +562,17 @@ describe('Ask production workspace host', () => {
 
   it('keeps pre-request area and treatment controls out of the initial Ask view', async () => {
     sessionFixture();
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     expect(screen.queryByRole('button', { name: ASK_COPY.markArea })).toBeNull();
     expect(screen.queryByRole('button', { name: TASTE_COPY.compare })).toBeNull();
     expect(screen.queryByText(TASTE_COPY.comparisonUnavailable)).toBeNull();
   });
 
-  it('routes the public Ask surface through its one safe exit into the workspace', async () => {
-    const { session } = sessionFixture();
-    const onLegacy = vi.fn();
-    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={onLegacy} />);
-    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-    fireEvent.click(screen.getByRole('button', { name: HOST_COPY.legacy }));
-    expect(session.dispose).toHaveBeenCalledOnce();
-    expect(onLegacy).toHaveBeenCalledOnce();
-  });
-
-  it('keeps Ask open when its own publication refuses to navigate', async () => {
-    const { session } = sessionFixture();
-    const onLegacy = vi.fn();
-    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={onLegacy} />);
-    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-    const original = session.client.getView();
-    vi.spyOn(session.client, 'getView').mockReturnValue({ ...original, publication: 'committing' });
-    fireEvent.click(screen.getByRole('button', { name: HOST_COPY.legacy }));
-    expect(session.dispose).not.toHaveBeenCalled();
-    expect(onLegacy).not.toHaveBeenCalled();
-    expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
-  });
-
-  it.each([
-    ['committing', HOST_COPY.legacyUnavailable],
-    ['uncertain', HOST_COPY.legacyUncertain],
-  ] as const)('explains why the %s Agent Run exit is unavailable without a title-only refusal', async (publication, reason) => {
-    const { session } = sessionFixture(null, { publication });
-    const onLegacy = vi.fn();
-    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={onLegacy} />);
-    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-    const legacy = screen.getByRole('button', { name: HOST_COPY.legacy }) as HTMLButtonElement;
-    expect(legacy.disabled).toBe(true);
-    expect(legacy.getAttribute('title')).toBeNull();
-    const reasonId = legacy.getAttribute('aria-describedby');
-    expect(reasonId).not.toBeNull();
-    expect(document.getElementById(reasonId!)?.textContent).toBe(reason);
-    act(openAgentWorkspace);
-    expect(session.dispose).not.toHaveBeenCalled();
-    expect(onLegacy).not.toHaveBeenCalled();
-  });
-
   it('does no source admission on open or file change and admits once on an explicit request', async () => {
     const { dispatch, admitSource } = sessionFixture();
     useEditorStore.setState({ document: null });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Warmer overall' } });
     expect(admitSource).not.toHaveBeenCalled();
@@ -668,7 +591,7 @@ describe('Ask production workspace host', () => {
   it('answers a photo refused for its transparency with what to do to the photo, keeping the words', async () => {
     const { dispatch, admitSource } = sessionFixture();
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Icon') });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     admitSource.mockResolvedValueOnce({ code: 'refused', reason: 'unsupported', source: 'translucent' });
     fireEvent.change(composer, { target: { value: ASK_STARTERS[0]!.text } });
@@ -687,7 +610,7 @@ describe('Ask production workspace host', () => {
   it('sends a first request to the image engine only while a hand-made setup is remembered (ASK2)', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch, admitSource } = sessionFixture();
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     try {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
@@ -709,7 +632,7 @@ describe('Ask production workspace host', () => {
   ] as const)('MAGIC1 addition A: with an engine kept, "%s" goes to the %s', async (words, route) => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch, admitSource } = sessionFixture();
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     try {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
@@ -736,7 +659,7 @@ describe('Ask production workspace host', () => {
   it('consults native admission for a supported layered request even with an engine setup', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch } = sessionFixture();
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     try {
       act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
@@ -765,7 +688,7 @@ describe('Ask production workspace host', () => {
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
     act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
     const layers = useEditorStore.getState().document!.layers.length;
     await act(async () => { fireEvent.click(keep); });
@@ -797,7 +720,7 @@ describe('Ask production workspace host', () => {
       }) };
     actions.createCreativePartnerSession.mockResolvedValue(session);
     act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
     await act(async () => { fireEvent.click(keep); });
     await screen.findByRole('button', { name: ASK_COPY.undoKeep });
@@ -810,7 +733,7 @@ describe('Ask production workspace host', () => {
     async function mount() {
       const fixture = sessionFixture();
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
-      const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
       await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       const starter = within(screen.getByRole('group', { name: ASK_COPY.starters })).getByRole('button', { name: warmer.label });
       return { ...fixture, rendered, starter };
@@ -865,7 +788,7 @@ describe('Ask production workspace host', () => {
       await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
       await act(async () => { await Promise.resolve(); });
       if (exit === 'unmount') rendered.unmount();
-      else if (exit === 'close') rendered.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" onLegacy={vi.fn()} />);
+      else if (exit === 'close') rendered.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" />);
       else act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Another photo') }));
       await waitFor(() => expect(auditionClear).toHaveBeenCalledTimes(1));
     });
@@ -907,7 +830,7 @@ describe('Ask production workspace host', () => {
       } else {
         generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
       }
-      render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
       // Typing opens nothing; only a send does.
       fireEvent.change(composer, { target: { value: request } });
@@ -927,7 +850,7 @@ describe('Ask production workspace host', () => {
   it('keeps the one-line "not running" answer when no engine is offered at all (MAGIC1 addition B)', async () => {
     const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
     fireEvent.change(composer, { target: { value: 'Make the glass card navy' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
@@ -941,7 +864,7 @@ describe('Ask production workspace host', () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     sessionFixture();
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     const remembered = { pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
     try {
@@ -959,7 +882,7 @@ describe('Ask production workspace host', () => {
     let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
     admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     useEditorStore.setState({ document: createBlankDocument(9, 5) });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Warmer overall' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
@@ -975,7 +898,7 @@ describe('Ask production workspace host', () => {
     let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
     admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     useEditorStore.setState({ document: createBlankDocument(9, 5) });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Keep these unsent words' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
@@ -996,7 +919,7 @@ describe('Ask production workspace host', () => {
     let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
     admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     useEditorStore.setState({ document: createBlankDocument(9, 5) });
-    const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Keep these unsent words' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
@@ -1010,7 +933,7 @@ describe('Ask production workspace host', () => {
     let finish!: (result: Readonly<{ code: 'admitted' }>) => void;
     admitSource.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     useEditorStore.setState({ document: createBlankDocument(9, 5) });
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Warmer overall' } });
     const submit = screen.getByRole('button', { name: ASK_COPY.submit });
@@ -1038,7 +961,7 @@ describe('CP02 displayed progressive preview, mounted on the real Ask surface', 
     try {
       const live = liveSessionFixture();
       const publish = withProgressiveChannel(live.session);
-      render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
       await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
       expect(workspace.querySelector('[data-ask-draft-bar]')).toBeNull();
 
@@ -1063,7 +986,7 @@ describe('CP02 displayed progressive preview, mounted on the real Ask surface', 
   it('keeps the panel chip where no bar can stand over the photo', async () => {
     const live = liveSessionFixture();
     const publish = withProgressiveChannel(live.session);
-    render(<CreativePartnerWorkspaceHost active presentation="sheet-review" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
     await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
     publish({ displayId: 'display-1', branchId: 'branch-1', graphDigest: 'a'.repeat(64) });
     expect(screen.getByText(ASK_COPY.draftPreview)).not.toBeNull();
@@ -1073,7 +996,7 @@ describe('CP02 displayed progressive preview, mounted on the real Ask surface', 
 
   it('mounts a session that publishes no displayed-preview channel at all', async () => {
     liveSessionFixture();
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
     await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
     expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
   });
@@ -1086,7 +1009,7 @@ describe('Ask document setup seating', () => {
     Object.assign(actions, { openNewDocumentSetup });
     useAgentWorkspaceStore.setState({ open: true, surface: 'ask', sharedRowAvailable, dockBesideAsk: true, editorPanelsVisible: false });
     try {
-      render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
       fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.createDocument }));
       expect(openNewDocumentSetup).toHaveBeenCalledOnce();
       expect(useAgentWorkspaceStore.getState().dockBesideAsk).toBe(true);
@@ -1103,7 +1026,7 @@ it('drops a queued submit when its document changes during admission', async () 
   let finish!: (value: { code: 'admitted' }) => void;
   admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   useEditorStore.setState({ document: createBlankDocument(9, 5, 'First') });
-  render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: 'Make it warmer' } });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));

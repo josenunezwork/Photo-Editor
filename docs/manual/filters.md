@@ -443,21 +443,11 @@ and `match-color-to-below` depend on your selection, your workspace swatches, or
 they cannot be honestly described as a whole-image edit. They are rejected by AI Treatment plan
 validation with the message *cannot use `<label>`: it depends on workspace, selection, or another
 layer*, and a provider tool call or provider-supplied recipe naming one is refused outright —
-*Provider tool calls cannot execute `<action>` without reviewed local spatial authority.* (Separately,
-a *recognised spatial request* is routed to human Local Region Treatment before any provider or
-consent step; that routing keys off the spatial goal, not off these three ids.) The remaining 22 are
+*Provider tool calls cannot execute `<action>` without reviewed local spatial authority.*  The remaining 22 are
 the provider-safe set. You can still run all 25 yourself from the menus and the Color panel, and all
 25 remain valid in a recipe you author locally.
 
-**Agent Run availability.** The Agent Run workspace — a full-height column with **Ask**, **Watch**,
-and **Decide** regions plus a **Ledger** drawer — **ships in every build**, opt-*out* rather than
-opt-in. Opening it no longer switches the workspace to Pro. A static or hosted build gets the
-workspace and its keyless on-device planner. The Gemini companion needs a local Vite `serve`; the
-separate `agentic` artifact may offer explicitly selected BYO-key browser sources.
-It can propose one bounded photo action at a time and
-every mutation still gets a fresh exact preview and your explicit review; a failed edit that missed a
-stated measurement can be undone and re-attempted through **Undo & Try Again**. See
-`docs/CAPABILITY_MATRIX.md` for the authoritative boundary.
+**Ask.** Ask prepares supported drafts for review; it does not expose the former reviewed-run workspace. See [Ask](ask.md) for its current capabilities.
 
 ## What can go wrong
 

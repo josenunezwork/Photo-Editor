@@ -1,22 +1,4 @@
-/**
- * The two device limits every provider-free speculative render obeys.
- *
- * These thresholds were minted for the AX29 ghost stage and are now shared by
- * every surface that renders an uncommitted document for a person to look at:
- * the ghost storyboard, and the Canvas Reply strength handle. They live here,
- * away from the ghost stage's session state, so a second consumer can reuse the
- * numbers WITHOUT inheriting the ghost's global `lastRenderDurationMs` fuse —
- * that fuse is one shared session verdict, and a handle that tripped it would
- * silently withdraw the storyboard (and the reverse) for the rest of the tab.
- *
- * Pure module: no storage, no clock, no React, no canvas, and no module-level
- * mutable state of any kind. A caller owns its own fuse and simply asks these
- * predicates whether a source or a measured settle is out of bounds.
- *
- * Both comparisons are strictly greater-than, so exactly 24 MP and exactly
- * 4,000 ms remain eligible; that is the shipped ghost semantics, preserved
- * byte-for-byte by `agentGhostStage.ts`'s re-export.
- */
+/** Pure source-size and settle-time limits for uncommitted document previews. */
 
 /** Largest source a speculative render may be offered for, in megapixels. */
 export const AGENT_SPECULATIVE_RENDER_MAX_SOURCE_MEGAPIXELS_V1 = 24;

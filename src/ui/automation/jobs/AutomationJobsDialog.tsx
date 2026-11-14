@@ -43,13 +43,6 @@ import {
 import { saveTextFile } from '@/lib/export/encode';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
-import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
-import {
-  beginInteractiveAgentRunRecoveryRequest,
-  enqueueInteractiveAgentRunRecovery,
-  isInteractiveAgentRunRecoveryRequestCurrent,
-  type InteractiveAgentRunRecoveryRequestToken,
-} from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 import {
   automationJobAllowsSeriesReviewV1,
   CREATIVE_SERIES_JOB_KIND,
@@ -206,71 +199,6 @@ export interface AutomationJobsDialogProps {
 export interface AutomationJobsExactTarget {
   readonly jobId: string;
   readonly requestToken: string;
-}
-
-/**
- * Foreground-only handoff from Jobs to the Agent Run host. The checkpoint is
- * integrity-bound by the database before this event is emitted; the host must
- * still rebind source, role, and review state before offering any edit.
- */
-export const AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT =
-  'gimpshop:continue-interactive-agent-run';
-
-export interface AutomationJobsContinueInteractiveAgentRunDetail {
-  readonly jobId: string;
-  readonly checkpointDigest: string;
-  readonly authorityGranted: false;
-}
-
-type InteractiveAgentRunRecoveryOwnership = Readonly<{
-  isCurrent: () => boolean;
-  token: InteractiveAgentRunRecoveryRequestToken;
-}>;
-
-class InteractiveAgentRunRecoveryFailure extends Error {
-  constructor(readonly isCurrent: () => boolean, failure: unknown) {
-    super(failure instanceof Error ? failure.message : 'Interactive Agent Run checkpoint could not be verified.');
-  }
-}
-
-export function dispatchAutomationJobsContinueInteractiveAgentRun(
-  detail: AutomationJobsContinueInteractiveAgentRunDetail,
-  ownership?: InteractiveAgentRunRecoveryOwnership,
-): boolean {
-  const token = ownership?.token ?? beginInteractiveAgentRunRecoveryRequest();
-  const isCurrent = ownership?.isCurrent ?? (() => isInteractiveAgentRunRecoveryRequestCurrent(token));
-  if (!isCurrent()) return false;
-  const locator = Object.freeze({
-    jobId: detail.jobId,
-    checkpointDigest: detail.checkpointDigest,
-    authorityGranted: false as const,
-  });
-  if (!enqueueInteractiveAgentRunRecovery(locator, token) || !isCurrent()) return false;
-  window.dispatchEvent(
-    new CustomEvent<AutomationJobsContinueInteractiveAgentRunDetail>(
-      AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
-      { detail: locator },
-    ),
-  );
-  return isCurrent();
-}
-
-/**
- * Reveal and focus the Automation panel before delivering the recovery
- * locator. The panel command is synchronous, so a mounted/narrow dock can
- * begin its bounded focus retry before the Agent Run recovery listener takes
- * the handoff. No checkpoint data is added to the navigation command.
- */
-export function openInteractiveAgentRunRecovery(
-  detail: AutomationJobsContinueInteractiveAgentRunDetail,
-  ownership?: InteractiveAgentRunRecoveryOwnership,
-): boolean {
-  const token = ownership?.token ?? beginInteractiveAgentRunRecoveryRequest();
-  const isCurrent = ownership?.isCurrent ?? (() => isInteractiveAgentRunRecoveryRequestCurrent(token));
-  if (!isCurrent()) return false;
-  dispatchAutomationPanelCommand('focus');
-  if (!isCurrent()) return false;
-  return dispatchAutomationJobsContinueInteractiveAgentRun(detail, { token, isCurrent });
 }
 
 const automationJobsOperationalFocusCandidates = [
@@ -942,7 +870,6 @@ function JobRow({
   onDownloadTargetResults,
   targetResultsPending,
   targetResultsFeedback,
-  onContinueInteractiveAgentRun,
   onResumeJob,
   onRetireRowGesturePresentation,
   onRequestCancel,
@@ -979,7 +906,6 @@ function JobRow({
   onDownloadTargetResults: (jobId: string, trigger: HTMLElement) => Promise<void>;
   targetResultsPending: boolean;
   targetResultsFeedback: string | null;
-  onContinueInteractiveAgentRun: (job: AutomationJobRecord) => Promise<void>;
   onResumeJob: (jobId: string, jobName: string, trigger: HTMLElement) => Promise<void>;
   onRetireRowGesturePresentation: () => void;
   onRequestCancel: (jobId: string, jobName: string, copy: AutomationJobCancelCopy) => void;
@@ -1163,20 +1089,6 @@ function JobRow({
     setFeedback(null);
     try { await onAcknowledgeJob(job.id, displayName, trigger); }
     finally { setPending(null); }
-  };
-  const continueInteractiveAgentRun = async () => {
-    setPending('resume');
-    setFeedback(null);
-    try {
-      await onContinueInteractiveAgentRun(job);
-    } catch (error) {
-      if (error instanceof InteractiveAgentRunRecoveryFailure && !error.isCurrent()) return;
-      setFeedback(
-        'This local recovery checkpoint could not be verified. Inspect the document and its history, then start a fresh Agent Run.',
-      );
-    } finally {
-      setPending(null);
-    }
   };
 
   return (
@@ -1445,17 +1357,6 @@ function JobRow({
             type="button"
           >
             {INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.review}
-          </button>
-        ) : null}
-        {interactiveRun.canContinue ? (
-          <button
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-accent bg-accent-surface px-3 text-[11px] text-primary hover:bg-accent-surface-strong"
-            disabled={pending !== null}
-            onClick={() => void continueInteractiveAgentRun()}
-            type="button"
-          >
-            <Play className="h-3.5 w-3.5" />
-            Open Recovery in Agent Run
           </button>
         ) : null}
         {interactiveRun.showGenericRunnerControls && job.status === 'queued' ? (
@@ -1900,19 +1801,11 @@ export function AutomationJobsDialog({
   const retireTargetResults = targetResults.retire;
   const openTargetResultsReview = targetResults.openReview;
   const downloadTargetResultsDirect = targetResults.downloadDirect;
-  const checkpointDelivered = useCallback(() => {
-    recoveryOpenVisitRef.current = null;
-    retireTargetResults();
-    retireHistoryReview();
-    retireStartReview();
-    onOpenChange(false);
-  }, [onOpenChange, retireHistoryReview, retireStartReview, retireTargetResults]);
   const checkpointDeleted = useCallback(() => {
     void refreshAutomationJobsWithoutUnhandledRejection(refresh);
   }, [refresh]);
   const checkpointReview = useInteractiveRunCheckpointReview(
-    open, jobs, getTargetResultsVisit, openInteractiveAgentRunRecovery, checkpointDelivered,
-    checkpointDeleted,
+    open, jobs, getTargetResultsVisit, checkpointDeleted,
   );
   const retireCheckpointReview = checkpointReview.retire;
   const openInteractiveCheckpointReview = checkpointReview.openReview;
@@ -1940,16 +1833,13 @@ export function AutomationJobsDialog({
     retireStartReview();
     onOpenProjects?.();
   }, [onOpenProjects, retireCheckpointReview, retireHistoryReview, retireStartReview, retireTargetResults]);
-  const recoveryRequestTokenRef = useRef<InteractiveAgentRunRecoveryRequestToken | null>(null);
   const openTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
-    recoveryRequestTokenRef.current = null;
     retireCheckpointReview();
     retireHistoryReview();
     retireStartReview();
     openTargetResultsReview(jobId, trigger);
   }, [retireCheckpointReview, retireHistoryReview, retireStartReview, openTargetResultsReview]);
   const openCheckpointReview = useCallback((jobId: string, trigger: HTMLElement) => {
-    recoveryRequestTokenRef.current = null;
     retireTargetResults();
     retireHistoryReview();
     retireStartReview();
@@ -2114,7 +2004,6 @@ export function AutomationJobsDialog({
     retireRowGesturePresentation();
     retryExactTargetFocusAllowance.current = null;
     artifactPagerFocus.current = null;
-    recoveryRequestTokenRef.current = null;
     retireTargetResults();
     retireCheckpointReview();
     retireHistoryReview();
@@ -2133,7 +2022,6 @@ export function AutomationJobsDialog({
   const retireControlPresentation = controlOutcomes.retirePresentation;
   const pendingControlFor = controlOutcomes.pendingFor;
   const openBatchHistory = useCallback((jobId: string, trigger: HTMLElement) => {
-    recoveryRequestTokenRef.current = null;
     retireRowGesturePresentation();
     retireControlPresentation();
     retireTargetResults();
@@ -2210,57 +2098,6 @@ export function AutomationJobsDialog({
     },
     [setClipboardLock],
   );
-  const continueInteractiveAgentRun = useCallback(
-    async (job: AutomationJobRecord) => {
-      const openVisit = recoveryOpenVisitRef.current;
-      if (openVisit === null) return;
-      retirePresentation();
-      retireCheckpointReview();
-      const token = beginInteractiveAgentRunRecoveryRequest();
-      recoveryRequestTokenRef.current = token;
-      const isCurrent = () =>
-        openVisit !== null &&
-        recoveryOpenVisitRef.current === openVisit &&
-        recoveryRequestTokenRef.current === token &&
-        isInteractiveAgentRunRecoveryRequestCurrent(token);
-      if (job.plan.kind !== 'interactive-agent-run-v1') {
-        if (!isCurrent()) return;
-        throw new InteractiveAgentRunRecoveryFailure(isCurrent, new Error('Job is not an interactive Agent Run checkpoint.'));
-      }
-      // Read the pair first to obtain the exact persisted digest, then ask the
-      // foreground-only database path to read it again with that digest. This
-      // prevents a stale visible row from handing off a replaced checkpoint.
-      const loaded = await automationJobsDatabase.loadInteractiveRunJob(job.id)
-        .catch((error: unknown): null => {
-          if (!isCurrent()) return null;
-          throw new InteractiveAgentRunRecoveryFailure(isCurrent, error);
-        });
-      if (!isCurrent() || loaded === null) return;
-      if (loaded.status !== 'loaded')
-        throw new InteractiveAgentRunRecoveryFailure(isCurrent, new Error('Interactive Agent Run checkpoint is unavailable.'));
-      const verified = await automationJobsDatabase.loadInteractiveRunForExplicitResume(
-          loaded.run.job.id,
-          loaded.run.checkpoint.checkpointDigest,
-          true,
-        )
-        .catch((error: unknown): null => {
-          if (!isCurrent()) return null;
-          throw new InteractiveAgentRunRecoveryFailure(isCurrent, error);
-        });
-      if (!isCurrent() || verified === null) return;
-      if (verified.status !== 'loaded')
-        throw new InteractiveAgentRunRecoveryFailure(isCurrent, new Error('Interactive Agent Run checkpoint no longer matches.'));
-      if (!openInteractiveAgentRunRecovery({
-        jobId: verified.run.job.id,
-        checkpointDigest: verified.run.checkpoint.checkpointDigest,
-        authorityGranted: false,
-      }, { token, isCurrent })) return;
-      if (!isCurrent()) return;
-      handleJobsOpenChange(false);
-    },
-    [handleJobsOpenChange, retireCheckpointReview, retirePresentation],
-  );
-
   useEffect(() => {
     if (!open) {
       if (dialogAnnouncement !== null) setDialogAnnouncement(null);
@@ -3307,9 +3144,6 @@ export function AutomationJobsDialog({
                                 onArtifactPagerFocus={(element, action) => {
                                   artifactPagerFocus.current = { action, element, jobId: job.id };
                                 }}
-                                onContinueInteractiveAgentRun={
-                                  continueInteractiveAgentRun
-                                }
                                 onAcknowledgeJob={acknowledgeJob}
                                 onResumeJob={resumeJob}
                                 onOpenProject={onOpenProject ? handleOpenProject : undefined}
@@ -3556,9 +3390,6 @@ export function AutomationJobsDialog({
                                 onArtifactPagerFocus={(element, action) => {
                                   artifactPagerFocus.current = { action, element, jobId: job.id };
                                 }}
-                                onContinueInteractiveAgentRun={
-                                  continueInteractiveAgentRun
-                                }
                                 onAcknowledgeJob={acknowledgeJob}
                                 onResumeJob={resumeJob}
                                 onOpenProject={onOpenProject ? handleOpenProject : undefined}
@@ -3650,7 +3481,6 @@ export function AutomationJobsDialog({
             stale={checkpointReview.stale}
             onClose={checkpointReview.closeReview}
             onRefresh={checkpointReview.refresh}
-            onOpenRecovery={() => void checkpointReview.openRecovery()}
             onBeginDelete={checkpointReview.beginDelete}
             onCancelDelete={checkpointReview.cancelDelete}
             onConfirmDelete={() => void checkpointReview.confirmDelete()}
@@ -3674,3 +3504,4 @@ export function AutomationJobsDialog({
     </Dialog.Root>
   );
 }
+

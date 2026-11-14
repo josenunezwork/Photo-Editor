@@ -116,7 +116,7 @@ describe('parent-import codemod', () => {
       "import '../../src/lib/guards';\nimport '../../scripts/provider';\n",
     )).toHaveLength(1);
     expect(await restrictedMessages(
-      'tests/e2e/agent-run.live-gemini.spec.ts',
+      'tests/e2e/live-gemini-evidence-publication.ts',
       "import '../../src/lib/guards';\n",
     )).toHaveLength(0);
   });
@@ -155,7 +155,7 @@ describe('parent-import codemod', () => {
     const repositoryRoot = mkdtempSync(resolve(tmpdir(), 'gimpshop-parent-import-roots-'));
     const scriptDirectory = resolve(repositoryRoot, 'scripts', 'nested');
     const testDirectory = resolve(repositoryRoot, 'tests', 'e2e');
-    const pinnedPath = resolve(testDirectory, 'agent-run.live-gemini.spec.ts');
+    const pinnedPath = resolve(testDirectory, 'live-gemini-evidence-publication.ts');
     const configBootstrapPath = resolve(repositoryRoot, 'scripts', 'local-ai-companion-plugin.ts');
     mkdirSync(scriptDirectory, { recursive: true });
     mkdirSync(testDirectory, { recursive: true });
