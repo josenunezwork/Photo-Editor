@@ -36,16 +36,17 @@ export function AskStartingPoints({ area, engineStarters, renderStarter, measure
       return <div key={group} role="group" aria-label={ASK_COPY[group]} className="grid gap-1">
         <p className="text-[11px] leading-4 text-secondary">{ASK_COPY[group]}</p>
         <div className="flex flex-wrap gap-1">{starters.map(renderStarter)}</div>
+        {/* The rest of the moods open where the moods are, not below an unrelated row. */}
+        {group === 'moods' && extraMoods.length > 0 ? <details className="text-[12px] text-secondary">
+          <summary className="focus-ring w-fit cursor-pointer rounded py-1 hover:text-primary">{ASK_COPY.moreMoods}</summary>
+          <div className="mt-1 flex flex-wrap gap-1">{extraMoods.map(renderStarter)}</div>
+        </details> : null}
       </div>;
     })}
     {!area && subjectBackground ? <div role="group" aria-label={ASK_COPY.subjectBackground} className="grid gap-1">
       <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.subjectBackground}</p>
       <div className="flex flex-wrap gap-1">{ASK_SUBJECT_STARTERS.map(renderStarter)}</div>
     </div> : null}
-    {extraMoods.length > 0 ? <details className="text-[12px] text-secondary">
-      <summary className="focus-ring w-fit cursor-pointer rounded py-1 hover:text-primary">{ASK_COPY.moreMoods}</summary>
-      <div className="mt-1 flex flex-wrap gap-1">{extraMoods.map(renderStarter)}</div>
-    </details> : null}
     {!area && engineStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.withEngine} className="grid gap-1">
       <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.withEngine}</p>
       <div className="flex flex-wrap gap-1">{engineStarters.map(renderStarter)}</div>
