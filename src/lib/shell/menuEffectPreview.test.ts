@@ -1,3 +1,4 @@
+import { registerProgramWarmup } from './programWarmupRequest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAdjustmentNode, OP_DEFINITIONS } from '@/engine/ops/registry';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
@@ -198,4 +199,31 @@ it('requires a new audition before applying newly prepared values after source d
   binding.onSelect();
   expect(fallback).toHaveBeenCalledOnce();
   expect(useEditorStore.getState().history).toBe(before.history);
+});
+
+it('prepares menu programs with document dimensions without showing or committing a preview', () => {
+  const enqueue = vi.fn();
+  const release = registerProgramWarmup({ enqueue }, () => true);
+  const before = useEditorStore.getState();
+  const render = vi.fn(() => true);
+  try {
+    const binding = menuEffectPreviewBinding({ type: 'emboss' }, 'Emboss', render, vi.fn());
+    expect(binding.preview.prepare()).toBe(true);
+    expect(enqueue).toHaveBeenCalledWith([expect.objectContaining({ type: 'emboss', params: createAdjustmentNode('emboss').params })], 20, 20);
+    expect(render).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  } finally { release(); }
+});
+
+it('still prepares preview data without a scheduler, and rejects unavailable preview targets before enqueueing', () => {
+  const binding = menuEffectPreviewBinding({ type: 'emboss' }, 'Emboss', () => true, vi.fn());
+  expect(binding.preview.prepare()).toBe(true);
+  const enqueue = vi.fn();
+  const release = registerProgramWarmup({ enqueue }, () => true);
+  try {
+    publishCanvasDraftPresence(true);
+    expect(binding.preview.prepare()).toBe(false);
+    expect(enqueue).not.toHaveBeenCalled();
+  } finally { release(); }
 });
