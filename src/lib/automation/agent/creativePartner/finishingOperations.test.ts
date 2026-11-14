@@ -5,7 +5,7 @@ import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { creativeAssignmentGraphWithinCp2BoundsV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentCp2OperationValueV1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 } from './assignmentValidation';
 import { interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1, scaleCreativeAssignmentChangeV1, creativeAssignmentGraphsLookAlikeV1 } from './intentCompiler';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
-import { describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentUnchangedHintV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentUnchangedHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
 
 const empty: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 function input(text: string, graph = empty, origin: 'local' | 'model' = 'local') {
@@ -17,6 +17,15 @@ function draft(text: string, graph = empty) {
   return result;
 }
 describe('on-device finishing operations', () => {
+  it('keeps strong limited to finishing words and explains whole-photo vignette scope', () => {
+    expect(draft('strong warmer').graph.operations).toHaveLength(0);
+    expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'vignette', support: 'guided', operation: { kind: 'vignette', vignettePermille: -350 } }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.vignetteWholePhoto);
+  });
+
+  it.each(['lift the shadows', 'brighten the shadows', 'open the shadows', 'deepen the shadows', 'darken the shadows', 'recover the highlights', 'darken the highlights', 'tame the highlights', 'brighter highlights'])('does not approximate unsupported tone regions: %s', text => {
+    expect(draft(text).graph.operations).toHaveLength(0);
+  });
+
   it.each(['invert', 'invert the colors', 'negative'])('toggles %s with no invented amount', text => {
     const result = draft(text);
     const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
@@ -29,7 +38,12 @@ describe('on-device finishing operations', () => {
     expect(creativeAssignmentGraphsLookAlikeV1(empty, result.graph)).toBe(false);
     expect(creativeAssignmentGraphsLookAlikeV1(result.graph, result.graph)).toBe(true);
     expect(draft(text, result.graph).graph.operations).toHaveLength(0);
-    expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })?.text).toBe('Inverted');
+    expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted);
+  });
+  it('scales an amount beside invert without inventing a toggle strength', () => {
+    const graph = draft('sepia and invert').graph;
+    expect(scaleCreativeAssignmentChangeV1(input('sepia and invert', graph), { before: empty, reference: graph }, 50))
+      .toMatchObject({ operations: [{ kind: 'sepia', sepiaPermille: 350 }, { kind: 'invert' }] });
   });
   it('answers More/Less at the invert limit, supports undo that, and refuses a numeric strength', () => {
     const graph = draft('invert').graph;
@@ -128,7 +142,7 @@ describe('on-device finishing operations', () => {
     const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
     expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'vignette', params: { amount: -.35, midpoint: .5, roundness: .5, feather: .4 } });
     expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
-    expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })?.text).toContain('Vignette');
+    expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })?.parts).toEqual([{ quality: 'vignette', direction: 'less' }]);
     const model = interpretCreativeAssignmentForModelV1(input(text, empty, 'model'));
     expect(model.code).toBe('interpreted');
     if (model.code === 'interpreted') { expect(model.graph.operations).toHaveLength(0); expect(model.brief.clauses[0]?.support).not.toBe('executable'); }
@@ -152,8 +166,9 @@ describe('on-device finishing operations', () => {
     expect(draft('white vignette').graph.operations[0]).toMatchObject({ vignettePermille: 350 });
     expect(draft('strong vignette').graph.operations[0]).toMatchObject({ vignettePermille: -700 });
     expect(draft('a little vignette').graph.operations[0]).toMatchObject({ vignettePermille: -120 });
-    expect(draft('remove the vignette', graph).graph.operations[0]).toMatchObject({ vignettePermille: 0 });
+    expect(draft('remove the vignette', graph).graph.operations).toHaveLength(0);
     expect(draft('remove the vignette').graph).toEqual(empty);
+    expect(draft('remove the vignette').brief.clauses[0]?.support).toBe('guided');
     const scaled = scaleCreativeAssignmentChangeV1(input('vignette', graph), { before: empty, reference: graph }, 200);
     expect(scaled).toMatchObject({ operations: [{ vignettePermille: -700 }] });
   });

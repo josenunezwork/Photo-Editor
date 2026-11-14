@@ -83,8 +83,8 @@ export interface CreativeAssignmentReleaseProfileV1 {
 
 const precisionModes = Object.freeze(['rgba16f', 'rgba8'] as const);
 /**
- * The mapped operations whose result at a pixel depends on that pixel alone. Derived by exclusion so
- * that a newly mapped operation is spatial-by-default here and must be named to become pointwise.
+ * Only the original pointwise operations inherit the measured streamed envelope. Finishing effects
+ * require their own large-photo qualification even when their shader is pointwise.
  */
 const CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 = Object.freeze(['clarity', 'gaussian-blur', 'sharpen'] as const);
 export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =

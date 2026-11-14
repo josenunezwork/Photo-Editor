@@ -69,6 +69,14 @@ function dispatchedClauseIds(fetcher: { mock: { calls: readonly (readonly unknow
   });
 }
 describe('CP07 actual stage composition', () => {
+  it('offers only CP2 operations when a brief carries a local finishing effect', async () => {
+    const { helper, request } = await fixture();
+    const carried = { ...request.brief.clauses[0]!, clauseId: 'local-finish', operation: { kind: 'sepia' as const, sepiaPermille: 700 } };
+    const review = await helper.prepareSharing({ ...request, brief: { ...request.brief, clauses: [...request.brief.clauses, carried] } },
+      { provider: 'openai', model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai }, signal());
+    expect(review).toMatchObject({ scope: { operations: ['temperature'] } });
+  });
+
   it('prepares local intent on the model route before sharing without creating or spending allowance', async () => {
     const { helper, request, local, fetcher, stale } = await fixture();
     expect((await helper.stages.observe(request, signal())).code).toBe('observed');

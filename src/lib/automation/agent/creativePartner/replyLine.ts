@@ -43,6 +43,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
 type Words = Readonly<{ quality: string; more: string; less: string; lessOfMore: string; lessOfLess: string }>;
 /** The words for each amount field, in the direction its value moves. Tint has no words of its own. */
 const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
+  present: { quality: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversion, more: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted, less: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, lessOfMore: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, lessOfLess: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted },
   glowPermille: { quality: 'glow', more: 'Glow', less: 'Less glow', lessOfMore: 'less glow', lessOfLess: 'more glow' },
   sepiaPermille: { quality: 'sepia', more: 'Sepia', less: 'Less sepia', lessOfMore: 'less sepia', lessOfLess: 'more sepia' },
   grainPermille: { quality: 'grain', more: 'Film grain', less: 'Less grain', lessOfMore: 'less grain', lessOfLess: 'more grain' },

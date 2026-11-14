@@ -52,7 +52,7 @@ export type CreativeAssignmentConversationV1 = Readonly<{
 }>;
 type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string; conversation?: CreativeAssignmentConversationV1 | null }>;
 
-/** The qualities a person can name. Each moves one or more fields of the seven native operations. */
+/** The qualities a person can name. Each moves fields of the admitted native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
   | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome' | 'vignette' | 'grain' | 'sepia' | 'glow' | 'dreamy';
 type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
@@ -68,7 +68,7 @@ type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev
  */
 export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPropertyV1, PropertySpec>> = Object.freeze({
   glow: { steps: [['glow', 'glowPermille', 500, 170]], numbers: 'permille', label: null },
-  dreamy: { steps: [['glow', 'glowPermille', 170, 80]], numbers: 'permille', label: null },
+  dreamy: { steps: [['glow', 'glowPermille', 170, 60]], numbers: 'permille', label: null },
   sepia: { steps: [['sepia', 'sepiaPermille', 700, 230]], numbers: 'permille', label: null },
   grain: { steps: [['film-grain', 'grainPermille', 200, 70]], numbers: 'permille', label: null },
   vignette: { steps: [['vignette', 'vignettePermille', -350, -120]], numbers: 'permille', label: null },
@@ -205,7 +205,7 @@ const findOperation = (graph: CreativeAssignmentGraphV1, kind: OperationKind, sc
 
 /** One field a change moved: from its value before the change to its value after. */
 export type CreativeAssignmentFieldChangeV1 = Readonly<{ scope: CreativeAssignmentScopeV1; kind: OperationKind; field: string; from: number; to: number }>;
-/** MAGIC1 L1/L5: the amount fields that differ between two graphs, in canonical operation order. */
+/** Amount fields and toggle presence that differ between graphs, in canonical operation order. */
 export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1): readonly CreativeAssignmentFieldChangeV1[] {
   const changes: CreativeAssignmentFieldChangeV1[] = [];
   const keys = new Set<string>();
@@ -387,7 +387,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (/^(?:remove|clear) (?:the |my )?vignette$/u.test(text)) {
     const owned = findOperation(request.graph, 'vignette', scope);
     if (request.attempt.origin !== 'local' || !owned) return failure('guided');
-    return one({ operation: { kind: 'vignette', vignettePermille: 0 }, scope, support: 'executable' });
+    return one({ operation: { kind: 'vignette', vignettePermille: 0 }, scope, support: 'executable', remove: true });
   }
   if (/^(?:invert(?: the colo[u]?rs)?|negative)$/u.test(text)) {
     if (request.attempt.origin !== 'local') return failure('unsupported');

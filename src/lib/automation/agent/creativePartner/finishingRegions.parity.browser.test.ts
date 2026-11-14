@@ -12,11 +12,11 @@ const CASES: readonly Case[] = [
 ];
 
 describe('ADR 0102: native regional finishing effects', () => {
-  it.each([false, true])('drafts, proves, keeps as one command and undoes exactly at every extreme (RGBA8=%s)', async forceRgba8 => {
+  it.each([false, true].flatMap(fallback => [24, 2000].map(width => ({ fallback, width }))))('drafts, proves, keeps and undoes the mask exactly ($width pixels wide, RGBA8=$fallback)', async config => {
     const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
-      const results = await page.evaluate(async ({ fallback, cases }) => {
+      const results = await page.evaluate(async ({ fallback, cases, dimensions }) => {
         const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
         const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
         const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
@@ -26,7 +26,7 @@ describe('ADR 0102: native regional finishing effects', () => {
         const canonical = await (0, eval)('import("/src/lib/automation/agent/creativePartner/assignmentCanonical.ts")') as typeof import('./assignmentCanonical');
         const maskDigest = await (0, eval)('import("/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts")') as typeof import('@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan');
         const mapping = await (0, eval)('import("/src/lib/automation/agent/creativePartner/treatmentMapping.ts")') as typeof import('./treatmentMapping');
-        const width = 24; const height = 16;
+        const width = dimensions.width; const height = width === 24 ? 16 : 1500;
         const source = docs.createDocument({ id: 'cp-native-ranges', name: 'Native ranges', width, height,
           layers: [layers.createRasterLayer({ id: 'base', name: 'Base', width, height })], activeLayerId: 'base' });
         const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; document.body.appendChild(canvas);
@@ -137,7 +137,7 @@ describe('ADR 0102: native regional finishing effects', () => {
           adapter.dispose();
         }
         return out;
-      }, { fallback: forceRgba8, cases: CASES });
+      }, { fallback: config.fallback, cases: CASES, dimensions: config });
       expect(results.map(item => item.label)).toEqual(CASES.map(item => item.label));
       for (const [index, result] of results.entries()) {
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
