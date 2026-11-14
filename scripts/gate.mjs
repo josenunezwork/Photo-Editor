@@ -248,10 +248,17 @@ export function parseOptions(argv) {
   return { full, only, allowConcurrent, plan };
 }
 
-/** @param {string} [root] */
-export function changedFiles(root = ROOT) {
-  const git = (/** @type {string[]} */ args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
-  const base = git(['merge-base', 'HEAD', 'origin/main']);
+/**
+ * Files that differ from the comparison base, or null when that cannot be known (which runs everything).
+ * The base is `origin/main` unless `GATE_BASE` names another commit: during a long unpushed stretch every
+ * file differs from `origin/main`, so the commit of the last green gate is the useful comparison.
+ * A base that does not resolve yields null.
+ * @param {string} [root]
+ * @param {string} [baseRef]
+ */
+export function changedFiles(root = ROOT, baseRef = process.env.GATE_BASE || 'origin/main') {
+  const git = (/** @type {string[]} */ args) => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const base = git(['merge-base', 'HEAD', baseRef]);
   if (base.status !== 0 || !base.stdout.trim()) return null;
   const diff = git(['diff', '--name-only', '-z', '--no-renames', base.stdout.trim(), '--']);
   const untracked = git(['ls-files', '--others', '--exclude-standard', '-z']);

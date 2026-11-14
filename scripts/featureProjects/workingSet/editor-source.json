@@ -931,8 +931,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "96ee44659833a463304f4006a3b00254f3394f4de2aa31798ed72cfabb7c1d50",
-      "bytes": 19566
+      "sha256": "41e23e686640ff409eb970e01ee59525d851e37c0988292fdb6c64cdc0485777",
+      "bytes": 20030
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",

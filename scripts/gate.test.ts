@@ -138,6 +138,23 @@ it('collects branch, staged, unstaged, deleted and untracked changes against the
   writeFileSync(resolve(root, 'unstaged'), 'new'); rmSync(resolve(root, 'deleted'));
   writeFileSync(resolve(root, 'untracked'), 'new');
   expect(changedFiles(root)).toEqual(['branch', 'deleted', 'staged', 'unstaged', 'untracked']);
+  // A named base narrows the comparison to what changed since that commit; an unknown one is not trusted.
+  git('add', '.'); git('commit', '-m', 'second');
+  writeFileSync(resolve(root, 'later'), 'new');
+  expect(changedFiles(root, 'HEAD')).toEqual(['later']);
+  expect(changedFiles(root, 'no-such-ref')).toBeNull();
+});
+
+it('lists changes in a checkout with far more untracked files than one megabyte of names', () => {
+  const root = temporaryRoot();
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  git('init', '-b', 'main');
+  git('config', 'user.email', 'fixture@example.com'); git('config', 'user.name', 'Fixture');
+  writeFileSync(resolve(root, 'base'), 'base');
+  git('add', '.'); git('commit', '-m', 'base'); git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const long = 'retained-evidence-'.repeat(11);
+  for (let index = 0; index < 6_000; index++) writeFileSync(resolve(root, `${long}${index.toString()}`), '');
+  expect(changedFiles(root)?.length).toBe(6_000);
 });
 
 it('detects competing processes without mistaking ancestor wrappers or prompt text for jobs', () => {

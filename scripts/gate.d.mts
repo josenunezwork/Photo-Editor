@@ -19,7 +19,7 @@ export function excludedUnitTests(selected: string[], files: string[]): string[]
 export function importedFiles(seeds: string[], root?: string): Set<string>;
 export function isInfrastructure(path: string): boolean;
 export function parseOptions(argv: string[]): { full: boolean; only?: string; allowConcurrent: boolean; plan: boolean };
-export function changedFiles(root?: string): string[] | null;
+export function changedFiles(root?: string, baseRef?: string): string[] | null;
 export function planGroups(options: { full?: boolean; only?: string }, changed: string[] | null, dependencies?: Map<string, Set<string>>): (TestGroup & { selected: boolean; selectionReason: string })[];
 export function competingJobs(output: string, pid: number): { pid: number; ppid: number; command: string }[];
 export function testSteps(groups: string[]): { name: string; command: string; args: string[]; env: Record<string, string> }[];
