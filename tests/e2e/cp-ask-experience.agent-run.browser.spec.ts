@@ -568,15 +568,20 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await expect(host.getByRole('group', { name: ASK_COPY.withEngine })).toHaveCount(0);
     expect(layout.composerBottom).toBeLessThan(viewport.height);
     await chips.first().focus();
+    const lastMood = ASK_STARTERS.filter(starter => starter.group === 'moods').at(-1)!;
     for (const starter of ASK_STARTERS) {
       await expect(page.locator(':focus')).toHaveText(starter.label);
       await page.keyboard.press('Tab');
+      // The rest of the moods open directly under the Moods row.
+      if (starter === lastMood) {
+        await expect(page.locator(':focus')).toHaveText(ASK_COPY.moreMoods);
+        await page.keyboard.press('Tab');
+      }
     }
     for (const starter of ASK_SUBJECT_STARTERS) {
       await expect(page.locator(':focus')).toHaveText(starter.label);
-      await page.keyboard.press('Tab');
+      if (starter !== ASK_SUBJECT_STARTERS.at(-1)) await page.keyboard.press('Tab');
     }
-    await expect(page.locator(':focus')).toHaveText(ASK_COPY.moreMoods);
     await attachCpEvidence(testInfo, 'starting-points.png', await page.screenshot(), 'image/png');
     const started = Date.now();
     await chips.first().click();

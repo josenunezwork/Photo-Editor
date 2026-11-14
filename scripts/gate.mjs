@@ -250,7 +250,10 @@ export function changedFiles(root = ROOT, baseRef = process.env.GATE_BASE || 'or
 export function planGroups(options, changed, dependencies = new Map()) {
   const allReason = unitFallback(options, changed);
   return TEST_GROUPS.map(group => {
-    const trigger = changed?.find(file => group.sourcePaths.some(path => matches(file, path)) || dependencies.get(group.id)?.has(file));
+    // The working-set source pin is rewritten by `npm run pins` after every source edit and is checked by its own
+    // guard; its bytes changing says nothing about the offline pipelines that live beside it.
+    const trigger = changed?.find(file => file !== 'scripts/featureProjects/workingSet/editor-source.json'
+      && (group.sourcePaths.some(path => matches(file, path)) || dependencies.get(group.id)?.has(file)));
     const selected = options.only ? group.id === options.only : Boolean(allReason || group.always || trigger);
     return { ...group, selected, selectionReason: options.only ? `--only ${options.only}`
       : allReason ?? (group.always ? 'always required' : trigger ? `changed: ${trigger}` : 'no relevant source or imported contract changed') };
@@ -439,6 +442,19 @@ export async function runSteps(steps, failFast, execute = executeStep) {
       console.log(`=== ${member.name} exit=${code} wall=${seconds.toFixed(2)}s ===`);
       return { name: member.name, code, reasons: code ? failureReasons(output, code) : [], seconds };
     }));
+    // A step that shared the machine with another and went red is run once more alone before it counts:
+    // overlap buys time, and it must not buy a false red. A failure that repeats alone is real.
+    if (batch.length > 1) {
+      for (const [position, member] of batch.entries()) {
+        if (completed[position].code === 0) continue;
+        console.log(`\n=== ${member.name}: failed while overlapped; running alone ===`);
+        const start = Date.now();
+        const { code, output } = await execute(member);
+        const seconds = (Date.now() - start) / 1000;
+        console.log(`=== ${member.name} exit=${code} wall=${seconds.toFixed(2)}s (alone) ===`);
+        completed[position] = { name: member.name, code, reasons: code ? failureReasons(output, code) : [], seconds: completed[position].seconds + seconds };
+      }
+    }
     results.push(...completed);
     if (failFast && completed.some(result => result.code)) break;
   }

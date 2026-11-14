@@ -446,3 +446,16 @@ it('does not treat a browser helper as unit-test infrastructure', () => {
   expect(isInfrastructure('tests/e2e/helpers.ts')).toBe(false);
   expect(isInfrastructure('tests/runner/isolated-projects.ts')).toBe(true);
 });
+
+it('reruns an overlapped step alone before counting it red, and keeps a repeated failure red', async () => {
+  const pair = [
+    { name: 'a', command: 'x', args: [], env: {}, overlapGroup: 'g' },
+    { name: 'b', command: 'x', args: [], env: {}, overlapGroup: 'g' },
+  ];
+  const calls: string[] = [];
+  const flaky = await runSteps(pair as never, false, async step => { calls.push(step.name); return { code: step.name === 'b' && calls.filter(name => name === 'b').length === 1 ? 1 : 0, output: '' }; });
+  expect(flaky.results.map(result => result.code)).toEqual([0, 0]);
+  expect(calls).toEqual(['a', 'b', 'b']);
+  const real = await runSteps(pair as never, false, async step => ({ code: step.name === 'b' ? 1 : 0, output: '' }));
+  expect(real.results.map(result => result.code)).toEqual([0, 1]);
+});
