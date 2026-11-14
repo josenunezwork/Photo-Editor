@@ -1,10 +1,6 @@
 import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react';
 
-import {
-  offerCreativeStudioSelectionToAgentRunV1,
-  type CreativeStudioAgentRunHandoffResultV1,
-} from '@/automationRuntime/creativeStudioAgentRunHandoff';
 import type { CreativeStudioReviewPresentationV1, CreativeStudioSelectedIntentV1 } from '@/automationRuntime/creativeStudioArtifactController';
 import { denseList } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -130,31 +126,7 @@ function publicationFailureCopy(code: string, intentRetained: boolean): string {
   return 'The editable document could not be created. No Studio result was saved or uploaded; generate and approve fresh previews before trying again.';
 }
 
-/**
- * Delivery-stage copy for the Agent Run *draft* offer. Every branch says what
- * did or did not happen; none of them implies that anything started running.
- */
-function agentRunDraftCopy(result: CreativeStudioAgentRunHandoffResultV1): string {
-  if (result.code === 'draft-published') return 'Agent Run opened with this direction drafted as its goal. Nothing has started — read the goal there and start it yourself.';
-  if (result.code === 'draft-published-open-failed') return 'This direction is waiting in the Agent Run goal box, but Agent Run could not be opened. Open it to read the goal. Nothing has started.';
-  if (result.code === 'brief-queued') return `Agent Run is busy, so this direction is waiting in its brief inbox as position ${result.position}. It starts nothing; open Agent Run when you are ready.`;
-  if (result.code === 'resume-required') return 'Agent Run already holds an unsent goal or a live run. Finish or clear it there, then offer this direction again.';
-  if (result.code === 'source-stale') return 'The document changed. Generate and approve fresh local previews before drafting an Agent Run goal.';
-  if (result.code === 'evidence-missing') return 'This approval could no longer be verified, so nothing was drafted. Generate and approve fresh local previews.';
-  return 'Creative Studio will not forward this brief as a goal: it contains a file name, path, identifier, or similar detail. Nothing was drafted.';
-}
-
-/**
- * Local review workspace with one explicit human-only editable-document publication gesture.
- *
- * `agentRunsEnabled` defaults to the `__AGENT_RUNS__` build flag. An Agent-disabled
- * build (`GIMPSHOP_AGENT_RUNS=0`) keeps the whole Studio — CP3 §12 forbids deleting
- * a Studio workflow behind an Agent-gated host — but drops the Delivery stage's
- * Agent Run draft offer and the paragraph that explains it, because there is no
- * Agent Run workspace for that goal to be read in. The prop exists so both flag
- * values are testable; production passes nothing and takes the define.
- */
-export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, focusRequest, onClose, onPause, onPublished }: { active: boolean; agentRunsEnabled?: boolean; focusRequest: number; onClose: () => void; onPause?: () => void; onPublished?: () => void }) {
+export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onPublished }: { active: boolean; focusRequest: number; onClose: () => void; onPause?: () => void; onPublished?: () => void }) {
   const actions = useCanvasActions();
   const [stage, setStage] = useState<Stage>('brief');
   const [objective, setObjective] = useState('');
@@ -172,7 +144,6 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
   const [approvedCandidateDigest, setApprovedCandidateDigest] = useState<StudioDigest | null>(null);
   const [publicationRetainedFailure, setPublicationRetainedFailure] = useState(false);
   const [publicationCancelRequested, setPublicationCancelRequested] = useState(false);
-  const [agentRunDraftPending, setAgentRunDraftPending] = useState(false);
   const [generationState, setGenerationState] = useState<GenerationState>('idle');
   const [recoveryBlockedGeneration, setRecoveryBlockedGeneration] = useState<number | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -194,7 +165,6 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
   const publicationStatusRef = useRef<HTMLParagraphElement>(null);
   const keepReviewingRef = useRef<HTMLButtonElement>(null);
   const generationRunRef = useRef(0);
-  const draftRunRef = useRef(0);
   const activeRef = useRef(active);
   const abortRef = useRef<AbortController | null>(null);
   const actionsRef = useRef(actions);
@@ -230,7 +200,6 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
   };
 
   const retireReview = useCallback((message: string | null = null): void => {
-    draftRunRef.current += 1;
     const current = artifactReviewRef.current;
     artifactReviewRef.current = null;
     generatedFingerprintRef.current = null;
@@ -247,7 +216,6 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
     preserveReviewOnHideRef.current = false;
     setPublicationRetainedFailure(false);
     setPublicationCancelRequested(false);
-    setAgentRunDraftPending(false);
     if (message) { setGenerationState('error'); setStatus(message); }
     else { setGenerationState('idle'); setStatus(null); }
     if (current && actions) void actions.releaseCreativeStudioReview(current.handle);
@@ -402,7 +370,7 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
 
   const createEditableDocument = async (): Promise<void> => {
     const intent = selectedIntentRef.current;
-    if (!actions || !intent || publicationInFlightRef.current || agentRunDraftPending) return;
+    if (!actions || !intent || publicationInFlightRef.current) return;
     publicationInFlightRef.current = true;
     const publicationAbort = new AbortController();
     publicationAbortRef.current = publicationAbort;
@@ -445,39 +413,8 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
     publicationAbortRef.current?.abort();
   };
 
-  /**
-   * Drafts the approved direction as an Agent Run goal. This starts nothing:
-   * the handoff writes one goal-composer draft and asks the workspace for
-   * focus, and the approval is deliberately not spent — Create Editable
-   * Document remains the only gesture that changes a document.
-   */
-  const draftAgentRunGoal = async (): Promise<void> => {
-    const intent = selectedIntentRef.current;
-    const review = artifactReviewRef.current;
-    if (!intent || !review || agentRunDraftPending || publicationInFlightRef.current) return;
-    const draftRun = ++draftRunRef.current;
-    setAgentRunDraftPending(true);
-    setStatus('Preparing an Agent Run goal draft…');
-    let result: CreativeStudioAgentRunHandoffResultV1;
-    try { result = await offerCreativeStudioSelectionToAgentRunV1(intent); }
-    catch { result = Object.freeze({ code: 'invalid-input' as const }); }
-    if (draftRun !== draftRunRef.current || !activeRef.current || artifactReviewRef.current !== review || selectedIntentRef.current !== intent) return;
-    setAgentRunDraftPending(false);
-    setStatus(agentRunDraftCopy(result));
-    if (result.code === 'draft-published') {
-      // Creative Studio covers the whole shell and makes the Agent Run column
-      // inert, so a drafted goal is unreadable until this workspace yields.
-      // This is the shipped "Back to Canvas, Keep Approval" path: the review
-      // and the approval both survive, and reopening the Studio resumes here.
-      preserveReviewOnHideRef.current = true;
-      (onPause ?? onClose)();
-      return;
-    }
-    window.requestAnimationFrame(() => publicationStatusRef.current?.focus({ preventScroll: true }));
-  };
-
   const pauseWithApproval = (): void => {
-    if (!publicationRetainedFailure || publicationInFlightRef.current || agentRunDraftPending) return;
+    if (!publicationRetainedFailure || publicationInFlightRef.current) return;
     preserveReviewOnHideRef.current = true;
     (onPause ?? onClose)();
   };
@@ -501,7 +438,7 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
     onClose();
   };
   const requestClose = (): void => {
-    if (publicationInFlightRef.current || agentRunDraftPending) return;
+    if (publicationInFlightRef.current) return;
     if (artifactReviewRef.current) { setExitConfirmationOpen(true); return; }
     finishClose();
   };
@@ -544,12 +481,12 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
     {selectedCandidate ? <><p className="text-[13px] text-secondary">Direction: <strong className="text-primary">{selectedCandidate.label}</strong></p><img alt={`Selected local candidate: ${selectedCandidate.label}`} className="mt-4 max-h-80 w-full rounded border border-border bg-canvas object-contain" src={selectedCandidate.preview.objectUrl} /><button aria-controls="creative-studio-verification-details" aria-expanded={evidenceOpen} className="focus-ring mt-4 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary" onClick={() => void toggleEvidence()} type="button">{evidenceOpen ? 'Hide Verification Details' : 'Show Verification Details'}</button>{evidenceOpen ? <EvidenceDetails candidate={selectedCandidate} /> : null}<button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={approved || generationState === 'approving' || !presentedPreviews.has(selectedCandidate.candidateDigest) || !presentedEvidence.has(selectedCandidate.candidateDigest)} onClick={() => void approveSelected()} type="button">{approved ? 'Exact Direction Approved' : generationState === 'approving' ? 'Approving Exact Direction…' : 'Approve Exact Direction'}</button></> : <p className="text-[13px] text-secondary">Select a rendered direction before reviewing and approving it.</p>}
     {status ? <p className="mt-3 text-[12px] text-secondary" role="status">{status}</p> : null}
   </section>;
-  else body = <section><p className="text-[13px] text-secondary">{approved ? 'This exact local direction is approved. Creating it is a separate, explicit action.' : 'Approve one exact local preview before reviewing delivery.'}</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!approved || selectedIntentRef.current === null || generationState === 'publishing' || agentRunDraftPending} onClick={() => void createEditableDocument()} ref={createPublicationRef} type="button">{generationState === 'publishing' ? 'Creating Editable Document…' : 'Create Editable Document'}</button>{generationState === 'publishing' ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" disabled={publicationCancelRequested} onClick={cancelPublicationWait} ref={cancelPublicationRef} type="button">{publicationCancelRequested ? 'Cancelling Wait…' : 'Cancel Waiting'}</button> : null}{publicationRetainedFailure ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" disabled={agentRunDraftPending} onClick={pauseWithApproval} type="button">Back to Canvas, Keep Approval</button> : null}<p className="mt-3 text-[12px] text-secondary">Creates exactly one new local, unsaved editable tab and leaves the source tab unchanged. Nothing is stored, synced, uploaded, or marked recoverable.</p>{agentRunsEnabled ? <><button className="focus-ring mt-4 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" disabled={!approved || selectedIntentRef.current === null || agentRunDraftPending || generationState === 'publishing'} onClick={() => void draftAgentRunGoal()} type="button">{agentRunDraftPending ? 'Drafting Agent Run Goal…' : 'Draft This Direction as an Agent Run Goal'}</button><p className="mt-3 text-[12px] text-secondary">Writes this direction into the Agent Run goal box and opens Agent Run. It starts nothing, uploads nothing, and does not use up this approval — you decide there whether to run anything.</p></> : null}{status ? <p className="mt-3 text-[12px] text-secondary" ref={publicationStatusRef} role="status" tabIndex={-1}>{status}</p> : null}</section>;
+  else body = <section><p className="text-[13px] text-secondary">{approved ? 'This exact local direction is approved. Creating it is a separate, explicit action.' : 'Approve one exact local preview before reviewing delivery.'}</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!approved || selectedIntentRef.current === null || generationState === 'publishing'} onClick={() => void createEditableDocument()} ref={createPublicationRef} type="button">{generationState === 'publishing' ? 'Creating Editable Document…' : 'Create Editable Document'}</button>{generationState === 'publishing' ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" disabled={publicationCancelRequested} onClick={cancelPublicationWait} ref={cancelPublicationRef} type="button">{publicationCancelRequested ? 'Cancelling Wait…' : 'Cancel Waiting'}</button> : null}{publicationRetainedFailure ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" onClick={pauseWithApproval} type="button">Back to Canvas, Keep Approval</button> : null}<p className="mt-3 text-[12px] text-secondary">Creates exactly one new local, unsaved editable tab and leaves the source tab unchanged. Nothing is stored, synced, uploaded, or marked recoverable.</p>{status ? <p className="mt-3 text-[12px] text-secondary" ref={publicationStatusRef} role="status" tabIndex={-1}>{status}</p> : null}</section>;
 
   return <section aria-hidden={!active} aria-label="Creative Studio" className={active ? 'fixed inset-0 z-[60] flex min-h-0 flex-col bg-app' : 'hidden'} data-creative-studio-root="true" onKeyDown={containTab} ref={sectionRef}>
-    <header className="flex min-h-11 shrink-0 items-center border-b border-strong bg-panel px-2 sm:hidden"><button aria-label="Back to canvas" className="focus-ring min-h-11 min-w-11 rounded text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing' || agentRunDraftPending} onClick={requestClose} type="button"><ArrowLeft className="mx-auto h-4 w-4" /></button><span className="flex-1 text-center text-[13px] font-semibold text-primary">Creative Studio</span><button aria-label="Close Creative Studio" className="focus-ring min-h-11 min-w-11 rounded text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing' || agentRunDraftPending} onClick={requestClose} type="button"><X className="mx-auto h-4 w-4" /></button></header>
-    <nav aria-label="Creative Studio stages" className="flex shrink-0 overflow-x-auto border-b border-strong bg-panel px-2 sm:hidden">{stages.map((item) => { const blocker = stageBlocker(item.id); const disabled = generationState === 'publishing' || agentRunDraftPending || blocker !== null; return <button aria-current={stage === item.id ? 'step' : undefined} aria-describedby={disabled ? stageBlockerDescriptionId(item.id, blocker) : undefined} className={(stage === item.id ? 'border-accent text-primary ' : 'border-transparent text-secondary ') + 'focus-ring min-h-11 shrink-0 border-b-2 px-3 text-[12px] disabled:opacity-50'} disabled={disabled} key={item.id} onClick={() => setStage(item.id)} type="button">{item.label}</button>; })}</nav>
-    <div className="flex min-h-0 flex-1"><aside className="hidden w-52 shrink-0 flex-col border-r border-strong bg-panel p-3 sm:flex"><div className="mb-5 flex items-center justify-between"><span className="text-[13px] font-semibold text-primary">Creative Studio</span><button aria-label="Close Creative Studio" className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing' || agentRunDraftPending} onClick={requestClose} type="button"><X className="mx-auto h-4 w-4" /></button></div><nav aria-label="Creative Studio stages">{stages.map((item) => { const blocker = stageBlocker(item.id); const disabled = generationState === 'publishing' || agentRunDraftPending || blocker !== null; return <button aria-current={stage === item.id ? 'step' : undefined} aria-describedby={disabled ? stageBlockerDescriptionId(item.id, blocker) : undefined} className={(stage === item.id ? 'bg-active text-primary ' : 'text-secondary ') + 'focus-ring mb-1 min-h-11 w-full rounded px-3 text-left text-[13px] disabled:opacity-50'} disabled={disabled} key={item.id} onClick={() => setStage(item.id)} type="button">{item.label}</button>; })}</nav><button className="focus-ring mt-auto min-h-11 rounded px-3 text-left text-[13px] text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing' || agentRunDraftPending} onClick={requestClose} type="button"><ArrowLeft className="mr-2 inline h-4 w-4" />Back to canvas</button></aside><main className="min-h-0 min-w-0 flex-1 overflow-y-auto" data-creative-studio-scroll-owner="true"><div className="mx-auto max-w-5xl p-4 sm:p-8"><h1 aria-live="polite" className="text-xl font-semibold text-primary" ref={titleRef} tabIndex={-1}>{stages.find((item) => item.id === stage)?.label}</h1><p className="mt-2 text-[13px] text-secondary">A local review workspace. It changes the editor only after Create Editable Document; it never uploads.</p>{brand.error !== null ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary sm:col-span-2" id="creative-studio-brand-error" role="alert">{brand.error}</p> : !briefReady ? <p className="text-[12px] text-secondary sm:col-span-2" id="creative-studio-brief-requirements">{studioStageCopy.completeBrief}</p> : null}{!briefReady || (referenceAdmissionPending && stage === 'references') ? null : stages.map((item) => { const blocker = stageBlocker(item.id); return blocker ? <p className="sr-only" id={`creative-studio-stage-blocker-${item.id}`} key={item.id}>{blocker}</p> : null; })}<div className="mt-6">{body}</div><footer className="mt-8 flex justify-between border-t border-border pt-4"><button className="focus-ring min-h-11 rounded px-4 text-[13px] text-secondary hover:bg-hover" disabled={stage === 'brief' || generationState === 'publishing' || agentRunDraftPending} onClick={() => move(-1)} type="button">Back</button><button aria-describedby={referenceAdmissionPending && stage === 'references' ? 'creative-studio-reference-admission-status' : !briefReady ? briefBlockerDescriptionId : undefined} className="focus-ring min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!canContinue || stage === 'deliver' || generationState === 'publishing' || agentRunDraftPending} onClick={() => move(1)} type="button">Continue</button></footer></div></main></div>
+    <header className="flex min-h-11 shrink-0 items-center border-b border-strong bg-panel px-2 sm:hidden"><button aria-label="Back to canvas" className="focus-ring min-h-11 min-w-11 rounded text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing'} onClick={requestClose} type="button"><ArrowLeft className="mx-auto h-4 w-4" /></button><span className="flex-1 text-center text-[13px] font-semibold text-primary">Creative Studio</span><button aria-label="Close Creative Studio" className="focus-ring min-h-11 min-w-11 rounded text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing'} onClick={requestClose} type="button"><X className="mx-auto h-4 w-4" /></button></header>
+    <nav aria-label="Creative Studio stages" className="flex shrink-0 overflow-x-auto border-b border-strong bg-panel px-2 sm:hidden">{stages.map((item) => { const blocker = stageBlocker(item.id); const disabled = generationState === 'publishing' || blocker !== null; return <button aria-current={stage === item.id ? 'step' : undefined} aria-describedby={disabled ? stageBlockerDescriptionId(item.id, blocker) : undefined} className={(stage === item.id ? 'border-accent text-primary ' : 'border-transparent text-secondary ') + 'focus-ring min-h-11 shrink-0 border-b-2 px-3 text-[12px] disabled:opacity-50'} disabled={disabled} key={item.id} onClick={() => setStage(item.id)} type="button">{item.label}</button>; })}</nav>
+    <div className="flex min-h-0 flex-1"><aside className="hidden w-52 shrink-0 flex-col border-r border-strong bg-panel p-3 sm:flex"><div className="mb-5 flex items-center justify-between"><span className="text-[13px] font-semibold text-primary">Creative Studio</span><button aria-label="Close Creative Studio" className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing'} onClick={requestClose} type="button"><X className="mx-auto h-4 w-4" /></button></div><nav aria-label="Creative Studio stages">{stages.map((item) => { const blocker = stageBlocker(item.id); const disabled = generationState === 'publishing' || blocker !== null; return <button aria-current={stage === item.id ? 'step' : undefined} aria-describedby={disabled ? stageBlockerDescriptionId(item.id, blocker) : undefined} className={(stage === item.id ? 'bg-active text-primary ' : 'text-secondary ') + 'focus-ring mb-1 min-h-11 w-full rounded px-3 text-left text-[13px] disabled:opacity-50'} disabled={disabled} key={item.id} onClick={() => setStage(item.id)} type="button">{item.label}</button>; })}</nav><button className="focus-ring mt-auto min-h-11 rounded px-3 text-left text-[13px] text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing'} onClick={requestClose} type="button"><ArrowLeft className="mr-2 inline h-4 w-4" />Back to canvas</button></aside><main className="min-h-0 min-w-0 flex-1 overflow-y-auto" data-creative-studio-scroll-owner="true"><div className="mx-auto max-w-5xl p-4 sm:p-8"><h1 aria-live="polite" className="text-xl font-semibold text-primary" ref={titleRef} tabIndex={-1}>{stages.find((item) => item.id === stage)?.label}</h1><p className="mt-2 text-[13px] text-secondary">A local review workspace. It changes the editor only after Create Editable Document; it never uploads.</p>{brand.error !== null ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary sm:col-span-2" id="creative-studio-brand-error" role="alert">{brand.error}</p> : !briefReady ? <p className="text-[12px] text-secondary sm:col-span-2" id="creative-studio-brief-requirements">{studioStageCopy.completeBrief}</p> : null}{!briefReady || (referenceAdmissionPending && stage === 'references') ? null : stages.map((item) => { const blocker = stageBlocker(item.id); return blocker ? <p className="sr-only" id={`creative-studio-stage-blocker-${item.id}`} key={item.id}>{blocker}</p> : null; })}<div className="mt-6">{body}</div><footer className="mt-8 flex justify-between border-t border-border pt-4"><button className="focus-ring min-h-11 rounded px-4 text-[13px] text-secondary hover:bg-hover" disabled={stage === 'brief' || generationState === 'publishing'} onClick={() => move(-1)} type="button">Back</button><button aria-describedby={referenceAdmissionPending && stage === 'references' ? 'creative-studio-reference-admission-status' : !briefReady ? briefBlockerDescriptionId : undefined} className="focus-ring min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!canContinue || stage === 'deliver' || generationState === 'publishing'} onClick={() => move(1)} type="button">Continue</button></footer></div></main></div>
     <ReferenceDialog reference={review} onOpenChange={(open) => { if (!open) { setReview(null); window.requestAnimationFrame(() => reviewTriggerRef.current?.focus({ preventScroll: true })); } }} />
     <Dialog initialFocusRef={keepReviewingRef} onOpenChange={(open) => setExitConfirmationOpen(open)} open={exitConfirmationOpen} overlayClassName="!z-[70]" surfaceClassName="!z-[71]" title={studioExitCopy.title}><p className="text-[13px] text-secondary">{approved ? studioExitCopy.approvalBody : studioExitCopy.previewBody}</p><div className="mt-5 flex flex-wrap justify-end gap-3"><button className="focus-ring min-h-11 rounded border border-control px-4 text-[13px] text-primary" onClick={() => setExitConfirmationOpen(false)} ref={keepReviewingRef} type="button">{studioExitCopy.keepReviewing}</button><button className="focus-ring min-h-11 rounded border border-danger-action bg-danger-action px-4 text-[13px] font-medium text-white hover:bg-danger-action-hover" onClick={discardReviewAndClose} type="button">{approved ? studioExitCopy.discardApproval : studioExitCopy.discardPreviews}</button></div></Dialog>
   </section>;
