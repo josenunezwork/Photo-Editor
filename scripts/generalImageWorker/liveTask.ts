@@ -11,9 +11,15 @@
  *     [--image-provider gemini --image-cost-micros <per call> --max-image-cost-micros <per task>]
  *
  * The receipt says what the task reserved against each limit (upper bounds: the provider decides the final charge)
- * and when each step happened, in seconds since the task started.
+ * and when each step happened, in seconds since the task started. `timeline.json` beside it times every model call
+ * (role, route, model, tokens), provider request, worker route, segmentation call and Docker command, and the idle
+ * gaps between them, in milliseconds since the task started.
+ *
+ * `--port <n>` serves this process's worker on another port, so a live task can run beside a running engine on 48732:
+ * the editor's client only pairs with 48732, so the tool's own requests are redirected, and its containers carry their
+ * own label so neither worker reconciles the other's away.
  */
-import { execFile } from 'node:child_process';
+import { execFile, spawn as nodeSpawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -24,7 +30,8 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { GeneralImageDockerRunner } from './dockerRunner';
+import { isRecord } from '@/lib/guards';
+import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
 import { createQualificationCanvasStub } from './qualification/harness';
@@ -32,6 +39,7 @@ import { Sam31Runner } from './sam31Runner';
 import { createGeneralImageWorkerService } from './service';
 
 const ORIGIN = 'http://127.0.0.1:5173';
+const WORKER_PORT = 48732;
 const DEFAULT_SOCKET = '/Users/josenunez/.colima/gimpshop-image-agent/docker.sock';
 const exec = promisify(execFile);
 
@@ -41,6 +49,8 @@ export interface LiveTaskOptions {
   /** The task's image-service allowance; 0 (the default) means the task never asks the image service. */
   readonly maxImageCostMicros: number;
   readonly sam31: Readonly<{ python: string; checkpoint: string; codeRoot: string }> | null;
+  /** The port this process's worker listens on; 48732 unless a running engine already holds it. */
+  readonly port: number;
 }
 
 /** Parses this tool's own flags; the launcher's planner and image flags are read from the same argument list separately. */
@@ -60,8 +70,10 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   if (!Number.isSafeInteger(maxImageCostMicros) || maxImageCostMicros < 0 || maxImageCostMicros > 20_000_000) throw new Error('Invalid --max-image-cost-micros value.');
   const sam = [value('--sam31-python'), value('--sam31-checkpoint'), value('--sam31-code-root')];
   if (sam.some(Boolean) && !sam.every(Boolean)) throw new Error('Segmentation needs --sam31-python, --sam31-checkpoint and --sam31-code-root together.');
+  const portValue = value('--port'), port = portValue === null ? WORKER_PORT : Number(portValue);
+  if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
   return Object.freeze({
-    image, mask, goal, out, dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
+    image, mask, goal, out, port, dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
   });
 }
@@ -91,6 +103,37 @@ export function refusedRequest(body: unknown): unknown {
   } catch { return null; }
 }
 
+export interface LiveTimelineEvent { readonly kind: 'model-turn' | 'provider' | 'worker' | 'sam' | 'docker' | 'experiment'; readonly startMs: number; readonly endMs: number; readonly [detail: string]: unknown }
+
+/** Wall time not covered by any timed step, ranked: the gaps between steps, in milliseconds. */
+export function liveTimelineGaps(events: readonly Pick<LiveTimelineEvent, 'startMs' | 'endMs'>[], endMs: number): { readonly coveredMs: number; readonly gaps: readonly { readonly startMs: number; readonly ms: number }[] } {
+  const spans = events.map(event => [Math.max(0, event.startMs), Math.min(endMs, event.endMs)] as const).filter(([start, end]) => end > start).sort((a, b) => a[0] - b[0]);
+  const gaps: { startMs: number; ms: number }[] = []; let cursor = 0, covered = 0;
+  for (const [start, end] of spans) {
+    if (start > cursor) gaps.push({ startMs: cursor, ms: start - cursor });
+    if (end > cursor) { covered += end - Math.max(start, cursor); cursor = end; }
+  }
+  if (endMs > cursor) gaps.push({ startMs: cursor, ms: endMs - cursor });
+  return { coveredMs: covered, gaps: gaps.sort((a, b) => b.ms - a.ms) };
+}
+
+/** Token counts from a Responses body, or null; never its text. */
+export function providerUsage(text: string): Record<string, number | string> | null {
+  try {
+    const value = JSON.parse(text) as Record<string, unknown>;
+    const usage = value.usage as Record<string, unknown> | undefined;
+    const out: Record<string, number | string> = {};
+    if (typeof value.model === 'string') out.model = value.model;
+    if (typeof value.input_tokens === 'number') out.inputTokens = value.input_tokens;
+    if (usage && typeof usage.input_tokens === 'number') out.inputTokens = usage.input_tokens;
+    if (usage && typeof usage.output_tokens === 'number') out.outputTokens = usage.output_tokens;
+    const cached = (usage?.input_tokens_details as Record<string, unknown> | undefined)?.cached_tokens, reasoning = (usage?.output_tokens_details as Record<string, unknown> | undefined)?.reasoning_tokens;
+    if (typeof cached === 'number') out.cachedTokens = cached;
+    if (typeof reasoning === 'number') out.reasoningTokens = reasoning;
+    return Object.keys(out).length ? out : null;
+  } catch { return null; }
+}
+
 async function pngAsset(path: string, id: 'source' | 'mask'): Promise<GeneralImageAsset> {
   const pixels = await decodePngPixels(new Uint8Array(await readFile(path)));
   if (pixels.width * pixels.height > GENERAL_IMAGE_LIMITS.maxPixels) throw new Error(`${path} is larger than ${GENERAL_IMAGE_LIMITS.maxPixels} pixels.`);
@@ -104,13 +147,41 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   liveTaskImageServiceCheck(options, planner);
   if (!generalImagePlannerUsesCli(planner.plannerProvider) && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) throw new Error('An API planner needs its key in the environment; a CLI planner needs none.');
   await mkdir(options.out, { recursive: true });
+  // The timeline clock starts now; steps before the task (status, warmup) have negative times.
+  const timeline: LiveTimelineEvent[] = [];
+  let timelineZero = Date.now();
+  const ms = (): number => Date.now() - timelineZero;
+  const original = globalThis.fetch;
+  const workerOrigin = `http://127.0.0.1:${String(WORKER_PORT)}`;
+  // Installed before the backend exists, because the provider keeps the fetch it was created with.
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    let url = String(input instanceof Request ? input.url : input);
+    const worker = url.startsWith('http://127.0.0.1');
+    if (worker && options.port !== WORKER_PORT && url.startsWith(workerOrigin)) url = `http://127.0.0.1:${String(options.port)}` + url.slice(workerOrigin.length);
+    const headers = new Headers(init?.headers); if (worker) headers.set('Origin', ORIGIN);
+    const startMs = ms(), requestBytes = typeof init?.body === 'string' ? Buffer.byteLength(init.body) : 0;
+    let asked: Record<string, unknown> = {};
+    if (worker && typeof init?.body === 'string') { try { const body = JSON.parse(init.body) as Record<string, unknown>; asked = Object.fromEntries(Object.entries(body).filter(([key]) => ['role', 'operation', 'kind'].includes(key))); if (isRecord(body.routing)) asked.route = body.routing.route; } catch { /* not JSON */ } }
+    const response = await original(url, { ...init, headers });
+    const headersMs = ms();
+    const text = await response.clone().text().catch(() => '');
+    const route = worker ? (url.split('/v1/')[1] ?? url).split('?')[0] : new URL(url).pathname;
+    timeline.push({ kind: worker ? 'worker' : 'provider', route, startMs, headersMs, endMs: ms(), status: response.status, requestBytes, responseBytes: Buffer.byteLength(text), ...asked, ...(worker ? {} : providerUsage(text) ?? {}) });
+    if (worker && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route, status: response.status, body: text.slice(0, 200), asked: refusedRequest(init?.body) });
+    return response;
+  }) as typeof fetch;
   const source = await pngAsset(options.image, 'source'), mask = options.mask ? await pngAsset(options.mask, 'mask') : null;
   if (mask && (mask.width !== source.width || mask.height !== source.height)) throw new Error('--mask must have the image dimensions.');
   // The named helpers are advertised only for the toolkit image, identified by the id Docker reports for the tag.
   const toolkit = options.toolkitImage
     ? { image: options.toolkitImage, pythonToolQualification: { imageId: (await exec('docker', ['--host', `unix://${options.dockerSocket}`, 'inspect', '--format', '{{.Id}}', options.toolkitImage])).stdout.trim(), revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } }
     : {};
-  const runner = new GeneralImageDockerRunner({ dockerSocket: options.dockerSocket, ...toolkit });
+  const spawnDocker: GeneralImageSpawn = (command, args) => {
+    const startMs = ms(), child = nodeSpawn(command, [...args], { stdio: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: '/dev/null', LANG: 'C' } });
+    child.once('close', code => { timeline.push({ kind: 'docker', command: args.slice(2, args[2] === 'container' || args[2] === 'image' ? 4 : 3).join(' '), startMs, endMs: ms(), code }); });
+    return child;
+  };
+  const runner = new GeneralImageDockerRunner({ dockerSocket: options.dockerSocket, ...toolkit, spawn: spawnDocker, ...(options.port === WORKER_PORT ? {} : { namespace: 'live-task' }) });
   if (!await runner.available()) throw new Error('The sandbox is unavailable: start the container runtime and check --docker-socket and --toolkit-image.');
   const steps: unknown[] = [];
   // Set just before the task starts; each step carries its seconds since then.
@@ -118,32 +189,45 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   const at = (): number => liveTaskSeconds(taskStartedAt, Date.now());
   const experiment = runner.experiment.bind(runner);
   runner.experiment = async (request, signal): Promise<GeneralImageExperimentOutcome> => {
+    const startMs = ms();
     const outcome = await experiment(request, signal);
+    timeline.push({ kind: 'experiment', startMs, endMs: ms(), outcome: outcome.kind, assets: request.assets.length });
     steps.push({ kind: 'experiment', seconds: at(), assets: request.assets.map(asset => `${asset.id}:${asset.role}`), program: request.program.split('\n').filter(line => !line.startsWith('import zlib as _gp_z')).join('\n'), outcome: outcome.kind === 'candidate' ? outcome.report : outcome });
     return outcome;
   };
   const sam31 = options.sam31 ? new Sam31Runner(options.sam31) : undefined;
+  if (sam31) {
+    const segment = sam31.segment.bind(sam31);
+    sam31.segment = async (request, signal) => {
+      const startMs = ms(), value = await segment(request, signal);
+      timeline.push({ kind: 'sam', startMs, endMs: ms(), prompt: isRecord(request) ? Object.keys(request).filter(key => !['image', 'rgbaBase64', 'pixels'].includes(key)).join(',') : null, masks: isRecord(value) && Array.isArray(value.masks) ? value.masks.length : null });
+      return value;
+    };
+  }
   const backend = createGeneralImageLauncherBackend(planner, process.env, 'live-task');
+  const propose = backend.propose.bind(backend);
+  backend.propose = async (request, signal, deadlineAt) => {
+    const startMs = ms();
+    try {
+      const result = await propose(request, signal, deadlineAt);
+      timeline.push({ kind: 'model-turn', role: request.role, route: request.routing.route, startMs, endMs: ms(), model: result.receipt.model, reservedMicros: result.receipt.reservedMicros, usage: result.receipt.usage, decision: result.proposal.kind });
+      return result;
+    } catch (error) { timeline.push({ kind: 'model-turn', role: request.role, route: request.routing.route, startMs, endMs: ms(), error: error instanceof Error ? error.name : 'other' }); throw error; }
+  };
   // The launcher prints why a CLI planner is unavailable (not signed in, usage limit, unapproved build) on stderr.
   const token = 'd'.repeat(64);
-  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), origin: ORIGIN, token, workerId: 'live-task' });
-  await service.listen();
-  const original = globalThis.fetch;
-  // The worker admits one origin; a refusal it sends is kept, because a refused step otherwise shows only as a failed turn.
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const headers = new Headers(init?.headers); headers.set('Origin', ORIGIN);
-    const response = await original(input, { ...init, headers });
-    const url = String(input);
-    if (url.startsWith('http://127.0.0.1') && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route: url.split('/v1/')[1] ?? url, status: response.status, body: (await response.clone().text()).slice(0, 200), asked: refusedRequest(init?.body) });
-    return response;
-  }) as typeof fetch;
+  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port });
   try {
+    await service.listen();
     // Segmentation loads in the background after listen; a task started before it is ready is never offered regions.
     if (sam31) { const from = Date.now(); while (sam31.snapshot().state !== 'ready' && Date.now() - from < 180_000) await new Promise(resolve => setTimeout(resolve, 500)); if (sam31.snapshot().state !== 'ready') throw new Error('Segmentation did not become ready.'); }
-    const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), createQualificationCanvasStub().port, { createTaskId: () => 'live-task' });
+    // The client pairs only with 48732; the fetch above carries its requests to this worker's own port.
+    const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(`${workerOrigin}#${token}`), createQualificationCanvasStub().port, { createTaskId: () => 'live-task' });
     let firstCandidateSeconds: number | null = null;
     const watch = controller.subscribe(() => { if (firstCandidateSeconds === null && controller.getSnapshot().candidates.length > 0) firstCandidateSeconds = at(); });
     const started = Date.now(); taskStartedAt = started;
+    for (const event of timeline) Object.assign(event, { startMs: event.startMs - (started - timelineZero), endMs: event.endMs - (started - timelineZero) });
+    timelineZero = started;
     await controller.start({ goal: options.goal, assets: mask ? [source, mask] : [source], binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros });
     watch();
     const view = controller.getSnapshot();
@@ -162,6 +246,8 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,
     };
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
+    const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
+    await writeFile(join(options.out, 'timeline.json'), JSON.stringify({ wallMs, ...liveTimelineGaps(inTask, wallMs), events: inTask }, null, 2) + '\n');
     process.stdout.write(JSON.stringify({ ...receipt, steps: steps.length }) + '\n');
     controller.dispose();
   } finally {
