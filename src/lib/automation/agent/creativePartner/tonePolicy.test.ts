@@ -44,6 +44,8 @@ describe('explicit measured tone policy', () => {
   it('uses an explicit backdrop sample and target', () => {
     const backdrop = { ...policy, target: { ...policy.target, backdrop: { region: { x: 0, y: 0, width: .5, height: .5 }, target: [.5, .5, .5] as const } } };
     expect(planToneCorrection(photo(), backdrop, photo({ neutralMean: [.6, .5, .4] })).operations).toContainEqual({ kind: 'temperature', temperaturePermille: -80, tintPermille: 0 });
+    const white = photo({ neutralCount: 0, neutralMean: [0, 0, 0], lowLuminance: 1, highLuminance: 1, medianLuminance: 1, medianSaturation: 0, highlightChannel: 1 });
+    expect(planToneCorrection(photo(), backdrop, white)).toMatchObject({ held: false, operations: [] });
   });
 });
 

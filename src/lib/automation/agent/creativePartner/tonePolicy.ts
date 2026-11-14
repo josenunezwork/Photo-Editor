@@ -53,7 +53,8 @@ export function planToneCorrection(stats: PhotoStatistics, policy: TonePolicy, b
   const valid = validStats(stats);
   const neutralEvidence = stats.neutralCount >= Math.max(8, stats.sampleCount * 0.15);
   const colourful = stats.colourfulFraction >= 0.25 || stats.medianSaturation >= 0.45;
-  const backdropEvidence = !!backdropStatistics && validStats(backdropStatistics) && backdropStatistics.neutralCount >= 8 && triple(backdropStatistics.neutralMean);
+  const clippedWhite = !!backdropStatistics && validStats(backdropStatistics) && backdropStatistics.sampleCount >= 8 && backdropStatistics.lowLuminance >= .9 && backdropStatistics.medianSaturation <= .015;
+  const backdropEvidence = !!backdropStatistics && validStats(backdropStatistics) && ((backdropStatistics.neutralCount >= 8 && triple(backdropStatistics.neutralMean)) || clippedWhite);
   const uncertain = !valid || stats.sampleCount < 32 || (policy.allowed.whiteBalance && policy.target.whiteBalance === 'neutral' && (policy.target.backdrop ? !backdropEvidence : !neutralEvidence));
   const base = valid ? autoCorrection(stats) : [];
   const find = (kind: CreativeAssignmentOperationValueV1['kind']) => base.find(op => op.kind === kind);
@@ -74,7 +75,7 @@ export function planToneCorrection(stats: PhotoStatistics, policy: TonePolicy, b
       if (policy.target.whiteBalance === 'keep-cast') { reject(correction, 'keep-cast'); continue; }
       if (colourful) { reject(correction, 'strong-colour'); continue; }
       if (policy.target.backdrop ? !backdropEvidence : !neutralEvidence) { reject(correction, 'insufficient-neutral-evidence'); continue; }
-      const source = policy.target.backdrop ? backdropStatistics!.neutralMean : stats.neutralMean;
+      const source = policy.target.backdrop ? (clippedWhite ? [1, 1, 1] as const : backdropStatistics!.neutralMean) : stats.neutralMean;
       const target = policy.target.backdrop?.target ?? policy.target.whitePoint ?? [1, 1, 1];
       if (!triple(source)) { reject(correction, 'insufficient-neutral-evidence'); continue; }
       const [r, g, b] = normalized(source), [tr, tg, tb] = normalized(target);
