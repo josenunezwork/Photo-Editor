@@ -54,12 +54,27 @@ export function generalImageDefringeHelperSource(): string {
   return generalImagePythonHelperSource(GENERAL_IMAGE_DEFRINGE_HELPER_NAME);
 }
 
+/**
+ * The helper source as shipped: each line that is only a comment, outside a triple-quoted string, becomes empty. The
+ * comments are for people reading the file; blanking them keeps every line number (tracebacks still point at the
+ * file's own lines) and the compiled code identical, and gives callers' programs about 1,250 more characters of room
+ * when the three largest helpers ship together.
+ */
+export function generalImageShippedHelperSource(source: string): string {
+  let inside: string | null = null;
+  return source.split('\n').map(line => {
+    if (inside === null && /^\s*#/.test(line)) return '';
+    for (const quote of line.match(/"""|'''/g) ?? []) inside = inside === null ? quote : inside === quote ? null : inside;
+    return line;
+  }).join('\n');
+}
+
 /** Each prelude is exactly one line, so program diagnostics shift by one line per shipped helper. */
 function helperPrelude(name: GeneralImagePythonHelperName): string {
   const file = HELPER_SOURCES[name];
   let prelude = preludes.get(file);
   if (prelude === undefined) {
-    const packed = deflateSync(Buffer.from(generalImagePythonHelperSource(name), 'utf8'), { level: 9 }).toString('base64');
+    const packed = deflateSync(Buffer.from(generalImageShippedHelperSource(generalImagePythonHelperSource(name)), 'utf8'), { level: 9 }).toString('base64');
     // The compile name is the file's first registered helper, so an existing helper's prelude bytes do not change.
     const label = GENERAL_IMAGE_PYTHON_HELPER_NAMES.find(other => HELPER_SOURCES[other] === file)!;
     prelude = `import zlib as _gp_z, base64 as _gp_b;exec(compile(_gp_z.decompress(_gp_b.b64decode('${packed}')).decode('utf-8'), '<${label}>', 'exec'),globals());del _gp_z,_gp_b\n`;
