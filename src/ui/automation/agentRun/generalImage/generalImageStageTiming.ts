@@ -16,7 +16,7 @@ export function generalImageStageTiming(view: Pick<GeneralImageTaskView, 'taskId
     at = entry.at;
     if (entry.event === 'hold' || entry.stage === 'question' || entry.stage === 'failure' || entry.stage === 'publish') stage = null;
     else if (entry.stage === 'experiment' && entry.candidateId && entry.measurement) { stage = 'checking'; sawEdit = true; }
-    else if (entry.stage === 'review') { stage = 'preparation'; sawReview = true; }
+    else if (entry.stage === 'review') { stage = null; sawReview = true; }
     else if (entry.stage === 'plan' && stage !== 'checking') stage = 'preparation';
   }
   if (stage) totals[stage] += task.endedAt - at;

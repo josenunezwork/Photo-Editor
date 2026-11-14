@@ -23,3 +23,7 @@ describe('recorded stage spans', () => {
     expect(generalImageStageTiming({ ...view, journal: [view.journal[0]!, entry(2, 4000, 'plan', { event: 'hold' }), entry(3, 6000, 'plan', { event: 'resume' }), view.journal[1]!, entry(5, 9000, 'plan'), view.journal[2]!] })).toEqual({ preparation: 5000, checking: 3000 });
   });
 });
+
+it('excludes time spent looking at the finished result before Keep', () => {
+  expect(generalImageStageTiming({ ...view, phase: 'published', tasks: [{ taskId: 'task', outcome: 'published', endedAt: 61000 }], journal: [...view.journal, entry(4, 61000, 'publish')] })).toEqual({ preparation: 7000, checking: 3000 });
+});

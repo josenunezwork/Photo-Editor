@@ -21,7 +21,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   reasonsMeaning: 'Choose what should change, or write a correction.',
   correction: 'Your correction',
   sendCorrection: 'Try This Correction',
-  reviewDraft: 'Review This Draft',
+  reviewDraft: 'Hold to Review',
   checkingDraft: 'Checking this draft…',
   stageTiming: (times: Readonly<{ preparation: number; checking: number }>) => `Planning + editing ${Math.round(times.preparation / 1000)}s · Checking ${Math.round(times.checking / 1000)}s`,
   stageTimingMeaning: 'Approximate recorded stages, including local work and waiting. Planning and editing have no separate recorded boundary.',
