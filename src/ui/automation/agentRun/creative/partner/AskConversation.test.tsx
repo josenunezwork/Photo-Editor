@@ -107,3 +107,40 @@ describe('Ask conversation first-run body', () => {
     expect(screen.getByText('Make it warmer')).not.toBeNull();
   });
 });
+
+
+describe('Ask compact transcript', () => {
+  it('retains complete accessible words and replies while only the latest request has a box', () => {
+    const words = 'A long request '.repeat(30);
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
+      { id: 'one', role: 'user', text: words, reply: 'First reply' },
+      { id: 'two', role: 'user', text: 'Latest request', reply: 'Latest reply' },
+    ]} reply="Latest reply" />);
+    const requests = screen.getAllByRole('listitem');
+    expect(requests[0]!.className).not.toContain('border');
+    expect(requests[1]!.className).toContain('border');
+    expect(screen.getByText(words.trim()).getAttribute('title')).toBe(words);
+    expect(screen.getByText(words.trim()).className).toContain('line-clamp-2');
+    expect(screen.getByText('First reply').className).toContain('truncate');
+    expect(screen.getAllByText('Latest reply')).toHaveLength(1);
+  });
+
+  it('marks discarded exchanges without claiming their reply still applies', () => {
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
+      { id: 'one', role: 'user', text: 'Discard this', reply: 'Old draft', discarded: true },
+    ]} reply="Old draft" />);
+    expect(screen.getByText(ASK_COPY.discarded)).toBeTruthy();
+    expect(screen.queryByText('Old draft')).toBeNull();
+  });
+
+  it('does not show an unmet card when no work was drafted', async () => {
+    render(<AskConversation view={await withUnmetClause({ currentDraft: null, publication: 'none' })} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+  });
+});
+
+it('keeps an unserved request card hidden when an older draft changes strength', async () => {
+  const view = await withUnmetClause({ reply: { kind: 'draft', text: 'Warmer', parts: [] } });
+  render(<AskConversation view={view} messages={[{ id: 'hint', role: 'user', text: 'Add a balloon', reply: 'Needs the engine', replyDrafted: false }]} />);
+  expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+});

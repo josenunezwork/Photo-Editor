@@ -1,3 +1,4 @@
+import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 
@@ -19,7 +20,7 @@ function sourceOf(photo: AskOnDevicePhotoV1): CreativeAssignmentSourceV1 {
  * `null` means the planner cannot serve the WHOLE request on the device (any clause unsupported, needing an area,
  * needing an answer or another workflow), which is the one case a request may leave the device (MAGIC1 addition A).
  */
-export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1): CreativeAssignmentGraphV1 | null {
+export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): CreativeAssignmentGraphV1 | null {
   const words = text.trim();
   if (!words) return null;
   const source = sourceOf(photo);
@@ -31,7 +32,7 @@ export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1): Cre
       attempt: { sessionId: assignmentId, assignmentId, intentRevision: 1, workEpoch: 1, attemptId: assignmentId, source, parentBranchId: null, origin: 'local' },
       brief: { version: 'creative-assignment-v1', assignmentId, originalText: words, intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
       graph: { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null },
-      currentDraft: null, scope: { kind: 'whole-photo' }, text: words,
+      currentDraft: null, scope: { kind: 'whole-photo' }, text: words, photoStatistics,
     });
   } catch { return null; }
   if (result.code !== 'interpreted' || result.graph.operations.length === 0) return null;

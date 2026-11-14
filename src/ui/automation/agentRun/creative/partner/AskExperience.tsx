@@ -16,7 +16,7 @@ import { useAskKeep } from './useAskKeep';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
@@ -40,7 +40,7 @@ export const ASK_STARTER_HOVER_MS = 120;
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
-    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, engineImageServiceAllowed = false, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onConnectEngine, onReply, engineImageServiceAllowed = false, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, photo, keptUndo = null } = props;
   const id = useId();
@@ -250,6 +250,7 @@ export function AskExperience(props: AskExperienceProps) {
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(toolWords.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
   const hasTools = !taskWorkspaceActive && toolCommands.length > 0;
   const engineReply = !taskWorkspaceActive && onOpenEngine !== undefined && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
+  const disconnectedEngineReply = subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined && (onDeviceCannot || latestMessage?.reply === ASK_COPY.engineDisconnected || view.reply?.kind === 'draft' && (view.reply.skipped?.length ?? 0) > 0) && engineWords.trim().length > 0;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -265,7 +266,7 @@ export function AskExperience(props: AskExperienceProps) {
   const selectedAreaView = selectedArea?.getView();
   const areaStarters = view.scope.kind === 'region' || selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything');
-  const showHelp = !hasTools && !taskWorkspaceActive && !engineReply && view.brief === null && refusedUnsupported;
+  const showHelp = !hasTools && !taskWorkspaceActive && !engineReply && !disconnectedEngineReply && view.brief === null && refusedUnsupported;
   // Mark Area is the answer when the runtime asks for an area; otherwise it is an option. Unavailable, it is not shown.
   const markAnswers = view.refusal === 'needs-target';
   const markOffered = showMarkArea && markedEligible;
@@ -335,10 +336,16 @@ export function AskExperience(props: AskExperienceProps) {
   const barName = view.reply?.kind === 'draft' ? view.reply.text
     : view.reply?.kind === 'hint' ? draftName.current ?? latestRequestWords : latestRequestWords;
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
-  const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && view.decision === null
+  const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && (view.decision === null || view.decision.kind === 'partial')
     && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
-  const replyLine = subjectBackgroundFailure ?? (undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt : askReplyLineV1(view));
+  const replySettled = view.successor === null && !['interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
+  const replyLine = undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
+    : !replySettled ? null : disconnectedEngineReply && (latestMessage?.replyDrafted === false || view.reply?.kind !== 'draft') ? ASK_COPY.engineDisconnected
+    : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
+    : !view.currentDraft && hasTools && !engineReply ? ASK_COPY.editorTools : subjectBackgroundFailure ?? askReplyLineV1(view);
+  const requestDrafted = replySettled && !kept && !undone && view.reply?.kind === 'draft' && latestMessage?.replyDrafted !== false;
+  useEffect(() => { if (replySettled && replyLine && !kept && !undone && view.reply) onReply?.(replyLine, requestDrafted); }, [onReply, replyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, replySettled]);
   const replyKind = undone ? 'undone' : kept ? 'kept' : view.reply?.kind === 'hint' ? 'hint' : 'reply';
   // MAGIC1 A2 item 4: beside the canvas the bar's Keep is the one primary Keep in view. The panel's Keep (the same
   // `useAskKeep`, so the same action and enablement) is a compact control on Ask's reply row: reached in reading and
@@ -351,8 +358,10 @@ export function AskExperience(props: AskExperienceProps) {
     <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
     {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}
   </> : null;
-  const replyAction = kept && !undone && keptUndo?.available
-    ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : panelKeep;
+  const keptAction = kept && !undone && keptUndo?.available
+    ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : null;
+  const replyAction = disconnectedEngineReply ? <>{keptAction}{requestDrafted ? panelKeep : null}{requestDrafted ? <p className="text-[12px] text-secondary">{ASK_COPY.engineDisconnected}</p> : null}<button type="button" className={`${requestDrafted ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} w-fit`}
+    onClick={() => onConnectEngine?.(engineWords)}>{ASK_COPY.connectEngine}</button></> : keptAction ?? panelKeep;
   // MAGIC1 A2 item 3: the likely next words while a draft is unkept. Each sends through the box's own path; a chip the
   // view would answer with a hint stays (the hint explains), except Undo That with nothing to take back.
   const unkeptDraft = !taskWorkspaceActive && view.currentDraft !== null && view.sourceStatus === 'current' && barDecision
@@ -408,7 +417,7 @@ export function AskExperience(props: AskExperienceProps) {
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
   const engineEntryShown = taskWorkspaceActive || optionsOpen
-    || !subjectBackgroundFailure && !engineReply && ((sentOnce || !simplifiedEmpty) && onDeviceCannot || hasTools);
+    || !disconnectedEngineReply && !subjectBackgroundFailure && !engineReply && ((sentOnce || !simplifiedEmpty) && onDeviceCannot || hasTools);
   // A demonstration review is the pending decision, and Follow This Edit lives in More Options: keep that open for it.
   const demonstrationPending = !taskWorkspaceActive && view.decision?.kind === 'demonstration';
   useEffect(() => {
@@ -419,7 +428,7 @@ export function AskExperience(props: AskExperienceProps) {
   // in the accessibility tree because the composer may point at it.
   // MAGIC1 A2: a hint is Ask's line in the conversation; a refusal the view also carries still says its reason here
   // (R27: an attempt announces the reason it actually has).
-  const statusShown = subjectBackgroundFailure === null && !hasTools && (currentFailure !== null || engineReply);
+  const statusShown = !disconnectedEngineReply && subjectBackgroundFailure === null && !hasTools && (currentFailure !== null || engineReply);
   const replyRequestKey = `${view.sessionId}:${latestMessage?.id ?? view.assignmentId}`;
   const announcedReply = useRef<{ key: string; text: string } | null>(null);
   const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
@@ -445,7 +454,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+          {kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : disconnectedEngineReply ? <span key={`engine-disconnected-${replyRequestKey}`}>{ASK_COPY.engineDisconnected}</span> : subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : requestReply ? <span key={`reply-${replyRequestKey}`}>{requestReply}</span>
@@ -544,7 +553,7 @@ export function AskExperience(props: AskExperienceProps) {
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
       {simplifiedEmpty && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
-        engineStarters={engineStarters} renderStarter={starterButton} /> : null}
+        engineStarters={engineStarters} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} /> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
         disabledReason={duplicateReason ? null : disabledReason}

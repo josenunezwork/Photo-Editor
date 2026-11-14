@@ -188,3 +188,16 @@ describe('MAGIC1 S3 ports on the canvas session', () => {
     expect(await f.session.captureBeforeImage()).toEqual({ code: 'refused', reason: 'stale-source' });
   });
 });
+
+it('reads current cached statistics synchronously without a capture or wait', async () => {
+  const f = fixture();
+  expect(f.session.peekPhotoStatistics?.()).toBeNull();
+  expect(f.renderer.captureCompositeSample).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(0);
+  const captureCount = vi.mocked(f.renderer.captureCompositeSample).mock.calls.length;
+  expect(f.session.peekPhotoStatistics?.()).not.toBeNull();
+  expect(vi.mocked(f.renderer.captureCompositeSample).mock.calls.length).toBe(captureCount);
+  f.changePhoto();
+  expect(f.session.peekPhotoStatistics?.()).toBeNull();
+  expect(vi.mocked(f.renderer.captureCompositeSample).mock.calls.length).toBe(captureCount);
+});

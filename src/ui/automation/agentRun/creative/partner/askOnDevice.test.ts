@@ -1,3 +1,4 @@
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { askOnDeviceGraphV1 } from './askOnDevice';
@@ -34,4 +35,12 @@ describe('askOnDeviceGraphV1 (MAGIC1 addition A: quick edits stay on the device)
     expect(askOnDeviceGraphV1('   ', photo)).toBeNull();
     expect(askOnDeviceGraphV1('Warmer', { documentId: 'd', width: 0, height: 10 })).toBeNull();
   });
+});
+
+it('uses ready measurements for Enhance and refuses to invent them', () => {
+  const pixels = new Uint8Array(400).fill(45);
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+  const measured = analysePhotoStatistics(pixels);
+  expect(askOnDeviceGraphV1('enhance', photo, measured)?.operations.length).toBeGreaterThan(0);
+  expect(askOnDeviceGraphV1('enhance', photo, null)).toBeNull();
 });

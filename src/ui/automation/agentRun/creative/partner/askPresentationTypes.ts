@@ -3,7 +3,7 @@ import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/pa
 import type { MutableRefObject, ReactNode, Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
-import type { CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 
 /** Bodies the header can navigate between. */
@@ -24,6 +24,10 @@ export interface AskMessage {
   readonly role: 'user' | 'assistant';
   readonly text: string;
   readonly requestOrdinal?: number;
+  readonly reply?: string;
+  readonly replyDrafted?: boolean;
+  readonly discarded?: boolean;
+  readonly unkept?: boolean;
 }
 
 export type AskRequestDraftRefusal = 'unsent-words' | 'checking-source' | 'pending-ingress' | 'composing' | 'unavailable';
@@ -80,6 +84,7 @@ export interface AskBeforeImage {
 export interface AskPhotoPorts {
   /** Shows the on-device draft for these words over the photo; does nothing when the planner or the photo cannot. */
   readonly audition: (text: string) => void;
+  readonly measuredEnhance?: CreativeAssignmentGraphV1 | null;
   /** Ends any audition, restoring a draft it displaced. */
   readonly endAudition: () => void;
   /** True from an audition's start until its end has settled; Keep waits for it (CP1 §11). */
@@ -131,6 +136,8 @@ export interface AskExperienceProps {
   readonly onCreateDocument?: () => void;
   /** Present while the image engine is connected: sends these words to it instead of the on-device edits. */
   readonly onSendToEngine?: (text: string) => void;
+  readonly onConnectEngine?: (text: string) => void;
+  readonly onReply?: (text: string, drafted: boolean) => void;
   /**
    * Present while an engine is offered by its link or connected: opens the engine panel with these words carried into
    * its request box. It starts nothing; a first engine request still needs the person's own Start (ADR 0097).

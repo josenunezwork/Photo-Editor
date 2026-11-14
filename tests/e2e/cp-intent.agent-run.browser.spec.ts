@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
@@ -121,23 +121,23 @@ test('CP18 public intent: an ambiguous phrase, an unsupported request and a shor
   await expect(clauses).toHaveCount(2);
   await expect(clauses.nth(1)).toContainText('Give it a vintage film look');
   await expect(clauses.nth(1)).toContainText(ASK_SUPPORT_COPY.unsupported);
-  await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
+  await expect(askRemaining(host)).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-after-unsupported')).hash).toBe(beforeUnsupported.hash);
   // R70: this submission announces the reason it actually has. The ambiguous clause of case 1 is
   // carried, not asked again — it may not raise its question for a request that never made it —
   // so the announcement is this attempt's own unsupported wording. The carried question is not
-  // lost: it stays listed, with its own reason, in the card that names what is still to address.
+  // lost: it stays in What I Understood; a request with no draft has no unmet-work card.
   await expect(askAnnouncement(host)).toHaveText(ASK_REFUSAL_COPY.unsupported);
-  await expect(askRemaining(host).getByText('Make it warmer or cooler', { exact: true })).toBeVisible();
-  await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY['needs-clarification'], { exact: true })).toHaveCount(1);
+  await expect(clauses.first()).toContainText('Make it warmer or cooler');
+  await expect(askRemaining(host)).toHaveCount(0);
 
   // 3. A bare short reply weakens nothing: "less" alone carries no property, so
   //    it may not quietly reduce the warmth this session already discussed.
   await submitAskWords(host, 'less');
   await expect(clauses).toHaveCount(3);
   await expect(clauses.nth(2)).toContainText(ASK_SUPPORT_COPY.unsupported);
-  await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(2);
+  await expect(askRemaining(host)).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
   expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-after-short-reply')).hash).toBe(beforeUnsupported.hash);
@@ -196,10 +196,9 @@ test('CP18 public intent: a partial draft keeps its supported changes and stays 
   // unmet work under the Partial Draft heading — Keep did not upgrade it.
   await expect(askRemaining(host).getByRole('heading', { name: ASK_COPY.partial, exact: true })).toBeVisible();
   await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
-  // The announcement names what was drafted and the part that was not, never the recipe Ask could not make.
-  await expect(askAnnouncement(host)).toContainText('Warmer');
-  await expect(askAnnouncement(host)).toContainText('give it a vintage film look');
-  await expect(askAnnouncement(host)).not.toContainText('Vintage feel');
+  await expect(host.locator('[data-ask-kept-undo]')).toBeVisible();
+  await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
+  await expect(askAnnouncement(host)).toHaveText(ASK_ANNOUNCEMENT_COPY.committed);
   const afterKeepClauses = await openAskInterpretation(host);
   await expect(afterKeepClauses).toHaveCount(2);
   await expect(afterKeepClauses.nth(1)).toContainText(ASK_SUPPORT_COPY.unsupported);

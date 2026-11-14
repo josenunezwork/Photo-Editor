@@ -70,9 +70,9 @@ export interface AskConversationProps {
 }
 
 export function AskConversation({ view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null }: AskConversationProps) {
-  // MAGIC1 A2 item 2 asked for this card to leave while a reply speaks for the request. It stays: CP1 §13.4 ("unmet
-  // work still visible after Keep") and §5/R102 (listed until withdrawn) are pinned by cp-intent and cp-ask-experience.
-  const unmet = askUnmetClauses(view);
+  // Only work that produced a draft needs a reminder of its unmet parts after Keep.
+  const latestMessage = [...messages].reverse().find(message => message.role === 'user');
+  const unmet = latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && (view.currentDraft || view.publication === 'committed') ? askUnmetClauses(view) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   let latestRequestId: string | null = null;
@@ -83,17 +83,19 @@ export function AskConversation({ view, messages = [], onWithdrawClause, latestR
         (including that nothing changes until Keep) lives in Ask's More Options disclosure.
         MAGIC1 A1: a conversation — the person's words, then Ask's one line. The request's number stays the item's name
         for assistive technology and Latest Request; reusing it and the interpretation live in More Options. */}
-    {messages.length ? <ol className="grid gap-3">{messages.map(message => {
+    {messages.length ? <ol className="grid gap-2">{messages.map(message => {
       const ordinal = message.role === 'user' ? message.requestOrdinal ?? ++requestOrdinal : null;
       if (ordinal !== null) requestOrdinal = ordinal;
       return <li key={message.id} tabIndex={ordinal !== null ? -1 : undefined}
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
-      className={message.role === 'user' ? 'focus-ring ml-6 rounded border border-border bg-input p-3' : 'px-1 py-2'}>
+      className={message.id === latestRequestId ? 'focus-ring ml-6 rounded border border-border bg-input p-3' : 'focus-ring px-1 text-secondary'}>
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
-      <p className="whitespace-pre-wrap break-words">{message.text}</p>
+      <p title={message.text} className={message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}>{message.text}</p>
+      {message.discarded ? <p className="truncate text-[11px] text-muted">{ASK_COPY.discarded}</p>
+        : message.id !== latestRequestId && message.reply ? <p title={message.reply} className="truncate text-[11px] text-muted">{message.reply}</p> : null}
     </li>; })}</ol> : view.brief ? <p className="ml-6 whitespace-pre-wrap break-words rounded border border-border bg-input p-3">{view.brief.originalText}</p> : null}
-    {messages.length || view.brief ? <AskReply line={reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
+    {messages.length || view.brief ? <AskReply line={messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
     {followUps}
     {unmet.length > 0 ? <section className="rounded border border-warn-border bg-warn-surface p-3" aria-label={ASK_COPY.remaining}>
       {/* CP1 §8 / R70: "Partial Draft" is the disposition of this result, not a count of the
