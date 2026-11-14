@@ -347,6 +347,28 @@ describe('Toolbar', () => {
     expect(toolbar.getAttribute('aria-describedby')).toBe('editor-tool-keyboard-hint');
   });
 
+
+  it('tightens Essentials gaps while preserving tool targets, order and Pro spacing', () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Compact rail'), experienceMode: 'essentials' });
+    render(<Toolbar />);
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    expect(toolbar.classList.contains('gap-0.5')).toBe(true);
+    expect(toolbar.classList.contains('gap-1')).toBe(false);
+    const buttons = within(toolbar).getAllByRole('button');
+    expect(buttons).toHaveLength(ESSENTIAL_TOOL_IDS.length + 1);
+    for (const button of buttons) {
+      expect(button.classList.contains('h-9')).toBe(true);
+      expect(button.classList.contains('w-9')).toBe(true);
+    }
+    expect(buttons.slice(0, -1).map(button => button.getAttribute('aria-label'))).toEqual(
+      ESSENTIAL_TOOL_IDS.map(id => expect.stringContaining(TOOL_LABELS[id])),
+    );
+    act(() => useEditorStore.setState({ experienceMode: 'pro' }));
+    expect(toolbar.classList.contains('gap-0.5')).toBe(false);
+    expect(toolbar.classList.contains('gap-1')).toBe(true);
+    expect(within(toolbar).getAllByRole('button')).toHaveLength(TOOL_IDS.length);
+  });
+
   it('turns Pro into two column-major columns when one does not fit, and publishes the wider rail', () => {
     // jsdom has no layout: stand in a 36px tool button and a rail whose height
     // leaves the tools 600px (at 1280x720 they have 516px), so one 1,036px

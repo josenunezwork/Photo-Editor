@@ -233,25 +233,25 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
   'bucket-threshold': {
     ariaLabel: 'Bucket fill threshold',
     defaultValue: 15,
-    label: 'Thr',
+    label: 'Threshold',
     tooltip: 'Bucket fill threshold controls how similar clicked pixels must be to receive the fill',
   },
   'marquee-fixed-height': {
     ariaLabel: 'Fixed size marquee height',
     defaultValue: 200,
-    label: 'H',
+    label: 'Height',
     tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click',
   },
   'marquee-fixed-width': {
     ariaLabel: 'Fixed size marquee width',
     defaultValue: 200,
-    label: 'W',
+    label: 'Width',
     tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click',
   },
   'paint-spacing': {
     ariaLabel: 'Brush spacing',
     defaultValue: 10,
-    label: 'Spc',
+    label: 'Spacing',
     tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size',
   },
   'magnetic-contrast': {
@@ -263,7 +263,7 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
   'selection-feather': {
     ariaLabel: 'Selection feather radius',
     defaultValue: 0,
-    label: 'Fea',
+    label: 'Feather',
     tooltip: 'Selection feather radius softens marquee and lasso edges in pixels',
   },
   'text-font-size': {
@@ -275,25 +275,25 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
   'text-letter-spacing': {
     ariaLabel: 'Text tracking',
     defaultValue: 0,
-    label: 'Track',
+    label: 'Tracking',
     tooltip: 'Text tracking controls extra space between letters in pixels',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
     defaultValue: 1.25,
-    label: 'Line',
+    label: 'Line height',
     tooltip: 'Text line height controls vertical spacing between text lines',
   },
   'wand-feather': {
     ariaLabel: 'Magic wand feather radius',
     defaultValue: 0,
-    label: 'Fea',
+    label: 'Feather',
     tooltip: 'Magic wand feather radius softens the selected edge after matching pixels',
   },
   'wand-threshold': {
     ariaLabel: 'Magic wand threshold',
     defaultValue: 15,
-    label: 'Thr',
+    label: 'Threshold',
     tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color',
   },
 };
@@ -307,13 +307,13 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
   'brush-hardness': {
     ariaLabel: 'Brush hardness',
     defaultValue: 80,
-    label: 'Hard',
+    label: 'Hardness',
     tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge',
   },
   'brush-opacity': {
     ariaLabel: 'Brush opacity',
     defaultValue: 100,
-    label: 'Opac',
+    label: 'Opacity',
     tooltip: 'Brush opacity controls the maximum transparency of each stroke',
   },
   'brush-size': {
@@ -325,13 +325,13 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
   'brush-smoothing': {
     ariaLabel: 'Brush smoothing',
     defaultValue: 0,
-    label: 'Smooth',
+    label: 'Smoothing',
     tooltip: 'Brush smoothing stabilizes shaky strokes by trailing the pointer; higher values lag more',
   },
   'fill-opacity': {
     ariaLabel: 'Fill opacity',
     defaultValue: 100,
-    label: 'Opac',
+    label: 'Opacity',
     tooltip: 'Fill opacity controls transparency for bucket fills and gradients',
   },
 };
@@ -419,13 +419,13 @@ export function selectionModeToggleItems(): ToolToggleOptionMeta[] {
     },
     {
       ariaLabel: 'Subtract from the current selection',
-      label: 'Sub',
+      label: 'Subtract',
       tooltip: 'Remove the new shape from the current selection mask',
       value: 'subtract',
     },
     {
       ariaLabel: 'Intersect with the current selection',
-      label: 'Int',
+      label: 'Intersect',
       tooltip: 'Keep only the overlap between the new shape and current selection mask',
       value: 'intersect',
     },
@@ -436,7 +436,7 @@ export function marqueeShapeToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Rectangle marquee shape',
-      label: 'Rect',
+      label: 'Rectangle',
       tooltip: 'Draw rectangular selections',
       value: 'rectangle',
     },
@@ -476,7 +476,7 @@ export function lassoModeToggleItems(): ToolToggleOptionMeta[] {
     },
     {
       ariaLabel: 'Polygon lasso mode',
-      label: 'Poly',
+      label: 'Polygonal',
       tooltip: 'Click points to build a straight-edge polygon selection',
       value: 'polygon',
     },
@@ -506,7 +506,7 @@ export function wandScopeToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Select only contiguous matching pixels',
-      label: 'Contig',
+      label: 'Contiguous',
       tooltip: 'Limit the wand to matching pixels connected to the click point',
       value: 'on',
     },
@@ -591,7 +591,7 @@ export function bucketScopeToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Fill only contiguous matching pixels',
-      label: 'Contig',
+      label: 'Contiguous',
       tooltip: 'Limit the fill to matching pixels connected to the click point',
       value: 'on',
     },
@@ -1450,7 +1450,7 @@ const SHAPE_KIND_STATUS_LABELS: Record<VectorToolOptions['shapeKind'], string> =
 
 export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
   return [
-    { value: 'rect', label: 'Rect', ariaLabel: 'Draw rectangle shapes', tooltip: 'Drag a rectangle; Shift constrains it to a square' },
+    { value: 'rect', label: 'Rectangle', ariaLabel: 'Draw rectangle shapes', tooltip: 'Drag a rectangle; Shift constrains it to a square' },
     { value: 'ellipse', label: 'Ellipse', ariaLabel: 'Draw ellipse shapes', tooltip: 'Drag an ellipse; Shift constrains it to a circle' },
     { value: 'line', label: 'Line', ariaLabel: 'Draw line shapes', tooltip: 'Drag a straight line from corner to corner of the drag box' },
     { value: 'polygon', label: 'Polygon', ariaLabel: 'Draw regular polygon shapes', tooltip: 'Drag a regular polygon with the chosen side count' },

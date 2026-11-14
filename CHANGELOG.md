@@ -24,6 +24,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Group creation confirms in view.** A confirmed group replaces the form with a compact success message and Close action; refused or uncertain outcomes remain available for review.
 
 - **Effects projects reopen safely.** Inspector waits for document loading to finish before selecting an effect, preserving the document transition guard and Undo history.
+- **Tooltips leave menus usable.** Tooltips never take mouse clicks and stay closed while their trigger’s menu is open.
+
+- **Every Essentials tool at desktop height.** Zoom, Hand and More tools fit without rail scrolling at 1280 × 720, with the same 36 px mouse targets.
+
+- **Readable tool options.** Tool controls spell out Threshold, Opacity, Spacing, Feather, Subtract and Intersect, with extra controls available under More when space is tight.
 
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.
 

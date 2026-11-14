@@ -84,32 +84,32 @@ const paintOptions: Pick<
 };
 
 describe('compactToolNumberMeta', () => {
-  it('keeps visible numeric labels compact while exposing full accessible names', () => {
+  it('uses whole numeric labels and keeps contextual accessible names', () => {
     expect(compactToolNumberMeta('wand-threshold')).toEqual({
       ariaLabel: 'Magic wand threshold',
       defaultValue: 15,
-      label: 'Thr',
+      label: 'Threshold',
       tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color',
     });
     expect(compactToolNumberMeta('paint-spacing')).toEqual({
       ariaLabel: 'Brush spacing',
       defaultValue: 10,
-      label: 'Spc',
+      label: 'Spacing',
       tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size',
     });
   });
 
-  it('distinguishes shared compact labels by tool context', () => {
+  it('distinguishes shared labels by tool context', () => {
     expect(compactToolNumberMeta('selection-feather')).toEqual({
       ariaLabel: 'Selection feather radius',
       defaultValue: 0,
-      label: 'Fea',
+      label: 'Feather',
       tooltip: 'Selection feather radius softens marquee and lasso edges in pixels',
     });
     expect(compactToolNumberMeta('wand-feather')).toEqual({
       ariaLabel: 'Magic wand feather radius',
       defaultValue: 0,
-      label: 'Fea',
+      label: 'Feather',
       tooltip: 'Magic wand feather radius softens the selected edge after matching pixels',
     });
   });
@@ -118,13 +118,13 @@ describe('compactToolNumberMeta', () => {
     expect(compactToolNumberMeta('marquee-fixed-width')).toEqual({
       ariaLabel: 'Fixed size marquee width',
       defaultValue: 200,
-      label: 'W',
+      label: 'Width',
       tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click',
     });
     expect(compactToolNumberMeta('marquee-fixed-height')).toEqual({
       ariaLabel: 'Fixed size marquee height',
       defaultValue: 200,
-      label: 'H',
+      label: 'Height',
       tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click',
     });
   });
@@ -139,13 +139,13 @@ describe('compactToolNumberMeta', () => {
     expect(compactToolNumberMeta('text-line-height')).toEqual({
       ariaLabel: 'Text line height',
       defaultValue: 1.25,
-      label: 'Line',
+      label: 'Line height',
       tooltip: 'Text line height controls vertical spacing between text lines',
     });
     expect(compactToolNumberMeta('text-letter-spacing')).toEqual({
       ariaLabel: 'Text tracking',
       defaultValue: 0,
-      label: 'Track',
+      label: 'Tracking',
       tooltip: 'Text tracking controls extra space between letters in pixels',
     });
   });
@@ -163,7 +163,7 @@ describe('compactToolNumberMeta', () => {
 });
 
 describe('toolSliderMeta', () => {
-  it('keeps paint slider labels compact while exposing full accessible names', () => {
+  it('uses whole paint slider labels and keeps contextual accessible names', () => {
     expect(toolSliderMeta('brush-size')).toEqual({
       ariaLabel: 'Brush size',
       defaultValue: 48,
@@ -173,7 +173,7 @@ describe('toolSliderMeta', () => {
     expect(toolSliderMeta('brush-hardness')).toEqual({
       ariaLabel: 'Brush hardness',
       defaultValue: 80,
-      label: 'Hard',
+      label: 'Hardness',
       tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge',
     });
   });
@@ -182,13 +182,13 @@ describe('toolSliderMeta', () => {
     expect(toolSliderMeta('brush-opacity')).toEqual({
       ariaLabel: 'Brush opacity',
       defaultValue: 100,
-      label: 'Opac',
+      label: 'Opacity',
       tooltip: 'Brush opacity controls the maximum transparency of each stroke',
     });
     expect(toolSliderMeta('fill-opacity')).toEqual({
       ariaLabel: 'Fill opacity',
       defaultValue: 100,
-      label: 'Opac',
+      label: 'Opacity',
       tooltip: 'Fill opacity controls transparency for bucket fills and gradients',
     });
   });
@@ -279,7 +279,7 @@ describe('picker toggle metadata', () => {
 });
 
 describe('selection toggle metadata', () => {
-  it('explains compact selection combine modes', () => {
+  it('names selection combine modes in whole words', () => {
     expect(selectionModeToggleItems()).toEqual([
       {
         ariaLabel: 'Replace the current selection',
@@ -295,13 +295,13 @@ describe('selection toggle metadata', () => {
       },
       {
         ariaLabel: 'Subtract from the current selection',
-        label: 'Sub',
+        label: 'Subtract',
         tooltip: 'Remove the new shape from the current selection mask',
         value: 'subtract',
       },
       {
         ariaLabel: 'Intersect with the current selection',
-        label: 'Int',
+        label: 'Intersect',
         tooltip: 'Keep only the overlap between the new shape and current selection mask',
         value: 'intersect',
       },
@@ -312,7 +312,7 @@ describe('selection toggle metadata', () => {
     expect(marqueeShapeToggleItems()).toEqual([
       {
         ariaLabel: 'Rectangle marquee shape',
-        label: 'Rect',
+        label: 'Rectangle',
         tooltip: 'Draw rectangular selections',
         value: 'rectangle',
       },
@@ -352,7 +352,7 @@ describe('selection toggle metadata', () => {
       },
       {
         ariaLabel: 'Polygon lasso mode',
-        label: 'Poly',
+        label: 'Polygonal',
         tooltip: 'Click points to build a straight-edge polygon selection',
         value: 'polygon',
       },
@@ -393,7 +393,7 @@ describe('wand toggle metadata', () => {
     expect(wandScopeToggleItems()).toEqual([
       {
         ariaLabel: 'Select only contiguous matching pixels',
-        label: 'Contig',
+        label: 'Contiguous',
         tooltip: 'Limit the wand to matching pixels connected to the click point',
         value: 'on',
       },
@@ -463,7 +463,7 @@ describe('bucket toggle metadata', () => {
     expect(bucketScopeToggleItems()).toEqual([
       {
         ariaLabel: 'Fill only contiguous matching pixels',
-        label: 'Contig',
+        label: 'Contiguous',
         tooltip: 'Limit the fill to matching pixels connected to the click point',
         value: 'on',
       },

@@ -755,12 +755,7 @@ test('the tool rail fits every Pro tool in two columns on a fine pointer, and sh
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  // 1280 x 900, not 720, for Essentials: its column measures ~527px (12 tools,
-  // plus the separator and the More trigger, which UX7 pinned to the bottom of
-  // the scroller), which does NOT fit the 472px box a 720px window leaves it.
-  // The negative half needs a window where the column really does fit, or it
-  // asserts the affordance away at a size that needs it.
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await openFreshEditor(page);
   await openLayeredSample(page);
   const { columnMetrics, rail, showMore, showPrevious, visibleTools } = toolRail(page);
@@ -772,14 +767,31 @@ test('the tool rail fits every Pro tool in two columns on a fine pointer, and sh
   await expect.poll(async () => (await columnMetrics()).box).toBeGreaterThan(0);
   await settleRender(page);
 
-  const essentials = await columnMetrics();
-  expect(
-    essentials.content,
-    'the Essentials column (12 tools plus the More trigger) should fit its '
-      + essentials.box.toString() + 'px box',
-  ).toBeLessThanOrEqual(essentials.box + 1);
-  await expect(showMore).toHaveCount(0);
-  await expect(showPrevious).toHaveCount(0);
+  for (const [width, height] of [[1280, 720], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => {
+      const metrics = await columnMetrics();
+      return metrics.content <= metrics.box + 1;
+    }).toBe(true);
+    await expect.poll(visibleTools).toEqual({ total: 12, visible: 12 });
+    await expect(showMore).toHaveCount(0);
+    await expect(showPrevious).toHaveCount(0);
+    for (const name of ['Zoom tool, shortcut Z', 'Hand tool, shortcut H', 'More tools']) {
+      const button = rail.getByRole('button', { name, exact: true });
+      await expectHitTarget(button);
+      const box = await button.boundingBox();
+      expect(box?.width).toBeGreaterThanOrEqual(36);
+      expect(box?.height).toBeGreaterThanOrEqual(36);
+      await button.click();
+      if (name === 'More tools') {
+        await expect(page.getByRole('menu')).toBeVisible();
+        await expect.poll(() => page.getByRole('menu').evaluate(menu => menu.contains(document.activeElement))).toBe(true);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('menu')).toHaveCount(0);
+      }
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   // The same rail, the same window: Pro's 26 tools do not fit one column, so
   // the rail takes two, and every tool is in view with no chevron.

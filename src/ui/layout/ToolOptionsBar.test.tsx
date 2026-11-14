@@ -12,7 +12,7 @@ import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
 import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
 import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, compactToolNumberMeta } from '@/lib/shell/toolStatus';
 import { activeLayerOf } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
@@ -1139,6 +1139,26 @@ describe('ToolOptionsBar magnetic lasso guidance', () => {
 });
 
 describe('Tool Options numeric identity', () => {
+  it.each(['essentials', 'pro'] as const)('shows whole labels in %s without changing tool values or history', (experienceMode) => {
+    useEditorStore.setState({ experienceMode });
+    renderReadyBar('brush');
+    const before = useEditorStore.getState();
+    expect(screen.getByText('Opacity')).not.toBeNull();
+    expect(screen.getByText('Spacing')).not.toBeNull();
+    expect(screen.queryByText('Opac')).toBeNull();
+    expect(screen.queryByText('Spc')).toBeNull();
+    setTool('bucket');
+    expect(screen.getByText(compactToolNumberMeta('bucket-threshold').label)).not.toBeNull();
+    expect(screen.queryByText('Thr')).toBeNull();
+    setTool('marquee');
+    expect(screen.getByRole('radio', { name: 'Subtract from the current selection' }).textContent).toBe('Subtract');
+    expect(screen.getByRole('radio', { name: 'Intersect with the current selection' }).textContent).toBe('Intersect');
+    expect(screen.queryByText('Sub')).toBeNull();
+    expect(screen.queryByText('Int')).toBeNull();
+    expect(useEditorStore.getState().toolOptions).toBe(before.toolOptions);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
   // The compact control rendered the figure twice inside 118px (now 96px) -- a role="slider"
   // span that swallows typing, then the input that accepts it -- with a three
   // letter abbreviation wedged between them. Only the right copy was typeable and
@@ -1150,10 +1170,10 @@ describe('Tool Options numeric identity', () => {
     expect(grip).not.toBeNull();
 
     const row = grip?.parentElement;
-    expect(row?.className).toContain('w-[96px]');
-    // The whole row's text is the abbreviation: the figure lives in the input,
+    expect(row?.className).toContain('min-w-[96px]');
+    // The whole row's text is the label: the figure lives in the input,
     // which contributes no textContent.
-    expect(row?.textContent).toBe('Thr');
+    expect(row?.textContent).toBe(compactToolNumberMeta('wand-threshold').label);
 
     const field = screen.getByRole('spinbutton', { name: 'Magic wand threshold' }) as HTMLInputElement;
     expect(field.value).toBe(useEditorStore.getState().toolOptions.wandThreshold.toString());

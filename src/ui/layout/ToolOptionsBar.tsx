@@ -644,7 +644,7 @@ export function ToolOptionsBar() {
                   <CompactNumber
                     ariaLabel="Radial symmetry segments"
                     defaultValue={6}
-                    label="Seg"
+                    label={toolOptionsBarCopy.symmetrySegments}
                     max={16}
                     min={2}
                     onValue={(symmetrySegments) => updateToolOptions({ symmetrySegments })}
@@ -2322,11 +2322,11 @@ function SliderField({
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="flex w-[140px] items-center gap-2">
+    <div className="flex min-w-[140px] items-center gap-2">
       <Tooltip content={tooltip} side="bottom">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="w-8 text-[11px] text-secondary">{label}</span>
-          <Slider ariaLabel={ariaLabel} label={label} max={max} min={min} onChange={onChange} step={step} value={value} />
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary">{label}</span>
+          <div className="w-16 shrink-0"><Slider ariaLabel={ariaLabel} label={label} max={max} min={min} onChange={onChange} step={step} value={value} /></div>
         </div>
       </Tooltip>
       {/*
@@ -2379,17 +2379,17 @@ function CompactNumber({
   const format = (next: number) => (step < 1 ? (Math.round(next * 100) / 100).toString() : Math.round(next).toString());
 
   return (
-    <div className="flex w-[96px] items-center gap-1.5">
+    <div className="flex min-w-[96px] items-center gap-1.5">
       {/*
         Scrubby grip fronting the click-to-type input; begin/commit are no-ops (not
-        undo-tracked). It shows the abbreviation, not the figure: the control used to
-        render the same number twice in 118px, and only the right copy accepted typing.
+        undo-tracked). The grip shows the label while the input owns the figure,
+        so each value appears once and whole labels keep their natural width.
         No `pointerOnly` here — there is no sibling Slider, so this grip is the only
         keyboard route across the value's full range.
       */}
       <ScrubValue
         begin={noopTransaction}
-        className="w-9 shrink-0 text-right text-[11px]"
+        className="shrink-0 whitespace-nowrap text-right text-[11px]"
         commit={noopTransaction}
         defaultValue={defaultValue}
         display={label}
@@ -2401,7 +2401,7 @@ function CompactNumber({
         step={step}
         value={value}
       />
-      <div className="min-w-0 flex-1">
+      <div className="w-[54px] shrink-0">
         <NumberInput
           aria-label={ariaLabel}
           label=""
