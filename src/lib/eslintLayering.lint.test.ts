@@ -46,11 +46,10 @@ describe('the layering rule, for dynamic imports', () => {
     expect(await violations(loader('@/ui/automation/agentRun/AgentProjectBriefEditor'), filePath, SYNTAX)).toBe(1);
   });
 
-  it('rejects the two exact specifiers GR1 removed, at their own paths', async () => {
-    // Regression pins, not hypotheticals: these are the imports that were live and unseen.
+  it('rejects UI imports from both retained project contracts', async () => {
     expect(await violations(
       loader('@/ui/automation/agentRun/AgentProjectBriefEditor'),
-      'src/lib/automation/agent/brief/agentBriefProjectHandoff.ts',
+      'src/lib/automation/agent/brief/agentBriefProjectCompiler.ts',
       SYNTAX,
     )).toBe(1);
     expect(await violations(

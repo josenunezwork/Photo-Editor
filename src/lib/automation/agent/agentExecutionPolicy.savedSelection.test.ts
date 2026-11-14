@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { classifyAgentExecutionCall, type AgentExecutionPolicyOptions } from './agentExecutionPolicy';
-import { agentRegionBriefSlotPhraseV1 } from './selection/agentRegionBriefBinding';
-import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1 } from './selection/agentSelection';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 
 /**
@@ -120,22 +118,6 @@ describe('load-saved-selection goal proof', () => {
       .toMatchObject({ code: 'allowed_selection' });
     expect(classifyAgentExecutionCall(load({ operation: 'feather', radius: 8 }), options({ goal: 'Feather the selection by 8 pixels.' })))
       .toMatchObject({ code: 'selection_target_unavailable' });
-  });
-
-  /**
-   * AX14: the goal composer inserts `agentRegionBriefSlotPhraseV1(slot)` on a
-   * row click, so the sentence it mints must be one this policy accepts for
-   * every addressable slot. Feeding the builder — never a literal — is what
-   * keeps the two from drifting apart: change the canonical verb and this
-   * loop goes red.
-   */
-  it('admits the composer’s canonical region-brief phrase for every slot', () => {
-    for (let slot = AGENT_SAVED_SELECTION_MIN_SLOT_V1; slot <= AGENT_SAVED_SELECTION_MAX_SLOT_V1; slot += 1) {
-      const goal = agentRegionBriefSlotPhraseV1(slot);
-      expect(goal).not.toBeNull();
-      expect(classifyAgentExecutionCall(load({ operation: 'load-saved-selection', slot }), options({ goal: goal! })))
-        .toMatchObject({ code: 'allowed_selection', disposition: 'reversible-recipe-auto-executable' });
-    }
   });
 
   it('still rejects provider authority and a name-shaped argument', () => {

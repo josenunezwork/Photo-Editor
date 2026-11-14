@@ -227,16 +227,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
     // The retained projection excludes removed UI sources while pinning its exact membership.
-    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(120);
-    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(120);
+    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(87);
+    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(87);
     const replaySourceMapDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(replaySourceMapDigest).toBe('347871d9c26e829f0f1edb68d545f82cfd389a98b71f912e39e8577d12eeba18');
+    expect(replaySourceMapDigest).toBe('92331712167476f77d449cf819c14dc70c28dd8ccf0113c9cb46e7a02c6381b4');
     const commonDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(commonDigest).toBe('9d49f211f1558bf96eaad9d8d505250495ce5161d0a0b78b95b03716436a0d05');
+    expect(commonDigest).toBe('eef3b00e022b01727241f3a2d6e3cb27f0ce29334e0dee07e355b5acdcfa2009');
     const agenticDeltaDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS].sort().join('\n')}\n`)
       .digest('hex');
@@ -248,8 +248,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
       ].sort().join('\n')}\n`)
       .digest('hex');
-    expect(agenticDigest).toBe('6026199bec55ffba120d5c5c023805529a5f59a32553fd448780f1b37eaa358e');
-    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(119);
+    expect(agenticDigest).toBe('e8c0957844dab6c2f40182bfbae234a78f91b97de6ac7e7d6d964aceccaed770');
+    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(86);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-run');
@@ -437,7 +437,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain(`${name}-lazy`);
       expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain(`${name}-lazy`);
     }
-    for (const name of ['agent-reviewed-areas', 'agent-request-composer']) {
+    for (const name of ['agent-reviewed-areas']) {
       expect(emittedChunkFileName(name)).toBe('agent-lazy/[name]-[hash].js');
       expect(emittedChunkFileName(`${name}-extra`)).toBe('assets/[name]-[hash].js');
     }

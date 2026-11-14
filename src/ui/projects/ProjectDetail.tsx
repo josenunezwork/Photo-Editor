@@ -207,7 +207,7 @@ export const AUTOMATE_PROJECT_INGEST_BUSY_REASON = 'Finish adding files before a
 export const PROJECT_AUTOMATION_LAUNCH_LABEL = 'AI & Automation';
 export const PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME = 'Open AI and automation for this project';
 export const PROJECT_AUTOMATION_LAUNCH_TOOLTIP = 'Choose an AI treatment, planning-only project request, local region treatment, or reusable recipe';
-export const PROJECT_BRIEF_CONSENT_COPY = 'The brief becomes part of the visible Agent Run goal text. It leaves this device only after you approve the run’s exact preview.';
+export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorage;
 export const PROJECT_BRIEF_LOAD_FAILURE_COPY = 'The standing brief editor is not available offline. Reconnect and reload GIMPshop Web to edit it.';
 
 /**

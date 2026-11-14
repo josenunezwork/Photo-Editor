@@ -740,8 +740,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // AX29: GoalComposer reaches this provider-free planning and reversible
   // preview surface only through its settled-goal dynamic import. Exact pins
   // must precede the generic agentRun prefix below.
-  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostPlan.ts' },
-  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostStage.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentSpeculativeRenderLimits.ts' },
   // The AX32 provenance card (its manifest and envelope pins are below) lives
   // under `agentRun/autopilot/steps/`, inside the agentRun prefix, so its exact
@@ -790,8 +788,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // which is free (the workspace chunk is already loaded); the other
   // direction would have made `agent-look` a static dependency of the
   // workspace chunk — fetched on open rather than on a gesture.
-  { chunk: 'agent-look', match: 'exact', path: 'src/lib/automation/agent/agentLookFinding.ts' },
-  { chunk: 'agent-look', match: 'exact', path: 'src/lib/automation/agent/execution/agentLookExecution.ts' },
   // Creative Continuity (2026-09-06): checked canvas sessions and project
   // preparation are optional Agent work. Name the exclusive runtime/Library
   // dependencies explicitly because onlyExplicitManualChunks does not absorb
@@ -819,12 +815,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/engine/gl/creativePartnerTileReadback.ts' },
   { chunk: 'agent-run', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/agent/agentProviderTurn.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/library/creativeExampleDb.ts' },
-  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesRehearsalBinding.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesReview.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesDecision.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesMeasurements.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesAdaptation.ts' },
-  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesIntent.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/projectSeriesRestore.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/creativeSeriesJobPort.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/project/jobs/creativeSeriesContinuation.ts' },
@@ -904,7 +898,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotTaskGrant.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotCallDomain.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotSettlement.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotSettlementPublication.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotLimits.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentAutopilotOutput.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentAutopilotOutputPublication.ts' },

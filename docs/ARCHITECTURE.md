@@ -779,10 +779,8 @@ The background complement is private capability state and is admitted only to Re
 `src/lib/automation/project/parameterCandidates.ts` renders bounded reverted-branch comparisons;
 its opaque selection token is consumed before a fresh checked command applies the chosen value.
 Candidate comparison currently supports active-layer opacity only.
-`src/lib/automation/agent/trust/agentExportAuthority.ts` and
-`src/lib/automation/agent/execution/placeLinkedDocument.ts` model browser download and
-cross-document placement as distinct,
-one-use reviewed external/document effects. The latter embeds a copy; it does not preserve a live link.
+`src/lib/automation/agent/trust/agentExportAuthority.ts` retains the checked
+one-use export authority contract. The legacy cross-document output workspace is retired.
 
 `src/lib/automation/project/memory/` is a separate local IndexedDB database for parser-admitted Procedure V3 skill
 versions and privacy-safe outcome exemplars. A settled human-accepted procedure skill outcome is

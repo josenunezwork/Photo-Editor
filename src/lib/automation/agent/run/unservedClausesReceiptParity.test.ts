@@ -21,9 +21,6 @@ import {
   agentRunReceiptMarkdownV1,
   buildAgentRunReceiptV1,
 } from './agentRunReceipt';
-import { buildAgentRunReplayFilmV1 } from './agentRunReplay';
-import { buildAgentRunInsightsV1 } from './agentRunInsights';
-import { compareAgentRuns } from './agentRunComparison';
 
 const digest = 'a'.repeat(64);
 
@@ -76,30 +73,6 @@ const partitionedReceipt = () => {
   return receipt!;
 };
 
-const historyEntry = (id: string, endedAt: number) => ({
-  schemaVersion: 1 as const,
-  id,
-  endedAt,
-  terminalStatus: 'agent-completed',
-  receipt: partitionedReceipt(),
-  goalText: 'brighten the midtones, crop it square, make it pop',
-  telemetry: {
-    version: 'agent-run-telemetry-summary-v1' as const,
-    elapsedMs: 65_000,
-    provider: {
-      requestCount: 2,
-      totalLatencyMs: 2_400,
-      maxLatencyMs: 1_400,
-      lastLatencyMs: 1_400,
-      recentLatenciesMs: [1_400],
-    },
-    turns: { used: 2, cap: 20 },
-    mutationAuthority: { used: 1, cap: 4 },
-    provenMutations: 1,
-    visualObservations: { used: 0, cap: 12 },
-  },
-});
-
 describe('partition-remainder parity across receipt readers (ADR 0024 amendment)', () => {
   it('lets the receipt parser read a remainder-bearing run and carry it through', () => {
     const receipt = partitionedReceipt();
@@ -136,29 +109,5 @@ describe('partition-remainder parity across receipt readers (ADR 0024 amendment)
     const emptyRemainder = partitionedReceiptInput();
     emptyRemainder.unservedClauses = [];
     expect(buildAgentRunReceiptV1(emptyRemainder)).toBeNull();
-  });
-
-  it('lets Replay build a film from a remainder-bearing run instead of refusing it', () => {
-    const film = buildAgentRunReplayFilmV1(partitionedReceipt());
-    expect(film).toBeTruthy();
-    expect(JSON.stringify(film)).not.toContain('unreadable');
-  });
-
-  it('lets Compare treat two remainder-bearing runs as comparable', () => {
-    const result = compareAgentRuns(
-      historyEntry('run-earlier', 1_000) as never,
-      historyEntry('run-later', 2_000) as never,
-    );
-    expect(result.status).not.toBe('not-comparable');
-  });
-
-  it('does not push a remainder-bearing run into Insights’ excluded-entries bucket', () => {
-    const insights = buildAgentRunInsightsV1([
-      historyEntry('run-a', 1_000) as never,
-      historyEntry('run-b', 2_000) as never,
-    ]);
-    // "Excluded" renders to the operator as "could not be read", which would
-    // be a false statement about a run that reads fine.
-    expect(insights.excludedEntries).toBe(0);
   });
 });

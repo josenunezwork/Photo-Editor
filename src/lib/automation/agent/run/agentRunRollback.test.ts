@@ -670,57 +670,14 @@ describe('human-gesture isolation', () => {
     return files;
   }
 
-  it('is referenced only by the workspace anchor and its own lane files', () => {
+  it('is referenced only by the retained rollback contracts and their tests', () => {
     const allowed = new Set([
       'src/lib/automation/agent/run/agentRunRollback.ts',
       'src/lib/automation/agent/run/agentRunRollback.test.ts',
-      // The workspace's own rewind-wiring suite: it renders the workspace and
-      // presses the same two human gestures a person would. It adds no port,
-      // no export, and no second entry path — it only asserts the one that
-      // exists behaves.
-      // IMP30 lane A — the workspace's region-layout suite. It reads
-      // AgentRunWorkspace.tsx as *text* to assert which region each control is
-      // rendered into; it never imports the module, never mounts it, and holds
-      // no port. Naming the two rollback controls is the whole point: it is
-      // what pins them to the DECISION region rather than somewhere a person
-      // could hit one without meaning to.
-      // IMP18 lane D — step-level rewind rides the same isolated surface.
       'src/lib/automation/agent/run/agentRunRewindLedger.ts',
       'src/lib/automation/agent/run/agentRunRewindLedger.test.ts',
-      // cr4 Half B's live-rewind proof (2026-09-03). The source module names
-      // `agentRunRollback.ts` in its header comment only — it imports nothing
-      // from the rollback cluster and holds no execution port (the workspace's
-      // `onConfirmRewind` seam drives the single port); its test compares its
-      // own plan against the human-gesture planner.
-      'src/lib/automation/agent/run/agentRunLiveRewind.ts',
-      'src/lib/automation/agent/run/agentRunLiveRewind.test.ts',
-      // IMP59 lane R3 — the hook-free Decision-region renderer moved the two
-      // existing human-gesture controls out of AgentRunWorkspace.tsx. It owns
-      // no port, exports no provider tool, and receives the workspace's one
-      // rollback/rewind pair only as explicit props at the original mount.
-      // IMP61D — the rewind cluster's authorised extraction target. The hook
-      // holds the single `executeRunRewind` port definition and its
-      // checkpoint-0 adapter after extraction; it owns no second port, exports
-      // no provider tool, and the cross-file occurrence sum below keeps
-      // proving no second entry path exists in the parent or here. Its
-      // sibling test exercises the hook through the same single port.
-      // The local-only history DB persists the rewind ledger. It imports the
-      // codec's TYPE and its opaque-shape guard; it holds no execution port,
-      // presses nothing, and cannot reach the workspace's single rewind port.
       'src/lib/automation/agent/run/agentRunHistoryStore.ts',
       'src/lib/automation/agent/run/agentRunHistoryStore.test.ts',
-      // AX2 — the Decision region's co-located membership declaration. Like
-      // the regions suite above, it reads the region modules as *text* to
-      // assert which file owns each mount; it never imports the component,
-      // never mounts it, and holds no port. Naming the two rollback controls
-      // is the whole point: it is what pins them to the DECISION region
-      // rather than somewhere a person could hit one without meaning to.
-      // OAS M4 — "reversal on every run". Like the two suites above it reads
-      // the region and workspace modules as *text*: it never imports the
-      // components, never mounts them, and holds no port. Naming the three
-      // reversal controls is the whole point — it is what pins them to ONE
-      // mount in the region every run renders, gated on what the run left
-      // behind rather than on which rung it declared.
     ]);
     const referencing = sourceFiles(SRC_ROOT)
       .filter((path) =>

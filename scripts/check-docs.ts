@@ -1092,14 +1092,14 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/ac1-turn-two-consent-fence.md': 1,
   '.codex/ax10-goal-composition.md': 1,
-  '.codex/cr1-canvas-reply.md': 13,
-  '.codex/cr2-numbers-are-our-job.md': 13,
-  '.codex/cr3-the-handle.md': 22,
-  '.codex/cr4-undo-is-the-consent.md': 15,
-  '.codex/cr5-the-fan.md': 11,
-  '.codex/cr6-marks-on-the-photo.md': 28,
+  '.codex/cr1-canvas-reply.md': 14,
+  '.codex/cr2-numbers-are-our-job.md': 15,
+  '.codex/cr3-the-handle.md': 26,
+  '.codex/cr4-undo-is-the-consent.md': 17,
+  '.codex/cr5-the-fan.md': 14,
+  '.codex/cr6-marks-on-the-photo.md': 29,
   '.codex/cr7-circle-it.md': 10,
-  '.codex/cr8-the-critics-speak.md': 13,
+  '.codex/cr8-the-critics-speak.md': 14,
   '.codex/north-star-canvas-reply.md': 1,
   '.codex/north-star-frontier-agency-plan.md': 1,
   '.codex/rh1-consumer-audit/REPORT.md': 1,
@@ -1108,11 +1108,16 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/rh1-consumer-audit/verify-package-dotfiles.md': 1,
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/cc3-continuous-canvas-experience.md': 1,
-  '.codex/cc6-references-and-series-memory.md': 3,
-  '.codex/cr9-do-this-to-the-rest.md': 2,
-  '.codex/north-star-creative-continuity.md': 1,
+  '.codex/cc6-references-and-series-memory.md': 4,
+  '.codex/cr9-do-this-to-the-rest.md': 3,
+  '.codex/north-star-creative-continuity.md': 2,
   '.codex/ux7-20260915-feel-finished.md': 1,
   '.codex/ux9-20260916-close-the-census.md': 1,
+  // Historical citations retain their pre-retirement source revision in the retirement import map.
+  '.codex/cc0-contracts-and-authority.md': 1,
+  '.codex/cc4-instruments-and-directions.md': 1,
+  '.codex/cc9-integration-and-wave-execution.md': 1,
+  '.codex/ns1-namespaced-process-globals.md': 1,
 };
 
 export interface DanglingCitation {

@@ -1,27 +1,11 @@
 import { describe, expect, it } from 'vitest';
-
-import {
-  AGENT_GHOST_MAX_SOURCE_MEGAPIXELS_V1,
-  AGENT_GHOST_RENDER_BUDGET_MS_V1,
-} from './agentGhostStage';
-import {
-  AGENT_SPECULATIVE_RENDER_BUDGET_MS_V1,
-  AGENT_SPECULATIVE_RENDER_MAX_SOURCE_MEGAPIXELS_V1,
-  AGENT_SPECULATIVE_RENDER_MAX_SOURCE_PIXELS_V1,
-  agentSpeculativeRenderSettleTooSlowV1,
-  agentSpeculativeRenderSourceTooLargeV1,
-} from './agentSpeculativeRenderLimits';
+import { AGENT_SPECULATIVE_RENDER_BUDGET_MS_V1, AGENT_SPECULATIVE_RENDER_MAX_SOURCE_MEGAPIXELS_V1, AGENT_SPECULATIVE_RENDER_MAX_SOURCE_PIXELS_V1, agentSpeculativeRenderSettleTooSlowV1, agentSpeculativeRenderSourceTooLargeV1 } from './agentSpeculativeRenderLimits';
 
 describe('agent speculative render limits', () => {
   it('keeps the shipped ghost thresholds as the exact shared numbers', () => {
     expect(AGENT_SPECULATIVE_RENDER_MAX_SOURCE_MEGAPIXELS_V1).toBe(24);
     expect(AGENT_SPECULATIVE_RENDER_MAX_SOURCE_PIXELS_V1).toBe(24_000_000);
     expect(AGENT_SPECULATIVE_RENDER_BUDGET_MS_V1).toBe(4_000);
-  });
-
-  it('re-exports the same values through agentGhostStage so AX29 callers are source-compatible', () => {
-    expect(AGENT_GHOST_MAX_SOURCE_MEGAPIXELS_V1).toBe(AGENT_SPECULATIVE_RENDER_MAX_SOURCE_MEGAPIXELS_V1);
-    expect(AGENT_GHOST_RENDER_BUDGET_MS_V1).toBe(AGENT_SPECULATIVE_RENDER_BUDGET_MS_V1);
   });
 
   it('admits exactly 24 MP and refuses one pixel more', () => {

@@ -21,7 +21,8 @@ The original source inventory below was measured at `f9d5487a8` before removal.
 - Removed 189 legacy UI modules and 156 exclusive unit-test files.
   Mixed shared tests retain their Ask, Canvas, provider, and region assertions.
   Removed eight exclusive runtime modules and ten associated test files.
-  The remaining library candidates are still queued; verified shared
+  Removed 40 exclusive library modules and 41 associated test files; shared
+  History, Jobs, and provider contracts remain. verified shared
   modules remain protected.
 
 ## Original first-pass evidence

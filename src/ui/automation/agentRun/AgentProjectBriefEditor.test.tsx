@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +22,6 @@ const editorState = vi.hoisted(() => ({
   setHubOpen: vi.fn(),
 }));
 
-const handoff = vi.hoisted(() => vi.fn());
 const getProjectDocumentLink = vi.hoisted(() => vi.fn());
 
 vi.mock('@/state/libraryStore', () => ({
@@ -32,15 +32,11 @@ vi.mock('@/state/editorStore', () => ({
   useEditorStore: (selector: (state: typeof editorState) => unknown) => selector(editorState),
 }));
 
-vi.mock('@/lib/automation/agent/brief/agentBriefProjectHandoff', () => ({
-  handoffLibraryProjectBriefToAgentRunV1: handoff,
-}));
-
 vi.mock('@/ui/projects/projectDocumentLinkage', () => ({
   getProjectDocumentLink,
 }));
 
-const CONSENT_COPY = 'The brief becomes part of the visible Agent Run goal text. It leaves this device only after you approve the run’s exact preview.';
+const CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorage;
 
 const BRIEF: LibraryProjectBriefV1 = {
   objective: 'Finish a warm editorial portrait',
@@ -85,7 +81,6 @@ beforeEach(() => {
   libraryState.appendProjectDecision.mockResolvedValue(undefined);
   libraryState.clearProjectBrief.mockResolvedValue(undefined);
   libraryState.setProjectBrief.mockResolvedValue(undefined);
-  handoff.mockReturnValue({ code: 'draft-published', text: 'compiled' });
 });
 
 afterEach(() => {
