@@ -4,6 +4,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -58,7 +59,14 @@ import {
   AGENT_WORKSPACE_MAX_WIDTH,
   AGENT_WORKSPACE_MIN_WIDTH,
   AGENT_WORKSPACE_DEFAULT_WIDTH,
-  clampAgentWorkspaceWidth,
+  AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH,
+  AGENT_WORKSPACE_SHARED_MIN_WIDTH,
+  AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH,
+  agentWorkspaceDockPresentationChanged,
+  agentWorkspaceLeavesDockShown,
+  agentWorkspaceSeating,
+  agentWorkspaceSharedRowMaxWidth,
+  clampAgentWorkspaceSharedWidth,
   agentWorkspaceUsesSheet,
   useAgentWorkspaceStore,
 } from '@/lib/shell/agentWorkspaceLayout';
@@ -449,15 +457,16 @@ type PendingNarrowAutomationFocus = Readonly<{
 
 function isAutomationShowEligible(
   editor: Pick<ReturnType<typeof useEditorStore.getState>, 'experienceMode' | 'hubOpen' | 'zenMode' | 'showPanels'>,
-  agent: Pick<ReturnType<typeof useAgentWorkspaceStore.getState>, 'open' | 'editorPanelsVisible'>,
+  agent: Pick<ReturnType<typeof useAgentWorkspaceStore.getState>, 'open' | 'editorPanelsVisible' | 'sharedRowAvailable' | 'dockBesideAsk'>,
   studio: Pick<ReturnType<typeof useCreativeStudioLayoutStore.getState>, 'open'>,
 ): boolean {
   const agentMounted = __AGENT_RUNS__ && agent.open;
+  const agentLeavesDock = agentWorkspaceLeavesDockShown(agent);
   return editor.experienceMode === 'pro'
     && !editor.hubOpen
     && !editor.zenMode
     && !studio.open
-    && (!agentMounted || agent.editorPanelsVisible)
+    && (!agentMounted || agentLeavesDock)
     && (editor.showPanels || (agentMounted && agent.editorPanelsVisible));
 }
 
@@ -497,8 +506,13 @@ export function AppShell() {
   const studioPublicationRecoveryRequired = studioPublicationRecoverySignal || isCreativeStudioPublicationRecoveryRequired();
   const closeCreativeStudio = useCreativeStudioLayoutStore((state) => state.closeWorkspace);
   const [creativeStudioMounted, setCreativeStudioMounted] = useState(false);
-  const agentWorkspaceWidth = useAgentWorkspaceStore((state) => state.width);
-  const setAgentWorkspaceWidth = useAgentWorkspaceStore((state) => state.setWidth);
+  const agentWorkspaceSoloWidth = useAgentWorkspaceStore((state) => state.width);
+  const setAgentWorkspaceSoloWidth = useAgentWorkspaceStore((state) => state.setWidth);
+  const agentWorkspaceSurface = useAgentWorkspaceStore((state) => state.surface);
+  const agentWorkspaceSharedWidth = useAgentWorkspaceStore((state) => state.sharedWidth);
+  const setAgentWorkspaceSharedWidth = useAgentWorkspaceStore((state) => state.setSharedWidth);
+  const agentDockBesideAsk = useAgentWorkspaceStore((state) => state.dockBesideAsk);
+  const experienceMode = useEditorStore((state) => state.experienceMode);
   const closeAgentWorkspace = useAgentWorkspaceStore((state) => state.closeWorkspace);
   const effectiveStudioPublicationQuarantine: StudioPublicationTransitionQuarantine | null = studioPublicationTransitionQuarantine
     ?? (studioPublicationRecoveryRequired ? Object.freeze({
@@ -514,6 +528,31 @@ export function AppShell() {
   const agentWorkspaceActive =
     agentWorkspaceMounted && !zenMode && !hubOpen;
   const agentManualPanelsActive = agentWorkspaceActive && agentEditorPanelsVisible;
+  // MAGIC2 W — from 1440 px Ask and the dock share the row while the canvas keeps 640 px. The
+  // rail is counted at Pro's two-column 88 px (UX12 E1), the widest it gets, so the canvas
+  // floor holds whichever rail is drawn.
+  const agentSharedRowToolbarWidth = experienceMode === 'pro' ? 88 : 52;
+  const agentSharedRowMaxWidth = useAgentSharedRowMaxWidth(agentSharedRowToolbarWidth, panelWidth);
+  const agentWorkspaceSeat = agentWorkspaceSeating({
+    active: agentWorkspaceActive,
+    surface: agentWorkspaceSurface,
+    editorPanelsVisible: agentEditorPanelsVisible,
+    presentation: agentSheetViewport ? 'sheet' : 'column',
+    narrowDock: narrowWorkspace,
+    showPanels,
+    sharedRowWidth: agentSharedRowMaxWidth,
+    dockBesideAsk: agentDockBesideAsk,
+  });
+  const agentSharedRowActive = agentWorkspaceSeat.seating === 'shared-row';
+  const agentWorkspaceWidth = agentSharedRowActive && agentSharedRowMaxWidth !== null
+    ? clampAgentWorkspaceSharedWidth(agentWorkspaceSharedWidth, agentSharedRowMaxWidth)
+    : agentWorkspaceSoloWidth;
+  const setAgentWorkspaceWidth = agentSharedRowActive ? setAgentWorkspaceSharedWidth : setAgentWorkspaceSoloWidth;
+  // Published before paint, so Show Editor Panels already knows which of its two meanings applies.
+  const sharedRowAvailable = agentWorkspaceSeat.sharedRowAvailable;
+  useLayoutEffect(() => {
+    useAgentWorkspaceStore.getState().setSharedRowAvailable(sharedRowAvailable);
+  }, [sharedRowAvailable]);
   // Below ~900 px there is no canvas left to stage beside a 380 px column, and
   // at or below 640 px of height the column cannot hold the header, the one
   // decision and the composer at once, so the workspace presents as a
@@ -577,7 +616,7 @@ export function AppShell() {
     zenMode || hubOpen
       ? 0
       : agentWorkspaceInColumn
-        ? agentWorkspaceWidth + 4
+        ? agentWorkspaceWidth + 4 + (agentSharedRowActive ? panelWidth + 4 : 0)
         : narrowWorkspace || (agentWorkspaceActive && !agentManualPanelsActive)
           ? 0
           : showPanels || agentManualPanelsActive
@@ -655,7 +694,7 @@ export function AppShell() {
         }
       }),
       useAgentWorkspaceStore.subscribe((next, previous) => {
-        if (next.open === previous.open && next.editorPanelsVisible === previous.editorPanelsVisible) return;
+        if (!agentWorkspaceDockPresentationChanged(next, previous)) return;
         const editor = useEditorStore.getState();
         const studio = useCreativeStudioLayoutStore.getState();
         if (!isAutomationShowEligible(editor, previous, studio)
@@ -1037,7 +1076,7 @@ export function AppShell() {
   const panelDockMounted =
     !hubOpen &&
     !zenMode &&
-    !(agentWorkspaceActive && !agentManualPanelsActive) &&
+    !(agentWorkspaceActive && !agentManualPanelsActive && !agentSharedRowActive) &&
     !narrowWorkspace &&
     (showPanels || agentManualPanelsActive);
 
@@ -1121,7 +1160,8 @@ export function AppShell() {
                       : agentWorkspaceInColumn
                         ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' +
                           agentWorkspaceWidth.toString() +
-                          'px'
+                          'px' +
+                          (agentSharedRowActive ? ' 4px ' + panelWidth.toString() + 'px' : '')
                         : // The agent's narrow sheet floats over the canvas, so
                           // the right column collapses away entirely rather
                           // than leaving a dock-shaped hole behind it.
@@ -1180,6 +1220,9 @@ export function AppShell() {
                   >
                     {agentWorkspaceInColumn ? (
                       <AgentWorkspaceResizeHandle
+                        defaultWidth={agentSharedRowActive ? AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH : AGENT_WORKSPACE_DEFAULT_WIDTH}
+                        maxWidth={agentSharedRowActive && agentSharedRowMaxWidth !== null ? agentSharedRowMaxWidth : AGENT_WORKSPACE_MAX_WIDTH}
+                        minWidth={agentSharedRowActive ? AGENT_WORKSPACE_SHARED_MIN_WIDTH : AGENT_WORKSPACE_MIN_WIDTH}
                         onWidthChange={setAgentWorkspaceWidth}
                         width={agentWorkspaceWidth}
                       />
@@ -1223,7 +1266,7 @@ export function AppShell() {
                 ) : null}
                 {hubOpen ? null : zenMode ? (
                   <ZenModeChrome onExit={() => setZenMode(false)} />
-                ) : agentWorkspaceActive && !agentManualPanelsActive ? null : narrowWorkspace ? (
+                ) : agentWorkspaceActive && !agentManualPanelsActive && !agentSharedRowActive ? null : narrowWorkspace ? (
                   showPanels || agentManualPanelsActive ? (
                     <>
                       <NarrowPanelDockOpenButton
@@ -1248,7 +1291,11 @@ export function AppShell() {
                 ) : showPanels || agentManualPanelsActive ? (
                   <>
                     <PanelDockResizeHandle
-                      onWidthChange={setPanelWidth}
+                      onWidthChange={agentSharedRowActive
+                        // Beside Ask the dock may widen only while the canvas keeps its 640 px.
+                        ? (width) => setPanelWidth(Math.min(width, Math.max(panelWidth,
+                          window.innerWidth - agentSharedRowToolbarWidth - 8 - agentWorkspaceWidth - AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH)))
+                        : setPanelWidth}
                       panelWidth={panelWidth}
                     />
                     <Suspense fallback={<EditorChromeSkeleton seat="dock" />}>
@@ -1641,9 +1688,15 @@ function useAgentSheetViewport(): boolean {
  * clamp silently rewrite the other's stored preference.
  */
 function AgentWorkspaceResizeHandle({
+  defaultWidth = AGENT_WORKSPACE_DEFAULT_WIDTH,
+  maxWidth = AGENT_WORKSPACE_MAX_WIDTH,
+  minWidth = AGENT_WORKSPACE_MIN_WIDTH,
   onWidthChange,
   width,
 }: {
+  defaultWidth?: number;
+  maxWidth?: number;
+  minWidth?: number;
   onWidthChange: (width: number) => void;
   width: number;
 }) {
@@ -1655,7 +1708,8 @@ function AgentWorkspaceResizeHandle({
   const widthLabel = width.toString() + ' px';
 
   const updateWidth = (next: number) => {
-    onWidthChange(clampAgentWorkspaceWidth(next));
+    // Each store clamps again to its own range; this keeps a drag inside the seat it is in.
+    onWidthChange(Number.isFinite(next) ? Math.min(maxWidth, Math.max(minWidth, Math.round(next))) : defaultWidth);
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -1702,12 +1756,12 @@ function AgentWorkspaceResizeHandle({
     }
 
     if (event.key === 'Home') {
-      updateWidth(AGENT_WORKSPACE_MIN_WIDTH);
+      updateWidth(minWidth);
       event.preventDefault();
     }
 
     if (event.key === 'End') {
-      updateWidth(AGENT_WORKSPACE_MAX_WIDTH);
+      updateWidth(maxWidth);
       event.preventDefault();
     }
   };
@@ -1720,8 +1774,8 @@ function AgentWorkspaceResizeHandle({
       <div
         aria-label={'Resize the Agent workspace, ' + widthLabel + ' wide'}
         aria-orientation="vertical"
-        aria-valuemax={AGENT_WORKSPACE_MAX_WIDTH}
-        aria-valuemin={AGENT_WORKSPACE_MIN_WIDTH}
+        aria-valuemax={maxWidth}
+        aria-valuemin={minWidth}
         aria-valuenow={width}
         className="group focus-ring relative grid cursor-col-resize place-items-center border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
         data-agent-workspace-resize-handle="true"
@@ -1731,7 +1785,7 @@ function AgentWorkspaceResizeHandle({
         // also nudge the active layer. (The dock's own handle just above has
         // the same gap; it predates this lane.)
         data-automation-workspace-host="true"
-        onDoubleClick={() => updateWidth(AGENT_WORKSPACE_DEFAULT_WIDTH)}
+        onDoubleClick={() => updateWidth(defaultWidth)}
         onKeyDown={handleKeyDown}
         onPointerCancel={handlePointerEnd}
         onPointerDown={handlePointerDown}
@@ -1747,6 +1801,30 @@ function AgentWorkspaceResizeHandle({
       </div>
     </Tooltip>
   );
+}
+
+/**
+ * MAGIC2 W — the widest column Ask may take beside the dock at this window
+ * width, or `null` when the row does not hold both (then Ask replaces the dock,
+ * as before). Re-renders only when that answer changes, not on every resize.
+ */
+function useAgentSharedRowMaxWidth(toolbarWidth: number, dockWidth: number): number | null {
+  const measure = useCallback(
+    () => typeof window === 'undefined'
+      ? null
+      : agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth, toolbarWidth, dockWidth }),
+    [dockWidth, toolbarWidth],
+  );
+  const [max, setMax] = useState(measure);
+
+  useLayoutEffect(() => {
+    const update = () => setMax(measure());
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [measure]);
+
+  return max;
 }
 
 function useNarrowPanelDockWorkspace(): boolean {

@@ -1,7 +1,11 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import {
+  agentWorkspaceDockPresentationChanged,
+  agentWorkspaceLeavesDockShown,
+  useAgentWorkspaceStore,
+} from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { isEssentialPanelDockPanelId, type PanelDockPanelId } from '@/lib/shell/panelDock';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
@@ -10,7 +14,7 @@ import { PANEL_NAVIGATION_COPY } from './panelNavigationCopy';
 
 type EditorPresentation = Pick<ReturnType<typeof useEditorStore.getState>,
   'hubOpen' | 'zenMode' | 'showPanels' | 'experienceMode' | 'activeEssentialPanel' | 'collapsedPanels'>;
-type AgentPresentation = Pick<ReturnType<typeof useAgentWorkspaceStore.getState>, 'open' | 'editorPanelsVisible'>;
+type AgentPresentation = Pick<ReturnType<typeof useAgentWorkspaceStore.getState>, 'open' | 'editorPanelsVisible' | 'sharedRowAvailable' | 'dockBesideAsk'>;
 type StudioPresentation = Pick<ReturnType<typeof useCreativeStudioLayoutStore.getState>, 'open'>;
 
 interface PanelNavigationOwner {
@@ -24,7 +28,7 @@ interface PanelNavigationOwner {
 
 function presentationAllowsNavigation(editor: EditorPresentation, agent: AgentPresentation, studio: StudioPresentation): boolean {
   return !editor.hubOpen && !editor.zenMode && !studio.open
-    && (!__AGENT_RUNS__ || !agent.open || agent.editorPanelsVisible);
+    && (!__AGENT_RUNS__ || agentWorkspaceLeavesDockShown(agent));
 }
 
 function panelIsRevealed(editor: EditorPresentation, panel: PanelDockPanelId): boolean {
@@ -184,7 +188,7 @@ export function usePanelNavigation(showToast: CanvasActions['showToast'] | undef
         current();
       }),
       useAgentWorkspaceStore.subscribe((next, previous) => {
-        if (next.open === previous.open && next.editorPanelsVisible === previous.editorPanelsVisible) return;
+        if (!agentWorkspaceDockPresentationChanged(next, previous)) return;
         const editor = useEditorStore.getState();
         const studio = useCreativeStudioLayoutStore.getState();
         if (!presentationAllowsNavigation(editor, previous, studio) || !presentationAllowsNavigation(editor, next, studio)) retire(owner);
