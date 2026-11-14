@@ -166,7 +166,12 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
   const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
-  if (named?.kind === 'recipe') {
+  // A recipe is named only when the draft made it: "warmer and a vintage film look" drafts the warmth alone, and
+  // calling that "Vintage feel" would claim the part Ask could not do.
+  const recipeSpec = named?.kind === 'recipe' ? Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label) : undefined;
+  // A step already at its limit changes nothing and still belongs to the recipe; an operation the draft lacks does not.
+  const recipeMade = !recipeSpec || recipeSpec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind));
+  if (named?.kind === 'recipe' && recipeMade) {
     const spec = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label);
     const forward = spec ? spec.steps.some(([, field, step]) => changes.some(item => item.field === field
       && Math.sign(item.to - item.from) === Math.sign(step))) : true;

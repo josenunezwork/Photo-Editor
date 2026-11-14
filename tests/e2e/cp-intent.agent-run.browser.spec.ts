@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ASK_ANNOUNCEMENT_COPY, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
@@ -196,7 +196,10 @@ test('CP18 public intent: a partial draft keeps its supported changes and stays 
   // unmet work under the Partial Draft heading — Keep did not upgrade it.
   await expect(askRemaining(host).getByRole('heading', { name: ASK_COPY.partial, exact: true })).toBeVisible();
   await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
-  await expect(askAnnouncement(host)).toHaveText(ASK_ANNOUNCEMENT_COPY.partial);
+  // The announcement names what was drafted and the part that was not, never the recipe Ask could not make.
+  await expect(askAnnouncement(host)).toContainText('Warmer');
+  await expect(askAnnouncement(host)).toContainText('give it a vintage film look');
+  await expect(askAnnouncement(host)).not.toContainText('Vintage feel');
   const afterKeepClauses = await openAskInterpretation(host);
   await expect(afterKeepClauses).toHaveCount(2);
   await expect(afterKeepClauses.nth(1)).toContainText(ASK_SUPPORT_COPY.unsupported);

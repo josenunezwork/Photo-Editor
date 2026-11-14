@@ -210,3 +210,15 @@ describe('computed subject and background replies', () => {
     expect(draft('black and white')?.text).toBe(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label);
   });
 });
+
+describe('a recipe is named only when the draft made it', () => {
+  it('names the warmth alone when the recipe part of the request was not drafted', () => {
+    const text = 'Make it warmer and give it a vintage film look';
+    expect(draft(text)?.text).toMatch(/^Warmer/u);
+    expect(draft(text)?.text).not.toContain('Vintage');
+  });
+  it('still names a recipe the draft made in full', () => {
+    expect(draft('vintage')?.text).toBe('Vintage feel');
+    expect(draft('golden hour')?.text).toBe('Golden hour');
+  });
+});
