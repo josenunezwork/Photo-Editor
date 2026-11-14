@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
+import { canvasFitMargins, sameCanvasInsets, type InsetCanvasSize } from '@/lib/shell/canvasFitInsets';
 
 type SetState<State> = (
   partial: Partial<ViewportSliceState> | ((state: State) => Partial<ViewportSliceState>),
@@ -23,7 +24,7 @@ export function hasMeasuredCanvas(canvasSize: CanvasSize): boolean {
   );
 }
 
-export function fitViewport(document: Document | null, canvasSize: CanvasSize, padding = FIT_MARGIN): Viewport {
+export function fitViewport(document: Document | null, canvasSize: InsetCanvasSize, padding = FIT_MARGIN): Viewport {
   if (!document || !hasMeasuredCanvas(canvasSize) || document.width <= 0 || document.height <= 0) {
     return { zoom: 1, panX: 0, panY: 0 };
   }
@@ -32,13 +33,14 @@ export function fitViewport(document: Document | null, canvasSize: CanvasSize, p
   // ordinary editor keeps its established margin when no override is supplied.
   const margin = Number.isFinite(padding) ? Math.max(0, padding) : FIT_MARGIN;
   const availableWidth = Math.max(1, canvasSize.width - margin * 2);
-  const availableHeight = Math.max(1, canvasSize.height - margin * 2);
+  const edges = canvasFitMargins(canvasSize, margin);
+  const availableHeight = Math.max(1, canvasSize.height - edges.top - edges.bottom);
   const zoom = clampZoom(Math.min(availableWidth / document.width, availableHeight / document.height));
 
   return {
     zoom,
     panX: Math.round((canvasSize.width - document.width * zoom) / 2),
-    panY: Math.round((canvasSize.height - document.height * zoom) / 2),
+    panY: Math.round(edges.top + (availableHeight - document.height * zoom) / 2),
   };
 }
 
@@ -93,7 +95,7 @@ function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): Vi
 export interface ViewportSliceState {
   document: Document | null;
   viewport: Viewport;
-  canvasSize: CanvasSize;
+  canvasSize: InsetCanvasSize;
   pendingInitialFit: boolean;
   /**
    * True while the view is still the fit the editor chose for the user — the
@@ -111,7 +113,7 @@ export interface ViewportSliceState {
 
 export interface ViewportSlice {
   viewport: Viewport;
-  canvasSize: CanvasSize;
+  canvasSize: InsetCanvasSize;
   pendingInitialFit: boolean;
   viewportFollowsCanvas: boolean;
   measuredCanvasSize: CanvasSize | null;
@@ -120,7 +122,7 @@ export interface ViewportSlice {
   zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
   fitToWindow: () => void;
   actualSize: () => void;
-  setCanvasSize: (canvasSize: CanvasSize) => void;
+  setCanvasSize: (canvasSize: InsetCanvasSize) => void;
 }
 
 export interface ViewportSlicePorts<State extends ViewportSliceState> {
@@ -194,9 +196,10 @@ export function createViewportSlice<State extends ViewportSliceState>(
           viewportFollowsCanvas: false,
         };
       }); },
-    setCanvasSize: (canvasSize) => {
+    setCanvasSize: (nextCanvasSize) => {
       assertWorkspaceMutationAllowed();
       set((state) => {
+        const canvasSize = { ...nextCanvasSize, fitInsets: nextCanvasSize.fitInsets ?? state.canvasSize.fitInsets };
         const measured = hasMeasuredCanvas(canvasSize);
         const shouldFit = state.pendingInitialFit && state.document !== null && measured;
         const previous = state.measuredCanvasSize ?? state.canvasSize;
@@ -204,7 +207,8 @@ export function createViewportSlice<State extends ViewportSliceState>(
         // fraction must not re-fit (or mint a new viewport object) for a move that
         // does not exist on screen.
         const boxChanged = Math.round(previous.width) !== Math.round(canvasSize.width)
-          || Math.round(previous.height) !== Math.round(canvasSize.height);
+          || Math.round(previous.height) !== Math.round(canvasSize.height)
+          || !sameCanvasInsets(state.canvasSize.fitInsets, canvasSize.fitInsets);
         // A view the user has not taken hold of keeps fitting the box it is
         // given; a hand-held view keeps its zoom and only translates.
         const shouldRefit = !shouldFit && measured && boxChanged && state.viewportFollowsCanvas && state.document !== null;
