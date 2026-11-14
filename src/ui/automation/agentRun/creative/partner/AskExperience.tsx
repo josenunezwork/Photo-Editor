@@ -5,13 +5,16 @@ import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/as
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { AskComposer } from './AskComposer';
-import { AskConversation } from './AskConversation';
+import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
+import { AskBeforeLayer, AskDraftBar, askReducedMotion, useAskBeforeImage } from './AskPhotoDraft';
+import { useAskKeep } from './useAskKeep';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
+import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 
 export type { AskExperienceProps } from './askPresentationTypes';
@@ -25,11 +28,14 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
   return (a === null && b === null) || assignmentInputContextsMatchV1(a, b);
 }
 
+/** MAGIC1 A1: how long a pointer rests on a starting point before its draft is auditioned on the photo. */
+export const ASK_STARTER_HOVER_MS = 120;
+
 export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, documentLayerCount, onFlattenImage, onSendToEngine, onOpenEngine, engineImageServiceAllowed = false, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
-    onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false } = props;
+    onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, photo, keptUndo = null } = props;
   const id = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -41,6 +47,8 @@ export function AskExperience(props: AskExperienceProps) {
   const [composing, setComposing] = useState(false);
   // Blockers answer a request rather than precede it: they show once the person has sent from this box.
   const [sentOnce, setSentOnce] = useState(false);
+  // Counts the person's sends from this box (and starting points); an engine reply opens the engine once per send.
+  const [sendCount, setSendCount] = useState(0);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const optionsRef = useRef<HTMLDetailsElement | null>(null);
   const optionsSummaryRef = useRef<HTMLElement | null>(null);
@@ -149,7 +157,7 @@ export function AskExperience(props: AskExperienceProps) {
     && (view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial');
   const submit = () => {
     if (!canSubmit) return;
-    setSentOnce(true);
+    setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
     else emit({ type: 'submit', text: draft.text, context: unboundAdmission ? null : draft.context });
@@ -226,18 +234,77 @@ export function AskExperience(props: AskExperienceProps) {
   const latestWords = [...messages].reverse().find(message => message.role === 'user')?.text ?? '';
   const engineWords = draft.text.trim().length > 0 ? draft.text : latestWords;
   const engineReply = !taskWorkspaceActive && onOpenEngine !== undefined && onDeviceCannot && engineWords.trim().length > 0;
-  const starters = onSendToEngine ? (engineImageServiceAllowed ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : ASK_ENGINE_STARTERS) : ASK_STARTERS;
+  // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
+  // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
+  // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
+  // through when choices are kept (the host decides which; ADR 0097). Once per send: closing the panel leaves the one
+  // sentence and its button below, and typing never opens anything.
+  const openedEngineFor = useRef(0);
+  useEffect(() => {
+    if (!engineReply || sendCount === 0 || openedEngineFor.current === sendCount) return;
+    openedEngineFor.current = sendCount;
+    onOpenEngine?.(engineWords);
+  }, [engineReply, engineWords, onOpenEngine, sendCount]);
+  const starters = onSendToEngine ? [...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...(engineImageServiceAllowed ? ASK_IMAGE_STARTERS : [])] : ASK_STARTERS;
   const showHelp = !taskWorkspaceActive && !engineReply && view.brief === null && (refusedUnsupported || layered && !onSendToEngine && sentOnce);
   // Mark Area is the answer when the runtime asks for an area; otherwise it is an option. Unavailable, it is not shown.
   const markAnswers = view.refusal === 'needs-target';
   const markOffered = showMarkArea && markedEligible;
-  const chooseStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
+  const writeStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
+  // MAGIC1 A1 item 1: an on-device starting point acts. Hover auditions its draft (render-only), a click shows it at
+  // once through the same submit Show Me sends. Focus alone does nothing; Enter or Space is the click. An engine
+  // starting point still only writes the box: sending to a model stays the person's own send (ADR 0097).
+  const onDeviceStarterIds = new Set(ASK_STARTERS.map(starter => starter.id));
+  const starterTimer = useRef<number | null>(null);
+  const cancelStarterHover = () => { if (starterTimer.current !== null) { window.clearTimeout(starterTimer.current); starterTimer.current = null; } };
+  useEffect(() => () => cancelStarterHover(), []);
+  const starterSendable = (Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission)
+    && (unboundAdmission || view.sourceStatus === 'current') && view.publication !== 'uncertain' && action === 'submit';
+  const chooseStarter = (starter: AskStarter) => {
+    cancelStarterHover();
+    if (!onDeviceStarterIds.has(starter.id) || !starterSendable || draft.text.length > 0) { writeStarter(starter.text); return; }
+    photo?.endAudition();
+    setSentOnce(true); setSendCount(count => count + 1);
+    closeOptions();
+    emit({ type: 'submit', text: starter.text, context: unboundAdmission ? null : view.inputContext });
+  };
+  const hoverStarter = (starter: AskStarter) => {
+    cancelStarterHover();
+    if (!photo || !onDeviceStarterIds.has(starter.id)) return;
+    starterTimer.current = window.setTimeout(() => { starterTimer.current = null; photo.audition(starter.text); }, ASK_STARTER_HOVER_MS);
+  };
+  const leaveStarter = () => { cancelStarterHover(); photo?.endAudition(); };
+  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`}
+    data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
+    onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onBlur={leaveStarter}
+    onClick={() => chooseStarter(starter)}>{starter.label}</button>;
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
     && view.displayedFrame.branchId === progressive.branchId && view.displayedFrame.graphDigest === progressive.graphDigest;
   const showProgressive = progressive !== null && !settled && view.sourceStatus === 'current'
     && view.publication !== 'committing' && view.publication !== 'uncertain';
+  // MAGIC1 A1 item 2: while a draft is on the photo, a bar over it names the draft and carries Hold to See Before,
+  // Discard and Keep. Beside the canvas only (the column); a sheet covers the photo and the editor panels show the strip.
+  const [holding, setHolding] = useState(false);
+  const keepControl = useAskKeep({ view, onKeep, progressing: showProgressive, comparing: holding || (photo?.auditioning ?? false) });
+  const barDecision = view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial';
+  const draftOnPhoto = !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current'
+    && barDecision && view.publication !== 'committed' && view.publication !== 'uncertain'
+    && (showProgressive || view.currentDraft !== null && (view.presentation === 'exact-draft' || view.presentation === 'progressive-draft'));
+  const draftKey = !draftOnPhoto ? null : showProgressive ? `${progressive.branchId}:${progressive.graphDigest}`
+    : view.displayedFrame ? `${view.displayedFrame.branchId}:${view.displayedFrame.graphDigest}` : view.currentDraft ? `${view.currentDraft.branchId}:${view.currentDraft.graphDigest}` : null;
+  const before = useAskBeforeImage(photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null);
+  const [wipeKey, setWipeKey] = useState<string | null>(null);
+  const wipedKey = useRef<string | null>(null);
+  // Once per draft, at the commit that shows it: the photo before the draft wipes away so the change is seen.
+  useLayoutEffect(() => {
+    if (draftKey === null || draftKey === wipedKey.current) return;
+    wipedKey.current = draftKey;
+    if (!askReducedMotion() && before?.isCurrent()) setWipeKey(draftKey);
+  }, [before, draftKey]);
+  useEffect(() => { if (!draftOnPhoto) { setHolding(false); setWipeKey(null); } }, [draftOnPhoto]);
+  const latestRequestWords = [...messages].reverse().find(message => message.role === 'user')?.text.trim() ?? view.brief?.originalText.trim() ?? '';
   // R32: one render site for a reason sentence. When the composer's reason is the very
   // sentence the shared status region is already announcing, the composer points at that
   // region through `aria-describedby` instead of printing the same words a second time.
@@ -248,6 +315,8 @@ export function AskExperience(props: AskExperienceProps) {
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
   const stageLine = unboundAdmission ? ASK_COPY.readyToAdmit : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view);
+  const quietStage = stageLine === ASK_COPY.checkedDraft || stageLine === ASK_COPY.draftPreview || stageLine === ASK_COPY.checkingDraft
+    || stageLine === ASK_COPY.readyNext;
   const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
   const simplifiedEmpty = view.brief === null && messages.length === 0;
@@ -275,8 +344,10 @@ export function AskExperience(props: AskExperienceProps) {
       titleId={`${id}-title`} />}
     body={<>
       {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 pt-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}>
-        <p id={stageId} className={simplifiedEmpty || statusShown ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
-        {showProgressive ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
+        {/* MAGIC1 A1: a routine stage (a draft showing, checking, checked, ready) is said by the photo and the bar, so the
+            line leaves the view; it stays for assistive technology and for the composer's reason. */}
+        <p id={stageId} className={simplifiedEmpty || statusShown || quietStage ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
+        {showProgressive && !draftOnPhoto ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
@@ -316,12 +387,8 @@ export function AskExperience(props: AskExperienceProps) {
         <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
-        {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit}
-          onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
-          onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
-            if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
-          } : undefined}
-          requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} latestRequestRef={latestRequestRef} /> : null}
+        {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
+          reply={askReplyLineV1(view, showProgressive)} /> : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
         {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help={layered ? 'layers' : 'unsupported'} className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
           {layered ? <>
@@ -330,7 +397,7 @@ export function AskExperience(props: AskExperienceProps) {
           </> : <>
             <p className="text-primary">{ASK_COPY.quickEditsCan}</p>
             <div role="group" aria-label={ASK_COPY.starters} className="flex flex-wrap gap-2">
-              {ASK_STARTERS.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`} onClick={() => chooseStarter(starter.text)}>{starter.label}</button>)}
+              {ASK_STARTERS.map(starterButton)}
             </div>
           </>}
           {onSendToEngine && draft.text.trim().length > 0 ? <div className="grid gap-1"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onSendToEngine(draft.text)}>{ASK_COPY.sendToEngine}</button><p className="text-[11px] leading-4 text-secondary">{ASK_COPY.engineCanMeaning}</p></div> : null}
@@ -355,7 +422,7 @@ export function AskExperience(props: AskExperienceProps) {
       </div> : null}
     </>}
     decision={taskWorkspaceActive ? null : <AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
-      progressive={showProgressive ? progressive : null}
+      progressive={showProgressive ? progressive : null} keepControl={keepControl} keptUndo={keptUndo}
       onChooseDirection={emit}
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
@@ -383,7 +450,7 @@ export function AskExperience(props: AskExperienceProps) {
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
       {/* Directly above the box they fill. A starter writes a first request into the composer and focuses it; it sends nothing. */}
       {simplifiedEmpty && draft.text.length === 0 && !showHelp ? <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="flex flex-wrap gap-2 border-t border-border px-3 pt-3">
-        {starters.map(starter => <button type="button" key={starter.id} className={`${ASK_CONTROL_CLASS} rounded-full`} onClick={() => chooseStarter(starter.text)}>{starter.label}</button>)}
+        {starters.map(starterButton)}
       </div> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         disabledReason={duplicateReason ? null : disabledReason}
@@ -417,11 +484,24 @@ export function AskExperience(props: AskExperienceProps) {
             {markOffered && !markAnswers ? <AskOptionAction onAction={() => onMarkArea?.()}>{ASK_COPY.markArea}</AskOptionAction> : null}
             {stopSettled ? <AskOptionAction onAction={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</AskOptionAction> : null}
           </div> : null}
+          {!taskWorkspaceActive && displayBody === 'conversation' ? <AskRequestOptions view={view} messages={messages}
+            onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
+            onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
+              if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
+            } : undefined}
+            requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} /> : null}
           {!simplifiedEmpty ? slots?.optionActions : null}
           {slots?.legacySwitch}
           {slots?.advanced}
         </div>
         </AskOptionsCloseContext.Provider>
       </details>
+      {draftOnPhoto ? <AskDraftBar name={latestRequestWords || ASK_COPY.draftBar} keep={keepControl}
+        keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
+        discardDisabled={!view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending}
+        onDiscard={() => { setHolding(false); emit({ type: 'dismiss-preview' }); }}
+        holding={holding} onHoldChange={setHolding} beforeAvailable={before !== null && before.isCurrent()} /> : null}
+      {draftOnPhoto && before && (holding || wipeKey === draftKey && wipeKey !== null) ? <AskBeforeLayer key={holding ? 'hold' : `wipe-${wipeKey ?? ''}`}
+        before={before} mode={holding ? 'hold' : 'wipe'} onWipeDone={() => setWipeKey(null)} /> : null}
     </>} />;
 }

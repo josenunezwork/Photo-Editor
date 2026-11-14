@@ -78,7 +78,8 @@ describe('Ask controlled continuity and admission', () => {
     expect(onSendToEngine).toHaveBeenCalledExactlyOnceWith('Remove the background');
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
-    expect(within(starters).getAllByRole('button').map(button => button.textContent)).toEqual(ASK_ENGINE_STARTERS.map(starter => starter.label));
+    // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
+    expect(within(starters).getAllByRole('button').map(button => button.textContent)).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
   });
 
   it('adds Place in a Scene and Remove only while the engine is connected and the image service is allowed (GIA-ASK)', () => {
@@ -86,11 +87,11 @@ describe('Ask controlled continuity and admission', () => {
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
     const labels = () => within(screen.getByRole('group', { name: ASK_COPY.starters })).getAllByRole('button').map(button => button.textContent);
     const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), engineImageServiceAllowed: true, onDraftChange })} />);
-    expect(labels()).toEqual([...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    expect(labels()).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     fireEvent.click(screen.getByRole('button', { name: 'Place in a Scene…' }));
     expect(onDraftChange).toHaveBeenCalledWith({ text: 'Place the product in ', context: empty.inputContext });
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), engineImageServiceAllowed: false, onDraftChange })} />);
-    expect(labels()).toEqual(ASK_ENGINE_STARTERS.map(starter => starter.label));
+    expect(labels()).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
     // Not connected: the allowance alone offers nothing.
     view.rerender(<AskExperience {...props({ view: empty, engineImageServiceAllowed: true, onDraftChange })} />);
     expect(labels()).toEqual(ASK_STARTERS.map(starter => starter.label));
@@ -136,8 +137,9 @@ describe('Ask controlled continuity and admission', () => {
   it('keeps the first screen to the header, starters, the box and its send, with everything else in one disclosure below', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     const onDraftChange = vi.fn();
+    const onInput = vi.fn();
     const onShowEditorPanels = vi.fn();
-    render(<AskExperience {...props({ view, sourceLabel: 'Portrait', onDraftChange, onShowEditorPanels, documentLayerCount: 7, onFlattenImage: vi.fn(),
+    render(<AskExperience {...props({ view, sourceLabel: 'Portrait', onDraftChange, onInput, onShowEditorPanels, documentLayerCount: 7, onFlattenImage: vi.fn(),
       photoPreviewUrl: 'data:image/png;base64,AAAA', slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section>,
         workspaceSwitch: <section aria-label="Engine entry"><button type="button">Set Up</button></section>, advanced: <p>Advanced Ask</p> } })} />);
     // The photo name stays for assistive technology; the photo itself is on the canvas beside the column.
@@ -169,11 +171,12 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByRole('region', { hidden: true, name: 'Engine entry' }).closest('[hidden]')).not.toBeNull();
     // An empty box offers nothing to clear.
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
-    // A starter writes the composer through the draft owner and sends nothing.
+    // MAGIC1 A1: a starting point acts — one click sends its words through Show Me's own submit; the box stays empty.
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     expect(within(starters).getAllByRole('button').map(button => button.textContent)).toEqual(ASK_STARTERS.map(starter => starter.label));
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[1]!.label }));
-    expect(onDraftChange).toHaveBeenCalledWith({ text: ASK_STARTERS[1]!.text, context: view.inputContext });
+    expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[1]!.text, context: view.inputContext });
+    expect(onDraftChange).not.toHaveBeenCalled();
     expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
   });
 
@@ -599,8 +602,8 @@ describe('Ask after a request (UX10)', () => {
   });
 
   it('shows the stage line when nothing outranks it', () => {
-    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1(), messages })} />);
-    expect(screen.getByText('Ready for your next direction.').className).not.toContain('sr-only');
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ execution: 'rendering' }), messages })} />);
+    expect(screen.getByText('Preparing Your Draft…').className).not.toContain('sr-only');
     expect(screen.getByRole('status').className).toContain('sr-only');
   });
 

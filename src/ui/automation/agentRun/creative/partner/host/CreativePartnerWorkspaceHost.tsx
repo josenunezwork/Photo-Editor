@@ -1,7 +1,7 @@
 import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentRefusalV1, ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -10,7 +10,7 @@ import { useAskWorkspaceDraftStore, consumeAskWorkspaceDraft, setAskWorkspaceCom
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
 import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
@@ -21,7 +21,9 @@ import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/par
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
-import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { askOnDeviceGraphV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { peekSeriesReviewController, SeriesWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
@@ -434,6 +436,69 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     return channel.subscribe(refresh);
   }, [session]);
 
+  // MAGIC1 A1 item 1 — at most one render-only audition of a starting point's draft. Sequence numbers make a late
+  // resolution harmless: an audition that arrives after it was ended (or replaced) is cleared at once. Keep stays
+  // disabled from an audition's start until its end has settled, so a draft it displaced is kept only once restored.
+  const auditionHandle = useRef<CreativePartnerAuditionV1 | null>(null);
+  const auditionSequence = useRef(0);
+  const [auditioning, setAuditioning] = useState(false);
+  const photoNow = (): AskOnDevicePhotoV1 | null => {
+    const source = sessionRef.current?.client.getView().source ?? null;
+    if (source) return { source };
+    const document = useEditorStore.getState().document;
+    return document ? { documentId: document.id, width: document.width, height: document.height } : null;
+  };
+  const endAudition = useCallback(() => {
+    const sequence = ++auditionSequence.current;
+    const handle = auditionHandle.current;
+    auditionHandle.current = null;
+    if (!handle) { setAuditioning(false); return; }
+    void handle.clear().catch(() => 'failed' as const).finally(() => {
+      if (mounted.current && sequence === auditionSequence.current) setAuditioning(false);
+    });
+  }, []);
+  const audition = useCallback((text: string) => {
+    const live = sessionRef.current;
+    const photo = photoNow();
+    const document = useEditorStore.getState().document;
+    // A layered document is not one Ask's quick edits serve; nothing is shown for it.
+    if (!live?.audition || !photo || !document || document.layers.length !== 1) return;
+    const graph = askOnDeviceGraphV1(text, photo);
+    if (!graph) return;
+    const previous = auditionHandle.current;
+    auditionHandle.current = null;
+    const sequence = ++auditionSequence.current;
+    setAuditioning(true);
+    void live.audition(graph).then(result => {
+      if (result.code !== 'auditioning') {
+        // Refused (no admitted photo yet, busy, or unsupported): hover does nothing. A replaced audition still ends.
+        if (sequence === auditionSequence.current) { void previous?.clear(); if (mounted.current) setAuditioning(false); }
+        return;
+      }
+      if (!mounted.current || sequence !== auditionSequence.current || sessionRef.current !== live) {
+        void result.clear().finally(() => { if (mounted.current && sequence === auditionSequence.current) setAuditioning(false); });
+        return;
+      }
+      auditionHandle.current = result;
+    }, () => { if (mounted.current && sequence === auditionSequence.current) setAuditioning(false); });
+  // `photoNow` reads refs and the store at call time.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // An audition never outlives what it was shown on: Ask closing, the photo changing, or this host going away.
+  useEffect(() => { if (!active) endAudition(); }, [active, endAudition]);
+  useEffect(() => { endAudition(); }, [currentDocumentRevision, endAudition]);
+  useEffect(() => () => { auditionSequence.current += 1; const handle = auditionHandle.current; auditionHandle.current = null; void handle?.clear(); }, []);
+  const captureBefore = useCallback<AskPhotoPorts['captureBefore']>(async signal => {
+    const live = sessionRef.current;
+    if (!live?.captureBeforeImage) return null;
+    const result = await live.captureBeforeImage(signal);
+    return result.code === 'captured' ? result : null;
+  }, []);
+  const photoPorts = useMemo<AskPhotoPorts | undefined>(() => session ? { audition, endAudition, auditioning, captureBefore } : undefined,
+    [audition, auditioning, captureBefore, endAudition, session]);
+  // MAGIC1 A1 item 3: Undo beside "Kept." is the editor's own Undo of the one command the Keep added (MAGIC1 E4's hook).
+  const keptUndo = useGeneralImageKeptUndo();
+
   // UX10 F1 — with the editor panels shown, the card stands on the canvas only while Ask needs the
   // person or has something to show them (or the person asked to look at the canvas); an idle Ask
   // registers no peek, so the Shell draws no manual strip and the Next strip keeps its place.
@@ -492,6 +557,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     const live = sessionRef.current;
     const notice = typeof failureState === 'object' && failureState !== null ? failureState : null;
+    if (input.type === 'submit' || input.type === 'steer') endAudition();
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
     if (input.type === 'submit' && checkingRef.current) return { code: 'refused' as const, reason: 'busy' as const };
@@ -534,8 +600,16 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   };
   // ASK2: once this person has set up one engine task in this page session, a first request from Ask's own box
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
+  // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
+  // cannot serve whole (any part unsupported, needing an area or an answer, or a layered document) goes to the engine.
+  const onDeviceServes = (text: string): boolean => {
+    const document = useEditorStore.getState().document;
+    const photo = photoNow();
+    return document !== null && document.layers.length === 1 && photo !== null && askOnDeviceGraphV1(text, photo) !== null;
+  };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
-    if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && generalImageSessionSetup.get() !== null) {
+    if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && generalImageSessionSetup.get() !== null
+      && !onDeviceServes(input.text)) {
       setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
       changeDraft({ text: '', context: null });
       return;
@@ -609,6 +683,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
    * still needs the person's Start (ADR 0097), and a kept setup or offered link prefills pairing without repeating it.
    */
   const openEngine = (text: string) => {
+    // MAGIC1 addition B: with choices kept for this tab the words go straight through, as Ask's own box sends them.
+    if (generalImageSessionSetup.get() !== null) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
   const engineOffered = generalImageTasksAvailable && !generalImageOpen && (engineSetup !== null || engineOffer !== null);
@@ -693,9 +769,16 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onKeep={async review => {
           const live = sessionRef.current;
           if (!live) return;
+          const historyBefore = keptUndo.before();
           const outcome = await live.keep(review);
           if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
-        }} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+          else if (outcome.code === 'committed' && mounted.current) {
+            const layerId = useEditorStore.getState().document?.activeLayerId;
+            if (layerId) keptUndo.admit(historyBefore, layerId);
+          }
+        }}
+        photo={active ? photoPorts : undefined}
+        keptUndo={keptUndo.available ? { available: true, onUndo: () => { keptUndo.undo(); } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onShowEditorPanels={() => { draftReplacement.retireReview(); showEditorPanels(); }} onRequestReview={requestReview}
         /* R97 — View Photo asks the surface in front of the canvas to step back. The
            shell computes a peek only for its sheet and manual presentations; beside the

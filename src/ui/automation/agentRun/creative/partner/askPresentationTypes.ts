@@ -60,6 +60,31 @@ export interface AskProgressiveDisplay {
   readonly graphDigest: string;
 }
 
+/** MAGIC1 A1 — the photo without the draft, at display size; see `CreativePartnerBeforeImageV1`. The receiver owns `image`. */
+export interface AskBeforeImage {
+  readonly image: ImageBitmap;
+  readonly width: number;
+  readonly height: number;
+  /** CSS pixels relative to the canvas area's top-left corner. */
+  readonly placement: Readonly<{ left: number; top: number; width: number; height: number }>;
+  isCurrent(): boolean;
+}
+
+/**
+ * MAGIC1 A1 — what Ask may do to the photo's display, and nothing else: a render-only audition of the on-device
+ * planner's draft for some words (no assignment, frame, review or History; it never enables Keep), and a picture of
+ * the photo without the draft. The host owns the session behind them and clears an audition on every exit.
+ */
+export interface AskPhotoPorts {
+  /** Shows the on-device draft for these words over the photo; does nothing when the planner or the photo cannot. */
+  readonly audition: (text: string) => void;
+  /** Ends any audition, restoring a draft it displaced. */
+  readonly endAudition: () => void;
+  /** True from an audition's start until its end has settled; Keep waits for it (CP1 §11). */
+  readonly auditioning: boolean;
+  readonly captureBefore: (signal: AbortSignal) => Promise<AskBeforeImage | null>;
+}
+
 export interface AskSlots {
   /** Standing state about the photo that must stay in view above the box (a held protection and its prompts). */
   readonly sourceActions?: ReactNode;
@@ -133,4 +158,8 @@ export interface AskExperienceProps {
   readonly draftFocusHandoff?: MutableRefObject<AskDraftFocusHandoff | null>;
   readonly slots?: AskSlots;
   readonly composerRef?: Ref<HTMLTextAreaElement>;
+  /** MAGIC1 A1: present while Ask may audition and picture the photo (an active session beside the canvas). */
+  readonly photo?: AskPhotoPorts;
+  /** MAGIC1 A1: Undo of the one History command the last Keep added, while it is the newest. */
+  readonly keptUndo?: Readonly<{ available: boolean; onUndo: () => void }> | null;
 }

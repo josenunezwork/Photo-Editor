@@ -1,0 +1,39 @@
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+
+/** What the on-device planner reads about the photo: the admitted source when there is one, else the open document's size. */
+export type AskOnDevicePhotoV1 = Readonly<{ source: CreativeAssignmentSourceV1 }> | Readonly<{ documentId: string; width: number; height: number }>;
+
+/** A placeholder digest: interpretation never reads it, and an audition renders on the photo the canvas has in hand. */
+const UNREAD_DIGEST = '0'.repeat(64);
+
+function sourceOf(photo: AskOnDevicePhotoV1): CreativeAssignmentSourceV1 {
+  if ('source' in photo) return photo.source;
+  return { documentId: photo.documentId, revision: 0, replacementEpoch: 0, historyEpoch: 0, resourceGeneration: 1, rendererGeneration: 1,
+    width: photo.width, height: photo.height, sourceDigest: UNREAD_DIGEST, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' };
+}
+
+/**
+ * MAGIC1: the on-device planner's own reading of `text` as a first request on this photo, synchronously and with no
+ * authority: it renders, sends, admits and keeps nothing. The graph it returns is only what that planner would build;
+ * `null` means the planner cannot serve the WHOLE request on the device (any clause unsupported, needing an area,
+ * needing an answer or another workflow), which is the one case a request may leave the device (MAGIC1 addition A).
+ */
+export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1): CreativeAssignmentGraphV1 | null {
+  const words = text.trim();
+  if (!words) return null;
+  const source = sourceOf(photo);
+  if (!Number.isSafeInteger(source.width) || !Number.isSafeInteger(source.height) || source.width < 1 || source.height < 1) return null;
+  const assignmentId = 'ask-on-device-reading';
+  let result: ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
+  try {
+    result = interpretCreativeAssignmentLocallyV1({
+      attempt: { sessionId: assignmentId, assignmentId, intentRevision: 1, workEpoch: 1, attemptId: assignmentId, source, parentBranchId: null, origin: 'local' },
+      brief: { version: 'creative-assignment-v1', assignmentId, originalText: words, intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
+      graph: { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null },
+      currentDraft: null, scope: { kind: 'whole-photo' }, text: words,
+    });
+  } catch { return null; }
+  if (result.code !== 'interpreted' || result.graph.operations.length === 0) return null;
+  return result.brief.clauses.every(clause => clause.support === 'executable') ? result.graph : null;
+}

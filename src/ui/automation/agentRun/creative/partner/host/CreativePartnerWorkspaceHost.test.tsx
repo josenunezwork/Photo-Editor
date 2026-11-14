@@ -88,6 +88,9 @@ function sessionFixture(consumed: ReturnType<CreativePartnerCanvasSessionV1['con
   const view: CreativeAssignmentViewV1 = { ...unboundView(), ...viewOverrides };
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
   const admitSource = vi.fn<CreativePartnerCanvasSessionV1['admitSource']>(async () => ({ code: 'admitted' }));
+  const auditionClear = vi.fn(async () => 'cleared' as const);
+  const audition = vi.fn<NonNullable<CreativePartnerCanvasSessionV1['audition']>>(async () => ({ code: 'auditioning' as const, isShowing: () => true, clear: auditionClear }));
+  const captureBeforeImage = vi.fn<NonNullable<CreativePartnerCanvasSessionV1['captureBeforeImage']>>(async () => ({ code: 'refused' as const, reason: 'unsupported' as const }));
   const providerView = { route: 'local' as const, provider: 'openai' as const, model: 'test', available: false, status: 'idle' as const, failure: null, review: null };
   const contextRecoveryView = Object.freeze({ retirement: null, busy: false, failure: null, notice: null });
   const session: CreativePartnerCanvasSessionV1 = {
@@ -99,11 +102,12 @@ function sessionFixture(consumed: ReturnType<CreativePartnerCanvasSessionV1['con
     protection: protectionFixture(),
     client: { getReviewedRegions: () => null, getView: () => view, subscribe: () => () => undefined, dispatch },
     admitSource, keep: vi.fn(async review => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const })),
+    audition, captureBeforeImage,
     createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(), cancelRegionMark: vi.fn(() => false),
     dispose: vi.fn(),
   };
   actions.createCreativePartnerSession.mockResolvedValue(session);
-  return { session, dispatch, admitSource };
+  return { session, dispatch, admitSource, audition, auditionClear, captureBeforeImage };
 }
 
 /** A session whose view really changes and notifies, so the host observes native adoption. */
@@ -131,6 +135,8 @@ function liveSessionFixture(demonstration?: DemonstrationWorkspaceControllerV1) 
     client,
     admitSource: vi.fn(async () => ({ code: 'admitted' as const })),
     keep: vi.fn(async review => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const })),
+    audition: vi.fn(async () => ({ code: 'auditioning' as const, isShowing: () => true, clear: vi.fn(async () => 'cleared' as const) })),
+    captureBeforeImage: vi.fn(async () => ({ code: 'refused' as const, reason: 'unsupported' as const })),
     createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(), cancelRegionMark: vi.fn(() => false), dispose: vi.fn(),
   };
   actions.createCreativePartnerSession.mockResolvedValue(session);
@@ -695,10 +701,140 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
+  it.each([
+    ['Warmer', 'device'], ['Make it warmer and brighter', 'device'],
+    ['Remove the background', 'engine'], ['warmer and remove the background', 'engine'],
+  ] as const)('MAGIC1 addition A: with an engine kept, "%s" goes to the %s', async (words, route) => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const { dispatch, admitSource } = sessionFixture();
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    try {
+      act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
+      act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }));
+      fireEvent.change(composer, { target: { value: words } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      if (route === 'device') {
+        // The on-device route admits the photo and receives the whole request; nothing reaches the engine.
+        await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+        expect(admitSource).toHaveBeenCalledTimes(1);
+        expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: words }));
+        expect(screen.queryByTestId('engine-task')).toBeNull();
+      } else {
+        // A request the device cannot serve whole goes to the engine whole, and the device is not asked.
+        const task = await screen.findByTestId('engine-task');
+        expect(task.dataset.express).toBe('true');
+        expect(task.textContent).toBe(words);
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(admitSource).not.toHaveBeenCalled();
+      }
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
+  it('MAGIC1 addition A: a layered document still goes to a kept engine (the quick edits serve one layer)', async () => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const { dispatch } = sessionFixture();
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    try {
+      act(() => generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null }));
+      act(() => { useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }); useEditorStore.getState().addLayer({ name: 'Second' }); });
+      fireEvent.change(composer, { target: { value: 'Warmer' } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      expect((await screen.findByTestId('engine-task')).textContent).toBe('Warmer');
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
+  describe('MAGIC1 A1 item 1: a starting point acts', () => {
+    const warmer = ASK_STARTERS[0]!;
+    async function mount() {
+      const fixture = sessionFixture();
+      act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+      const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      const starter = within(screen.getByRole('group', { name: ASK_COPY.starters })).getByRole('button', { name: warmer.label });
+      return { ...fixture, rendered, starter };
+    }
+
+    it('auditions on a 120 ms hover with the planner\'s own graph and clears on leave', async () => {
+      const { audition, auditionClear, starter, dispatch } = await mount();
+      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      fireEvent.pointerLeave(starter, { pointerType: 'mouse' });
+      await new Promise(resolve => setTimeout(resolve, 160));
+      // A pass-through shorter than the dwell shows nothing.
+      expect(audition).not.toHaveBeenCalled();
+      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
+      const graph = audition.mock.calls[0]![0];
+      expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['temperature', 'whole-photo']]);
+      expect(auditionClear).not.toHaveBeenCalled();
+      fireEvent.pointerLeave(starter, { pointerType: 'mouse' });
+      await waitFor(() => expect(auditionClear).toHaveBeenCalledTimes(1));
+      // An audition is render-only: nothing reached the assignment.
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('does not audition on focus, and Enter acts like a click', async () => {
+      const { audition, starter, admitSource, dispatch } = await mount();
+      // Tabbing onto a starting point changes nothing on the photo.
+      fireEvent.focus(starter);
+      await new Promise(resolve => setTimeout(resolve, 160));
+      expect(audition).not.toHaveBeenCalled();
+      // A native button turns Enter and Space into a click; the click is the act.
+      fireEvent.click(starter, { detail: 0 });
+      await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+      expect(admitSource).toHaveBeenCalledTimes(1);
+      expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: warmer.text }));
+    });
+
+    it('shows the draft on one click through Show Me\'s path and clears any audition first', async () => {
+      const { audition, auditionClear, starter, dispatch } = await mount();
+      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
+      await act(async () => { await Promise.resolve(); });
+      fireEvent.click(starter);
+      await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+      expect(auditionClear).toHaveBeenCalled();
+      expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: warmer.text }));
+      expect(screen.getByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement).toHaveProperty('value', '');
+    });
+
+    it.each(['unmount', 'close', 'photo change'] as const)('leaves nothing behind on %s', async (exit) => {
+      const { audition, auditionClear, starter, rendered } = await mount();
+      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
+      await act(async () => { await Promise.resolve(); });
+      if (exit === 'unmount') rendered.unmount();
+      else if (exit === 'close') rendered.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" onLegacy={vi.fn()} />);
+      else act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Another photo') }));
+      await waitFor(() => expect(auditionClear).toHaveBeenCalledTimes(1));
+    });
+
+    it('a late audition that resolves after leave is cleared at once; a refused one does nothing and click still works', async () => {
+      const { audition, starter, dispatch } = await mount();
+      let resolve!: (value: Awaited<ReturnType<NonNullable<CreativePartnerCanvasSessionV1['audition']>>>) => void;
+      const lateClear = vi.fn(async () => 'cleared' as const);
+      audition.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
+      fireEvent.pointerLeave(starter, { pointerType: 'mouse' });
+      await act(async () => { resolve({ code: 'auditioning', isShowing: () => true, clear: lateClear }); });
+      await waitFor(() => expect(lateClear).toHaveBeenCalledTimes(1));
+      audition.mockImplementationOnce(async () => ({ code: 'refused' as const, reason: 'needs-source' as const }));
+      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
+      await waitFor(() => expect(audition).toHaveBeenCalledTimes(2));
+      fireEvent.click(starter);
+      await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+    });
+  });
+
   /**
    * UX10 A4, measured: with the engine offered by its link and not yet used, "Make the glass card a solid dark navy
-   * blue" was answered on-device ("needs your answer") and the engine's request box opened empty. The reply is now one
-   * sentence and one button, and the panel opens (not express: the person still presses Start) with those words.
+   * blue" was answered on-device ("needs your answer") and the engine's request box opened empty. MAGIC1 addition B:
+   * the reply IS the engine — its panel opens at once with those words: with only an offered link it is the one-card
+   * send (not express: the person's own send is still the first engine request, ADR 0097); with choices kept for the
+   * tab the request goes straight through (express), as Ask's own box sends one.
    */
   it.each(['offered', 'kept'] as const)('carries the refused words into the engine panel it opens (%s engine)', async (engine) => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
@@ -714,20 +850,32 @@ describe('Ask production workspace host', () => {
       }
       render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
-      expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+      // Typing opens nothing; only a send does.
       fireEvent.change(composer, { target: { value: request } });
+      expect(screen.queryByTestId('engine-task')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
       expect(dispatch).toHaveBeenCalledTimes(1);
-      expect(await screen.findByText(ASK_COPY.engineReply)).toBeTruthy();
-      fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.openInEngine }));
       const task = await screen.findByTestId('engine-task');
-      expect(task.dataset.express).toBe('false');
+      expect(task.dataset.express).toBe(engine === 'kept' ? 'true' : 'false');
       // The offered link or kept setup prefills pairing, so the address field is not the first step.
       expect(task.dataset.revealAddress).toBe('false');
       expect(task.textContent).toBe(request);
       // Opening sent nothing further to the on-device route.
       expect(dispatch).toHaveBeenCalledTimes(1);
     } finally { generalImageSessionSetup.clear(); }
+  });
+
+  it('keeps the one-line "not running" answer when no engine is offered at all (MAGIC1 addition B)', async () => {
+    const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+    fireEvent.change(composer, { target: { value: 'Make the glass card navy' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeTruthy());
+    expect(screen.queryByTestId('engine-task')).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
   });
 
   it('offers the image-service starters only while the remembered setup allows the image service (GIA-ASK)', async () => {
@@ -826,24 +974,42 @@ describe('CP02 displayed progressive preview, mounted on the real Ask surface', 
     return (next: AskProgressiveDisplay | null) => { act(() => { display = next; for (const listener of [...listeners]) listener(); }); };
   }
 
-  it('shows the displayed draft label and the unavailable Keep, then withdraws both', async () => {
+  it('shows the displayed draft on the photo with the unavailable Keep checking, then withdraws both (MAGIC1 A1)', async () => {
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+    try {
+      const live = liveSessionFixture();
+      const publish = withProgressiveChannel(live.session);
+      render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+      expect(workspace.querySelector('[data-ask-draft-bar]')).toBeNull();
+
+      publish({ displayId: 'display-1', branchId: 'branch-1', graphDigest: 'a'.repeat(64) });
+      // The bar over the photo marks the draft; the panel's own chip gives way to it.
+      const bar = workspace.querySelector<HTMLElement>('[data-ask-draft-bar]')!;
+      expect(bar).not.toBeNull();
+      expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
+      expect(within(bar).getByText(ASK_COPY.checking)).not.toBeNull();
+      expect(screen.getByText(ASK_COPY.checkingDraft)).not.toBeNull();
+      const keeps = screen.getAllByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement[];
+      expect(keeps).toHaveLength(2);
+      for (const keep of keeps) { expect(keep.disabled).toBe(true); fireEvent.click(keep); }
+      expect(live.session.keep).not.toHaveBeenCalled();
+
+      publish(null);
+      expect(workspace.querySelector('[data-ask-draft-bar]')).toBeNull();
+      expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+    } finally { workspace.remove(); }
+  });
+
+  it('keeps the panel chip where no bar can stand over the photo', async () => {
     const live = liveSessionFixture();
     const publish = withProgressiveChannel(live.session);
-    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    render(<CreativePartnerWorkspaceHost active presentation="sheet-review" onLegacy={vi.fn()} />);
     await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
-    expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
-
     publish({ displayId: 'display-1', branchId: 'branch-1', graphDigest: 'a'.repeat(64) });
     expect(screen.getByText(ASK_COPY.draftPreview)).not.toBeNull();
-    expect(screen.getByText(ASK_COPY.checkingDraft)).not.toBeNull();
-    const keep = screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
-    expect(keep.disabled).toBe(true);
-    fireEvent.click(keep);
-    expect(live.session.keep).not.toHaveBeenCalled();
-
     publish(null);
     expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
-    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
   });
 
   it('mounts a session that publishes no displayed-preview channel at all', async () => {
