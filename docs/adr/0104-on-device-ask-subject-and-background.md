@@ -93,3 +93,35 @@ and feather positions. A full-coverage mask matches the existing blur within
 1/255, including varying source alpha. Opaque alpha is reconstructed from the
 blurred inverse alpha so two separately quantized mask buffers cannot make an
 opaque source translucent. No regional proof tolerance is changed.
+
+## Desktop and build evidence — 2026-11-14
+
+The public Ask file passes all 22 journeys, including the synthetic portrait
+blur, More, editable Keep and exact Undo at 1440 × 900 and 1280 × 720. The
+marketplace file passes both existing journeys. The scoped unit/native run
+passes 3,641 tests in 285 files, with 32 pre-existing skips; the later source-limit
+and presentation checks also pass. The first RGBA16F blur proof exposed an
+opaque-alpha rounding defect; the inverse-alpha path fixes it without widening
+the proof tolerance. The browser test excludes only the draft bar's shadow from
+its image crop and records LiteRT's known informational stderr separately from
+application errors.
+
+On the private Vite server, the first cold 640 × 480 synthetic-portrait request
+including model initialization takes 991 ms. A completed repeat with warmed
+assets measures 485 ms / 472 ms for the first request in fresh contexts at the
+two viewport sizes, 104 ms / 94 ms for More, and 86 ms / 83 ms for a repeated
+request using the same source-bound mask. Darkening after Undo takes 523 ms /
+645 ms. These are browser action-to-draft measurements on the shared machine,
+not isolated inference times. A busy noise image returns the clear-subject
+limitation and the selection-tool alternatives, with no engine connected.
+
+The inspected synthetic silhouette has no visible subject-colour halo and stays
+sharp while its background texture softens. No portrait fixture is available in
+the inspected repository, so natural hair-edge quality remains unqualified.
+Total transient GPU peak usage is not measured; the 512 MiB proof bound describes
+CPU evidence and must not be presented as a GPU-memory measurement.
+
+The standalone build passes unchanged gzip fences: entry 278.18 kB, boot
+649.37 kB, install-precache 1455.07 kB, on-demand Agent 347.41 kB, and non-Agent
+on-demand 536.97 kB. The shape and approved-WASM guards pass; the segmentation
+runtime and model remain on demand and outside install precache.
