@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9a55a958967aa71b48d86a12f147ce3c3b96eda8",
-  "editorRevision": "9a55a958967aa71b48d86a12f147ce3c3b96eda8",
+  "qualifiedBase": "0c5bf12a1e82207935c2c6b08ba726498f47773b",
+  "editorRevision": "0c5bf12a1e82207935c2c6b08ba726498f47773b",
   "files": [
     {
       "path": "index.html",
@@ -2605,11 +2605,6 @@
       "bytes": 952
     },
     {
-      "path": "src/.DS_Store",
-      "sha256": "908f7ab51f6833a0906d1c5dec23d0105b70eca6f6e205151516156df79fce15",
-      "bytes": 8196
-    },
-    {
       "path": "src/App.tsx",
       "sha256": "2dcb4473bb080671a7eaf61bc10c5109266f8291be1de2e9536645b387518e10",
       "bytes": 231
@@ -3283,11 +3278,6 @@
       "path": "src/index.css",
       "sha256": "a185d54ba113c47f4fd0d1f64f563049c7aea300e20faca76aef35a1d1fdd209",
       "bytes": 7595
-    },
-    {
-      "path": "src/lib/.DS_Store",
-      "sha256": "df3265d54cc83910f81a605d9f5da948be708767caa3884a5109afb4a0ca4d7d",
-      "bytes": 6148
     },
     {
       "path": "src/lib/autoEnhance.ts",
