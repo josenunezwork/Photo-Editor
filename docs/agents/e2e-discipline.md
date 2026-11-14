@@ -104,20 +104,24 @@ and agentic artifact suites (`artifacts`) — once a night against `main` and on
 had per push (`browser-diagnostics-<lane>`, `agent-run-diagnostics-<lane>`). A nightly red is a
 Linux finding to reproduce on the runner's terms (§ below), never a reason to skip the Mac gate.
 
-The agent config's regex is the sharpest edge, because the alternation is followed by a **literal
+The active agent project's shared `AGENT_SPEC_PATTERN` is the sharpest edge, because the alternation is followed by a **literal
 `\.browser\.`**:
 
 ```ts
-// playwright.agent.config.ts, project chromium-agent-run
+// scripts/gate.mjs, consumed by playwright.agent.config.ts
 /(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts/
 ```
+
+Exact basenames in the gate table select `chromium-agent-run-legacy` and are excluded from
+`chromium-agent-run`. Every other matching spec stays in the active project. The table is shared
+with the gate; adding a legacy name requires reviewing its driven source paths and dependencies.
 
 The regex is end-anchored (`…\.browser\.spec\.ts$`), so whatever an alternative matches must be
 **immediately followed by `.browser.spec.ts` at the end of the path**. Consequences:
 
 | Filename | Runs? | Why |
 |---|---|---|
-| `mcp-inbox.agent-run.browser.spec.ts` | ✅ | `agent-run` sits directly before `.browser.` |
+| `mcp-inbox.agent-run.browser.spec.ts` | ✅ | The exact legacy list selects it; the shared pattern also admits its basename |
 | `insights.agent-run.browser.spec.ts` | ✅ | same shape |
 | `agent-run-insights.browser.spec.ts` | ❌ | after `agent-run` comes `-insights`, not `.browser.` |
 | `agent-run.spec.ts` | ❌ | the literal `.browser.` segment is missing |
