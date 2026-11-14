@@ -1925,24 +1925,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     | { action: 'save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
     | { action: 'switch-to-save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
   > => {
-    if (!tab.dirty) {
-      return { action: 'discard' };
-    }
-
-    // Only the active tab may observe the live editor document. If it just
-    // committed a normal immutable successor, synchronize that exact tab
-    // before capturing the dialog capability. Inactive tabs never borrow the
-    // active document or its handle.
-    const liveDocument = tab.id === activeDocumentTabIdRef.current
-      ? useEditorStore.getState().document
-      : null;
-    const boundDocument = documentFileHandleDocumentsRef.current.get(tab.id);
-    if (liveDocument && boundDocument && boundDocument !== liveDocument
-      && documentsSharePublishedLineage(boundDocument, liveDocument)) {
-      documentFileHandleDocumentsRef.current.set(tab.id, liveDocument);
+    // Close decisions read the active session before its deferred tab projection.
+    // Otherwise a recent edit can bypass confirmation or lose its copy route.
+    if (tab.id === activeDocumentTabIdRef.current) {
       syncLiveDocumentTab(tab.id);
       tab = documentTabsRef.current.find((candidate) => candidate.id === tab.id) ?? tab;
     }
+    if (!tab.dirty) return { action: 'discard' };
+
     // Capture a concrete save capability at the instant the dialog is opened.
     // A later H1 -> H2 replacement, tab switch, or document replacement must
     // not turn the user's confirmation into authority over a different file.

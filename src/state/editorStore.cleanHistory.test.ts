@@ -28,6 +28,14 @@ describe('editor saved History state', () => {
     store().undo(); store().setLayerName(id, 'Divergent'); expect(store().dirty).toBe(true);
   });
 
+  it('does not move the clean endpoint after a requested browser download', () => {
+    const id = open(); store().setLayerName(id, 'Downloaded edit');
+    store().markDocumentSaved('copy.gimpshop', 'downloaded');
+    expect(store().dirty).toBe(true);
+    store().undo(); expect(store().dirty).toBe(false);
+    store().redo(); expect(store().dirty).toBe(true);
+  });
+
   it('keeps unsaved new documents and front-trimmed states dirty with zero undo entries', () => {
     store().newDocument(20, 20, 'transparent'); const id = store().activeLayerId!;
     store().setLayerName(id, 'Changed'); store().undo(); expect(store().dirty).toBe(true);

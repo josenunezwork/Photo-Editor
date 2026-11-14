@@ -795,6 +795,24 @@ describe('useDocumentLifecycle close ordering', () => {
     });
   });
 
+  it.each([true, false])('captures an active no-handle edit newer than the tab projection, initially dirty=%s', async (dirty) => {
+    const document = createBlankDocument(8, 8, 'Original');
+    useEditorStore.getState().setDocument(document, { dirty });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const captured: { current: CloseDocumentRequest | null } = { current: null };
+    const ports = lifecyclePorts(document, vi.fn(), (request) => { captured.current = request; });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    useEditorStore.getState().setLayerName(document.activeLayerId!, 'Edited just before close');
+    const closing = result.current.closeDocumentTab('source');
+    expect(captured.current).not.toBeNull();
+    expect(captured.current!.canSaveCopy).toBe(true);
+    expect(captured.current!.canSave).toBe(false);
+    captured.current!.resolve('cancel');
+    await closing;
+    expect(useEditorStore.getState().document!.layers[0]!.name).toBe('Edited just before close');
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+  });
+
   it.each([true, false])('returns to the close decision after a copy attempt succeeds=%s', async (succeeds) => {
     const document = createBlankDocument(8, 8, 'Copy source');
     useEditorStore.getState().setDocument(document, { dirty: true });
@@ -819,6 +837,39 @@ describe('useDocumentLifecycle close ordering', () => {
     captured.current!.resolve('cancel');
     await closing;
     expect(useEditorStore.getState().document).toBe(document);
+  });
+
+  it.each([true, false])('copies an inactive no-handle tab only after a successful switch=%s', async (canSwitch) => {
+    const target = createBlankDocument(8, 8, 'Target');
+    useEditorStore.getState().setDocument(target, { dirty: true });
+    const targetTab = sessionTab('target', useEditorStore.getState().captureDocumentSession());
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source);
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession()), targetTab], 'source');
+    const captured: { current: CloseDocumentRequest | null } = { current: null };
+    const ports = lifecyclePorts(source, vi.fn(), (request) => { captured.current = request; });
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn(), invalidate: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const closing = result.current.closeDocumentTab('target');
+    expect(captured.current!.canSaveCopy).toBe(true);
+    const encodeCount = vi.mocked(createGimpshopArchive).mock.calls.length;
+    if (canSwitch) vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    ports.tabOperationBusyRef.current = !canSwitch;
+    captured.current!.resolve('save-copy');
+    if (canSwitch) {
+      await waitFor(() => expect(captured.current?.feedback).toBe(CLOSE_DOCUMENT_DIALOG_COPY.copyRequested));
+      expect(vi.mocked(createGimpshopArchive)).toHaveBeenLastCalledWith(expect.objectContaining({ document: target }));
+      expect(useEditorStore.getState().document).toBe(target);
+      expect(useEditorStore.getState().dirty).toBe(true);
+      expect(useDocumentTabsStore.getState().tabs[0]!.session!.document).toBe(source);
+      captured.current!.resolve('cancel');
+    }
+    await closing;
+    if (!canSwitch) {
+      expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(encodeCount);
+      expect(useEditorStore.getState().document).toBe(source);
+    }
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
   });
 
   it('refuses a copy if the document changed after the close choice', async () => {
