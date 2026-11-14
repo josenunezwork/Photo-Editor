@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
-import type { CreativeAssignmentGraphV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeBalancedPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1 } from './replyLine';
 
@@ -152,4 +152,61 @@ it('limits an unchanged lighting or colour reply to the requested correction', (
   expect(describeBalancedPhotoReplyV1().text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto);
   expect(describeBalancedPhotoReplyV1('light').text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedLight);
   expect(describeBalancedPhotoReplyV1('colour').text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedColour);
+});
+
+
+describe('computed subject and background replies', () => {
+  const region = { ...creativeAssignmentRegionFixtureV1(), provenance: 'local-match' as const };
+  const regional = (operation: CreativeAssignmentOperationValueV1): CreativeAssignmentGraphV1 => ({ ...EMPTY,
+    regions: [region], operations: [{ ...operation, instanceId: 'regional', scope: { kind: 'region', regionId: region.regionId } }] });
+  it.each([
+    ['blur the background', { kind: 'gaussian-blur', stdDevMilliPixels: 3800 }, 'Background blurred, 3.8 px'],
+    ['darken the background', { kind: 'exposure', exposureMilliEv: -350 }, 'Background darker, −0.35 EV'],
+    ['brighten the subject', { kind: 'exposure', exposureMilliEv: 350 }, 'Subject brighter, +0.35 EV'],
+    ['colour pop', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }, 'Background black and white'],
+  ] satisfies readonly (readonly [string, CreativeAssignmentOperationValueV1, string])[])('names the computed target for %s', (text, operation, expected) => {
+    expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(operation) })?.text).toBe(expected);
+    const whole: CreativeAssignmentGraphV1 = { ...EMPTY, operations: [{ ...operation, instanceId: 'whole', scope: { kind: 'whole-photo' } }] };
+    const reply = describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: whole });
+    expect(reply?.text).not.toMatch(/^(?:Background|Subject) /u);
+  });
+  it('does not name one target for a mixed-scope change or a manually drawn region', () => {
+    const after = regional({ kind: 'exposure', exposureMilliEv: -350 });
+    const mixed: CreativeAssignmentGraphV1 = { ...after, operations: [
+      { kind: 'temperature', temperaturePermille: 100, tintPermille: 0, instanceId: 'whole', scope: { kind: 'whole-photo' } }, ...after.operations,
+    ] };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before: EMPTY, after: mixed })?.text).not.toMatch(/^Background /u);
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before: EMPTY,
+      after: { ...after, regions: [{ ...region, provenance: 'drawn' }] } })?.text).not.toMatch(/^Background /u);
+  });
+  it('requires all changed operations to share one region and one named target', () => {
+    const after = regional({ kind: 'exposure', exposureMilliEv: -350 });
+    const both: CreativeAssignmentGraphV1 = { ...after, regions: [region, { ...region, source: { ...region.source }, regionId: 'other', acceptanceId: 'other-acceptance' }],
+      operations: [...after.operations, { kind: 'temperature', temperaturePermille: 100, tintPermille: 0,
+        instanceId: 'other-operation', scope: { kind: 'region', regionId: 'other' } }] };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before: EMPTY, after: both })?.text).not.toMatch(/^Background /u);
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'make the subject pop', before: EMPTY, after })?.text).not.toMatch(/^(?:Subject|Background) /u);
+  });
+  it('names black and white only for a single full desaturation change', () => {
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'colour pop', before: EMPTY,
+      after: regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -900 }) })?.text).not.toBe('Background black and white');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before: EMPTY,
+      after: regional({ kind: 'exposure', exposureMilliEv: -1000 }) })?.text).toBe('Background darker, −1 EV');
+    const after = regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 });
+    const mixed: CreativeAssignmentGraphV1 = { ...after, operations: [...after.operations, { kind: 'gaussian-blur', stdDevMilliPixels: 3800,
+      instanceId: 'blur', scope: { kind: 'region', regionId: region.regionId } }] };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'colour pop', before: EMPTY, after: mixed })?.text)
+      .not.toBe('Background black and white');
+  });
+  it('keeps undo wording intact for a scoped request', () => {
+    const before = regional({ kind: 'exposure', exposureMilliEv: -350 });
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before,
+      after: { ...before, operations: [] }, undone: true })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.undone('darken the background'));
+  });
+  it('leaves an ambiguous follow-up unlabelled and keeps whole-photo replies exact', () => {
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: EMPTY,
+      after: regional({ kind: 'gaussian-blur', stdDevMilliPixels: 3800 }) })?.text).toBe('Blurred, 3.8 px');
+    expect(draft('Brighter')?.text).toBe('Brighter, +0.35 EV');
+    expect(draft('black and white')?.text).toBe(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label);
+  });
 });
