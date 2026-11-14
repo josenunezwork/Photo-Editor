@@ -68,3 +68,17 @@ it('isolates an empty matte and lists unavailable inputs without invalid report 
   expect(result.skipped.map(entry => entry.reason)).toEqual(['unavailable']);
   expect(validateMarketplaceReport(result.report).ok).toBe(true);
 });
+
+it.each([false, true])('retains an opaque background only after the explicit choice (%s)', async keepBackground => {
+  const source = pixels(40, 40, false);
+  for (let i = 3; i < source.rgba.length; i += 4) source.rgba[i] = 255;
+  const input = { ...item('opaque.png', source), keepBackground };
+  const result = await runMarketplaceBatchInBrowser([input], { ...options, profileIds: ['shopify'] }, {}, control());
+  expect(result.skipped).toHaveLength(keepBackground ? 0 : 1);
+  expect(result.report.images).toHaveLength(keepBackground ? 1 : 0);
+  if (keepBackground) {
+    expect(result.files.size).toBe(1);
+    expect(result.report.images[0]!.segmentation).toBeNull();
+    expect(result.report.images[0]!.error).toBeNull();
+  }
+});

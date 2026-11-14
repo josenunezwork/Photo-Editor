@@ -1,8 +1,9 @@
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { openDocumentItem, openDocumentResult, type MarketplaceCanvasActions } from './openDocumentSource';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { downloadBlob } from '@/lib/export/encode';
 import { MARKETPLACE_PROFILES, resolveProfile } from '@/lib/marketplace/profiles';
 import { SHADOW_PRESETS, type ShadowPresetId } from '@/lib/marketplace/shadowPresets';
@@ -13,9 +14,10 @@ import { COPY, SHADOW_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { exportPlan, resultCards, ruleReasons } from './marketplaceBatchModel';
 import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
 import { projectDocumentItems } from './projectSource';
-import { cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput } from './sourceCutout';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
 
-type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string; captured?: boolean; preview?: Blob };
+type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string; captured?: boolean; preview?: Blob; failed?: boolean };
 const button = 'focus-ring rounded border border-control px-3 py-2 hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
 const verdictBorder = { error: 'border-danger', fail: 'border-danger', warn: 'border-warn', pass: 'border-success' } as const;
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
@@ -23,7 +25,10 @@ const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
 const unverified = ids.filter(id => MARKETPLACE_PROFILES[id].sourceStatus === 'third-party-guide-unverified');
 let nextId = 0;
 function fileItem(file: File, origin: 'file' | 'folder', path = file.name): MarketplaceInputItem { return { id: `file-${nextId++}`, name: file.name, path, origin, async load() { return { kind: 'bytes', bytes: new Uint8Array(await file.arrayBuffer()) }; } }; }
-export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions }: { onClose(): void; sourceDocument?: Document | null; canvasActions?: MarketplaceCanvasActions | null }) {
+export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions: providedActions }: { onClose(): void; sourceDocument?: Document | null; canvasActions?: MarketplaceCanvasActions | null }) {
+  const availableActions = useOptionalCanvasActions();
+  const canvasActions = providedActions ?? availableActions;
+  const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get);
   const projects = useLibraryStore(state => state.projects);
   const [items, setItems] = useState<Listed[]>(() => sourceDocument && canvasActions ? [{ item: openDocumentItem(sourceDocument, () => useEditorStore.getState().document, canvasActions.snapshotComposite), route: { route: 'local' }, size: dimensionText(sourceDocument.width, sourceDocument.height) }] : []), [profiles, setProfiles] = useState<string[]>(['amazon-main']);
   const [walmart, setWalmart] = useState(''), [shadow, setShadow] = useState<ShadowPresetId>('none'), [includeWarnings, setIncludeWarnings] = useState(false);
@@ -64,14 +69,40 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions 
         try {
           const prepared = await cutoutMarketplaceInput(entry.item, controller.signal, setProgress);
           if (!mounted.current || controller.signal.aborted) return;
-          setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, ...prepared, route: { route: 'local' }, captured: true } : current));
+          setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, ...prepared, route: { route: 'local' }, captured: true, failed: false } : current));
         } catch (e) {
           if (!mounted.current || controller.signal.aborted) return;
+          if (e instanceof MarketplaceSubjectNotFound) setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, item: e.item, preview: e.preview, failed: true } : current));
           failures.push(e instanceof Error ? e.message : COPY.cutoutFailed);
         }
       }
       if (failures.length) { setCutoutFailed(true); setError(failures.length === 1 ? failures[0]! : COPY.cutoutFailures(failures.length)); }
     } finally { if (mounted.current) setCutting(false); }
+  }
+
+  async function keepBackground(entry: Listed) {
+    if (locked) return;
+    setPending(true); setError(''); setResult(null);
+    try {
+      const item = await keepMarketplaceBackground(entry.item, intake.current.signal);
+      if (mounted.current) setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, item, route: { route: 'local' }, failed: false, captured: true } : current));
+    } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : COPY.cutoutFailed); }
+    finally { if (mounted.current) setPending(false); }
+  }
+  async function selectManually(entry: Listed, engine: boolean) {
+    if (locked || !canvasActions || (engine && (!engineSetup || !canvasActions.openSamSelection))) return;
+    setOpening(true); setError('');
+    try {
+      if (entry.item.origin !== 'document' || useEditorStore.getState().document?.id !== sourceDocument?.id) {
+        if (!canvasActions.canAddDocumentTab || !entry.preview) throw new Error(COPY.tabLimit);
+        await openDocumentResult(entry.preview, entry.item.name, canvasActions);
+      }
+      if (!mounted.current) return;
+      onClose();
+      if (engine) canvasActions.openSamSelection?.();
+      else useEditorStore.getState().setActiveTool('wand');
+    } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : COPY.openFailed); }
+    finally { if (mounted.current) setOpening(false); }
   }
 
   async function add(input: MarketplaceInputItem[]) {
@@ -138,6 +169,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions 
     finally { if (mounted.current) setOpening(false); }
   }
   const documentOutputs = result?.report.images.filter(image => image.source.path === documentSourcePath.current).flatMap(image => image.outputs.map(output => ({ output, name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
+  const keptOutputs = result?.report.images.filter(image => items.some(entry => entry.item.keepBackground && entry.item.path === image.source.path)).flatMap(image => image.outputs.map(output => ({ name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const downloads = result ? exportPlan(result, includeWarnings) : [];
   const cards = result ? resultCards(result) : [];
   return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} surfaceWidthClass="w-[min(760px,calc(100vw-24px))]" footer={<>
@@ -150,7 +182,12 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions 
           {supportsDirectoryPicker() && <button className={button} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
           <label className="min-w-0 max-w-full flex-1 basis-48">{COPY.addProject} <select className="w-full min-w-0 max-w-full rounded border border-control bg-input p-2 [@media(pointer:coarse)]:min-h-[44px]" defaultValue="" disabled={locked} onChange={event => { const project = projects.find(p => p.id === event.target.value); if (project) void add(projectDocumentItems(project)); event.target.value = ''; }}><option value="">{COPY.chooseProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label></div>
         {supportsDirectoryPicker() && <p>{COPY.folderBound(DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES)}</p>}
-        <ul>{items.map((entry, index) => <li className="flex flex-wrap items-center gap-2 border-b border-border py-2" key={`${entry.item.id}-${index}`}>{sourceUrls[entry.item.id] && <img className="h-24 w-32 rounded border border-border object-contain" style={{ backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '16px 16px' }} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />}<span className="min-w-0 break-all">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span>{entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span><button className={button} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}>{COPY.remove}</button></li>)}</ul>
+        <ul>{items.map((entry, index) => <li className="flex flex-wrap items-center gap-2 border-b border-border py-2" key={`${entry.item.id}-${index}`}>{sourceUrls[entry.item.id] && <img className="h-24 w-32 rounded border border-border object-contain" style={{ backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '16px 16px' }} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />}<span className="min-w-0 break-all">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span>{entry.failed ? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span>{entry.failed && <div className="basis-full space-y-2">
+          <div className="flex flex-wrap gap-2"><button className={button} disabled={locked} onClick={() => void keepBackground(entry)}>{COPY.keepBackground}</button>
+          <button className={button} disabled={locked || !canvasActions} onClick={() => void selectManually(entry, false)}>{COPY.manual}</button>
+          {engineSetup && canvasActions?.openSamSelection && <button className={button} disabled={locked} onClick={() => void selectManually(entry, true)}>{COPY.engineSelection}</button>}</div>
+          <p className="text-secondary">{COPY.manualDetails}</p>{!canvasActions && <p>{COPY.editSource}</p>}
+        </div>}<button className={button} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}>{COPY.remove}</button></li>)}</ul>
         {cutoutItems.length > 0 && <div className="space-y-2 rounded border border-border p-3">
           <p>{COPY.cutoutNeeded(cutoutItems.length)}</p>
           <button className={button} disabled={locked} onClick={() => void cutOut()}>{cutoutFailed ? COPY.cutoutRetry : COPY.cutout}</button>
@@ -168,8 +205,12 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions 
       {result && <section className="space-y-2"><h3 ref={results} tabIndex={-1} className="focus-ring font-semibold">{COPY.results}</h3>
         {Object.entries(result.report.set).map(([id, set]) => <p key={id}>{id}: {COPY.set(set.outliers.length, set.presetHashIdentical, set.layoutHashIdentical)}</p>)}
         <div role="list" className="grid gap-2 sm:grid-cols-2">{cards.map((card, index) => <article role="listitem" className={'min-w-0 rounded border p-2 ' + verdictBorder[card.verdict]} key={`${card.name}-${index}`}>{card.output && urls[card.output.path] && <img className="h-28 max-w-full object-contain" src={urls[card.output.path]} alt="" />}<p className="break-all">{card.name} {card.output?.profileId}</p><strong>{COPY[card.verdict]}</strong>{card.image.error && <p>{card.image.error}</p>}{card.output && <ul>{ruleReasons(card.output.verdict).map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul>}</article>)}</div>
-        {result.skipped.map(({ item, reason }, index) => <p key={`${item.id}-${index}`}>{item.name}: {SKIP_LABELS[reason]}</p>)}<p>{COPY.notChecked}</p>
-        <h3 className="font-semibold">{COPY.export}</h3><label className="inline-flex items-center [@media(pointer:coarse)]:min-h-[44px]"><input type="checkbox" checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} /> {COPY.includeWarnings}</label><div className="flex flex-wrap gap-2"><button className={button} disabled={!downloads.length} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length)}</button><button className={button} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={button} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(output.profileId)}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p id="marketplace-tab-limit">{COPY.tabLimit}</p>}
+        <ul aria-label={COPY.results}>{result.report.images.map(image => {
+          const entry = items.find(candidate => candidate.item.path === image.source.path);
+          return <li key={image.source.path}>{entry?.item.name ?? image.stem}: {image.error ? COPY.skipped : entry?.item.keepBackground ? COPY.keptBackground : COPY.cutOut}</li>;
+        })}</ul>
+        {result.skipped.map(({ item, reason }, index) => <p key={`${item.id}-${index}`}>{item.name}: {COPY.skipped} — {SKIP_LABELS[reason]}</p>)}<p>{COPY.notChecked}</p>
+        <h3 className="font-semibold">{COPY.export}</h3><label className="inline-flex items-center [@media(pointer:coarse)]:min-h-[44px]"><input type="checkbox" checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} /> {COPY.includeWarnings}</label><div className="flex flex-wrap gap-2"><button className={button} disabled={!downloads.length} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length)}</button><button className={button} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={button} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={button} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(output.profileId)}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p id="marketplace-tab-limit">{COPY.tabLimit}</p>}
       </section>}
     </div>
   </Dialog>;

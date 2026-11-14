@@ -3,7 +3,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { COPY } from './marketplaceBatchCopy';
 import { MAX_LOCAL_PIXELS, type MarketplaceInputItem } from './marketplaceRun';
 
-export type MarketplaceCanvasActions = Pick<CanvasActions, 'snapshotComposite' | 'openFileByMode' | 'canAddDocumentTab'>;
+export type MarketplaceCanvasActions = Pick<CanvasActions, 'snapshotComposite' | 'openFileByMode' | 'canAddDocumentTab'> & Partial<Pick<CanvasActions, 'openSamSelection'>>;
 
 export async function openDocumentResult(blob: Blob, name: string, actions: MarketplaceCanvasActions): Promise<void> {
   if (!actions.canAddDocumentTab) throw new Error(COPY.tabLimit);

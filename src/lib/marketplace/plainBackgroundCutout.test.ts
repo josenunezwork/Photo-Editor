@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { assessCutout, chooseMarketplaceCutout, plainBackgroundCutout } from './plainBackgroundCutout';
+
+const kinds = ['portrait', 'white', 'colour', 'busy', 'empty', 'full'] as const;
+function fixture(kind: typeof kinds[number]) {
+  const width = 80, height = 80, data = new Uint8Array(width * height * 4), truth = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    const subject = kind === 'full' || (kind !== 'empty' && (kind === 'portrait'
+      ? (x - 40) ** 2 + (y - 24) ** 2 < 11 ** 2 || (x >= 25 && x < 55 && y >= 32 && y < 68)
+      : x >= 22 && x < 58 && y >= 15 && y < 65));
+    truth[i] = subject ? 255 : 0;
+    const background = kind === 'busy' ? ((x + y) % 2 ? [40, 170, 80] : [170, 40, 150]) : kind === 'colour' ? [50, 180, 170] : [255, 255, 255];
+    data.set([...(subject ? [160, 35, 25] : background), 255], i * 4);
+  }
+  return { width, height, data, truth };
+}
+function iou(a: Uint8Array, b: Uint8Array) {
+  let intersection = 0, union = 0;
+  for (let i = 0; i < a.length; i++) { if (a[i]! >= 128 && b[i]! >= 128) intersection++; if (a[i]! >= 128 || b[i]! >= 128) union++; }
+  return union ? intersection / union : 1;
+}
+describe('cutout admission and plain backgrounds', () => {
+  it.each(kinds)('measures the %s synthetic image', kind => {
+    const input = fixture(kind), alpha = plainBackgroundCutout(input);
+    const accepted = kind === 'portrait' || kind === 'white' || kind === 'colour';
+    expect(alpha !== null).toBe(accepted);
+    expect(assessCutout(input.truth, input.width, input.height).valid).toBe(kind !== 'empty' && kind !== 'full');
+    if (alpha) {
+      expect(iou(alpha, input.truth)).toBeGreaterThan(0.99);
+      console.info(`plain-background ${kind}: IoU=${iou(alpha, input.truth).toFixed(4)}`);
+    }
+  });
+  it('rejects a fragmented mask with plausible coverage, but keeps small disconnected specks', () => {
+    const { truth, width, height } = fixture('white');
+    const scatter = Uint8Array.from(truth, (_, i) => i % 3 === 0 ? 255 : 0);
+    expect(assessCutout(scatter, width, height).valid).toBe(false);
+    truth[0] = 255;
+    expect(assessCutout(truth, width, height).valid).toBe(true);
+  });
+  it('rejects a connected but ragged busy-background mask while keeping a solid product body', () => {
+    const source = fixture('busy');
+    const ragged = new Uint8Array(6400);
+    for (let y = 10; y < 70; y++) for (let x = 10; x < 70; x++) ragged[y * 80 + x] = (x + y) % 2 ? 255 : 0;
+    expect(assessCutout(ragged, 80, 80).mainBodyShare).toBe(1);
+    expect(assessCutout(ragged, 80, 80).valid).toBe(false);
+    expect(chooseMarketplaceCutout(source, ragged)).toBeNull();
+    expect(assessCutout(source.truth, 80, 80).valid).toBe(true);
+  });
+  it('rejects tiny coverage and mismatched dimensions', () => {
+    const alpha = new Uint8Array(6400); alpha[20] = 255;
+    expect(assessCutout(alpha, 80, 80).valid).toBe(false);
+    expect(assessCutout(fixture('white').truth, 80, 81).valid).toBe(false);
+    expect(plainBackgroundCutout({ width: 80, height: 80, data: new Uint8Array(3) })).toBeNull();
+  });
+  it('prefers a valid portrait mask, falls back for invalid masks, and refuses a busy source', () => {
+    const plain = fixture('white'), busy = fixture('busy');
+    expect(chooseMarketplaceCutout(plain, plain.truth)).toEqual({ alpha: plain.truth, method: 'portrait' });
+    for (const alpha of [null, new Uint8Array(6400), new Uint8Array(6400).fill(255), Uint8Array.from(plain.truth, (_, i) => i % 3 === 0 ? 255 : 0)]) {
+      expect(chooseMarketplaceCutout(plain, alpha)?.method).toBe('plain-background');
+      expect(chooseMarketplaceCutout(busy, alpha)).toBeNull();
+    }
+    expect(chooseMarketplaceCutout(busy, busy.truth)?.method).toBe('portrait');
+  });
+  it('rejects high edge variance even without a large outlier', () => {
+    const input = fixture('colour');
+    for (let x = 0; x < 80; x++) input.data[x * 4] = x % 2 ? 65 : 35;
+    for (let x = 0; x < 80; x++) input.data[((79 * 80) + x) * 4] = x % 2 ? 65 : 35;
+    expect(plainBackgroundCutout(input)).toBeNull();
+  });
+  it('adapts to small border noise, closes a pinhole, feathers one pixel and preserves source bytes', () => {
+    const input = fixture('colour');
+    for (let i = 0; i < 80; i++) input.data[i * 4] = 50 + i % 5;
+    const hole = (40 * 80 + 40) * 4;
+    input.data.set([50, 180, 170, 255], hole);
+    const before = input.data.slice();
+    const alpha = plainBackgroundCutout(input)!;
+    expect(alpha[40 * 80 + 40]).toBe(255);
+    expect(alpha[15 * 80 + 30]).toBeLessThan(255);
+    expect(alpha[14 * 80 + 30]).toBeGreaterThan(0);
+    expect(alpha[0]).toBe(0);
+    expect(input.data).toEqual(before);
+    input.data[3] = 0;
+    expect(plainBackgroundCutout(input)).toBeNull();
+    input.data[3] = 255;
+    input.data[0] = 85;
+    expect(plainBackgroundCutout(input)).toBeNull();
+  });
+});

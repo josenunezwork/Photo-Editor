@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applySubjectAlpha, cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput } from './sourceCutout';
+import { applySubjectAlpha, cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
 import { COPY } from './marketplaceBatchCopy';
 import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -57,18 +57,18 @@ describe('private marketplace cutout', () => {
     expect(progress).toHaveBeenCalledWith(COPY.cutoutWorking(input.name));
     expect(runtime.dispose).toHaveBeenCalledTimes(1);
   });
-  it('does not capture on load failure and can retry', async () => {
+  it('retains the source on model load failure and can retry', async () => {
     const input = item();
     runtime.initialize.mockRejectedValueOnce(new Error('offline'));
-    await expect(cutoutMarketplaceInput(input, new AbortController().signal, vi.fn())).rejects.toThrow('offline');
-    expect(input.load).not.toHaveBeenCalled(); expect(runtime.dispose).toHaveBeenCalledTimes(1);
+    await expect(cutoutMarketplaceInput(input, new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutEmpty);
+    expect(input.load).toHaveBeenCalledTimes(1); expect(runtime.dispose).toHaveBeenCalledTimes(1);
     await expect(cutoutMarketplaceInput(input, new AbortController().signal, vi.fn())).resolves.toBeTruthy();
   });
-  it.each(['before', 'after'] as const)('refuses cancellation %s initialization without loading pixels', async when => {
+  it.each(['before', 'after'] as const)('refuses cancellation %s initialization without inference', async when => {
     const controller = new AbortController(), input = item();
     if (when === 'before') controller.abort(); else runtime.initialize.mockImplementationOnce(async () => controller.abort());
     await expect(cutoutMarketplaceInput(input, controller.signal, vi.fn())).rejects.toThrow();
-    expect(input.load).not.toHaveBeenCalled(); expect(runtime.segmentSelection).not.toHaveBeenCalled();
+    expect(input.load).toHaveBeenCalledTimes(when === 'before' ? 0 : 1); expect(runtime.segmentSelection).not.toHaveBeenCalled();
   });
   it('discards a result cancelled during inference', async () => {
     const controller = new AbortController();
@@ -81,11 +81,11 @@ describe('private marketplace cutout', () => {
     const identity = `${input.width}:${input.height}:${await sha256Bytes(input.rgba)}`;
     await expect(cutoutMarketplaceInput({ ...item(input), identity }, new AbortController().signal, vi.fn())).resolves.toBeTruthy();
     runtime.alpha = null;
-    await expect(cutoutMarketplaceInput(item(), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutFailed);
+    await expect(cutoutMarketplaceInput(item(), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutEmpty);
   });
   it('explains an inference failure without publishing a cutout', async () => {
     runtime.segmentSelection.mockRejectedValueOnce(new Error('inference failed'));
-    await expect(cutoutMarketplaceInput(item(), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutFailed);
+    await expect(cutoutMarketplaceInput(item(), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutEmpty);
     expect(runtime.dispose).toHaveBeenCalledTimes(1);
   });
   it('refuses changed sources before inference', async () => {
@@ -118,4 +118,37 @@ it.each([true, false])('decodes an admitted JPEG and closes its bitmap (context=
   if (available) await expect(result).resolves.toBeTruthy();
   else await expect(result).rejects.toThrow(COPY.cutoutFailed);
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+function productInput(busy = false): LoadedInput {
+  const rgba = new Uint8Array(80 * 80 * 4);
+  for (let y = 0; y < 80; y++) for (let x = 0; x < 80; x++) {
+    const subject = x >= 22 && x < 58 && y >= 15 && y < 65;
+    rgba.set([...(subject ? [180, 30, 50] : busy && (x + y) % 2 ? [30, 180, 70] : [255, 255, 255]), 255], (y * 80 + x) * 4);
+  }
+  return { kind: 'pixels', width: 80, height: 80, rgba };
+}
+it.each(['empty', 'full', 'missing', 'load-error'] as const)('rescues a plain product after a %s portrait result', async failure => {
+  runtime.alpha = failure === 'missing' ? null : new Uint8Array(6400).fill(failure === 'full' ? 255 : 0);
+  if (failure === 'load-error') runtime.initialize.mockRejectedValueOnce(new Error('offline'));
+  const input = productInput();
+  const output = await cutoutMarketplaceInput(item(input), new AbortController().signal, vi.fn());
+  const loaded = await output.item.load(new AbortController().signal);
+  if (loaded.kind !== 'bytes') throw new Error('Expected PNG');
+  const decoded = await decodePngPixels(loaded.bytes);
+  expect(decoded.data[3]).toBe(0);
+  expect(decoded.data[(40 * 80 + 40) * 4 + 3]).toBe(255);
+  expect(runtime.dispose).toHaveBeenCalledOnce();
+});
+it('returns an inspectable unchanged source on a busy failure and keeps its background only by request', async () => {
+  runtime.alpha = new Uint8Array(6400);
+  const input = productInput(true), source = item(input);
+  let failure: MarketplaceSubjectNotFound | undefined;
+  try { await cutoutMarketplaceInput(source, new AbortController().signal, vi.fn()); }
+  catch (error) { if (error instanceof MarketplaceSubjectNotFound) failure = error; else throw error; }
+  expect(failure).toBeInstanceOf(MarketplaceSubjectNotFound);
+  expect(source.keepBackground).toBeUndefined();
+  const kept = await keepMarketplaceBackground(failure!.item, new AbortController().signal);
+  expect(kept.keepBackground).toBe(true);
+  expect(await kept.load(new AbortController().signal)).toEqual(input);
 });
