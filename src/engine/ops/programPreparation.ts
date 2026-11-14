@@ -79,9 +79,9 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
       return distance < 0.5 ? [] : [recipe('motion-' + taps.toString(), blur.motionBlurFragmentShader(taps))];
     }
     case 'pixelize': {
-      const x = Math.max(1, Math.min(96, Math.round(n('sizeX', 16))));
-      const y = Math.max(1, Math.min(96, Math.round(n('sizeY', 16))));
-      return [recipe('pixelize-' + x.toString() + 'x' + y.toString(), pixel.pixelizeFragmentShader(x, y))];
+      const sizeX = Math.max(1, Math.min(96, Math.round(n('sizeX', 16))));
+      const sizeY = Math.max(1, Math.min(96, Math.round(n('sizeY', 16))));
+      return [recipe('pixelize-' + sizeX.toString() + 'x' + sizeY.toString(), pixel.pixelizeFragmentShader(sizeX, sizeY))];
     }
     case 'oil-paint': {
       const r = Math.max(1, Math.min(6, Math.round(n('radius', 4))));
