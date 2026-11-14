@@ -53,6 +53,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- Ask keeps learning after its remembered examples expire, and unreferenced region masks are reclaimed with their storage limit enforced while live workspaces stay protected.
 - **A recolour keeps the surface's texture.** `recolor_to_target` (v8) carries a surface's fine texture across at its
   own lightness amplitude, so a pale fabric recoloured dark no longer looks smoothed and a dark one recoloured pale no
   longer looks grainy; seams stay shading, edges and kept details are untouched, and `texture=0` gives the previous
