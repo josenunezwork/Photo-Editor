@@ -61,11 +61,35 @@ describe('subject-safe Gaussian native sampling', () => {
           }
           for (let i = 0; i < coverage.length; i += 4) coverage[i] = 255;
           mask.uploadPixels(fallback ? coverage : Float32Array.from(coverage, v => v / 255), gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
-          const all = read(true);
-          return Math.max(...all.map((value, i) => Math.abs(value - old[i])));
+          for (let i = 0; i < width * height; i++) data[i * 4 + 3] = 32 + (i % width) * 7;
+          source.uploadPixels(fallback ? data : Float32Array.from(data, v => v / 255), gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
+          const unmasked = read(false), all = read(true);
+          const allOnesError = Math.max(...all.map((value, i) => Math.abs(value - unmasked[i])));
+          for (let i = 0; i < width * height; i++) {
+            const x = i % width;
+            data.set([0, 96 + x, 0, 255], i * 4);
+            coverage[i * 4] = x >= 14 && x <= 18 ? 0 : x === 13 || x === 19 ? 128 : 255;
+          }
+          source.uploadPixels(fallback ? data : Float32Array.from(data, v => v / 255), gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
+          const pureBackground = read(false);
+          for (let i = 0; i < width * height; i++) {
+            const x = i % width;
+            if (x >= 14 && x <= 18) data.set([255, 0, 0, 255], i * 4);
+          }
+          source.uploadPixels(fallback ? data : Float32Array.from(data, v => v / 255), gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
+          mask.uploadPixels(fallback ? coverage : Float32Array.from(coverage, v => v / 255), gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
+          const gradient = read(true);
+          let gradientError = 0;
+          for (const x of [12, 13, 19, 20]) {
+            const index = (4 * width + x) * 4;
+            gradientError = Math.max(gradientError, ...gradient.slice(index, index + 4).map((value, channel) => Math.abs(value - pureBackground[index + channel])));
+          }
+          return { allOnesError, gradientError };
         } finally { executor.dispose(); pool.dispose(); quad.destroy(); source.destroy(); mask.destroy(); }
       }, fallback);
-      expect(result).toBeLessThan(0.025);
+      console.info(`RGBA8=${fallback}: all-ones max error ${result.allOnesError}, gradient edge max error ${result.gradientError}`);
+      expect(result.allOnesError).toBeLessThanOrEqual(1 / 255);
+      expect(result.gradientError).toBeLessThan(0.025);
     } finally { await page.close(); }
   });
 });
