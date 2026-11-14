@@ -1,6 +1,8 @@
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import type { ReactElement } from 'react';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as renderTesting, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
@@ -1035,3 +1037,7 @@ it('drops a queued submit when its document changes during admission', async () 
   await act(async () => { finish({ code: 'admitted' }); });
   expect(dispatch).not.toHaveBeenCalled();
 });
+
+function render(element: ReactElement) {
+  return renderTesting(element, { wrapper: EditorCommandRegistryProvider });
+}

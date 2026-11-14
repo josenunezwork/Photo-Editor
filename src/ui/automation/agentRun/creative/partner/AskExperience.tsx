@@ -1,3 +1,5 @@
+import { askEditorCommands } from '@/lib/command/askEditorCommands';
+import { AskEditorTools } from './AskEditorTools';
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePartner/assignmentLifecycle';
@@ -236,7 +238,12 @@ export function AskExperience(props: AskExperienceProps) {
   const onDeviceCannot = refusedUnsupported || currentFailure === ASK_REFUSAL_COPY['needs-clarification'];
   const latestWords = [...messages].reverse().find(message => message.role === 'user')?.text ?? '';
   const engineWords = draft.text.trim().length > 0 ? draft.text : latestWords;
-  const engineReply = !taskWorkspaceActive && onOpenEngine !== undefined && onDeviceCannot && engineWords.trim().length > 0;
+  const toolWords = view.brief?.clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided'
+    || clause.support === 'needs-clarification' || clause.support === 'needs-target').map(clause => clause.wording) ?? [];
+  if (toolWords.length === 0 && (onDeviceCannot || currentFailure === ASK_REFUSAL_COPY['needs-target'])) toolWords.push(latestWords || engineWords);
+  const toolCommands = [...new Map(toolWords.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
+  const hasTools = !taskWorkspaceActive && toolCommands.length > 0;
+  const engineReply = !taskWorkspaceActive && onOpenEngine !== undefined && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -244,12 +251,12 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence and its button below, and typing never opens anything.
   const openedEngineFor = useRef(0);
   useEffect(() => {
-    if (!engineReply || sendCount === 0 || openedEngineFor.current === sendCount) return;
+    if (hasTools || !engineReply || sendCount === 0 || openedEngineFor.current === sendCount) return;
     openedEngineFor.current = sendCount;
     onOpenEngine?.(engineWords);
-  }, [engineReply, engineWords, onOpenEngine, sendCount]);
+  }, [hasTools, engineReply, engineWords, onOpenEngine, sendCount]);
   const starters = onSendToEngine ? [...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...(engineImageServiceAllowed ? ASK_IMAGE_STARTERS : [])] : ASK_STARTERS;
-  const showHelp = !taskWorkspaceActive && !engineReply && view.brief === null && refusedUnsupported;
+  const showHelp = !hasTools && !taskWorkspaceActive && !engineReply && view.brief === null && refusedUnsupported;
   // Mark Area is the answer when the runtime asks for an area; otherwise it is an option. Unavailable, it is not shown.
   const markAnswers = view.refusal === 'needs-target';
   const markOffered = showMarkArea && markedEligible;
@@ -381,7 +388,7 @@ export function AskExperience(props: AskExperienceProps) {
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
   const engineEntryShown = taskWorkspaceActive || optionsOpen
-    || !engineReply && (sentOnce || !simplifiedEmpty) && onDeviceCannot;
+    || !engineReply && ((sentOnce || !simplifiedEmpty) && onDeviceCannot || hasTools);
   // A demonstration review is the pending decision, and Follow This Edit lives in More Options: keep that open for it.
   const demonstrationPending = !taskWorkspaceActive && view.decision?.kind === 'demonstration';
   useEffect(() => {
@@ -392,7 +399,7 @@ export function AskExperience(props: AskExperienceProps) {
   // in the accessibility tree because the composer may point at it.
   // MAGIC1 A2: a hint is Ask's line in the conversation; a refusal the view also carries still says its reason here
   // (R27: an attempt announces the reason it actually has).
-  const statusShown = currentFailure !== null || engineReply;
+  const statusShown = !hasTools && (currentFailure !== null || engineReply);
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
@@ -410,14 +417,14 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+          {hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${view.viewRevision.toString()}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : showProgressive ? <span key={progressive.displayId}>{ASK_COPY.progressiveShown}</span>
             : view.announcement ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
         </div>
         {/* The engine reply's one button, directly under its sentence. It opens the engine's panel; it sends nothing. */}
-        {engineReply ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
+        {engineReply && !hasTools ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
@@ -443,11 +450,13 @@ export function AskExperience(props: AskExperienceProps) {
         </div> : null}
       </div> : null}
       <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
-        <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
+        {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
-          reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={followUps} /> : null}
+          reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={<>{followUps}{props.getEditorCommands ? <AskEditorTools commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine)} /> : null}</>} /> : null}
+        {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
+        <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>
         {view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
         {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help="unsupported" className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">

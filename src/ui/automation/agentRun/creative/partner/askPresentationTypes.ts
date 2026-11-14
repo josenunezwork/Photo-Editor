@@ -1,3 +1,4 @@
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { MutableRefObject, ReactNode, Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
@@ -109,6 +110,8 @@ export interface AskSlots {
 }
 
 export interface AskExperienceProps {
+  readonly editorCommands?: readonly PaletteCommand[];
+  readonly getEditorCommands?: () => readonly PaletteCommand[];
   readonly view: CreativeAssignmentViewV1;
   readonly selectedArea?: CreativePartnerSelectedAreaControlsV1;
   readonly draft: AskDraft;
