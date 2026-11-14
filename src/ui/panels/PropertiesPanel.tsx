@@ -768,7 +768,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     if (asAdjustmentLayer || !canAddToLayer) {
       addAdjustmentLayer(op.type);
     } else {
-      addEffectToActiveLayer(op.type);
+      effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), op.label);
     }
 
     closeAddPopover();

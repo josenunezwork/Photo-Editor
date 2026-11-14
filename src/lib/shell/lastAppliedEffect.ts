@@ -19,6 +19,7 @@ export interface AppliedEffectOfferV1 {
   readonly effects: readonly { nodeId: string; opacity: number }[];
   /** What the person ran, as History names it ("Auto Contrast", "Gaussian Blur"). */
   readonly label: string;
+  readonly originatingCommandLabel: string;
   readonly addition: WeakRef<Command>;
   /** Strength steps this offer published, oldest first. */
   readonly steps: readonly WeakRef<Command>[];
@@ -35,6 +36,13 @@ export type AppliedEffectStepDirection = 'less' | 'more';
 
 export const APPLIED_EFFECT_STRENGTH_STEP = 0.2;
 export const APPLIED_EFFECT_STRENGTH_FLOOR = 0.2;
+
+const inspectorCommands = new WeakSet<Command>();
+
+/** Inspector-owned changes already offer Undo beside the effect controls. */
+export function markInspectorEffectCommand(command: Command): void {
+  inspectorCommands.add(command);
+}
 
 const STEP_PERCENT = Math.round(APPLIED_EFFECT_STRENGTH_STEP * 100);
 const FLOOR_PERCENT = Math.round(APPLIED_EFFECT_STRENGTH_FLOOR * 100);
@@ -71,7 +79,7 @@ function appendedNodes(before: EditorSnapshot['document'], after: EditorSnapshot
   return found;
 }
 
-/** What {@link appliedEffectFromChange} compares against: the store as of the last History change. */
+/** What {@link appliedEffectFromChange} compares against: the store before the next observed change. */
 export interface AppliedEffectBaselineV1 {
   readonly document: EditorSnapshot['document'];
   readonly history: EditorSnapshot['history'];
@@ -83,8 +91,7 @@ export function appliedEffectBaseline(state: EditorSnapshot): AppliedEffectBasel
 }
 
 /**
- * A candidate offer for the change from `baseline` (the store at the previous
- * History change) to `next`, or null. A candidate is not yet an offer: the
+ * A candidate offer for the change from `baseline` (the store before the change) to `next`, or null. A candidate is not yet an offer: the
  * store records which command published a document only after it returns, so
  * a caller confirms it with {@link appliedEffectStatus} once the action that
  * caused it has finished — {@link subscribeAppliedEffects} does that for you.
@@ -103,31 +110,58 @@ export function appliedEffectFromChange(next: EditorSnapshot, baseline: AppliedE
     nodeId: added.nodes[0]!.id,
     effects: added.nodes.map((node) => ({ nodeId: node.id, opacity: node.opacity ?? 1 })),
     label: command.label.replace(/^(?:Add |Apply )/, ''),
+    originatingCommandLabel: command.label,
     addition: new WeakRef(command),
     steps: [],
   };
 }
 
-/**
- * Calls `listener` with each new offer, after the action that caused it has
- * finished publishing (one microtask later). Returns the unsubscribe.
- */
-export function subscribeAppliedEffects(listener: (offer: AppliedEffectOfferV1) => void): () => void {
+let currentOffer: AppliedEffectOfferV1 | null = null;
+let tracking = false;
+const offerListeners = new Set<(offer: AppliedEffectOfferV1) => void>();
+
+// One observer follows the store lifetime; offers retain only weak command identities.
+function trackAppliedEffects(): void {
+  if (tracking) return;
+  tracking = true;
   let baseline = appliedEffectBaseline(useEditorStore.getState());
-  let live = true;
-  const unsubscribe = useEditorStore.subscribe((next) => {
-    if (next.history === baseline.history) return;
+  useEditorStore.subscribe((next, previous) => {
+    if (next.history === baseline.history) {
+      if (next.document !== previous.document || !quiet(next)) currentOffer = null;
+      // Active-layer wrappers write no History; a command publishes its document before its History entry.
+      if (next.document && previous.document && next.document.activeLayerId !== previous.document.activeLayerId
+        && Object.keys({ ...previous.document, ...next.document }).every((key) => key === 'activeLayerId'
+          || previous.document![key as keyof typeof previous.document] === next.document![key as keyof typeof next.document])) {
+        baseline = appliedEffectBaseline(next);
+      }
+      return;
+    }
     const candidate = appliedEffectFromChange(next, baseline);
     baseline = appliedEffectBaseline(next);
+    currentOffer = candidate;
     if (!candidate) return;
     queueMicrotask(() => {
-      if (live && appliedEffectStatus(candidate, useEditorStore.getState())) listener(candidate);
+      if (currentOffer !== candidate) return;
+      if (!appliedEffectStatus(candidate, useEditorStore.getState())) {
+        currentOffer = null;
+        return;
+      }
+      offerListeners.forEach((listener) => listener(candidate));
     });
   });
-  return () => {
-    live = false;
-    unsubscribe();
-  };
+}
+
+/** The validated latest addition and its owned steps, with the original History label. */
+export function currentAppliedEffect(state: EditorSnapshot): AppliedEffectOfferV1 | null {
+  trackAppliedEffects();
+  return currentOffer && appliedEffectStatus(currentOffer, state) ? currentOffer : null;
+}
+
+/** Announce additions only after their command has finished publishing. */
+export function subscribeAppliedEffects(listener: (offer: AppliedEffectOfferV1) => void): () => void {
+  trackAppliedEffects();
+  offerListeners.add(listener);
+  return () => { offerListeners.delete(listener); };
 }
 
 function chainIsNewest(offer: AppliedEffectOfferV1, state: EditorSnapshot): boolean {
@@ -142,7 +176,7 @@ function chainIsNewest(offer: AppliedEffectOfferV1, state: EditorSnapshot): bool
 export function appliedEffectStatus(offer: AppliedEffectOfferV1, state: EditorSnapshot): AppliedEffectStatusV1 | null {
   const layer = findLayerById(state.document?.layers, offer.layerId);
   const nodes = offer.effects.map((effect) => layer?.effects.find((node) => node.id === effect.nodeId));
-  if (nodes.some((node) => !node) || !quiet(state) || state.document?.id !== offer.documentId
+  if (inspectorCommands.has(offer.addition.deref()!) || nodes.some((node) => !node) || !quiet(state) || state.document?.id !== offer.documentId
     || state.documentReplacementEpoch !== offer.replacementEpoch || !chainIsNewest(offer, state)
     || commandPublishedForDocument(state.document) !== newestCommand(state)) return null;
   const anchor = offer.effects.findIndex((effect) => effect.opacity > 0);
@@ -174,7 +208,8 @@ export function stepAppliedEffect(offer: AppliedEffectOfferV1, direction: Applie
   if (!command || after.history.undoStack.length !== before.history.undoStack.length + 1
     || before.history.undoStack.includes(command) || commandPublishedForDocument(after.document) !== command) return null;
   const next: AppliedEffectOfferV1 = { ...offer, steps: [...offer.steps, new WeakRef(command)] };
-  return appliedEffectStatus(next, after) ? next : null;
+  currentOffer = appliedEffectStatus(next, after) ? next : null;
+  return currentOffer;
 }
 
 /** Undo the offer's steps and its addition, newest first. True when the addition itself was undone. */

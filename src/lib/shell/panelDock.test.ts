@@ -157,12 +157,12 @@ describe('adaptive panel dock geometry', () => {
     expect(clampProPanelDockSplitPercent(Number.NaN)).toBe(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
   });
 
-  it('fits whole rows and reserves the raster Inspector first view by default', () => {
-    for (const [dock, rows] of [[792, 5], [612, 2], [660, 3]]) {
+  it('fits at least three whole rows when the default Inspector share permits them', () => {
+    for (const [dock, rows] of [[792, 5], [612, 3], [660, 3]]) {
       const stack = defaultProPanelDockStackHeight(dock, 24, 208, 53);
       expect((stack - 208) / 53).toBe(rows);
       expect((dock - 24 - stack) / dock).toBeGreaterThanOrEqual(1 / 3);
-      expect(dock - 24 - stack).toBeGreaterThanOrEqual(269);
+      expect(dock - 24 - stack).toBeGreaterThanOrEqual((dock - 24) * 0.37);
     }
   });
 
@@ -608,7 +608,7 @@ describe('whole-row default dock sizing', () => {
       expect(stack).toBeLessThanOrEqual(Math.max(313, (height - 24) * 0.63));
     }
     expect(defaultProPanelDockStackHeight(400, 24, 208, 52.5)).toBe(216);
-    expect(defaultProPanelDockStackHeight(612, 24, 208, 52.5)).toBe(313);
+    expect(defaultProPanelDockStackHeight(612, 24, 208, 52.5)).toBe(365.5);
   });
 
   it('distinguishes a saved default-valued drag from an unsaved default', () => {
@@ -619,4 +619,12 @@ describe('whole-row default dock sizing', () => {
       withStorageMock(createStorageMock(() => value, () => undefined), () => expect(hasSavedProPanelDockSplit()).toBe(false));
     }
   });
+});
+
+it('does not take a third row from the protected Inspector share on shorter docks', () => {
+  for (const row of [53, 52.5]) {
+    const threshold = 24 + (208 + 3 * row) / 0.63;
+    expect(defaultProPanelDockStackHeight(threshold - 1, 24, 208, row)).toBe(208 + 2 * row);
+    expect(defaultProPanelDockStackHeight(threshold + 1, 24, 208, row)).toBe(208 + 3 * row);
+  }
 });

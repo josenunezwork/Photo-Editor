@@ -234,8 +234,7 @@ export function wholeLayerListHeight(available: number, rowHeight: number): numb
 
 export function defaultProPanelDockStackHeight(height: number, handle: number, chrome: number, row: number): number {
   const floor = Math.max(0, Math.min(chrome + 2 * row, height * 0.6 - handle));
-  // The raster Inspector keeps its adjustments and collapsed transform row on the first screen.
-  const target = Math.max(floor, Math.min((height - handle) * PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT / 100, height - handle - 269));
+  const target = Math.max(floor, (height - handle) * PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT / 100);
   return Math.max(floor, Math.min(target, chrome + wholeLayerListHeight(target - chrome, row)));
 }
 
