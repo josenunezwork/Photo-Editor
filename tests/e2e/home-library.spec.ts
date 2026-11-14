@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
-import { RECOVERY_REVIEW_COPY, RECOVERY_SELECTED_DELETE_COPY } from '@/ui/canvas/recoverySessionCopy';
+import { RECOVERY_REVIEW_COPY, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 
 import { clickStartMoreOption, collectBrowserErrors, expectProjectHub, getStatus, mainCanvas } from './helpers';
 
@@ -189,11 +189,16 @@ test('a Pro Library project renders in the Project panel and survives a reload',
   await expect.poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation))).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
 
+  // Startup tells, it never opens the review: the one checkpoint arrives as the Hub's notice (or, when
+  // the startup read still saw the previous page holding it, as the Hub's button after a re-read).
+  // Restore would restore it directly, so Dismiss the notice and open the review from the Hub button.
   const recovery = page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label });
-  if (!await recovery.isVisible()) {
-    await page.getByRole('button', { name: RECOVERY_REVIEW_COPY.label, exact: true }).click();
-  }
-  await expect(recovery).toBeVisible();
+  const notice = page.getByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region });
+  await expect(async () => {
+    if (await notice.isVisible()) await notice.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.dismiss, exact: true }).click({ timeout: 2_000 });
+    await page.getByRole('button', { name: RECOVERY_REVIEW_COPY.label, exact: true }).click({ timeout: 2_000 });
+    await expect(recovery).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(recovery.getByRole('list', { name: RECOVERY_REVIEW_COPY.identities }).getByRole('listitem')).toHaveCount(1);
   await recovery.getByRole('button', { name: RECOVERY_SELECTED_DELETE_COPY.openAll, exact: true }).click();
   const deletionReview = page.getByRole('dialog', { name: RECOVERY_SELECTED_DELETE_COPY.title });

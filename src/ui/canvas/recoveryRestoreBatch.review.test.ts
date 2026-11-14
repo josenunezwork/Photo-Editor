@@ -11,6 +11,14 @@ import { useRecoveryReview } from '@/ui/canvas/hooks/useRecoveryReview';
 import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import { recoveryRestoreBatchSummary } from './recoverySessionCopy';
 
+/** Startup only tells (a notice, no review); the review opens when asked, as from the notice or the Hub. */
+async function openReview(result: { current: ReturnType<typeof useRecoveryReview> }, rows: number) {
+  await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+  expect(result.current.open).toBe(false);
+  act(() => { result.current.review(); });
+  await waitFor(() => expect(result.current.open && result.current.phase === 'ready' && result.current.rows.length === rows).toBe(true));
+}
+
 async function seed() {
   const clock = vi.spyOn(Date, 'now');
   try {
@@ -57,7 +65,7 @@ describe('recovery review Stop ownership', () => {
       return { ...result, notice: recoveryRestoreBatchSummary(result.statuses) };
     });
     const { result, rerender } = renderHook(() => useRecoveryReview(restoreSessions));
-    await waitFor(() => expect(result.current.rows).toHaveLength(3));
+    await openReview(result, 3);
     const originalRows = result.current.rows;
     act(() => { result.current.restore(); });
     expect(nativeRestore).toHaveBeenCalledTimes(1);
@@ -104,7 +112,7 @@ describe('recovery review Stop ownership', () => {
       return pending;
     };
     const { result } = renderHook(() => useRecoveryReview(restoreSessions));
-    await waitFor(() => expect(result.current.rows).toHaveLength(3));
+    await openReview(result, 3);
     act(() => { result.current.restore(); });
     act(() => { result.current.close(); });
     expect(result.current.open).toBe(false);
@@ -126,7 +134,7 @@ describe('recovery review Stop ownership', () => {
       return settled.then((batch) => ({ ...batch, notice: recoveryRestoreBatchSummary(batch.statuses) }));
     };
     const { result, unmount } = renderHook(() => useRecoveryReview(restoreSessions));
-    await waitFor(() => expect(result.current.rows).toHaveLength(3));
+    await openReview(result, 3);
     act(() => { result.current.restore(); });
     unmount();
     release('restored');

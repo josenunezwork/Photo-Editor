@@ -12,7 +12,8 @@ import {
 } from '@/lib/platform/sessionRecovery';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { RECOVERY_REVIEW_COPY as copy, RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_RESTORE_BATCH_COPY, recoveryRestoreBatchSummary } from '@/ui/canvas/recoverySessionCopy';
+import { RECOVERY_REVIEW_COPY as copy, RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_RESTORE_BATCH_COPY, RECOVERY_STARTUP_NOTICE_COPY as noticeCopy, recoveryRestoreBatchSummary } from '@/ui/canvas/recoverySessionCopy';
+import type { ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import type { RecoveryRestoreBatchControls, RecoveryRestoreBatchReview, RecoveryRestoreStatus } from '@/ui/canvas/recoveryRestoreBatch';
 import {
   canRetryRecoveryDeletion,
@@ -47,6 +48,27 @@ type ReviewPhase = 'loading' | 'ready' | 'restoring' | 'deleting';
 export type RecoveryReviewInventory = RecoveryInventoryReadResult['status'] | 'unread' | 'reading';
 type ReviewState = { open: boolean; phase: ReviewPhase; inventory: RecoveryReviewInventory; notice: string | null; rows: RecoveryReviewRow[]; visit: object | null; deletion?: SelectedRecoveryDeletionReview; restoreBatch?: RecoveryRestoreBatchReview };
 const CLOSED_REVIEW: ReviewState = { open: false, phase: 'ready', inventory: 'unread', notice: null, rows: [], visit: null };
+/**
+ * What the startup read found, told without blocking. `read` holds the visit whose offered payloads
+ * back a direct restore; `single` names the one checkpoint when exactly one was offered.
+ */
+type StartupNotice =
+  | { kind: 'read'; visit: object; single: { name: string; age: string } | null }
+  | { kind: 'unavailable' | 'unconfirmed'; visit: object };
+
+/** The presented startup notice: one line, Restore (or Review after a failed read) and Dismiss. */
+export interface RecoveryStartupNoticeView {
+  kind: StartupNotice['kind'];
+  message: string;
+  actionLabel: string;
+  busy: boolean;
+  onRestore: () => void;
+  onDismiss: () => void;
+}
+
+/** Tells the editor (no Hub on screen) through its existing toast and notification history. */
+export type RecoveryStartupAnnounce = (message: string, tone: ToastTone, action: ToastAction) => void;
+
 // Eviction bounds session metadata and can make an older undeleted checkpoint eligible again.
 const MAX_HANDLED_RECOVERY_CHECKPOINTS = MAX_RECOVERY_SESSION_RECORDS;
 
@@ -99,8 +121,9 @@ function rowsFor(sessions: readonly StoredSession[], selected: ReadonlySet<strin
 }
 
 /** Owns recovery presentation; native restore retains its existing Canvas transaction order. */
-export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], controls: RecoveryRestoreBatchControls) => Promise<RecoveryRestoreReviewResult>) {
+export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], controls: RecoveryRestoreBatchControls) => Promise<RecoveryRestoreReviewResult>, announce?: RecoveryStartupAnnounce) {
   const [state, setState] = useState<ReviewState>(CLOSED_REVIEW);
+  const [startupNotice, setStartupNoticeState] = useState<StartupNotice | null>(null);
   const controllerRef = useRef({
     // Pending unchosen payloads live only here so Close can release them before native work finishes.
     offered: [] as StoredSession[],
@@ -112,9 +135,27 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     restoreBatch: null as { identity: object; stopRequested: boolean } | null,
     deletion: null as SelectedRecoveryDeletionReview | null,
     inventory: 'unread' as RecoveryReviewInventory,
+    startupNotice: null as StartupNotice | null,
+    noticeRestore: () => {},
     restoreSessions,
+    announce,
   });
   controllerRef.current.restoreSessions = restoreSessions;
+  controllerRef.current.announce = announce;
+  const setStartupNotice = useCallback((notice: StartupNotice | null) => {
+    controllerRef.current.startupNotice = notice;
+    setStartupNoticeState(notice);
+  }, []);
+  // Startup never opens the review: it tells. With the editor on screen (no Hub), the existing
+  // toast carries the same line and action into the notification history.
+  const presentStartup = useCallback((notice: StartupNotice, single: { name: string; age: string } | null = null, count = 0) => {
+    setStartupNotice(notice);
+    const announceStartup = controllerRef.current.announce;
+    if (!announceStartup || useEditorStore.getState().hubOpen) return;
+    const message = notice.kind === 'read' ? (single ? noticeCopy.single(single.name, single.age) : noticeCopy.waiting(count)) : noticeCopy[notice.kind];
+    announceStartup(message, notice.kind === 'unconfirmed' ? 'error' : 'info',
+      { label: notice.kind === 'read' ? noticeCopy.restore : noticeCopy.review, run: () => controllerRef.current.noticeRestore() });
+  }, [setStartupNotice]);
 
   useLayoutEffect(() => {
     const controller = controllerRef.current;
@@ -126,6 +167,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       controller.restoreBatch = null;
       controller.deletion = null;
       controller.inventory = 'unread';
+      controller.startupNotice = null;
       controller.offered = [];
       controller.selected.clear();
       controller.handled.clear();
@@ -154,6 +196,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
           || row.selected !== controllerRef.current.selected.has(row.key)))) return;
     const lifetime = controllerRef.current.lifetime;
     const request = {};
+    // An explicit review is the person engaging: the startup notice has done its job.
+    if (!startup) setStartupNotice(null);
     controllerRef.current.operation = request;
     controllerRef.current.request = request;
     controllerRef.current.offered = [];
@@ -170,8 +214,11 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         result = { status: 'unconfirmed' };
       }
       if (controllerRef.current.lifetime !== lifetime || controllerRef.current.request !== request) return;
-      if (startup && useEditorStore.getState().document) return;
       controllerRef.current.inventory = result.status;
+      if (startup && result.status !== 'read') {
+        presentStartup({ kind: result.status, visit: request });
+        return;
+      }
       if (result.status !== 'read') {
         setState({ open: true, phase: 'ready', inventory: result.status,
           notice: result.status === 'unavailable' ? copy.inventoryUnavailable : copy.inventoryUnconfirmed,
@@ -203,6 +250,13 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         row.selected = row.refreshIdentity !== null && chosenIdentities.has(row.refreshIdentity);
         if (row.selected) controllerRef.current.selected.add(row.key);
       }
+      if (startup) {
+        // Offers are held for a direct restore; the review itself stays closed until asked for.
+        setState({ open: false, phase: 'ready', inventory: 'read', notice: copy.inventoryRead, rows, visit: request });
+        const single = eligible.length === 1 ? { name: eligible[0]!.name, age: rows[0]!.age } : null;
+        presentStartup({ kind: 'read', visit: request, single }, single, eligible.length);
+        return;
+      }
       setState({
         open: true,
         phase: 'ready',
@@ -212,21 +266,26 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         visit: request,
       });
     } catch {
-      if (controllerRef.current.lifetime === lifetime && controllerRef.current.request === request
-        && (!startup || !useEditorStore.getState().document)) {
+      if (controllerRef.current.lifetime === lifetime && controllerRef.current.request === request) {
         controllerRef.current.offered = [];
         controllerRef.current.selected.clear();
         controllerRef.current.inventory = 'unconfirmed';
+        if (startup) {
+          setState(CLOSED_REVIEW);
+          presentStartup({ kind: 'unconfirmed', visit: request });
+          return;
+        }
         setState({ open: true, phase: 'ready', inventory: 'unconfirmed',
           notice: copy.inventoryUnconfirmed, rows: previousRows, visit: request });
       }
     } finally {
       if (controllerRef.current.operation === request) controllerRef.current.operation = null;
     }
-  }, []);
+  }, [presentStartup, setStartupNotice]);
 
+  // With or without a document open, the startup read only ever tells; it never opens the review.
   useEffect(() => {
-    if (!useEditorStore.getState().document) void review(true);
+    void review(true);
   }, [review]);
 
   const close = useCallback(() => {
@@ -319,7 +378,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       ? { ...current, restoreBatch: { ...current.restoreBatch, stopRequested: true } } : current);
   }, []);
 
-  const run = useCallback(async (kind: 'restore' | 'restore-selected', visit: object | null) => {
+  /** `quiet` keeps the review closed: the startup notice's direct restore of its one checkpoint. */
+  const run = useCallback(async (kind: 'restore' | 'restore-selected', visit: object | null, quiet = false) => {
     if (controllerRef.current.operation || controllerRef.current.deletion || controllerRef.current.inventory !== 'read' || !visit || controllerRef.current.request !== visit || !controllerRef.current.lifetime) return;
     const lifetime = controllerRef.current.lifetime;
     const request = controllerRef.current.request;
@@ -335,7 +395,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     if (sessions.length === 0) {
       controllerRef.current.operation = null;
       controllerRef.current.selected = new Set(pendingRows.filter((row) => row.selected).map((row) => row.key));
-      setState((current) => ({ ...current, open: true, phase: 'ready', inventory: 'read', rows: pendingRows, notice: null, visit: request }));
+      setState((current) => ({ ...current, open: quiet ? current.open : true, phase: 'ready', inventory: 'read', rows: pendingRows, notice: null, visit: request }));
       return;
     }
     const batch = { identity: operation, stopRequested: false };
@@ -365,7 +425,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         nextByKey.delete(row.key);
         return next ?? row;
       });
-      return { ...current, open: true, phase: 'restoring', inventory: 'read', rows: pendingRows, notice: null, visit: request,
+      return { ...current, open: quiet ? current.open : true, phase: 'restoring', inventory: 'read', rows: pendingRows, notice: null, visit: request,
         restoreBatch: { identity: operation, rows: [...combined, ...nextByKey.values()], stopRequested: false,
           settled: false, summary: recoveryRestoreBatchSummary(nextRows.map((row) => row.status)) } };
     });
@@ -387,7 +447,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       controllerRef.current.offered = retained;
       controllerRef.current.selected = new Set(retained.map(checkpointKey).filter((key) => selected.has(key)));
       const rows = rowsFor(retained, controllerRef.current.selected);
-      setState((current) => current.visit === request ? { ...current, open: true, phase: 'ready', inventory: 'read', rows, notice, visit: request,
+      setState((current) => current.visit === request ? { ...current, open: quiet ? current.open : true, phase: 'ready', inventory: 'read', rows, notice, visit: request,
         restoreBatch: current.restoreBatch?.identity === operation ? { ...current.restoreBatch, settled: true } : current.restoreBatch } : current);
     };
     try {
@@ -412,8 +472,51 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     }
   }, [eligible]);
 
+  // Restore from the notice: exactly one offered checkpoint restores directly through the review's
+  // own restore (same confirmations, toast and cleanup); otherwise the review opens.
+  controllerRef.current.noticeRestore = () => {
+    const controller = controllerRef.current;
+    const notice = controller.startupNotice;
+    if (controller.operation) return;
+    if (notice?.kind === 'read' && notice.single && controller.request === notice.visit && controller.offered.length === 1) {
+      void run('restore', notice.visit, true);
+      return;
+    }
+    void review();
+  };
+
+  const dismissNotice = useCallback(() => {
+    const controller = controllerRef.current;
+    const notice = controller.startupNotice;
+    if (!notice || controller.operation) return;
+    setStartupNotice(null);
+    // Dismiss only hides; it releases the held offers exactly as Not Now does, deleting nothing.
+    if (controller.request === notice.visit) {
+      controller.request = null;
+      controller.offered = [];
+      controller.selected.clear();
+      controller.inventory = 'unread';
+      setState(CLOSED_REVIEW);
+    }
+  }, [setStartupNotice]);
+
+  const noticeVisible = startupNotice !== null && !state.open
+    && (startupNotice.kind !== 'read' || (state.visit === startupNotice.visit && state.rows.length > 0));
+  const single = startupNotice?.kind === 'read' ? startupNotice.single : null;
+  const startupNoticeView: RecoveryStartupNoticeView | null = noticeVisible ? {
+    kind: startupNotice.kind,
+    message: startupNotice.kind !== 'read' ? noticeCopy[startupNotice.kind]
+      : single && state.phase === 'restoring' ? noticeCopy.restoring(single.name)
+        : single ? noticeCopy.single(single.name, single.age) : noticeCopy.waiting(state.rows.length),
+    actionLabel: startupNotice.kind === 'read' ? noticeCopy.restore : noticeCopy.review,
+    busy: state.phase !== 'ready',
+    onRestore: () => controllerRef.current.noticeRestore(),
+    onDismiss: dismissNotice,
+  } : null;
+
   return {
     ...state,
+    startupNotice: startupNoticeView,
     review: () => { void review(); },
     refresh: () => { void review(false, { visit: state.visit, rows: state.rows, inventory: state.inventory }); },
     close,

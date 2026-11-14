@@ -14,6 +14,14 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useRecoveryReview } from '@/ui/canvas/hooks/useRecoveryReview';
 
+/** Startup only tells (a notice, no review); the review opens when asked, as from the notice or the Hub. */
+async function openReview(result: { current: ReturnType<typeof useRecoveryReview> }, rows: number) {
+  await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+  expect(result.current.open).toBe(false);
+  act(() => { result.current.review(); });
+  await waitFor(() => expect(result.current.open && result.current.phase === 'ready' && result.current.rows.length === rows).toBe(true));
+}
+
 async function saveOffer(tabId: string, document: Document): Promise<StoredTiledSession> {
   await expect(saveTiledRecoverySession({
     document, tabId, viewport: { zoom: 1, panX: 0, panY: 0 },
@@ -43,7 +51,7 @@ describe('exact recovery deletion review ownership', () => {
     const selected = await saveOffer('selected', createDocument({ name: 'Chosen', width: 2, height: 2 }));
     const untouched = await saveOffer('untouched', createDocument({ name: 'Unchosen', width: 2, height: 2 }));
     const { result } = renderHook(() => useRecoveryReview(noRestore));
-    await waitFor(() => expect(result.current.rows).toHaveLength(2));
+    await openReview(result, 2);
     const key = result.current.rows.find((row) => row.summary.includes(selected.name))!.key;
     act(() => { result.current.select([key]); });
     act(() => { result.current.reviewDeletion(); });
@@ -72,7 +80,7 @@ describe('exact recovery deletion review ownership', () => {
     const document = createDocument({ name: 'Original', width: 2, height: 2 });
     const offered = await saveOffer('replace-after-review', document);
     const { result } = renderHook(() => useRecoveryReview(noRestore));
-    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    await openReview(result, 1);
     act(() => { result.current.reviewAllDeletion(); });
     const witness = result.current.deletion?.rows[0]?.witness;
     const replacement = await saveOffer(offered.tabId, { ...document, name: 'Replacement', revision: document.revision + 1 });
@@ -88,7 +96,7 @@ describe('exact recovery deletion review ownership', () => {
   it('a stale confirmation cannot delete a checkpoint after its review is cancelled', async () => {
     const offered = await saveOffer('cancelled', createDocument({ name: 'Cancelled review', width: 2, height: 2 }));
     const { result } = renderHook(() => useRecoveryReview(noRestore));
-    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    await openReview(result, 1);
     act(() => { result.current.reviewAllDeletion(); });
     const staleConfirm = result.current.confirmDeletion;
     act(() => { result.current.leaveDeletion(); });

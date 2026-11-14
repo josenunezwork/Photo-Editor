@@ -23,8 +23,13 @@ least one project you land on **Projects**; with no projects yet you land on **S
 That choice is made once, when the library cache first loads, and only if you have not
 already clicked a section yourself.
 
-If the previous session left unsaved tabs, **Review Recovery Checkpoints** offers eligible stored
-checkpoints over the Hub. The button appears only when a stored checkpoint belongs to a tab that is
+If the previous session left unsaved tabs, a one-line notice under the header says "Unsaved work
+from an earlier session: 3 documents." (or names the one document and its age) with **Restore** and
+**Dismiss**. It never opens over the Hub or takes focus. **Restore** opens **Review Recovery
+Checkpoints**; with a single checkpoint it restores that one directly. **Dismiss** hides the notice
+for this session and leaves the checkpoints in place. A list that could not be read is stated there
+too, with **Review Checkpoints**. While the notice shows it stands in for the **Review Recovery
+Checkpoints** button; afterwards the button offers the same review. The button appears only when a stored checkpoint belongs to a tab that is
 not open (or the stored checkpoints cannot be read); with nothing to recover it is not shown. It says
 that a restore brings back visible pixels, masks and selection; **About recovery** holds the limits
 (8-bit pixels, no Undo history or full float precision). **Restore** restores the checked documents,
@@ -97,9 +102,11 @@ file picker is called **Open File**.
 When two open documents share a name (open the sample twice and you have two), each card adds its tab
 number, *Tab 2*, *Tab 3*, matching its place in the editor's tab strip.
 
-**Recovery checkpoints.** When a checkpoint is waiting for a tab that is not open, a **Review Recovery
-Checkpoints** button appears under the header. It is hidden while the recovery review itself is open
-and returns when you close the review with checkpoints still waiting.
+**Recovery checkpoints.** At startup, waiting checkpoints are told by the one-line notice under the
+header (**Restore** · **Dismiss**). Otherwise, when a checkpoint is waiting for a tab that is not open,
+a **Review Recovery Checkpoints** button appears there. It is hidden while the notice or the recovery
+review itself is open and returns when you dismiss the notice or close the review with checkpoints
+still waiting.
 
 **Start.** The drop area comes first: drop a photo or a `.gimpshop`, `.ora` or `.psd` document on
 it, or press its one button, **Open File**. Below it is one row of **New Canvas**, **Paste Image** and

@@ -1,0 +1,180 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { RecoveryInventoryReadResult, StoredSession } from '@/lib/platform/sessionRecovery';
+import { createDocument } from '@/model/Document';
+
+const readRecoveryInventory = vi.fn<() => Promise<RecoveryInventoryReadResult>>();
+vi.mock('@/lib/platform/sessionRecovery', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/platform/sessionRecovery')>(),
+  readRecoveryInventory: () => readRecoveryInventory(),
+}));
+
+const { useRecoveryReview } = await import('./useRecoveryReview');
+const { useEditorStore } = await import('@/state/editorStore');
+const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
+const { RECOVERY_STARTUP_NOTICE_COPY: copy } = await import('@/ui/canvas/recoverySessionCopy');
+
+const HOUR = 60 * 60 * 1000;
+
+function offer(tabId: string, name: string, savedAt = Date.now() - 23 * HOUR): StoredSession {
+  return { tabId, name, savedAt, width: 10, height: 10, layerCount: 1, archive: new Uint8Array() } as unknown as StoredSession;
+}
+
+function restored(sessions: StoredSession[]) {
+  return Promise.resolve({ retained: [], unattempted: [], notice: 'restored ' + sessions.length.toString() });
+}
+
+describe('startup recovery tells, it does not open the review', () => {
+  beforeEach(() => {
+    readRecoveryInventory.mockReset();
+    useEditorStore.setState({ document: null, hubOpen: true });
+    useDocumentTabsStore.getState().publish([], null);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('offers several waiting checkpoints as a one-line notice, no modal; Restore opens the review', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('a', 'One'), offer('b', 'Two'), offer('c', 'Three')] });
+    const restoreSessions = vi.fn(restored);
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(result.current.open).toBe(false);
+    expect(result.current.startupNotice).toMatchObject({ kind: 'read', message: 'Unsaved work from an earlier session: 3 documents.', actionLabel: copy.restore, busy: false });
+
+    act(() => { result.current.startupNotice!.onRestore(); });
+    await waitFor(() => expect(result.current.open && result.current.phase === 'ready').toBe(true));
+    expect(result.current.rows).toHaveLength(3);
+    expect(readRecoveryInventory).toHaveBeenCalledTimes(2);
+    expect(restoreSessions).not.toHaveBeenCalled();
+    expect(result.current.startupNotice).toBeNull();
+    // Not Now from the review does not bring the startup notice back; the Hub button remains.
+    act(() => { result.current.close(); });
+    expect(result.current.startupNotice).toBeNull();
+  });
+
+  it('tells nothing and opens nothing when no checkpoint waits', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(readRecoveryInventory).toHaveBeenCalledTimes(1));
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current.startupNotice).toBeNull();
+    expect(result.current.open).toBe(false);
+  });
+
+  it('names exactly one checkpoint and restores it directly through the review restore, without opening the review', async () => {
+    const tote = offer('tote', 'Tote bag');
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [tote] });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const restoreSessions = vi.fn(async (sessions: StoredSession[]) => { await held; return restored(sessions); });
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(result.current.startupNotice?.message).toBe('Unsaved work from an earlier session: “Tote bag”, 23 hr ago.');
+
+    act(() => { result.current.startupNotice!.onRestore(); });
+    expect(restoreSessions).toHaveBeenCalledTimes(1);
+    expect(restoreSessions.mock.calls[0]![0]).toEqual([tote]);
+    expect(result.current.open).toBe(false);
+    expect(result.current.startupNotice).toMatchObject({ busy: true, message: copy.restoring('Tote bag') });
+    // A second press while restoring starts nothing.
+    act(() => { result.current.startupNotice!.onRestore(); });
+    expect(restoreSessions).toHaveBeenCalledTimes(1);
+
+    await act(async () => { release(); await held; });
+    await waitFor(() => expect(result.current.phase).toBe('ready'));
+    expect(result.current.open).toBe(false);
+    expect(result.current.startupNotice).toBeNull();
+    expect(readRecoveryInventory).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the notice, still closed, when the direct restore is not confirmed', async () => {
+    const tote = offer('tote', 'Tote bag');
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [tote] });
+    const restoreSessions = vi.fn(async () => ({ retained: [tote], unattempted: [], notice: 'not confirmed' }));
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    act(() => { result.current.startupNotice!.onRestore(); });
+    await waitFor(() => expect(result.current.phase).toBe('ready'));
+    expect(result.current.open).toBe(false);
+    expect(result.current.startupNotice).toMatchObject({ busy: false, message: 'Unsaved work from an earlier session: “Tote bag”, 23 hr ago.' });
+  });
+
+  it.each([
+    ['an unconfirmed read', () => readRecoveryInventory.mockResolvedValue({ status: 'unconfirmed' }), 'unconfirmed' as const],
+    ['a read that throws', () => readRecoveryInventory.mockRejectedValue(new Error('blocked')), 'unconfirmed' as const],
+    ['unavailable storage', () => readRecoveryInventory.mockResolvedValue({ status: 'unavailable' }), 'unavailable' as const],
+  ])('states %s in the notice instead of hiding it; Review opens the review with Retry Reading', async (_label, arrange, kind) => {
+    arrange();
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(result.current.open).toBe(false);
+    expect(result.current.startupNotice).toMatchObject({ kind, message: copy[kind], actionLabel: copy.review });
+
+    act(() => { result.current.startupNotice!.onRestore(); });
+    await waitFor(() => expect(result.current.open && result.current.phase === 'ready').toBe(true));
+    expect(result.current.inventory).toBe(kind);
+    expect(result.current.startupNotice).toBeNull();
+  });
+
+  it('Dismiss hides the notice for this session and restores, deletes and opens nothing', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('a', 'One'), offer('b', 'Two')] });
+    const restoreSessions = vi.fn(restored);
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    act(() => { result.current.startupNotice!.onDismiss(); });
+    expect(result.current.startupNotice).toBeNull();
+    expect(result.current.open).toBe(false);
+    expect(result.current.rows).toEqual([]);
+    expect(restoreSessions).not.toHaveBeenCalled();
+    expect(readRecoveryInventory).toHaveBeenCalledTimes(1);
+  });
+
+  it('Dismiss also hides a failed-read notice; the Hub button keeps offering the review', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'unconfirmed' });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    act(() => { result.current.startupNotice!.onDismiss(); });
+    expect(result.current.startupNotice).toBeNull();
+    expect(result.current.open).toBe(false);
+  });
+
+  it('with a document open at startup, still tells (no modal) and, with no Hub on screen, through the toast', async () => {
+    useEditorStore.setState({ document: createDocument({ name: 'Open', width: 2, height: 2 }), hubOpen: false });
+    const tote = offer('tote', 'Tote bag');
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [tote] });
+    const restoreSessions = vi.fn(restored);
+    const announce = vi.fn();
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions, announce));
+    await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+    expect(result.current.open).toBe(false);
+    const [message, tone, action] = announce.mock.calls[0]!;
+    expect(message).toBe('Unsaved work from an earlier session: “Tote bag”, 23 hr ago.');
+    expect(tone).toBe('info');
+    expect(action.label).toBe(copy.restore);
+
+    act(() => { action.run(); });
+    expect(restoreSessions.mock.calls[0]![0]).toEqual([tote]);
+    await waitFor(() => expect(result.current.phase).toBe('ready'));
+    expect(result.current.open).toBe(false);
+  });
+
+  it('does not toast while the Hub is on screen: the Hub line is the one notice', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('a', 'One'), offer('b', 'Two')] });
+    const announce = vi.fn();
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored), announce));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('leaves checkpoints for open tabs out of the notice', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('open-tab', 'Open'), offer('closed', 'Closed')] });
+    useDocumentTabsStore.setState({ tabs: [{ id: 'open-tab' }] } as never);
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(result.current.startupNotice?.message).toContain('“Closed”');
+  });
+});

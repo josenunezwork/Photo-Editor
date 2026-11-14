@@ -325,8 +325,10 @@ plainly:
 > Recovery checkpoints preserve visible 8-bit pixels, masks, and selection. They do not preserve
 > undo history or full float precision.
 
-**Review Recovery Checkpoints** appears on load when no document is open and eligible checkpoints
-are found. You can reopen it from **Open Documents** or the Hub while documents are open. **Restore**
+On load, eligible checkpoints are announced by a one-line Hub notice ("Unsaved work from an earlier
+session: …") with **Restore** and **Dismiss**, never by a dialog over the app; **Restore** opens
+**Review Recovery Checkpoints** (a single checkpoint restores directly) and **Dismiss** keeps every
+checkpoint. You can open the review from **Open Documents** or the Hub while documents are open. **Restore**
 attempts the checked rows, or every offered row when none is checked (its label names the scope,
 such as **Restore 1 Checkpoint** or **Restore All 3**). **Delete…** reviews the checked rows, or every
 offered row when none is checked, and requires **Delete Reviewed Checkpoints**. With a single offered

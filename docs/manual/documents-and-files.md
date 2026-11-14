@@ -728,9 +728,16 @@ Image** (Cmd/Ctrl+V) brings a clipboard image back in.
 ## Automatic session recovery
 
 While you have unsaved changes, the editor writes a private crash checkpoint to browser storage a
-couple of seconds after you pause editing. On the next load with no document open, **Review Recovery
-Checkpoints** offers eligible checkpoints. Open the same review at any time from **Open Documents**
-or the Project Hub, including while another document is open.
+couple of seconds after you pause editing. On the next load, when eligible checkpoints are waiting,
+a one-line notice at the top of the Hub (above the Start drop area) tells you — "Unsaved work from an
+earlier session: 3 documents." — with **Restore** and **Dismiss**. Nothing opens over the app, and the
+notice never takes focus. **Restore** opens **Review Recovery Checkpoints**; with exactly one
+checkpoint the notice names it ("…: “Tote bag”, 23 hr ago.") and **Restore** restores that one
+directly, followed by the usual restore message. **Dismiss** hides the notice for this session and
+keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
+**Review Checkpoints**, where **Retry Reading** lives. If the editor is on screen when the list is
+read, the same line arrives as a notification. Open the review at any time from **Open Documents** or
+the Project Hub's **Review Recovery Checkpoints** button, including while another document is open.
 
 Each row names its saved document state and age. The footer is **Not Now · Delete… · Restore**;
 **Not Now** closes the review like the header ×. The review says that a restore brings back visible

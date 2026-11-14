@@ -102,15 +102,9 @@ test('CP12 public Forget: one project loses its saved context while another proj
   await page.reload();
   // A reload drops the dropped-in photo, so re-enter Ask through the Hub's no-photo entry.
   await expect(page.locator('#project-hub')).toBeVisible();
-  // The dirty photo can offer recovery after the Hub mounts. Close that public
-  // prompt to keep its checkpoint without restoring a tab over the Hub entry.
-  const restore = page.getByRole('dialog').filter({ hasText: recoveryDismissalNote });
-  const offered = await restore
-    .waitFor({ state: 'visible', timeout: 10_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (offered) await restore.getByRole('button', { name: /^Close .+ dialog$/ }).click();
-  await expect(restore).toHaveCount(0);
+  // The dirty photo's checkpoint is told by a non-modal Hub notice; startup never opens the
+  // recovery review, so nothing stands between the Hub and its Ask entry.
+  await expect(page.getByRole('dialog').filter({ hasText: recoveryDismissalNote })).toHaveCount(0);
   const reopened = await openPublicAsk(page, 'hub');
   await revealAskOptions(reopened);
   await reopened.getByRole('button', { name: ASK_COPY.context, exact: true }).click();
