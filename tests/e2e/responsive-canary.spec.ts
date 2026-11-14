@@ -783,7 +783,12 @@ test('the tool rail fits every Pro tool in two columns on a fine pointer, and sh
       expect(box?.width).toBeGreaterThanOrEqual(36);
       expect(box?.height).toBeGreaterThanOrEqual(36);
       await button.click();
-      if (name === 'More tools') await page.keyboard.press('Escape');
+      if (name === 'More tools') {
+        await expect(page.getByRole('menu')).toBeVisible();
+        await expect.poll(() => page.getByRole('menu').evaluate(menu => menu.contains(document.activeElement))).toBe(true);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('menu')).toHaveCount(0);
+      }
     }
   }
   await page.setViewportSize({ width: 1280, height: 900 });
