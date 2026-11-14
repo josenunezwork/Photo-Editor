@@ -72,7 +72,7 @@ describe('MAGIC1 T the layered-document refusal names the photo, not the request
 });
 
 describe('MAGIC1 T the person\'s selection as Ask\'s target', () => {
-  it('reports no selection, a selection that covers nothing or everything, and one above region admission', () => {
+  it('reports no selection, a selection that covers nothing or everything, and a large selection awaiting a draft', () => {
     const plain = createBlankDocument(9, 5);
     const f = fixture(plain);
     expect(f.session.selectedArea.getView()).toEqual({ status: 'none', clipsDraft: false, regionId: null, target: null });
@@ -82,7 +82,7 @@ describe('MAGIC1 T the person\'s selection as Ask\'s target', () => {
     expect(f.session.selectedArea.getView().status).toBe('covers-everything');
     const large = createBlankDocument(2000, 1600);
     f.setDocument(select(large, { x: 0, y: 0, w: 100, h: 100 }));
-    expect(f.session.selectedArea.getView().status).toBe('too-large');
+    expect(f.session.selectedArea.getView().status).toBe('needs-draft');
   });
 
   it('needs a shown draft before the selection can become the area, and refuses without starting a review', async () => {

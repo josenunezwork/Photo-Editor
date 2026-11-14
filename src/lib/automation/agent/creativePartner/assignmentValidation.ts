@@ -265,7 +265,7 @@ function evidence(value: unknown): boolean {
     || !oneOf(binding.quality, 'exact|progressive') || !(binding.contextManifestDigest === null || digest(binding.contextManifestDigest))) return false;
   switch (value.channel) {
     case 'mechanical':
-      return oneOf(value.kind, 'whole-photo-exact|preserve-complement|protected-reference|resource-currentness|source-currentness|alpha|declared-numerical')
+      return oneOf(value.kind, 'native-operations|whole-photo-exact|preserve-complement|protected-reference|resource-currentness|source-currentness|alpha|declared-numerical')
         && oneOf(value.status, 'proven|failed|unavailable') && (value.proofDigest === null || digest(value.proofDigest))
         && (value.reason === null || oneOf(value.reason, REFUSALS))
         && (value.status !== 'proven' || binding.quality === 'exact' && digest(value.proofDigest) && value.reason === null);

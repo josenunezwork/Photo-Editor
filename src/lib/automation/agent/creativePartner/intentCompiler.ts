@@ -471,7 +471,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     const fractions = (scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics)?.colorRangeFractions;
     const absent = color.kind === 'color-range' && fractions?.length === 6 && Object.values(fractions).every(value => Number.isFinite(value) && value >= 0 && value <= 1)
       && COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005);
-    return one({ operation, scope, support: absent ? 'unsupported' : creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+    return one({ operation, scope, support: absent ? 'unsupported' : creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
   }
   const correctionKind = autoCorrectionKind(wording);
   if (correctionKind) {

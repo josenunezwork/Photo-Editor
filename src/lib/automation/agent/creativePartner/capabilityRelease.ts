@@ -7,7 +7,7 @@ import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1
 export type CreativeAssignmentReleaseProfileIdV1 = 'w1-local-v1' | 'whole-photo-seven-v1' | 'masked-pointwise-v1';
 
 /**
- * `.codex/cp2-runtime-and-capabilities.md` § 10's S1 row, declared rather than inferred: "No 24 MP support
+ * The model-origin release envelope retains `.codex/cp2-runtime-and-capabilities.md` § 10's S1 row: "No 24 MP support
  * claim without maximum dimension,
  * current session/history, op family and backend." A source tier listed here is admitted above
  * `resourceQualifiedPixels`, and ONLY for the dimensions, operations and backends named here — the
@@ -64,7 +64,7 @@ export interface CreativeAssignmentReleaseProfileV1 {
   readonly localOperations: readonly CreativeAssignmentOperationValueV1['kind'][];
   readonly maximumRegionBindings: number;
   readonly maximumProtectedAppearances: number;
-  /** A policy ceiling is not an empirical size/performance qualification. */
+  /** Model-origin policy ceiling; local native previews use the device rendering envelope. */
   readonly maximumPolicyPixels: number;
   readonly resourceQualifiedPixels: number | null;
   /** Null until a tier's complete per-tier receipts exist on both backends. */
@@ -162,9 +162,9 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
    * - The product path this row turns on — an ongoing protected appearance beside the reviewed area
    *   that names it, released only explicitly: `9da023ba`.
    *
-   * What this does NOT claim: `maximumPolicyPixels` stays 3 MP and no proof-byte ceiling moves. This
-   * row declares no streamed tier, so nothing here reaches 12 or 24 MP; a region or a protected
-   * appearance retains full frames per pixel and stays bounded at 3 MP by its own measured term.
+   * The model-origin profile retains its 3 MP policy and proof-byte ceiling. This
+   * row declares no model streamed tier. Local native operations use preview rendering instead;
+   * a protected appearance still retains full frames under its separate measured resource contract.
    */
   'masked-pointwise-v1': Object.freeze({
     profileId: 'masked-pointwise-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
@@ -212,16 +212,17 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   // the profile's 3 MP resource qualification; every other tier is unchanged.
   const streamed = profile.streamedTierQualification;
   const tierQualified = creativeAssignmentStreamedTierAdmitsV1(streamed, source, scope);
-  const maximumPixels = tierQualified ? streamed!.qualifiedPixels
+  const localNative = input.attemptOrigin === 'local' && graph.protection === null;
+  const maximumPixels = localNative ? Number.MAX_SAFE_INTEGER : tierQualified ? streamed!.qualifiedPixels
     : Math.min(profile.maximumPolicyPixels, profile.resourceQualifiedPixels ?? profile.maximumPolicyPixels);
   // S1 exists on this profile only so its streamed row can be reached; it has no qualification of its
   // own anywhere else. The profile's 3 MP `resourceQualifiedPixels` was measured on S0/S2/S3 native
   // evidence, so an S1 source the streamed envelope does not admit stays guided rather than borrowing
   // another tier's receipts.
-  if (source.sourceTier === 'S1' && !tierQualified) return 'guided';
-  if (!profile.sourceTiers.includes(source.sourceTier) || source.width * source.height > maximumPixels
+  if (source.sourceTier === 'S1' && !tierQualified && !localNative) return 'guided';
+  if (!(profile.sourceTiers.includes(source.sourceTier) || localNative && source.sourceTier === 'S1') || source.width * source.height > maximumPixels
     || (graph.protection === null ? 0 : 1) > profile.maximumProtectedAppearances || graph.regions.length > profile.maximumRegionBindings) return 'guided';
-  const operations = tierQualified ? streamed!.operations
+  const operations = localNative ? scope.kind === 'whole-photo' ? CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 : profile.localOperations : tierQualified ? streamed!.operations
     : scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
   const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
   const privateOperation = privateRegion && ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'gaussian-blur'].includes(operation.kind);
@@ -243,7 +244,7 @@ export function creativeAssignmentGraphSupportV1(input: Readonly<{
   const profileId = input.profileId ?? (privateGraph ? 'masked-pointwise-v1' : graph ? creativeAssignmentDefaultReleaseProfileV1(graph) : 'w1-local-v1');
   if (!graph || !source) return { support: 'unsupported', profileId, nativeProofRequired: true };
   // Even an empty graph must meet the source, region, protection and profile envelope.
-  const probe = creativeAssignmentOperationSupportV1({ operation: { kind: 'exposure', exposureMilliEv: 0 }, scope: { kind: 'whole-photo' }, graph, source, profileId });
+  const probe = creativeAssignmentOperationSupportV1({ operation: { kind: 'exposure', exposureMilliEv: 0 }, scope: { kind: 'whole-photo' }, graph, source, profileId, attemptOrigin: input.attemptOrigin, subjectBackgroundCapability: input.subjectBackgroundCapability });
   if (probe !== 'executable') return { support: probe, profileId, nativeProofRequired: true };
   for (const operation of graph.operations) {
     const { instanceId: _instance, scope, ...value } = operation;

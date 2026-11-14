@@ -234,3 +234,11 @@ pop at fit and at a 100% hair crop. The separately retained real-model frames
 still show the protected bright rectangle. The source itself remains an
 illustration, with regular hair texture and a visibly synthetic fringe; these
 frames do not satisfy natural-hair or photographic-portrait qualification.
+
+
+## Draft-size amendment
+
+[ADR 0106](0106-drafts-preview-keep-applies.md) supersedes this decision's on-device megapixel policy and
+preview-versus-kept pixel-equality requirements. Local drafts promise the same native operations and values at full
+size; kept-result alpha, regional preservation, one-command publication and exact Undo remain required. Historical
+qualification measurements above describe their original implementations. Model-origin limits remain unchanged.

@@ -16,7 +16,7 @@ const ROUND_CONSTANTS = new Uint32Array([
 const rotate = (value: number, bits: number) => value >>> bits | value << 32 - bits;
 
 /** Standard incremental SHA-256 over raw bytes. No tile framing, metadata prefix or new digest domain. */
-export function createCreativePartnerRawSha256V1() {
+export function createCreativePartnerRawSha256V1(maximumBytes = 24_000_000 * 16) {
   const state = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
   const words = new Uint32Array(64), tail = new Uint8Array(64);
   let total = 0, buffered = 0, finished = false;
@@ -39,7 +39,7 @@ export function createCreativePartnerRawSha256V1() {
     update(value: Uint8Array): boolean {
       if (finished) return false;
       const inspected = inspectCreativePartnerNativePixelsV1(value, 'rgba8');
-      if (!inspected || total + inspected.byteLength > 24_000_000 * 16) { finished = true; return false; }
+      if (!inspected || total + inspected.byteLength > maximumBytes) { finished = true; return false; }
       const bytes = new Uint8Array(inspected.buffer, inspected.byteOffset, inspected.byteLength); total += bytes.length;
       let offset = 0;
       if (buffered) {
@@ -119,6 +119,7 @@ function hexDigest(bytes: ArrayBuffer): string | null {
  * completeness term is examined identically on both paths. */
 export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   capture: CreativePartnerNativeCaptureV1;
+  localPreview?: boolean;
   pool: CreativePartnerProofBufferPoolV1;
   signal: AbortSignal;
   isCurrent: () => boolean;
@@ -153,7 +154,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   const { capture, pool, signal, isCurrent, readTileInto, readTilesInto } = input;
   const revalidate = input.revalidate ?? (() => true);
   const { width, height, storage } = capture;
-  if (!creativePartnerProofExtentIsValidV1(width, height) || !['rgba8', 'rgba16f-float32'].includes(storage)) return null;
+  if (!creativePartnerProofExtentIsValidV1(width, height, input.localPreview ? width * height : undefined) || !['rgba8', 'rgba16f-float32'].includes(storage)) return null;
   const edge = CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, bytesPerPixel = storage === 'rgba8' ? 4 : 16;
   const columns = Math.ceil(width / edge), rows = Math.ceil(height / edge);
   const stripBytes = width * Math.min(height, edge) * bytesPerPixel;
@@ -192,7 +193,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
     channel = customYield || typeof MessageChannel === 'undefined' ? null : new MessageChannel();
     const frame = native ? new Uint8Array(frameBytes) : null;
     const stripStorage = frame ? null : new Uint8Array(stripBytes);
-    const tileBuffer = new ArrayBuffer(scratchBytes), sha = frame ? null : createCreativePartnerRawSha256V1();
+    const tileBuffer = new ArrayBuffer(scratchBytes), sha = frame ? null : createCreativePartnerRawSha256V1(input.localPreview ? frameBytes : undefined);
     let examinedBytes = 0, examinedChannels = 0, tileCount = 0, readPixels = 0, frameOffset = 0, deadline = performance.now() + 8;
     for (let tileRow = rows - 1; tileRow >= 0; tileRow -= 1) {
       const y = tileRow * edge, rowHeight = Math.min(edge, height - y), usedBytes = width * rowHeight * bytesPerPixel;
@@ -257,7 +258,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
       const digested = await Promise.race([subtle!.digest('SHA-256', frame).catch(() => undefined), cancelled]);
       if (digested === null) return null;
       if (digested) sourceDigest = hexDigest(digested);
-      else { const fallback = createCreativePartnerRawSha256V1(); sourceDigest = fallback.update(frame) ? fallback.finish() : null; }
+      else { const fallback = createCreativePartnerRawSha256V1(input.localPreview ? frameBytes : undefined); sourceDigest = fallback.update(frame) ? fallback.finish() : null; }
     } else sourceDigest = sha!.finish();
     return sourceDigest && resumed() ? Object.freeze({ sourceDigestAlgorithm: 'sha256-native-source-v1', sourceDigest, examinedBytes, examinedChannels, tileCount, reservedWorkingBytes: workingBytes }) : null;
   } catch { return null; }

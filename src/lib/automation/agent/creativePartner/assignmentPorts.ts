@@ -40,6 +40,7 @@ export interface CreativeAssignmentProofStageV1 { readonly regionId: string; rea
 export interface CreativeAssignmentCompileInputV1 {
   readonly subjectBackgroundCapability?: SubjectBackgroundCapabilityV1;
   readonly attemptOrigin?: CreativeAssignmentAttemptV1['origin'];
+  readonly documentUnitInstanceIds?: readonly string[];
   readonly sourceDocument: Document;
   readonly anchorDocument: Document;
   readonly graph: CreativeAssignmentGraphV1;

@@ -53,9 +53,10 @@ function bindingMatches(row: CreativeAssignmentEvidenceV1, input: EvidenceInput)
  * complement and an ongoing protected reference require their own applicable checks.
  */
 export function projectCreativeAssignmentEvidenceV1(input: EvidenceInput) {
-  const required = new Set<CheckKind>(['whole-photo-exact']);
-  if (input.draft.graph.operations.some(operation => operation.scope.kind === 'region')) required.add('preserve-complement');
-  if (input.draft.graph.protection) required.add('protected-reference');
+  const operationsPreview = input.frame.attempt.origin === 'local' && input.evidence.some(row => row.channel === 'mechanical' && row.kind === 'native-operations');
+  const required = new Set<CheckKind>([operationsPreview ? 'native-operations' : 'whole-photo-exact']);
+  if (!operationsPreview && input.draft.graph.operations.some(operation => operation.scope.kind === 'region')) required.add('preserve-complement');
+  if (!operationsPreview && input.draft.graph.protection) required.add('protected-reference');
   for (const kind of input.additionalRequiredChecks ?? []) required.add(kind);
   const requiredChecks = Object.freeze([...required]);
   const { draft, frame, currentAttempt } = input;

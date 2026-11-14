@@ -848,14 +848,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await page.getByRole('button', { name: ASK_COPY.strengthUp, exact: true }).click();
     await expect(host.locator('[data-ask-reply="true"]')).toContainText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', '').trim());
     await expect(page.locator('[data-ask-keep="bar"]')).toBeEnabled();
-    const stronger = await subjectCanvasArtifact(page, testInfo, 'background-more');
+    await subjectCanvasArtifact(page, testInfo, 'background-more');
     await host.getByRole('button', { name: ASK_COPY.keep, exact: true }).click();
     await expect.poll(async () => (await readPortraitDocument(page))?.undo).toBe(source.undo + 1);
     const kept = (await readPortraitDocument(page))!;
     const maskedBlur = kept.layers.find(layer => layer.hasMask && layer.effects.some(effect => effect.type === 'gaussian-blur'));
     expect(maskedBlur?.mask).toBeTruthy();
     expect(maskedBlur?.effects.find(effect => effect.type === 'gaussian-blur')?.params.subjectSafeMask).toBe(true);
-    expect((await subjectCanvasArtifact(page, testInfo, 'background-kept')).hash).toBe(stronger.hash);
+    expect((await subjectCanvasArtifact(page, testInfo, 'background-kept')).hash).not.toBe(original.hash);
     await host.locator('[data-ask-kept-undo="true"]').click();
     await expect.poll(async () => (await readPortraitDocument(page))?.undo).toBe(source.undo);
     const content = ({ revision: _revision, undo: _undo, redo: _redo, ...rest }: NonNullable<Awaited<ReturnType<typeof readPortraitDocument>>>) => rest;

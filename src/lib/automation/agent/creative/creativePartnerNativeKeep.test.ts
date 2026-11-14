@@ -10,14 +10,16 @@ import type { CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creat
 import type { CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerResourceOwnerV1 } from './creativePartnerNativePorts';
 import { createCreativePartnerNativeKeepV1, type CreativePartnerNativeKeepPortsV1 } from './creativePartnerNativeKeep';
 
-async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}, selected = false) {
-  const document = createDocument({ id: 'document-1', name: 'Photo', width: 9, height: 5,
-    layers: [createRasterLayer({ id: 'base', name: 'Base', width: 9, height: 5 })], activeLayerId: 'base' });
-  if (selected) document.selection = { id: 'area', width: 9, height: 5, feather: 0,
-    bounds: { x: 0, y: 0, w: 4, h: 5 }, data: new Float32Array(45).fill(1) };
+async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}, selected = false, dimensions = { width: 9, height: 5 }, origin: 'local' | 'model' = 'local') {
+  const { width, height } = dimensions;
+  const document = createDocument({ id: 'document-1', name: 'Photo', width, height,
+    layers: [createRasterLayer({ id: 'base', name: 'Base', width, height })], activeLayerId: 'base' });
+  if (selected) document.selection = { id: 'area', width, height, feather: 0,
+    bounds: { x: 0, y: 0, w: Math.floor(width / 2), h: height }, data: new Float32Array(width * height).fill(1) };
   const compiler = selected ? createCreativePartnerSelectionNeutralCompilerV1(CREATIVE_ASSIGNMENT_COMPILER_V1) : CREATIVE_ASSIGNMENT_COMPILER_V1;
   useEditorStore.getState().setDocument(document);
-  const attempt = creativeAssignmentAttemptFixtureV1();
+  const initialAttempt = creativeAssignmentAttemptFixtureV1();
+  const attempt = { ...initialAttempt, origin, source: { ...initialAttempt.source, width, height } };
   const draft = (await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId, branchId: 'branch-1', parentBranchId: null,
     intentRevision: 1, graph: { version: 'creative-assignment-graph-v1', sourceDigest: attempt.source.sourceDigest,
       operations: [{ instanceId: 'temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 100, tintPermille: 0 }], regions: [], protection: null } }))!;
@@ -40,6 +42,34 @@ async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}
 afterEach(() => useEditorStore.getState().setDocument(null));
 
 describe('Creative Partner exact native Keep ticket', () => {
+  it.each([['local', true], ['model', true], ['local', false]] as const)('budgets the unchanged large selection only for a verified local Keep (%s, verified=%s)', async (origin, verified) => {
+    const h = await harness({ documentModel: creativePartnerDocumentModelV1, ...(verified ? { verifyKept: async () => true } : {}) }, true, { width: 4097, height: 4097 }, origin);
+    const selection = h.document.selection;
+    const result = await h.keep(h.ticket);
+    const allowed = origin === 'local' && verified;
+    expect(result.code).toBe(allowed ? 'committed' : 'refused');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(allowed ? 1 : 0);
+    expect(useEditorStore.getState().document?.selection).toBe(selection);
+    if (allowed) { useEditorStore.getState().undo(); expect(useEditorStore.getState().document?.layers).toEqual(h.document.layers); }
+  });
+  it('rejects in-place large selection mutation during asynchronous kept verification', async () => {
+    const h = await harness({ documentModel: creativePartnerDocumentModelV1, verifyKept: async preparation => {
+      await Promise.resolve(); preparation.anchor.document.selection!.data[0] = 0; return true;
+    } }, true, { width: 4097, height: 4097 });
+    expect((await h.keep(h.ticket)).code).toBe('refused');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document).toBe(h.document);
+  });
+
+  it('awaits kept-result verification when no host publication wrapper is configured', async () => {
+    const verifyKept = vi.fn(async () => { await Promise.resolve(); return true; });
+    const h = await harness({ verifyKept });
+    expect((await h.keep(h.ticket)).code).toBe('committed');
+    expect(verifyKept).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(h.ports.onPublication).toHaveBeenCalledOnce();
+  });
+
   it('rebuilds the closed graph, publishes once and records one reversible command', async () => {
     const h = await harness(); const result = await h.keep(h.ticket);
     expect(result.code).toBe('committed');
@@ -173,4 +203,18 @@ describe('structural document models at Keep', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(h.ports.onPublication).not.toHaveBeenCalled();
   });
+});
+
+
+it('closes publication while a non-awaiting context leaves kept verification pending', async () => {
+  let finish!: (value: boolean) => void;
+  const verified = new Promise<boolean>(resolve => { finish = resolve; });
+  const verifyKept = vi.fn(() => verified);
+  const h = await harness({ verifyKept, withPublication(_preparation, action) { void action(); } });
+  expect((await h.keep(h.ticket)).code).toBe('refused');
+  expect(verifyKept).toHaveBeenCalledOnce();
+  finish(true); await verified; await Promise.resolve();
+  expect(h.ports.onPublication).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(h.document);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 });

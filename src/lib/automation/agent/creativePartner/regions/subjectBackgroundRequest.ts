@@ -22,7 +22,7 @@ export function readSubjectBackgroundRequest(
   const at = (target: SubjectBackgroundTarget, operations: readonly CreativeAssignmentOperationValueV1[]): SubjectBackgroundRequest =>
     Object.freeze({ target, operations: Object.freeze(operations.map(operation => Object.freeze(operation))) });
   if (/^(?:(?:blur|soften) (?:the )?background(?: a lot| strong)?|(?:blur|soften) (?:the )?background (?:slightly|a little))$/u.test(text)) {
-    const base = size && Number.isFinite(size.width) && Number.isFinite(size.height) ? Math.max(3000, Math.min(16000, Math.round(Math.min(size.width, size.height) * 8))) : 8000;
+    const base = size && Number.isFinite(size.width) && Number.isFinite(size.height) ? Math.max(3000, Math.min(16000, Math.round(Math.min(size.width, size.height) / Math.max(size.width, size.height) * 1500 * 8))) : 8000;
     const amount = Math.min(24000, Math.round(base * (/(?: a lot| strong)$/u.test(text) ? 2 : / (?:slightly|a little)$/u.test(text) ? 0.375 : 1))); 
     return Object.freeze([at('background', [{ kind: 'gaussian-blur', stdDevMilliPixels: amount }])]);
   }

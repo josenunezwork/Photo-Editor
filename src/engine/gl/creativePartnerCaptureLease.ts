@@ -31,10 +31,10 @@ export function createCreativePartnerCaptureRegistryV1(gl: WebGL2RenderingContex
   const revokeAll = () => { for (const ticket of entries.keys()) release(ticket); };
   const contextLost = () => { revokeAll(); };
   gl.canvas.addEventListener('webglcontextlost', contextLost);
-  const canRetain = (bytes: number, maxRetainedBytes: number): boolean => !disposed && !gl.isContextLost()
+  const canRetain = (bytes: number, maxRetainedBytes: number, localPreview = false): boolean => !disposed && !gl.isContextLost()
     && Number.isSafeInteger(bytes) && bytes > 0 && Number.isSafeInteger(maxRetainedBytes) && maxRetainedBytes >= 0
     && entries.size < CREATIVE_PARTNER_MAX_NATIVE_CAPTURES_V1
-    && bytes <= Math.min(maxRetainedBytes, CREATIVE_PARTNER_MAX_NATIVE_CAPTURE_BYTES_V1) - retainedBytes;
+    && bytes <= (localPreview ? maxRetainedBytes : Math.min(maxRetainedBytes, CREATIVE_PARTNER_MAX_NATIVE_CAPTURE_BYTES_V1)) - retainedBytes;
   const current = (ticket: CreativePartnerNativeCaptureV1): boolean => {
     const entry = entries.get(ticket);
     if (!entry || disposed) return false;
@@ -49,14 +49,14 @@ export function createCreativePartnerCaptureRegistryV1(gl: WebGL2RenderingContex
   return Object.freeze({
     canRetain,
     /** Ownership transfers only on success; failure leaves the caller's FBO untouched. */
-    retain(framebuffer: Framebuffer, input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; maxRetainedBytes: number }>): CreativePartnerNativeCaptureV1 | null {
-      const { signal, isCurrent, maxRetainedBytes } = input;
+    retain(framebuffer: Framebuffer, input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; maxRetainedBytes: number; localPreview?: boolean }>): CreativePartnerNativeCaptureV1 | null {
+      const { signal, isCurrent, maxRetainedBytes, localPreview } = input;
       const { texture } = framebuffer;
       const storage = texture.internalFormat === gl.RGBA8 ? 'rgba8' : texture.internalFormat === gl.RGBA16F ? 'rgba16f-float32' : null;
       const bytes = texture.width * texture.height * (storage === 'rgba8' ? 4 : 8);
       try {
-        if (!storage || ownedTextures.has(texture) || !canRetain(bytes, maxRetainedBytes) || !isCurrent() || signal.aborted
-          || ownedTextures.has(texture) || !canRetain(bytes, maxRetainedBytes)) return null;
+        if (!storage || ownedTextures.has(texture) || !canRetain(bytes, maxRetainedBytes, localPreview) || !isCurrent() || signal.aborted
+          || ownedTextures.has(texture) || !canRetain(bytes, maxRetainedBytes, localPreview)) return null;
         const ticket = Object.freeze({ token: Object.freeze({}), width: texture.width, height: texture.height, storage, retainedBytes: bytes });
         const revoke = () => { release(ticket); };
         ownedTextures.add(texture); entries.set(ticket, { framebuffer, generation: texture.storageMutationGeneration, isCurrent, signal, revoke }); retainedBytes += bytes;

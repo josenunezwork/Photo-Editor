@@ -185,3 +185,13 @@ describe('W1 capability release', () => {
     expect(creativeAssignmentGraphSupportV1({ ...current, graph: regionalSpatial, profileId: 'masked-pointwise-v1' })).toMatchObject({ support: 'guided' });
   });
 });
+
+it.each([[4032, 3024], [6000, 4000], [8064, 6048]])('admits local native finishing on %ix%i without lending its policy to a model', (width, height) => {
+  const source = { ...creativeAssignmentSourceFixtureV1(), sourceTier: 'S1' as const, width, height };
+  const graph = { ...creativeAssignmentGraphFixtureV1(), regions: [], protection: null, operations: [
+    { instanceId: 'grain', scope: { kind: 'whole-photo' as const }, kind: 'film-grain' as const, grainPermille: 100 },
+  ] };
+  expect(creativeAssignmentGraphSupportV1({ source, graph, attemptOrigin: 'local' }).support).toBe('executable');
+  expect(creativeAssignmentGraphSupportV1({ source, graph, attemptOrigin: 'model' }).support).toBe('guided');
+  expect(creativeAssignmentGraphSupportV1({ source, graph }).support).toBe('guided');
+});

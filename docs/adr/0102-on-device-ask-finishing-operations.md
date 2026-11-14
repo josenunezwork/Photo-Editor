@@ -107,3 +107,11 @@ sectors. A requested range below 0.5 percent of visible sampled pixels produces
 an honest absence reply and no new draft. Missing or invalid statistics do not
 block a typed colour request. These estimates remain local and do not enter
 persisted graphs or model input.
+
+
+## Draft-size amendment
+
+[ADR 0106](0106-drafts-preview-keep-applies.md) supersedes this decision's on-device megapixel policy and
+preview-versus-kept pixel-equality requirements. Local drafts promise the same native operations and values at full
+size; kept-result alpha, regional preservation, one-command publication and exact Undo remain required. Historical
+qualification measurements above describe their original implementations. Model-origin limits remain unchanged.

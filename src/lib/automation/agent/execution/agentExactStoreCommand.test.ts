@@ -98,6 +98,15 @@ describe('exact agent document command', () => {
     await expect(executeExactAgentDocumentCommand({ expectedDocument: bytes, label: 'Agent Rename', gate: gate(), build: (current) => ({ ok: true, after: rename(current), receipt: {} }) })).resolves.toEqual({ code: 'plan-rejected' });
   });
 
+  it.each([NaN, Infinity, -1, Number.MAX_SAFE_INTEGER + 1])('refuses an invalid explicit fingerprint ceiling (%s)', async maximumFingerprintBytes => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    let built = false;
+    const result = await executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Invalid budget', maximumFingerprintBytes,
+      build: current => { built = true; return { ok: true, after: rename(current), receipt: {} }; } });
+    expect(result.code).toBe('plan-rejected'); expect(built).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
   it('handles an at-budget binary view without constructing a byte-sized fingerprint string', async () => {
     const document = fixture(); document.embeddedColorProfile = new Uint8Array(16 * 1024 * 1024); useEditorStore.getState().setDocument(document);
     await expect(executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(), build: (current) => ({ ok: true, after: rename(current), receipt: {} }) })).resolves.toEqual({ code: 'committed', receipt: {} });
@@ -108,6 +117,21 @@ describe('exact agent document command', () => {
     const document = createDocument({ id: 'large-selection-document', name: 'Large selection', width, height: width, layers: [layer], activeLayerId: layer.id });
     document.selection = createFullSelection(width, width); useEditorStore.getState().setDocument(document);
     await expect(executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(), build: (current) => ({ ok: true, after: rename(current), receipt: {} }) })).resolves.toEqual({ code: 'committed', receipt: {} });
+  });
+
+  it.each([false, true])('keeps the default ceiling and fingerprints an explicitly budgeted large selection (mutated=%s)', async mutated => {
+    const width = 4097;
+    const document = createDocument({ name: 'Large selected photo', width, height: width });
+    document.selection = createFullSelection(width, width);
+    useEditorStore.getState().setDocument(document);
+    const execute = (maximumFingerprintBytes?: number) => executeExactAgentDocumentCommand({ expectedDocument: document,
+      label: 'Large local change', gate: gate(), maximumFingerprintBytes,
+      build: current => ({ ok: true, after: rename(current), receipt: {} }),
+      withPublication(action) { if (mutated) document.selection!.data[0] = 0; return action(); },
+    });
+    expect((await execute()).code).toBe('plan-rejected');
+    expect((await execute(64 * 1024 * 1024 + document.selection.data.byteLength)).code).toBe(mutated ? 'plan-rejected' : 'committed');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(mutated ? 0 : 1);
   });
 
   it('does not overwrite state or history a contract-violating builder publishes', async () => {

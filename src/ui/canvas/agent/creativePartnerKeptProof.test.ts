@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import type { Compositor } from '@/engine/Compositor';
+import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import { creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { createDocument } from '@/model/Document';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
+
+function fixture() {
+  const width = 2, height = 2;
+  const source = createRasterLayer({ id: 'source', name: 'source', width, height });
+  const adjustment = createAdjustmentLayer({ id: 'region-layer', name: 'region', width, height, effects: [] });
+  adjustment.hasMask = true;
+  const document = createDocument({ name: 'test', width, height, layers: [source, adjustment] });
+  const region = { ...creativeAssignmentRegionFixtureV1(), regionId: 'area', width, height, polarity: 'edit-inside' as const };
+  const masks = [{ region, alpha8: new Uint8Array([0, 255, 0, 0]) }];
+  const compiled = { code: 'compiled', document, strategy: 'masked-adjustment-v1',
+    resourcePlan: [{ kind: 'mask-only', targetLayerId: adjustment.id, regionId: region.regionId }],
+    proofStages: [{ adjustmentLayerId: adjustment.id, regionId: region.regionId }], affectedLayerIds: [], affectedEffectIds: [], nativeNodeCount: 0, proofRequirements: [] } as CreativeAssignmentCompiledV1;
+  const baseline = new Uint8Array([10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255]);
+  const result = baseline.slice(); result[12] = 90;
+  const live = new Set<object>();
+  const state = { released: 0, mask: true, readCount: 0 };
+  const renderer = {
+    resources: { getMask: () => state.mask ? { width, height } : null },
+    deepColorReadbackSupported: () => false,
+    invalidate: () => { live.clear(); },
+    openCreativeNativeCapture: async (doc: typeof document) => {
+      const ticket = { width, height, storage: 'rgba8', data: doc.layers.length === 1 ? baseline : result };
+      live.add(ticket); return ticket;
+    },
+    creativeNativeCaptureIsCurrent: (ticket: object) => live.has(ticket),
+    readCreativeNativeCaptureTileInto: async (ticket: { data: Uint8Array }, request: { target: Uint8Array }) => {
+      state.readCount += 1; request.target.set(ticket.data); return width * height;
+    },
+    releaseCreativeNativeCapture: (ticket: object) => { state.released += 1; live.delete(ticket); },
+  } as unknown as Compositor;
+  const controller = new AbortController();
+  const run = () => proveCreativePartnerKeptComplementV1({ renderer, compiled, masks, signal: controller.signal, isCurrent: () => true });
+  return { run, result, state, controller, compiled, document, renderer, masks };
+}
+
+describe('kept regional complement proof', () => {
+  it('allows edits inside the mask and releases both native captures', async () => {
+    const h = fixture(); expect(await h.run()).toBe(true); expect(h.state.released).toBe(2);
+  });
+  it('refuses changed outside pixels and changed alpha even within the region', async () => {
+    const outside = fixture(); outside.result[0] += 1; expect(await outside.run()).toBe(false); expect(outside.state.released).toBe(2);
+    const alpha = fixture(); alpha.result[15] -= 1; expect(await alpha.run()).toBe(false); expect(alpha.state.released).toBe(2);
+  });
+  it('refuses missing masks and cancellation before native capture', async () => {
+    const missing = fixture(); missing.state.mask = false; expect(await missing.run()).toBe(false); expect(missing.state.readCount).toBe(0);
+    const cancelled = fixture(); cancelled.controller.abort(); expect(await cancelled.run()).toBe(false);
+  });
+  it('proves the original floating-point selection complement without quantizing small coverage', async () => {
+    const h = fixture();
+    const selection = { id: 'selection', width: 2, height: 2, data: new Float32Array([0, 0.001, 0, 0]), bounds: null, feather: 0 };
+    const selected = { ...h.document, selection };
+    const compiled = { ...h.compiled, document: selected, proofStages: [], resourcePlan: [] };
+    const baselineDocument = { ...h.document, layers: h.document.layers.slice(0, 1), selection };
+    const run = () => proveCreativePartnerKeptComplementV1({ renderer: h.renderer, compiled, masks: [], baselineDocument,
+      signal: h.controller.signal, isCurrent: () => true });
+    expect(await run()).toBe(true);
+    h.result[0] += 1;
+    expect(await run()).toBe(false);
+    expect(h.state.released).toBe(4);
+  });
+});

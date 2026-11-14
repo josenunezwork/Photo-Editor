@@ -4,6 +4,7 @@ import { createCreativePartnerTileCoverageV1, creativePartnerTileMatchesV1, CREA
 
 export interface CreativePartnerTileReadbackInputV1 {
   readonly gl: WebGL2RenderingContext;
+  readonly localPreview?: boolean;
   /** Native owner must hold this exact allocation stable throughout role capture. */
   readonly texture: Pick<Texture, 'handle' | 'width' | 'height' | 'format' | 'internalFormat' | 'storageMutationGeneration'>;
   readonly tile: CreativePartnerTileRectV1;
@@ -58,7 +59,7 @@ export function readCreativePartnerNativeTilesV1(input: CreativePartnerTileBatch
     const format = texture.internalFormat;
     const storage = format === gl.RGBA16F ? 'rgba16f-float32' : format === gl.RGBA8 ? 'rgba8' : null;
     if (!storage || texture.format !== gl.RGBA || !Array.isArray(reads) || reads.length < 1) return false;
-    const coverage = createCreativePartnerTileCoverageV1(width, height);
+    const coverage = createCreativePartnerTileCoverageV1(width, height, input.localPreview ? width * height : undefined);
     if (!coverage) return false;
     const edge = CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, columns = Math.ceil(width / edge);
     const rects: Readonly<{ x: number; glY: number; width: number; height: number; target: CreativePartnerNativePixelsV1 }>[] = [];

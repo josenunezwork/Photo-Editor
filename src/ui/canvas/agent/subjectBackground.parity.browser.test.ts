@@ -160,13 +160,15 @@ async function qualify(page: Page, fallback: boolean, recipe: Recipe) {
       const prepared = await owner.native.prepare(attempt, draft, new AbortController().signal);
       if (prepared.code !== 'draft-ready') throw new Error(`Preparation: ${prepared.reason}`);
       if (!preview) throw new Error('Preview missing');
-      const draftDigest = await digest(main, preview);
+      const draftOperations = JSON.stringify((preview as Model).layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params }))));
       const review = owner.preparePublicationReview(attempt, draft.branchId);
       if ('code' in review) throw new Error(`Review: ${review.reason}`);
       const kept = await owner.keep(review);
       if (kept.code !== 'committed') throw new Error(`Keep: ${kept.code}`);
       const keptDigest = await digest(main, store.useEditorStore.getState().document!);
-      assert(draftDigest === keptDigest && keptDigest !== sourcePixels, 'Draft and kept pixels must match and differ from source');
+      const operationsMatch = draftOperations === JSON.stringify(store.useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params }))));
+      assert(operationsMatch, 'Kept native operations and values must match the draft');
+      assert(keptDigest !== sourcePixels, 'Kept treatment must change the source');
       assert(store.useEditorStore.getState().history.undoStack.length === 1, 'Keep must add one history entry');
       if (recipe === 'blur') {
         const successor = { ...attempt, intentRevision: 2, workEpoch: 2, attemptId: 'successor', source: owner.getSource(), parentBranchId: draft.branchId };
@@ -185,7 +187,7 @@ async function qualify(page: Page, fallback: boolean, recipe: Recipe) {
       store.useEditorStore.getState().undo();
       assert(await digest(main, store.useEditorStore.getState().document!) === sourcePixels, 'Undo must restore source pixels');
       sourceCurrent(); assert(recoveries.length === 0, 'Unexpected recovery');
-      return { width, height, fallback, recipe, draftDigest, keptDigest, sourcePixels, elapsedMs: performance.now() - started };
+      return { width, height, fallback, recipe, operationsMatch, keptDigest, sourcePixels, elapsedMs: performance.now() - started };
     } finally { adapter?.dispose(); store.useEditorStore.getState().setDocument(null); main.dispose(); }
   }, { fallback, recipe });
 }
@@ -197,7 +199,7 @@ describe('Subject background native draft parity', () => {
   afterAll(async () => { await host?.close(); });
   for (const fallback of [false, true]) for (const recipe of ['blur', 'exposure', 'temperature', 'brightness', 'vibrance'] as const) it(`3MP ${recipe} draft, Keep and Undo (RGBA8=${fallback})`, async () => {
     const page = await browser.newPage();
-    try { await page.goto(host.url); const result = await qualify(page, fallback, recipe); console.info('SUBJECT_BACKGROUND_3MP', JSON.stringify(result)); expect(result.draftDigest).toBe(result.keptDigest); }
+    try { await page.goto(host.url); const result = await qualify(page, fallback, recipe); console.info('SUBJECT_BACKGROUND_3MP', JSON.stringify(result)); expect(result.operationsMatch).toBe(true); }
     finally { await page.close(); }
   }, 900_000);
 });

@@ -3,7 +3,7 @@ import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
-/** Native S4 proof binds every baseline resource, the exact frame and the one Keep command. */
+/** Native S4 publication binds every baseline resource, native operation and one Keep command. */
 const CASES: readonly { label: string; operation: CreativeAssignmentOperationValueV1 }[] = [
   { label: 'blues richer', operation: { kind: 'color-range', ...COLOR_NEUTRAL, bluesSaturationPermille: 250 } },
   { label: 'teal orange', operation: { kind: 'split-tone', splitTonePermille: 400 } },
@@ -27,7 +27,7 @@ describe('ADR 0100: layered backdrop native qualification', () => {
     { fallback, selected: false, width: 24, height: 16 },
     { fallback, selected: true, width: 24, height: 16 },
     { fallback, selected: false, width: 2000, height: 1500 },
-  ]))('keeps exact baseline and frame ($width x $height, RGBA8=$fallback, selection=$selected)', async config => {
+  ]))('keeps exact baseline and native operations ($width x $height, RGBA8=$fallback, selection=$selected)', async config => {
     const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
@@ -38,6 +38,7 @@ describe('ADR 0100: layered backdrop native qualification', () => {
         const compiler = await (0, eval)('import("/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts")') as typeof import('./ownedGraphCompiler');
         const canonical = await (0, eval)('import("/src/lib/automation/agent/creativePartner/assignmentCanonical.ts")') as typeof import('./assignmentCanonical');
         const mapping = await (0, eval)('import("/src/lib/automation/agent/creativePartner/treatmentMapping.ts")') as typeof import('./treatmentMapping');
+        const units = await (0, eval)('import("/src/lib/automation/agent/creativePartner/documentUnits.ts")') as typeof import('./documentUnits');
         const { width, height } = dimensions;
         const fixture = await (0, eval)('import("/src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts")') as typeof import('./layeredBackdrop.testFixture');
         const source = fixture.layeredBackdropFixture(width, height);
@@ -113,7 +114,7 @@ describe('ADR 0100: layered backdrop native qualification', () => {
           if (!draft) throw new Error(`${item.label}: draft refused`);
           const prepared = await adapter.native.prepare(attempt, draft, new AbortController().signal);
           if (prepared.code !== 'draft-ready') { out.push({ label: item.label, prepared: prepared.reason }); adapter.dispose(); continue; }
-          const draftPixels = preview ? (renderer.invalidate(), renderer.readCompositePixelsSrgb(preview).data.slice()) : null;
+          const draftOperations = preview ? JSON.stringify((preview as import('@/model/Document').Document).layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params })))) : null;
           const review = adapter.preparePublicationReview(attempt, prepared.draft.branchId);
           if ('code' in review) { out.push({ label: item.label, prepared: 'draft-ready', review: review.reason }); adapter.dispose(); continue; }
           const kept = await adapter.keep(review);
@@ -125,6 +126,8 @@ describe('ADR 0100: layered backdrop native qualification', () => {
           const outsideSelectionUnchanged = !selected || keptPixels.every((value, index) => Math.floor(index / 4) % width < width / 2 || value === sourcePixels[index]);
           const effects = keptDocument.layers[7]!.effects.map(node => ({ type: node.type, params: node.params, enabled: node.enabled, opacity: node.opacity ?? 1 }));
           const expected = mapping.mapCreativeAssignmentTreatmentV1(item.operation, 'expected');
+          if (expected) units.scaleCreativeAssignmentNodeV1(expected, Math.max(width, height) / 1500);
+          const operationsMatch = draftOperations === JSON.stringify(store.useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params }))));
           store.useEditorStore.getState().undo();
           const undonePixels = read();
           const undoneExactLayers = JSON.stringify(store.useEditorStore.getState().document!.layers) === baseline && store.useEditorStore.getState().document!.selection === selection;
@@ -132,7 +135,7 @@ describe('ADR 0100: layered backdrop native qualification', () => {
             proven: prepared.evidence.length > 0 && prepared.evidence.every(evidence => evidence.channel === 'mechanical' && evidence.status === 'proven' && evidence.binding.frameId === prepared.frame.frameId),
             kept: kept.code, commands: historyAfterKeep - historyBefore,
             effects, expected: expected ? { type: expected.type, params: expected.params, enabled: expected.enabled, opacity: 1 } : null,
-            keptEqualsDraft: draftPixels !== null && draftPixels.every((value, index) => value === keptPixels[index]),
+            operationsMatch,
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),
             undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneExactLayers, baselineUnchanged, resourcesUnchanged, sourceTier: adapter.getSource().sourceTier, outsideSelectionUnchanged });
           adapter.dispose();
@@ -141,8 +144,10 @@ describe('ADR 0100: layered backdrop native qualification', () => {
       }, { fallback: config.fallback, selected: config.selected, dimensions: config, cases: config.width > 24 ? CASES.filter(item => ['temperature', 'vignette', 'grain', 'sepia', 'glow', 'invert', 'tone'].includes(item.label)) : CASES });
       expect(results.map(item => item.label)).toEqual((config.width > 24 ? CASES.filter(item => ['temperature', 'vignette', 'grain', 'sepia', 'glow', 'invert', 'tone'].includes(item.label)) : CASES).map(item => item.label));
       for (const result of results) {
+        // Document-relative blur below a pixel is allowed to round to the unchanged 8-bit output.
+        const tinySpatial = config.width === 24 && ['blur', 'sharpen'].includes(result.label as string);
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
-          keptEqualsDraft: true, changed: true, undoneExact: true, undoneExactLayers: true, baselineUnchanged: true, resourcesUnchanged: true, sourceTier: 'S4', outsideSelectionUnchanged: true });
+          operationsMatch: true, changed: !tinySpatial, undoneExact: true, undoneExactLayers: true, baselineUnchanged: true, resourcesUnchanged: true, sourceTier: 'S4', outsideSelectionUnchanged: true });
         expect(result.effects, result.label as string).toEqual([result.expected]);
 
       }

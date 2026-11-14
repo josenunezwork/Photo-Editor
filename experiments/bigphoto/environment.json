@@ -1,0 +1,17 @@
+{
+  "measuredAtUtc": "2026-11-14T22:04:54.608142+00:00",
+  "baselineRevision": "a1011a8654f2e8c150fe7f95ef5aa91beada1786",
+  "implementationRevision": "98a321358",
+  "cpu": "Apple M5 Pro",
+  "physicalMemoryBytes": 68719476736,
+  "node": "v26.12.1",
+  "playwright": "1.61.1",
+  "viewport": {
+    "width": 1440,
+    "height": 900,
+    "devicePixelRatio": 1
+  },
+  "memoryMetric": "post-action performance.memory.usedJSHeapSize; not process, GPU or peak memory",
+  "server": "private VITE_AGENTIC_BUILD=true Vite on 127.0.0.1:12200; stopped after measurement",
+  "finalCodeRevision": "13a460954"
+}

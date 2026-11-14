@@ -1,0 +1,35 @@
+[
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 2095,
+    "keepMs": 1781,
+    "keepUiMs": 6684,
+    "memory": 690386378,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nKeep It to This Area\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 4744,
+    "keepMs": 2609,
+    "keepUiMs": 11484,
+    "memory": 390665205,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nKeep It to This Area\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 8764,
+    "keepMs": 4805,
+    "keepUiMs": 25717,
+    "memory": 307943309,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nKeep It to This Area\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  }
+]

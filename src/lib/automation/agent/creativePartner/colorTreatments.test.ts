@@ -178,3 +178,12 @@ it('describes a named colour or split-tone limit and excludes nearly neutral sam
   for (const pixel of [[240, 250, 245, 255], [20, 27, 22, 255]]) expect(analysePhotoStatistics(new Uint8Array(pixel))?.colorRangeFractions).toEqual([0, 0, 0, 0, 0, 0]);
   expect(analysePhotoStatistics(new Uint8Array([20, 50, 30, 255]))?.colorRangeFractions).toEqual([0, 0, 1, 0, 0, 0]);
 });
+
+it.each(['make the sky bluer', 'teal and orange'])('admits the local colour path on a 48 MP source: %s', text => {
+  const request = input(text);
+  const result = interpretCreativeAssignmentLocallyV1({ ...request,
+    attempt: { ...request.attempt, source: { ...request.attempt.source, sourceTier: 'S1', width: 8064, height: 6048 } } });
+  expect(result.code).toBe('interpreted');
+  if (result.code !== 'interpreted') throw new Error(result.reason);
+  expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+});

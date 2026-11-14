@@ -1,3 +1,4 @@
+import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
@@ -86,7 +87,7 @@ function sameModel(left: unknown, right: unknown, depth = 0): boolean {
   });
 }
 
-function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: readonly EffectId[], regional = false, subjectBackground = false): AdjustmentNode[] | null {
+function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: readonly EffectId[], regional = false, subjectBackground = false, documentScale = 1, documentUnitInstanceIds?: readonly string[]): AdjustmentNode[] | null {
   if (operations.length !== ids.length || operations.length > 8) return null;
   let previous = -1;
   const nodes: AdjustmentNode[] = [];
@@ -100,6 +101,7 @@ function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: 
     const { instanceId: _instance, scope: _scope, ...value } = operation;
     const node = mapCreativeAssignmentTreatmentV1(value, id.effectId);
     if (!node) return null;
+    scaleCreativeAssignmentNodeV1(node, documentUnitInstanceIds === undefined || documentUnitInstanceIds.includes(operation.instanceId) ? documentScale : 1);
     if (subjectBackground && operation.kind === 'gaussian-blur') node.params = { ...node.params, subjectSafeMask: true };
     previous = order; nodes.push(node);
   }
@@ -146,13 +148,11 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     const { sourceDocument: source, anchorDocument: anchor } = input;
     const graph = parseCreativeAssignmentGraphV1(input.graph);
     if (!graph) return refused('invalid-input');
-    // Per-path source admission. A path that retains a full frame keeps the unchanged
-    // `CREATIVE_MAX_SOURCE_PIXELS_V1` bound — that is every already-edited stack, every region and
-    // every protected appearance. Only the pristine whole-photo streamed shape reaches beyond it, and
-    // only as far as the registry's measured tier admits.
-    const pristine = creativeStreamedSourceShapeIsEligibleV1(source);
+    // Local native nodes have no policy pixel ceiling. Model-origin graphs retain their measured
+    // source envelope; protected references retain their separate full-frame resource contract.
+    const pristine = creativeStreamedSourceShapeIsEligibleV1(source, input.attemptOrigin === 'local' ? Number.MAX_SAFE_INTEGER : undefined);
     if (source.width * source.height > CREATIVE_MAX_SOURCE_PIXELS_V1
-      && !(pristine && streamedTierAdmitsSource(graph, source.width, source.height))) return refused('capacity');
+      && input.attemptOrigin !== 'local' && !(pristine && streamedTierAdmitsSource(graph, source.width, source.height))) return refused('capacity');
     const topology = pristine ? null : classifyCreativePartnerExistingGraphV1(source);
     if (!pristine && (topology?.code !== 'topology-supported'
       || topology.tier === 'S2' && source.layers[0]!.locked)) return refused('unsupported');
@@ -173,14 +173,15 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       // An area may be accepted against a kept descendant rather than the immutable
       // initial source. CP02 attests that exact displayed reference and mask; digest
       // equality with the graph base would incorrectly refuse continued assignments.
-      if (region.source.sourceTier !== tier || region.source.documentId !== source.id
+      if ((region.source.sourceTier === 'S1' && input.attemptOrigin === 'local' ? 'S0' : region.source.sourceTier) !== tier || region.source.documentId !== source.id
         || region.source.revision < source.revision || region.source.revision > anchor.revision || region.width !== source.width || region.height !== source.height
         || region.source.width !== source.width || region.source.height !== source.height
         || region.mapping !== 'identity-v1') return refused('stale-region');
     }
     const globals = graph.operations.filter(operation => operation.scope.kind === 'whole-photo');
     const locals = graph.operations.filter(operation => operation.scope.kind === 'region');
-    const globalEffects = mappedStage(globals, ids.globalEffects);
+    const documentScale = input.documentUnitInstanceIds !== undefined || input.attemptOrigin === 'local' ? Math.max(source.width, source.height) / 1500 : 1;
+    const globalEffects = mappedStage(globals, ids.globalEffects, false, false, documentScale, input.documentUnitInstanceIds);
     if (!globalEffects) return refused('unsupported');
     const document = structuredClone(source);
     document.revision = anchor.revision;
@@ -196,7 +197,7 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       if (region.regionId !== adjustment.regionId) return refused('stale-region');
       const scoped = locals.filter(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId);
       const localSubjectBackground = subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region);
-      const effects = mappedStage(scoped, adjustment.effects, true, localSubjectBackground);
+      const effects = mappedStage(scoped, adjustment.effects, true, localSubjectBackground, documentScale, input.documentUnitInstanceIds);
       if (!effects) return refused('unsupported');
       const layer = createAdjustmentLayer({ id: adjustment.layerId, name: source.name, width: source.width, height: source.height, effects });
       layer.hasMask = true;

@@ -1,0 +1,90 @@
+[
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "warmer",
+    "drafted": true,
+    "draftMs": 3037,
+    "keepMs": 180,
+    "keepUiMs": 187,
+    "memory": 352097067,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "enhance",
+    "drafted": true,
+    "draftMs": 3542,
+    "keepMs": 181,
+    "keepUiMs": 198,
+    "memory": 328686545,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nenhance\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "noir with vignette",
+    "drafted": true,
+    "draftMs": 3589,
+    "keepMs": 215,
+    "keepUiMs": 226,
+    "memory": 388389277,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nYour Choice\n\nThis change needs the image engine, which is not connected.\nStop\n\nnoir with vignette\n\nNoir, with a vignette. I couldn’t do “vignette” here yet.\n\nKeep Supported Changes\nKeep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine…\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\n\nThat’s a tool in the editor.\n\nVignette\nPartial Draft\n\nvignette\n\nNeeds another editing workflow\n\nRemove\nPartial Draft\n\nKeep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.\n\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 4840,
+    "keepMs": 2028,
+    "keepUiMs": 2049,
+    "memory": 611526441,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "warmer",
+    "drafted": true,
+    "draftMs": 6795,
+    "keepMs": 152,
+    "keepUiMs": 158,
+    "memory": 531892708,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "enhance",
+    "drafted": true,
+    "draftMs": 6794,
+    "keepMs": 164,
+    "keepUiMs": 186,
+    "memory": 543180336,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nenhance\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "noir with vignette",
+    "drafted": true,
+    "draftMs": 6815,
+    "keepMs": 227,
+    "keepUiMs": 241,
+    "memory": 554217206,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nYour Choice\n\nThis change needs the image engine, which is not connected.\nStop\n\nnoir with vignette\n\nNoir, with a vignette. I couldn’t do “vignette” here yet.\n\nKeep Supported Changes\nKeep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine…\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\n\nThat’s a tool in the editor.\n\nVignette\nPartial Draft\n\nvignette\n\nNeeds another editing workflow\n\nRemove\nPartial Draft\n\nKeep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.\n\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 8882,
+    "keepMs": 195,
+    "keepUiMs": null,
+    "memory": 210346605,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  }
+]

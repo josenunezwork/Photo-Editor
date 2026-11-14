@@ -580,3 +580,34 @@ describe('Creative Partner streamed source tier admission', () => {
     expect(compile(edited).document.layers[0]!.effects.map(effect => effect.id)).toEqual(['user-exposure', 'preview-e', 'preview-t']);
   });
 });
+
+describe('document-relative on-device nodes', () => {
+  function large(width: number, origin: 'local' | 'model', relative?: readonly string[]) {
+    const height = width * 2 / 3;
+    const document = createDocument({ id: 'photo', name: 'photo', width, height,
+      layers: [createRasterLayer({ id: 'base', name: 'photo', width, height })] });
+    const treatment: CreativeAssignmentGraphV1 = { ...graph(), operations: [
+      { instanceId: 'blur', scope: { kind: 'whole-photo' }, kind: 'gaussian-blur', stdDevMilliPixels: 8000 },
+      { instanceId: 'grain', scope: { kind: 'whole-photo' }, kind: 'film-grain', grainPermille: 80 },
+    ] };
+    return { ...input(), sourceDocument: document, anchorDocument: document, graph: treatment, regions: [], attemptOrigin: origin,
+      documentUnitInstanceIds: relative, ownedIds: { ...ids(), globalEffects: [{ instanceId: 'blur', effectId: 'native-blur' }, { instanceId: 'grain', effectId: 'native-grain' }] } };
+  }
+  it('keeps the same normalized radii and grain size from 1500 to 6000 pixels', () => {
+    const small = compile(large(1500, 'local')), big = compile(large(6000, 'local'));
+    expect(small.document.layers[0]!.effects.map(node => node.params)).toEqual([
+      { stdDevX: 8, stdDevY: 8 }, { intensity: 0.08, size: 1, monochrome: true },
+    ]);
+    expect(big.document.layers[0]!.effects.map(node => node.params)).toEqual([
+      { stdDevX: 32, stdDevY: 32 }, { intensity: 0.08, size: 4, monochrome: true },
+    ]);
+  });
+  it('retains a model node’s pixel units while a local slider steers it', () => {
+    const document = compile(large(3000, 'local', []));
+    expect(document.document.layers[0]!.effects[0]!.params.stdDevX).toBe(8);
+  });
+  it('does not lend large local compilation to an unqualified model graph', () => {
+    expect(compileCreativeAssignmentGraphV1(large(6000, 'model')).code).toBe('refused');
+    expect(compileCreativeAssignmentGraphV1(large(8064, 'local')).code).toBe('compiled');
+  });
+});

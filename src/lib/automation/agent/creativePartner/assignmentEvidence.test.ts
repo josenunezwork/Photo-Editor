@@ -19,6 +19,16 @@ function fixture() {
 }
 
 describe('assignment evidence projection', () => {
+  it.each(['local', 'model'] as const)('admits operation correspondence only for the local route (%s)', origin => {
+    const input = fixture();
+    const attempt = { ...input.currentAttempt, origin };
+    const result = projectCreativeAssignmentEvidenceV1({ ...input, currentAttempt: attempt,
+      frame: { ...input.frame, attempt }, evidence: [{ ...input.proof, kind: 'native-operations',
+        binding: { ...input.proof.binding, attempt } }] });
+    expect(result.status).toBe(origin === 'local' ? 'checked' : 'unavailable');
+    expect(result.requiredChecks).toEqual([origin === 'local' ? 'native-operations' : 'whole-photo-exact']);
+  });
+
   it('recognizes the complete native receipt without fabricating separate alpha/resource rows', () => {
     const result = projectCreativeAssignmentEvidenceV1(fixture());
     expect(result.status).toBe('checked');

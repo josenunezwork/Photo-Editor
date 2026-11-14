@@ -79,11 +79,11 @@ describe('private local subject capability', () => {
     expect(subjectBackgroundCapabilityAdmitsV1(combined, 'local', laterRegion)).toBe(true);
     expect(combineSubjectBackgroundCapabilitiesV1([capability!, { ...laterTicket }])).toBeNull();
   });
-  it('scales the starting blur with the photo and recognizes strong', () => {
+  it('expresses starting blur in reference document units and recognizes strong', () => {
     const small = readSubjectBackgroundRequest('blur the background', 'local', { width: 500, height: 500 })![0]!.operations[0]!;
     const large = readSubjectBackgroundRequest('blur the background strong', 'local', { width: 1500, height: 2000 })![0]!.operations[0]!;
-    expect(small).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 4000 });
-    expect(large).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 24000 });
-    expect(readSubjectBackgroundRequest('blur the background a lot', 'local', { width: 2000, height: 1500 })![0]!.operations[0]).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 24000 });
+    expect(small).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 12000 });
+    expect(large).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 18000 });
+    expect(readSubjectBackgroundRequest('blur the background a lot', 'local', { width: 2000, height: 1500 })![0]!.operations[0]).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 18000 });
   });
 });

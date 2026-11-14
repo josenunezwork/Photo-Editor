@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import { useEditorStore, commandPublishedForDocument } from '@/state/editorStore';
+import { EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES } from '@/lib/automation/agent/execution/agentExactDocumentFingerprintBudget';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import { captureAgentMutationCheckpoint, type AgentMutationCheckpoint } from '@/lib/automation/agent/run/agentMutationCheckpoint';
@@ -24,6 +25,7 @@ export interface CreativePartnerNativeKeepPortsV1 {
   readonly releasePreview: (preparation: CreativePartnerKeepPreparationV1) => boolean;
   /** Null means this exact transition needs no native allocation/deletion. */
   readonly resources: (preparation: CreativePartnerKeepPreparationV1, compiled: CreativeAssignmentCompiledV1) => CreativePartnerResourceOwnerV1 | null;
+  readonly verifyKept?: (preparation: CreativePartnerKeepPreparationV1, compiled: CreativeAssignmentCompiledV1) => Promise<boolean>;
   readonly onRecovery: () => void;
   readonly onPublication: (preparation: CreativePartnerKeepPreparationV1, publication: ExactAgentPublication) => void;
   /** Runs the final synchronous command inside the candidate's already-held context transaction. */
@@ -83,6 +85,10 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
           && (!resourcesPrepared || !owner || owner.verifyInstalled());
         attempted = true;
         const result = await executeExactAgentDocumentCommand({ expectedDocument: p.anchor.document,
+          ...(p.attempt.origin === 'local' && ports.verifyKept && p.anchor.document.selection
+            && built.document.selection === p.anchor.document.selection ? {
+            maximumFingerprintBytes: EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES + p.anchor.document.selection.data.byteLength,
+          } : {}),
           label: 'Keep Creative Partner Draft', executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
           signal: p.signal, assertActive: active,
           async withPublication(action) {
@@ -94,10 +100,11 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
               // No old mask is removed while asynchronous project-context validation is pending.
               if (owner && !owner.prepare() || reentered) return undefined;
               resourcesPrepared = true;
+              if (ports.verifyKept) return ports.verifyKept(p, built).then(verified => verified && open && active() && !reentered ? action() : undefined);
               return action();
             };
             try {
-              if (!ports.withPublication) return prepareAndPublish();
+              if (!ports.withPublication) return await prepareAndPublish();
               const returned: unknown = ports.withPublication(p, prepareAndPublish);
               // Same lifetime rule as the exact command: a host wrapper that returns a non-thenable
               // has finished, so close before yielding to a microtask it queued. A late action must

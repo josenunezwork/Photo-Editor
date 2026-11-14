@@ -1,9 +1,9 @@
 import { rasterizePolygon, rasterizeRectangle, type PointShape, type RectShape, type Selection } from '@/model/Selection';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 
-export function regionGridIsAdmittedV1(width: number, height: number): boolean {
+export function regionGridIsAdmittedV1(width: number, height: number, maximumPixels = CREATIVE_MAX_SOURCE_PIXELS_V1): boolean {
   return Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
-    && width * height <= CREATIVE_MAX_SOURCE_PIXELS_V1;
+    && width * height <= maximumPixels;
 }
 
 function alpha8(selection: Selection): Uint8Array {
@@ -11,15 +11,15 @@ function alpha8(selection: Selection): Uint8Array {
 }
 
 /** Geometry stages a detached mask. It never changes the ordinary selection. */
-export function regionRingMaskV1(points: readonly PointShape[], width: number, height: number): Uint8Array | null {
-  if (!regionGridIsAdmittedV1(width, height) || points.length < 3 || points.length > 16_384
+export function regionRingMaskV1(points: readonly PointShape[], width: number, height: number, maximumPixels = CREATIVE_MAX_SOURCE_PIXELS_V1): Uint8Array | null {
+  if (!regionGridIsAdmittedV1(width, height, maximumPixels) || points.length < 3 || points.length > 16_384
     || points.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y)
       || point.x < 0 || point.y < 0 || point.x > width || point.y > height)) return null;
   return alpha8(rasterizePolygon([...points], { width, height, antialias: true }));
 }
 
-export function regionRectangleMaskV1(rect: RectShape, width: number, height: number): Uint8Array | null {
-  if (!regionGridIsAdmittedV1(width, height) || ![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite)
+export function regionRectangleMaskV1(rect: RectShape, width: number, height: number, maximumPixels = CREATIVE_MAX_SOURCE_PIXELS_V1): Uint8Array | null {
+  if (!regionGridIsAdmittedV1(width, height, maximumPixels) || ![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite)
     || rect.x < 0 || rect.y < 0 || rect.w <= 0 || rect.h <= 0
     || rect.x + rect.w > width || rect.y + rect.h > height) return null;
   return alpha8(rasterizeRectangle(rect, { width, height, antialias: true }));
@@ -28,10 +28,10 @@ export function regionRectangleMaskV1(rect: RectShape, width: number, height: nu
 /**
  * MAGIC1 T. A detached alpha8 copy of the person's ordinary selection, feathered exactly as the
  * selection is (its coverage, rounded to 8 bits). It reads the selection and never changes it.
- * Null when the selection is not on this grid or the grid is outside region admission (3 MP).
+ * Null when the selection is not on this grid or the grid is outside the caller's region admission.
  */
-export function regionSelectionMaskV1(selection: Selection | null, width: number, height: number): Uint8Array | null {
-  if (!selection || !regionGridIsAdmittedV1(width, height) || selection.width !== width || selection.height !== height
+export function regionSelectionMaskV1(selection: Selection | null, width: number, height: number, maximumPixels = CREATIVE_MAX_SOURCE_PIXELS_V1): Uint8Array | null {
+  if (!selection || !regionGridIsAdmittedV1(width, height, maximumPixels) || selection.width !== width || selection.height !== height
     || !(selection.data instanceof Float32Array) || selection.data.length !== width * height) return null;
   for (const value of selection.data) if (!Number.isFinite(value)) return null;
   return alpha8(selection);

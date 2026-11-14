@@ -299,7 +299,7 @@ describe('Creative Partner native candidate, proof and history', () => {
       expect(result.originalTopCornerError).toBeLessThanOrEqual(6); expect(result.originalBottomCornerError).toBeLessThanOrEqual(6);
       expect(result.originalReferenceMatches).toBe(true); expect(result.derivedDiffers).toBe(true); expect(result.providerDimensions).toEqual([9, 5]);
       expect(result.count).toBe(2); expect(result.counts).toEqual(recipe === 'basic' ? [2, 1] : [6, 1]); expect(result.firstIds).toEqual(result.secondIds);
-      expect(result.evidenceKinds).toEqual(['whole-photo-exact', 'preserve-complement']);
+      expect(result.evidenceKinds).toEqual(protect ? ['whole-photo-exact', 'preserve-complement', 'protected-reference'] : ['native-operations']);
       expect(result.firstPixels).not.toEqual(result.secondPixels); expect(result.undoSecond).toEqual(result.firstPixels);
       expect(result.undoFirst).toEqual(result.sourcePixels); expect(result.redoFirst).toEqual(result.firstPixels); expect(result.redoSecond).toEqual(result.secondPixels);
       expect(result.absent).toBe(true); expect(result.recoveries).toEqual([]);

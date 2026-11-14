@@ -47,6 +47,7 @@ export interface RegionReviewControllerOptionsV1 extends CreativeAssignmentRegio
 /** This controller has no editor store, selection command, history or publication port. */
 export function createRegionReviewControllerV1(options: RegionReviewControllerOptionsV1) {
   const frame = options.frame;
+  const maximumPixels = frame.attempt.origin === 'local' ? Number.MAX_SAFE_INTEGER : undefined;
   const source = Object.freeze({ ...frame.attempt.source });
   const frameStamp = { frameId: frame.frameId, branchId: frame.branchId, graphDigest: frame.graphDigest,
     renderGeneration: frame.renderGeneration, attemptId: frame.attempt.attemptId, workEpoch: frame.attempt.workEpoch,
@@ -72,7 +73,7 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
   const phase: RegionReviewPhaseV1 = !Number.isSafeInteger(options.retainedRegionCount) || options.retainedRegionCount < 0
     || !Number.isSafeInteger(bound) || bound < 1
     ? 'unavailable' : options.retainedRegionCount >= bound ? 'capacity'
-      : !regionGridIsAdmittedV1(source.width, source.height) || frame.quality !== 'exact' ? 'unavailable' : 'marking';
+      : !regionGridIsAdmittedV1(source.width, source.height, maximumPixels) || frame.quality !== 'exact' ? 'unavailable' : 'marking';
   let view: RegionReviewViewV1 = Object.freeze({ phase, width: source.width, height: source.height,
     maskGeneration: 0, canAccept: false, invalidGeometry: false, canRestoreBoundary: false, support: null,
     matchAvailable: Boolean(options.localMatcher), matchStatus: 'idle', candidates: [], chosenCandidate: 'ring', refinement: null });
@@ -134,7 +135,7 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
     if (disposed || !['marking', 'reviewing'].includes(view.phase)) return false;
     if (!current()) { stop('stale'); return false; }
     retainBoundary(); replacementOwner = null;
-    if (!candidate || !regionMaskIsAdmittedV1(candidate, source.width, source.height)) {
+    if (!candidate || !regionMaskIsAdmittedV1(candidate, source.width, source.height, maximumPixels)) {
       // An invalid replacement cannot leave an old mask silently acceptable.
       mask = null; ring = null; candidates.clear();
       emit({ phase: 'marking', canAccept: false, support: recovery?.support ?? null, invalidGeometry: true,
@@ -165,8 +166,8 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
       refinement?.readRegion(target, rect) ?? false,
     beginMark,
     cancelMark,
-    stageRing: (points: readonly PointShape[]): boolean => stage(regionRingMaskV1(points, source.width, source.height)),
-    stageRectangle: (rect: RectShape): boolean => stage(regionRectangleMaskV1(rect, source.width, source.height)),
+    stageRing: (points: readonly PointShape[]): boolean => stage(regionRingMaskV1(points, source.width, source.height, maximumPixels)),
+    stageRectangle: (rect: RectShape): boolean => stage(regionRectangleMaskV1(rect, source.width, source.height, maximumPixels)),
     /** MAGIC1 T. Stages a detached copy of an existing mask (the person's selection); acceptance is still `accept()`. */
     stageMask: (mask: Uint8Array): boolean => stage(mask instanceof Uint8Array && mask.length === source.width * source.height ? mask.slice() : null),
     /** Computed coverage retains its local origin when explicitly accepted. */
@@ -185,7 +186,7 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
         if (result.code === 'unavailable') { emit({ phase: 'reviewing', canAccept: true, matchStatus: 'unavailable' }); return; }
         const rows: { kind: RegionLocalCandidateKindV1; ringCoverageBps: number }[] = [];
         for (const candidate of result.candidates.slice(0, 4)) {
-          if (candidates.has(candidate.kind) || !regionMaskIsAdmittedV1(candidate.alpha8, source.width, source.height)) continue;
+          if (candidates.has(candidate.kind) || !regionMaskIsAdmittedV1(candidate.alpha8, source.width, source.height, maximumPixels)) continue;
           candidates.set(candidate.kind, candidate.alpha8.slice());
           rows.push(Object.freeze({ kind: candidate.kind, ringCoverageBps: candidate.ringCoverageBps }));
         }
@@ -246,7 +247,7 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
     async accept(): Promise<CreativeAssignmentRegionV1 | null> {
       if (view.phase === 'refining' && refinement && !refinement.getState().activeStroke) {
         const revised = refinement.getSnapshot();
-        if (!revised || !regionMaskIsAdmittedV1(revised, source.width, source.height)) { emit({ invalidGeometry: true, canAccept: false }); return null; }
+        if (!revised || !regionMaskIsAdmittedV1(revised, source.width, source.height, maximumPixels)) { emit({ invalidGeometry: true, canAccept: false }); return null; }
         mask = revised; refinement.dispose(); refinement = null;
         emit({ phase: 'reviewing', canAccept: true, refinement: null });
       }
@@ -273,7 +274,7 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
         if (controller.signal.aborted || pending !== controller || !current()
           || result.region.regionId !== region.regionId || result.region.acceptanceId !== region.acceptanceId
           || result.region.maskGeneration !== region.maskGeneration || result.region.provenance !== region.provenance
-          || !regionDescriptorMatchesMaskV1(result.region, alpha8, frame)) {
+          || !regionDescriptorMatchesMaskV1(result.region, alpha8, frame, maximumPixels)) {
           options.releaseRegion(result.region);
           if (!controller.signal.aborted && !disposed) stop('stale');
           return null;

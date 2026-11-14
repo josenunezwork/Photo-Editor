@@ -182,7 +182,7 @@ interface CreativeAssignmentEvidenceBaseV1 {
 }
 /** Semantic opinions and human preferences cannot impersonate a native mechanical proof. */
 export type CreativeAssignmentEvidenceV1 = CreativeAssignmentEvidenceBaseV1 & (
-  | Readonly<{ channel: 'mechanical'; kind: 'whole-photo-exact' | 'preserve-complement' | 'protected-reference' | 'resource-currentness' | 'source-currentness' | 'alpha' | 'declared-numerical'; status: 'proven' | 'failed' | 'unavailable'; proofDigest: string | null; reason: CreativeAssignmentRefusalV1 | null }>
+  | Readonly<{ channel: 'mechanical'; kind: 'native-operations' | 'whole-photo-exact' | 'preserve-complement' | 'protected-reference' | 'resource-currentness' | 'source-currentness' | 'alpha' | 'declared-numerical'; status: 'proven' | 'failed' | 'unavailable'; proofDigest: string | null; reason: CreativeAssignmentRefusalV1 | null }>
   | Readonly<{ channel: 'semantic'; requestId: string; verdict: 'supports' | 'tradeoff' | 'uncertain'; inspectedPartIds: readonly string[]; observation: string }>
   | Readonly<{ channel: 'human'; decisionId: string; kind: 'selected' | 'rejected' | 'neither' | 'too-similar' | 'correction' | 'veto'; scope: 'assignment' | 'project' }>
 );

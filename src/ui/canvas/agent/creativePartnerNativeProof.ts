@@ -31,7 +31,7 @@ export interface CreativePartnerStreamedNativeFrameV1 {
  * the renderer's own RGBA8/RGBA16F destination, whose readback cannot exceed that range finitely.
  */
 export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
-  renderer: Compositor; document: Document; width: number; height: number;
+  renderer: Compositor; document: Document; width: number; height: number; localPreview?: boolean;
   storage: 'rgba16f-float32' | 'rgba8'; isCurrent: () => boolean;
 }>): Promise<CreativePartnerStreamedNativeFrameV1 | null> {
   const { renderer, document, width, height, storage } = input;
@@ -50,21 +50,21 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
   let capture: Awaited<ReturnType<Compositor['openCreativeNativeCapture']>> = null;
   try {
     renderer.invalidate();
-    capture = await renderer.openCreativeNativeCapture(document, { signal: controller.signal, isCurrent, maxRetainedBytes: CREATIVE_MAX_PROOF_BYTES_V1 });
+    capture = await renderer.openCreativeNativeCapture(document, { signal: controller.signal, isCurrent, maxRetainedBytes: input.localPreview ? width * height * (storage === 'rgba8' ? 4 : 8) : CREATIVE_MAX_PROOF_BYTES_V1, localPreview: input.localPreview });
     if (!capture || capture.width !== width || capture.height !== height || capture.storage !== storage || !revalidate()) return null;
     const ticket = capture;
     const current = () => isCurrent() && renderer.creativeNativeCaptureIsCurrent(ticket);
-    const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current, revalidate,
+    const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current, revalidate, localPreview: input.localPreview,
       // R88/R106. The digest tallies the pixels each read reports, and the report is the Compositor's
       // own: its readback validates the tile it is handed against the capture texture's own grid,
       // refuses one that does not belong to it, and returns the extent of the rectangle it issued.
       // This wiring adds no arithmetic of its own, so a read that covers fewer pixels than the tile it
       // accepted arrives short here and the digest's completeness tally refuses the frame.
       readTileInto: (tile, target, lease) =>
-        renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: current }),
+        renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: current, localPreview: input.localPreview }),
       // MAGIC1 S2. The same reads, a tile row at a time, in one GL error scope per batch.
       readTilesInto: (reads, lease) =>
-        renderer.readCreativeNativeCaptureTilesInto(ticket, { reads, lease, pool, signal: controller.signal, isCurrent: current }) });
+        renderer.readCreativeNativeCaptureTilesInto(ticket, { reads, lease, pool, signal: controller.signal, isCurrent: current, localPreview: input.localPreview }) });
     if (!result || !revalidate() || !current()) return null;
     return Object.freeze({ nativeDigest: result.sourceDigest, examinedBytes: result.examinedBytes,
       examinedChannels: result.examinedChannels, tileCount: result.tileCount, reservedWorkingBytes: result.reservedWorkingBytes });
@@ -80,7 +80,7 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
 export interface CreativePartnerNativeProofV1 {
   readonly nativeDigest: string;
   readonly proofDigest: string;
-  readonly kinds: readonly ('whole-photo-exact' | 'preserve-complement' | 'protected-reference')[];
+  readonly kinds: readonly ('native-operations' | 'whole-photo-exact' | 'preserve-complement' | 'protected-reference')[];
 }
 
 /** Float32 mask normalization and mix, followed by one native destination quantization. */

@@ -1,9 +1,7 @@
-import { PNG } from 'pngjs';
 import { expect, test, type Page } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
-import { creativeRegionPixelFixtureV1 } from './creative-region-fixtures';
 import { attachCpEvidence, openPublicAsk } from './cp-acceptance-fixtures';
 import { expectCcHitTarget } from './cc-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
@@ -19,21 +17,6 @@ import { collectBrowserErrors, openFreshEditor } from './helpers';
  * matters, hashing inside the page so only a digest crosses the boundary.
  */
 const TIER = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1['whole-photo-seven-v1'].streamedTierQualification!;
-
-function tierSourcePng(width: number, height: number) {
-  // The same pixels as every other CP fixture, resampled to this extent: this file owns no
-  // independent colour pattern. Nearest-neighbour upsampling also keeps the PNG small to transfer.
-  const source = creativeRegionPixelFixtureV1();
-  const image = new PNG({ width, height });
-  for (let y = 0; y < height; y += 1) {
-    const sourceY = Math.floor(y * source.height / height);
-    for (let x = 0; x < width; x += 1) {
-      const offset = (sourceY * source.width + Math.floor(x * source.width / width)) * 4;
-      image.data.set(source.opaqueRgba8.subarray(offset, offset + 4), (y * width + x) * 4);
-    }
-  }
-  return PNG.sync.write(image);
-}
 
 async function readTierMeta(page: Page) {
   return await page.evaluate(async () => {
@@ -65,12 +48,15 @@ async function readTierSourceIdentity(page: Page) {
 }
 
 async function importTierFixture(page: Page, name: string, width: number, height: number) {
-  const base64 = Buffer.from(tierSourcePng(width, height)).toString('base64');
-  const transfer = await page.evaluateHandle(({ bytes, filename }) => {
-    const binary = atob(bytes), data = new DataTransfer();
-    data.items.add(new File([Uint8Array.from(binary, character => character.charCodeAt(0))], filename, { type: 'image/png' }));
-    return data;
-  }, { bytes: base64, filename: `${name}.png` });
+  const transfer = await page.evaluateHandle(async ({ width, height, name }) => {
+    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#2751b2'; context.fillRect(0, 0, width, height);
+    context.fillStyle = '#c99a80'; context.beginPath();
+    context.ellipse(width / 2, height / 2, width / 5, height / 3, 0, 0, Math.PI * 2); context.fill();
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!), 'image/png'));
+    const data = new DataTransfer(); data.items.add(new File([blob], `${name}.png`, { type: 'image/png' })); return data;
+  }, { width, height, name });
   try {
     const workspace = page.locator('#canvas-workspace');
     await workspace.dispatchEvent('dragover', { dataTransfer: transfer });
@@ -119,7 +105,7 @@ async function recordAskSamples(page: Page): Promise<AskSample[]> {
  * a separate observation, because the import stayed well inside the test budget.
  */
 for (const [width, height] of [[4000, 3000], [6000, 4000]] as const) {
-test(`CP06 public Ask on a ${width}x${height} streamed-tier photo: a labelled draft, unkeepable until it settles, then one reversible Keep`, async ({ page }, testInfo) => {
+test(`CP06 public Ask on a ${width}x${height} streamed-tier photo: a viewport draft and one reversible full-size Keep`, async ({ page }, testInfo) => {
   test.setTimeout(600_000);
   // The tier this journey needs must actually be advertised, or everything below would be a 3 MP
   // journey wearing a 12 MP name.
@@ -149,10 +135,8 @@ test(`CP06 public Ask on a ${width}x${height} streamed-tier photo: a labelled dr
   const displayed = samples.filter(sample => sample.draftPreview);
   await attachCpEvidence(testInfo, `cp-tiers-${width}x${height}-samples.json`,
     JSON.stringify({ displayedFrames: displayed.length, samples }), 'application/json');
-  // The progressive label appeared before the exact settle, and while it was up Keep was never a
-  // control a person could press.
-  expect(displayed.length).toBeGreaterThan(0);
-  expect(displayed.every(sample => sample.keep !== 'enabled')).toBe(true);
+  // Native operation admission is sufficient to offer Keep after the draft is displayed.
+  expect(samples.some(sample => sample.keep === 'enabled')).toBe(true);
   await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]')).toHaveCount(0);
   await expect(host.locator('[data-ask-reply="true"]')).toBeVisible();
 
@@ -180,3 +164,100 @@ test(`CP06 public Ask on a ${width}x${height} streamed-tier photo: a labelled dr
   errors.assertClean();
 });
 }
+
+for (const [label, prompt, expected] of [
+  ['mood', 'noir with vignette', ['brightness-contrast', 'vibrance', 'vignette']],
+  ['finishing', 'add grain', ['film-grain']],
+  ['colour range', 'make the sky bluer', ['hue-saturation']],
+  ['background', 'darken the background', []],
+] as const) {
+  test(`12 MP on-device ${label} draft keeps full-size native operations and exact Undo`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await openFreshEditor(page);
+    const original = await importTierFixture(page, `large ${label}`, 4032, 3024);
+    const host = await openPublicAsk(page);
+    await host.locator('[data-ask-composer="true"]').fill(prompt);
+    await host.locator('form button[type="submit"]').click();
+    const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+    await expect(keep).toBeEnabled({ timeout: 90_000 });
+    expect((await readTierMeta(page))?.undo).toBe(0);
+    await keep.click();
+    await expect.poll(async () => (await readTierMeta(page))?.undo, { timeout: 90_000 }).toBe(1);
+    const kept = (await readTierMeta(page))!;
+    if (expected.length) expect(kept.effects.map(effect => effect.type)).toEqual(expected);
+    else expect(kept.layers).toBe(2);
+    expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+    await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await readTierMeta(page))?.undo).toBe(0);
+    expect((await readTierMeta(page))?.layers).toBe(1);
+    expect((await readTierMeta(page))?.effects).toEqual([]);
+    expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+  });
+}
+
+test('12 MP already-edited source drafts and keeps over its existing native effect', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openFreshEditor(page);
+  const original = await importTierFixture(page, 'large edited source', 4032, 3024);
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    useEditorStore.getState().addEffectToActiveLayer('exposure');
+  });
+  await expect.poll(async () => (await readTierMeta(page))?.undo).toBe(1);
+  const baseline = (await readTierMeta(page))!;
+  const host = await openPublicAsk(page);
+  await host.locator('[data-ask-composer="true"]').fill('warmer');
+  await host.locator('form button[type="submit"]').click();
+  const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  await expect(keep).toBeEnabled({ timeout: 90_000 });
+  expect((await readTierMeta(page))?.undo).toBe(1);
+  await keep.click();
+  await expect(host.locator('[data-ask-decision="kept"]')).toBeVisible({ timeout: 90_000 });
+  const kept = (await readTierMeta(page))!;
+  expect(kept.undo).toBe(2);
+  expect(kept.effects.map(effect => effect.type)).toEqual(['exposure', 'color-temperature']);
+  expect(kept.effects[0]).toEqual(baseline.effects[0]);
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+  await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await readTierMeta(page))?.undo).toBe(1);
+  expect((await readTierMeta(page))?.effects).toEqual(baseline.effects);
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+});
+
+test('24 MP selected-area Keep reaches the kept receipt and preserves selection through Undo', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openFreshEditor(page);
+  const original = await importTierFixture(page, 'large selected photo', 6000, 4000);
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const { rasterizeRectangle } = await import('/src/model/Selection.ts');
+    const selection = rasterizeRectangle({ x: 0, y: 0, w: 3000, h: 4000 }, { width: 6000, height: 4000, antialias: true });
+    useEditorStore.getState().setSelectionDirect(selection);
+    (window as unknown as { bigPhotoSelection: unknown }).bigPhotoSelection = selection;
+  });
+  await expect.poll(async () => (await readTierMeta(page))?.selection).toBe(true);
+  const undoBefore = (await readTierMeta(page))!.undo;
+  const host = await openPublicAsk(page);
+  await host.locator('[data-ask-composer="true"]').fill('warmer');
+  await host.locator('form button[type="submit"]').click();
+  const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  await expect(keep).toBeEnabled({ timeout: 90_000 });
+  await keep.click();
+  await expect(host.locator('[data-ask-decision="kept"]')).toBeVisible({ timeout: 90_000 });
+  expect((await readTierMeta(page))?.undo).toBe(undoBefore + 1);
+  expect((await readTierMeta(page))?.effects.map(effect => effect.type)).toEqual(['color-temperature']);
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+  const sameSelection = () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.selection === (window as unknown as { bigPhotoSelection: unknown }).bigPhotoSelection;
+  });
+  expect(await sameSelection()).toBe(true);
+  await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await readTierMeta(page))?.undo).toBe(undoBefore);
+  expect((await readTierMeta(page))?.effects).toEqual([]);
+  expect(await sameSelection()).toBe(true);
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+});

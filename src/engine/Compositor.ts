@@ -74,6 +74,7 @@ import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import { type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
+import { askDraftPreviewScale, scaleAskDraftDocument } from './askDraftPreview';
 import { OpExecutor, type SelectionClip } from './ops/executor';
 import { blendModeGLSL } from './shaders/blend';
 import {
@@ -652,6 +653,10 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
 export class Compositor {
+  private readonly canvas: HTMLCanvasElement;
+  private askDraftDocument: Document | null = null;
+  private askDraftScale = 1;
+  private askDraftRenderer: Compositor | null = null;
   private programWarmup: IdleProgramWarmup | null = null;
   private warmupBusy: (() => boolean) | null = null;
   private warmupStarted = false;
@@ -759,6 +764,7 @@ export class Compositor {
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
   constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
     const context = createGL(canvas);
     this.gl = context.gl;
     this.caps = context.caps;
@@ -922,6 +928,63 @@ export class Compositor {
     pushPerfSample(this.perf, performance.now() - start);
     recordFrameTiming(start, document.revision);
     this.startIdleProgramsAfterFrame();
+  }
+
+  /** Render an isolated, screen-sized draft without changing document-owned resources. */
+  renderDraftPreview(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
+    const scale = askDraftPreviewScale(document, viewport, canvasSize, this.caps.maxTextureSize);
+    const preview = scaleAskDraftDocument(document, scale);
+    const child = this.askDraftRenderer ??= new Compositor(this.canvas);
+    child.resources.disposeAll();
+    child.ops.invalidateAll();
+    child.syncedSelectionId = null;
+    child.invalidate();
+    child.setBackdrop(this.backdrop);
+    child.setChannelView(this.channelView);
+
+    for (const layer of preview.layers) {
+      const source = this.resources.getTexture(layer.id);
+      const mask = this.resources.getMask(layer.id);
+      if (!source && !mask) continue;
+      const width = Math.max(1, Math.round((source?.width ?? mask!.width) * scale));
+      const height = Math.max(1, Math.round((source?.height ?? mask!.height) * scale));
+      if (width > this.caps.maxTextureSize || height > this.caps.maxTextureSize) {
+        throw new Error('This photo is too large for this device to render.');
+      }
+      const target = child.resources.createLayerTexture(layer.id, width, height);
+      if (source) this.copyDraftTexture(source, target);
+      if (mask) {
+        const targetMask = child.resources.createMaskTexture(layer.id,
+          Math.max(1, Math.round(mask.width * scale)), Math.max(1, Math.round(mask.height * scale)));
+        this.copyDraftTexture(mask, targetMask);
+      }
+    }
+    child.render(preview, { ...viewport, zoom: viewport.zoom / scale }, canvasSize);
+    this.askDraftDocument = preview; this.askDraftScale = scale;
+  }
+
+  captureDraftPreviewSample(maxEdge: number, rect?: Readonly<{ x: number; y: number; width: number; height: number }>): ReadbackPixels {
+    const document = this.askDraftDocument, child = this.askDraftRenderer;
+    if (!document || !child) throw new Error('No draft is displayed.');
+    return rect ? child.captureCompositeRectSample(document, {
+      x: rect.x * this.askDraftScale, y: rect.y * this.askDraftScale,
+      width: rect.width * this.askDraftScale, height: rect.height * this.askDraftScale,
+    }, 65_536) : child.captureCompositeSample(document, maxEdge);
+  }
+
+  private copyDraftTexture(source: Texture, target: Texture): void {
+    const framebuffer = new Framebuffer(this.gl, target, false);
+    try {
+      framebuffer.bind();
+      source.setFilter(this.gl.LINEAR);
+      this.copyProgram.use();
+      source.bind(0);
+      this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.quad.drawFullscreen(this.copyProgram);
+    } finally {
+      source.setFilter(this.gl.NEAREST);
+      framebuffer.destroy();
+    }
   }
 
   /**
@@ -1455,6 +1518,8 @@ export class Compositor {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.askDraftRenderer?.dispose();
+    this.askDraftRenderer = null;
     this.programWarmup?.dispose();
     this.creativeCaptures?.dispose();
     this.releaseComparisonSnapshot();
@@ -1735,7 +1800,7 @@ export class Compositor {
 
   /** Private native evidence path. Settles once and transfers its accumulator, never its pixels. */
   async openCreativeNativeCapture(document: Document, input: Readonly<{
-    signal: AbortSignal; isCurrent: () => boolean; maxRetainedBytes: number;
+    signal: AbortSignal; isCurrent: () => boolean; maxRetainedBytes: number; localPreview?: boolean;
   }>): Promise<CreativePartnerNativeCaptureV1 | null> {
     const { signal, isCurrent, maxRetainedBytes } = input;
     const { createCreativePartnerCaptureRegistryV1, withCreativePartnerCaptureGlStateV1 } = await import('./gl/creativePartnerCaptureLease');
@@ -1743,8 +1808,9 @@ export class Compositor {
     this.creativeCaptures ??= createCreativePartnerCaptureRegistryV1(this.gl);
     const bytes = document.width * document.height * (this.formats.internalFormat === this.gl.RGBA16F ? 8 : 4);
     if (!Number.isSafeInteger(document.width) || !Number.isSafeInteger(document.height) || document.width < 1 || document.height < 1
-      || document.width > this.caps.maxTextureSize || document.height > this.caps.maxTextureSize || document.width * document.height > 24_000_000
-      || !this.creativeCaptures.canRetain(bytes, maxRetainedBytes)) return null;
+      || document.width > this.caps.maxTextureSize || document.height > this.caps.maxTextureSize
+      || (!input.localPreview && document.width * document.height > 24_000_000)
+      || !this.creativeCaptures.canRetain(bytes, maxRetainedBytes, input.localPreview)) return null;
     let ownedTicket: CreativePartnerNativeCaptureV1 | null = null;
     try {
       return withCreativePartnerCaptureGlStateV1(this.gl, () => {
@@ -1753,7 +1819,7 @@ export class Compositor {
         const accumulator = this.composite(document);
         if (accumulator !== this.accumulatorA && accumulator !== this.accumulatorB) return null;
         const layers = document.layers, revision = document.revision, generation = this.contentGeneration;
-        const ticket = this.creativeCaptures!.retain(accumulator, { signal, maxRetainedBytes,
+        const ticket = this.creativeCaptures!.retain(accumulator, { signal, maxRetainedBytes, localPreview: input.localPreview,
           isCurrent: () => isCurrent() && !this.disposed && generation === this.contentGeneration
             && document.layers === layers && document.revision === revision && this.documentResourceWitnessMatches(witness) });
         if (!ticket) return null;
