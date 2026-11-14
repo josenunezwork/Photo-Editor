@@ -21,10 +21,15 @@ describe('askOnDeviceGraphV1 (MAGIC1 addition A: quick edits stay on the device)
     expect(askOnDeviceGraphV1('warmer and brighter', photo)?.operations.map(operation => operation.kind).sort()).toEqual(['exposure', 'temperature']);
   });
 
+  it('serves named colour ranges and split toning on the device', () => {
+    expect(askOnDeviceGraphV1('make the sky bluer', photo)?.operations).toMatchObject([{ kind: 'color-range', bluesSaturationPermille: 250 }]);
+    expect(askOnDeviceGraphV1('teal and orange', photo)?.operations).toMatchObject([{ kind: 'split-tone', splitTonePermille: 400 }]);
+  });
+
   it('does not serve what the device cannot make, including a mixed request as a whole', () => {
     expect(askOnDeviceGraphV1('remove the background', photo)).toBeNull();
     expect(askOnDeviceGraphV1('warmer and remove the background', photo)).toBeNull();
-    expect(askOnDeviceGraphV1('make the sky bluer', photo)).toBeNull();
+    expect(askOnDeviceGraphV1('make the dress bluer', photo)).toBeNull();
     for (const starter of ASK_ENGINE_STARTERS) expect(askOnDeviceGraphV1(starter.text, photo), starter.text).toBeNull();
     expect(askOnDeviceGraphV1('   ', photo)).toBeNull();
     expect(askOnDeviceGraphV1('Warmer', { documentId: 'd', width: 0, height: 10 })).toBeNull();
