@@ -1,6 +1,8 @@
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import type { Document } from '@/model/Document';
+import { recordFrameTiming } from './gl/programDiagnostics';
+import type { IdleProgramWarmup } from './gl/idleProgramWarmup';
 import type { HistogramData } from '@/model/Histogram';
 import {
   blendIfChannelIndex,
@@ -650,6 +652,9 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
 export class Compositor {
+  private programWarmup: IdleProgramWarmup | null = null;
+  private warmupBusy: (() => boolean) | null = null;
+  private warmupStarted = false;
   private nextAtomicTextStageId = 0;
   private readonly gl: WebGL2RenderingContext;
   readonly caps: GLCaps;
@@ -914,6 +919,8 @@ export class Compositor {
     // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads
     // it via getPerfStats(). True end-to-end GPU time comes from runBenchmark().
     pushPerfSample(this.perf, performance.now() - start);
+    recordFrameTiming(start, document.revision);
+    this.startIdleProgramsAfterFrame();
   }
 
   /**
@@ -1398,6 +1405,7 @@ export class Compositor {
   }
 
   clear(canvasSize: CanvasSize): void {
+    const start = performance.now();
     this.creativeCaptures?.revokeAll();
     this.releaseComparisonSnapshot();
     // No document means no "before" for anything: the checkpoint's binding
@@ -1411,6 +1419,25 @@ export class Compositor {
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+    recordFrameTiming(start, null);
+    this.startIdleProgramsAfterFrame();
+  }
+
+  scheduleProgramWarmup(isBusy: () => boolean): void {
+    this.warmupBusy = isBusy;
+  }
+
+  private startIdleProgramsAfterFrame(): void {
+    if (!this.warmupBusy || this.warmupStarted) return;
+    this.warmupStarted = true;
+    // Let the submitted frame reach the screen before importing or preparing shaders.
+    requestAnimationFrame(() => {
+      if (this.disposed || this.isContextLost()) return;
+      void import('./gl/idleProgramWarmup').then(({ IdleProgramWarmup }) => {
+        if (this.disposed || this.isContextLost() || !this.warmupBusy) return;
+        this.programWarmup = new IdleProgramWarmup(this.gl, this.ops.programCache, this.warmupBusy);
+      }).catch(() => { this.warmupStarted = false; });
+    });
   }
 
   invalidate(): void {
@@ -1427,6 +1454,7 @@ export class Compositor {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.programWarmup?.dispose();
     this.creativeCaptures?.dispose();
     this.releaseComparisonSnapshot();
     this.releaseTransientComparisonCheckpoint();

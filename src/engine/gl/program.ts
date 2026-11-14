@@ -1,3 +1,5 @@
+import { startProgramTiming, type ProgramTiming } from './programDiagnostics';
+
 export type UniformValue =
   | number
   | readonly [number, number]
@@ -7,38 +9,100 @@ export type UniformValue =
   | { kind: 'int' | 'sampler2D' | 'sampler3D'; value: number }
   | { kind: 'floatArray'; value: Float32Array };
 
+export type ProgramState = 'issued' | 'ready' | 'failed' | 'lost' | 'disposed';
+
 export class Program {
   private readonly gl: WebGL2RenderingContext;
   readonly handle: WebGLProgram;
   private readonly uniformLocations = new Map<string, WebGLUniformLocation | null>();
+  private readonly timing: ProgramTiming | undefined;
+  private readonly completion: number | undefined;
+  private shaders: { handle: WebGLShader; source: string }[] = [];
+  private status: ProgramState = 'issued';
+  private failure: Error | null = null;
+  private deleted = false;
 
-  constructor(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string) {
+  constructor(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string, key = 'compositor', defer = false) {
     this.gl = gl;
-    const vertexShader = this.compile(gl.VERTEX_SHADER, vertexSource);
-    const fragmentShader = this.compile(gl.FRAGMENT_SHADER, fragmentSource);
-    const program = gl.createProgram();
-
-    if (!program) {
-      throw new Error('Unable to create WebGL program.');
+    this.timing = startProgramTiming(key);
+    this.completion = defer ? gl.getExtension('KHR_parallel_shader_compile')?.COMPLETION_STATUS_KHR : undefined;
+    let program: WebGLProgram | null = null;
+    try {
+      const vertex = this.compile(gl.VERTEX_SHADER, vertexSource);
+      const fragment = this.compile(gl.FRAGMENT_SHADER, fragmentSource);
+      program = gl.createProgram();
+      if (!program) throw new Error('Unable to create WebGL program.');
+      gl.attachShader(program, vertex);
+      gl.attachShader(program, fragment);
+      gl.linkProgram(program);
+      this.handle = program;
+      if (this.timing) this.timing.issueMs = performance.now() - this.timing.issuedAt;
+      if (this.completion === undefined) this.ensureReady();
+    } catch (error) {
+      this.releaseShaders();
+      if (program && !this.deleted) gl.deleteProgram(program);
+      throw error;
     }
+  }
 
-    gl.attachShader(program, vertexShader);
-    gl.attachShader(program, fragmentShader);
-    gl.linkProgram(program);
-    gl.deleteShader(vertexShader);
-    gl.deleteShader(fragmentShader);
+  get state(): ProgramState { return this.status; }
 
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      const infoLog = gl.getProgramInfoLog(program) ?? 'Unknown program link error.';
-      gl.deleteProgram(program);
-      throw new Error(`WebGL program link failed:\n${infoLog}`);
+  /** Completion becomes true on context loss too; check the context before the extension. */
+  poll(): ProgramState {
+    if (this.status !== 'issued') return this.status;
+    if (this.gl.isContextLost()) { this.status = 'lost'; return this.status; }
+    if (this.completion !== undefined && !this.gl.getProgramParameter(this.handle, this.completion)) return this.status;
+    this.settle();
+    return this.status;
+  }
+
+  /** A caller that needs the program now retains the synchronous correctness boundary. */
+  ensureReady(): void {
+    if (this.status !== 'failed' && this.status !== 'disposed' && this.gl.isContextLost()) this.status = 'lost';
+    if (this.status === 'issued') {
+      if (this.gl.isContextLost()) this.status = 'lost';
+      else this.settle();
     }
-
-    this.handle = program;
+    if (this.status === 'failed') throw this.failure;
+    if (this.status !== 'ready') throw new Error(`WebGL program is ${this.status}; its context or owner is unavailable.`);
   }
 
   use(): void {
+    this.ensureReady();
     this.gl.useProgram(this.handle);
+  }
+
+  noteDraw(): void {
+    if (this.timing && this.timing.firstDrawMs === null) this.timing.firstDrawMs = performance.now() - this.timing.issuedAt;
+  }
+
+  private settle(): void {
+    const start = this.timing ? performance.now() : 0;
+    const gl = this.gl;
+    try {
+      if (!gl.getProgramParameter(this.handle, gl.LINK_STATUS)) {
+        for (const shader of this.shaders) {
+          if (!gl.getShaderParameter(shader.handle, gl.COMPILE_STATUS)) {
+            throw new Error(`WebGL shader compile failed:\n${gl.getShaderInfoLog(shader.handle) ?? 'Unknown shader compile error.'}\n\n${shader.source}`);
+          }
+        }
+        throw new Error(`WebGL program link failed:\n${gl.getProgramInfoLog(this.handle) ?? 'Unknown program link error.'}`);
+      }
+      this.status = 'ready';
+    } catch (error) {
+      this.failure = error instanceof Error ? error : new Error(String(error));
+      this.status = 'failed';
+      gl.deleteProgram(this.handle);
+      this.deleted = true;
+    } finally {
+      this.releaseShaders();
+      if (this.timing) this.timing.statusMs += performance.now() - start;
+    }
+  }
+
+  private releaseShaders(): void {
+    for (const shader of this.shaders) this.gl.deleteShader(shader.handle);
+    this.shaders = [];
   }
 
   setUniform(name: string, value: UniformValue): void {
@@ -93,10 +157,14 @@ export class Program {
   }
 
   destroy(): void {
-    this.gl.deleteProgram(this.handle);
+    this.releaseShaders();
+    if (!this.deleted) this.gl.deleteProgram(this.handle);
+    this.deleted = true;
+    this.status = 'disposed';
   }
 
   private getUniformLocation(name: string): WebGLUniformLocation | null {
+    this.ensureReady();
     if (this.uniformLocations.has(name)) {
       return this.uniformLocations.get(name) ?? null;
     }
@@ -117,11 +185,7 @@ export class Program {
     this.gl.shaderSource(shader, source);
     this.gl.compileShader(shader);
 
-    if (!this.gl.getShaderParameter(shader, this.gl.COMPILE_STATUS)) {
-      const infoLog = this.gl.getShaderInfoLog(shader) ?? 'Unknown shader compile error.';
-      this.gl.deleteShader(shader);
-      throw new Error(`WebGL shader compile failed:\n${infoLog}\n\n${source}`);
-    }
+    this.shaders.push({ handle: shader, source });
 
     return shader;
   }

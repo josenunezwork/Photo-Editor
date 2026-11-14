@@ -7,7 +7,8 @@ import { sampleGradientStops } from '@/tools/paint/gradient';
 import type { GLTextureFormats } from '@/engine/gl/context';
 import { FboPool } from '@/engine/gl/fboPool';
 import { Framebuffer } from '@/engine/gl/framebuffer';
-import { Program } from '@/engine/gl/program';
+import type { Program } from '@/engine/gl/program';
+import { ProgramCache } from '@/engine/gl/programCache';
 import { FullscreenQuad } from '@/engine/gl/quad';
 import { Texture } from '@/engine/gl/texture';
 import { Texture3D } from '@/engine/gl/texture3d';
@@ -97,7 +98,7 @@ export class OpExecutor {
   private readonly formats: GLTextureFormats;
   private readonly pool: FboPool;
   private readonly quad: FullscreenQuad;
-  private readonly programs = new Map<string, Program>();
+  readonly programCache: ProgramCache;
   /**
    * Insertion order is recency order: a cache hit re-inserts to mark recency.
    * Under budget pressure `evictLayerCache` sacrifices the *most* recent end —
@@ -117,6 +118,7 @@ export class OpExecutor {
     this.formats = formats;
     this.pool = pool;
     this.quad = quad;
+    this.programCache = new ProgramCache(gl, fullscreenVertexShader);
   }
 
   /** Called by the compositor for each document render; no global asset registry exists. */
@@ -435,11 +437,7 @@ export class OpExecutor {
     }
     this.lut3dCache.clear();
 
-    for (const program of this.programs.values()) {
-      program.destroy();
-    }
-
-    this.programs.clear();
+    this.programCache.clear();
   }
 
   private applyNode(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -1801,14 +1799,6 @@ export class OpExecutor {
   }
 
   private program(key: string, fragmentShader: string): Program {
-    const cached = this.programs.get(key);
-
-    if (cached) {
-      return cached;
-    }
-
-    const program = new Program(this.gl, fullscreenVertexShader, fragmentShader);
-    this.programs.set(key, program);
-    return program;
+    return this.programCache.get(key, fragmentShader);
   }
 }
