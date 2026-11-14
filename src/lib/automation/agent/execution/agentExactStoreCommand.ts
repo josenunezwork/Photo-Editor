@@ -38,6 +38,8 @@ export type ExactAgentDocumentBuildResult<TReceipt extends object, TRejection ex
 export interface ExecuteExactAgentDocumentCommandOptions<TReceipt extends object = object, TRejection extends string = 'plan-rejected'> {
   readonly expectedDocument: Document;
   readonly label: string;
+  /** Trusted local host budget; omitted transports retain the default binary-field ceiling. */
+  readonly maximumFingerprintBytes?: number;
   /** Must be a pure, synchronous model transformation. It may not touch store, resources, network, or UI APIs. */
   /** A closed rejection code is returned unchanged; arbitrary strings are never widened into authority. */
   readonly build: (current: Document) => ExactAgentDocumentBuildResult<TReceipt, TRejection>;
@@ -98,7 +100,7 @@ const MAX_FINGERPRINT_NODES = 10_000;
 // 4K selection masks are ~64 MiB of Float32 data. The streaming hash keeps
 // memory constant while preserving a practical model-only command envelope.
 const MAX_FINGERPRINT_DEPTH = 128;
-interface FingerprintBudget { nodes: number; bytes: number; }
+interface FingerprintBudget { nodes: number; bytes: number; maximumBytes: number; }
 function binaryViewFingerprint(value: object, budget: FingerprintBudget): string | null | undefined {
   try {
     const kind = binaryViewKind(value);
@@ -107,7 +109,7 @@ function binaryViewFingerprint(value: object, budget: FingerprintBudget): string
     const buffer = view.buffer;
     const bytes = new Uint8Array(buffer, view.byteOffset, view.byteLength);
     budget.bytes += bytes.length;
-    if (budget.bytes > EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES) return null;
+    if (budget.bytes > budget.maximumBytes) return null;
     // Two independent 32-bit rolling hashes keep the fingerprint fixed-size;
     // the budget bounds CPU work without allocating a byte-derived string.
     let first = 0x811c9dc5; let second = 0x9e3779b9;
@@ -120,7 +122,7 @@ function binaryViewFingerprint(value: object, budget: FingerprintBudget): string
  * A descriptor-only fingerprint catches builders that mutate the current document.
  * It deliberately never evaluates a getter, so hostile proxy/getter input fails closed.
  */
-function fingerprint(value: unknown, seen = new Map<object, number>(), budget: FingerprintBudget = { nodes: 0, bytes: 0 }, depth = 0): string | null {
+function fingerprint(value: unknown, seen = new Map<object, number>(), budget: FingerprintBudget = { nodes: 0, bytes: 0, maximumBytes: EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES }, depth = 0): string | null {
   try {
     if (value === null) return 'null';
     switch (typeof value) {
@@ -241,18 +243,21 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
   options: ExecuteExactAgentDocumentCommandOptions<TReceipt, TRejection> & { readonly rejectionCodes?: readonly TRejection[] },
 ): Promise<ExactAgentDocumentCommandResult<TReceipt, TRejection>> {
   if (!active(options)) return result('cancelled');
+  const maximumBytes = options.maximumFingerprintBytes ?? EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES;
+  if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) return result('plan-rejected');
+  const documentFingerprint = (document: Document) => fingerprint(document, new Map(), { nodes: 0, bytes: 0, maximumBytes });
   let before: Document | null;
   try { before = useEditorStore.getState().document; } catch { return result('commit-failed'); }
   if (!before) return result('document-missing');
   if (before !== options.expectedDocument) return result('document-changed');
   let historyBefore: ReturnType<typeof useEditorStore.getState>['history'];
   try { historyBefore = useEditorStore.getState().history; } catch { return result('commit-failed'); }
-  const beforeFingerprint = fingerprint(before);
+  const beforeFingerprint = documentFingerprint(before);
   if (beforeFingerprint === null) return result('plan-rejected');
   const rejectionCodes = options.rejectionCodes ?? (['plan-rejected'] as unknown as readonly TRejection[]);
   let plan: ExactAgentDocumentBuildResult<TReceipt, TRejection> | null;
   try { plan = safeBuildResult<TReceipt, TRejection>(options.build(before), rejectionCodes); } catch { return result('plan-rejected'); }
-  if (fingerprint(before) !== beforeFingerprint) return result('plan-rejected');
+  if (documentFingerprint(before) !== beforeFingerprint) return result('plan-rejected');
   try {
     const state = useEditorStore.getState();
     if (state.document !== before || state.history !== historyBefore) return result('document-changed');
@@ -260,7 +265,7 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
   if (!plan) return result('plan-rejected');
   if (!plan.ok) return result(plan.code);
   if (plan.after === before) return result('no-op');
-  const afterFingerprint = fingerprint(plan.after);
+  const afterFingerprint = documentFingerprint(plan.after);
   if (afterFingerprint === null) return result('plan-rejected');
   if (!(options.validateAfter ?? isCanonicalAgentDocumentAfter)(before, plan.after)) return result('plan-rejected');
   if (options.historyRecipeMintWitness && !bindHistoryRecipeMintWitnessPlanV1(options.historyRecipeMintWitness, before, plan.after)) return result('plan-rejected');
@@ -275,7 +280,7 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
     if (reentered) return result('commit-failed');
     const finalState = useEditorStore.getState();
     if (finalState.document !== before || finalState.history !== historyBefore) return result('document-changed');
-    if (fingerprint(before) !== beforeFingerprint || fingerprint(plan.after) !== afterFingerprint) return result('plan-rejected');
+    if (documentFingerprint(before) !== beforeFingerprint || documentFingerprint(plan.after) !== afterFingerprint) return result('plan-rejected');
     try {
       const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.resourceDisposeRetainedData || options.resourceReplayRecovery
         ? {

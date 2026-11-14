@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import { useEditorStore, commandPublishedForDocument } from '@/state/editorStore';
+import { EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES } from '@/lib/automation/agent/execution/agentExactDocumentFingerprintBudget';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 import { captureAgentMutationCheckpoint, type AgentMutationCheckpoint } from '@/lib/automation/agent/run/agentMutationCheckpoint';
@@ -84,6 +85,10 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
           && (!resourcesPrepared || !owner || owner.verifyInstalled());
         attempted = true;
         const result = await executeExactAgentDocumentCommand({ expectedDocument: p.anchor.document,
+          ...(p.attempt.origin === 'local' && ports.verifyKept && p.anchor.document.selection
+            && built.document.selection === p.anchor.document.selection ? {
+            maximumFingerprintBytes: EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES + p.anchor.document.selection.data.byteLength,
+          } : {}),
           label: 'Keep Creative Partner Draft', executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
           signal: p.signal, assertActive: active,
           async withPublication(action) {

@@ -195,3 +195,39 @@ for (const [label, prompt, expected] of [
     expect(await readTierSourceIdentity(page)).toEqual(original.identity);
   });
 }
+
+test('24 MP selected-area Keep reaches the kept receipt and preserves selection through Undo', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openFreshEditor(page);
+  const original = await importTierFixture(page, 'large selected photo', 6000, 4000);
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const { rasterizeRectangle } = await import('/src/model/Selection.ts');
+    const selection = rasterizeRectangle({ x: 0, y: 0, w: 3000, h: 4000 }, { width: 6000, height: 4000, antialias: true });
+    useEditorStore.getState().setSelectionDirect(selection);
+    (window as unknown as { bigPhotoSelection: unknown }).bigPhotoSelection = selection;
+  });
+  await expect.poll(async () => (await readTierMeta(page))?.selection).toBe(true);
+  const undoBefore = (await readTierMeta(page))!.undo;
+  const host = await openPublicAsk(page);
+  await host.locator('[data-ask-composer="true"]').fill('warmer');
+  await host.locator('form button[type="submit"]').click();
+  const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  await expect(keep).toBeEnabled({ timeout: 90_000 });
+  await keep.click();
+  await expect(host.locator('[data-ask-decision="kept"]')).toBeVisible({ timeout: 90_000 });
+  expect((await readTierMeta(page))?.undo).toBe(undoBefore + 1);
+  expect((await readTierMeta(page))?.effects.map(effect => effect.type)).toEqual(['color-temperature']);
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+  const sameSelection = () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.selection === (window as unknown as { bigPhotoSelection: unknown }).bigPhotoSelection;
+  });
+  expect(await sameSelection()).toBe(true);
+  await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await readTierMeta(page))?.undo).toBe(undoBefore);
+  expect((await readTierMeta(page))?.effects).toEqual([]);
+  expect(await sameSelection()).toBe(true);
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+});

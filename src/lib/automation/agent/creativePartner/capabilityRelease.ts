@@ -64,7 +64,7 @@ export interface CreativeAssignmentReleaseProfileV1 {
   readonly localOperations: readonly CreativeAssignmentOperationValueV1['kind'][];
   readonly maximumRegionBindings: number;
   readonly maximumProtectedAppearances: number;
-  /** A policy ceiling is not an empirical size/performance qualification. */
+  /** Model-origin policy ceiling; local native previews use the device rendering envelope. */
   readonly maximumPolicyPixels: number;
   readonly resourceQualifiedPixels: number | null;
   /** Null until a tier's complete per-tier receipts exist on both backends. */
@@ -162,9 +162,9 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
    * - The product path this row turns on — an ongoing protected appearance beside the reviewed area
    *   that names it, released only explicitly: `9da023ba`.
    *
-   * What this does NOT claim: `maximumPolicyPixels` stays 3 MP and no proof-byte ceiling moves. This
-   * row declares no streamed tier, so nothing here reaches 12 or 24 MP; a region or a protected
-   * appearance retains full frames per pixel and stays bounded at 3 MP by its own measured term.
+   * The model-origin profile retains its 3 MP policy and proof-byte ceiling. This
+   * row declares no model streamed tier. Local native operations use preview rendering instead;
+   * a protected appearance still retains full frames under its separate measured resource contract.
    */
   'masked-pointwise-v1': Object.freeze({
     profileId: 'masked-pointwise-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
