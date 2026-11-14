@@ -43,4 +43,14 @@ describe('recipient-specific Ask drafts', () => {
     expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
     expect(publishAskWorkspaceDraft('x'.repeat(ASK_WORKSPACE_DRAFT_CHAR_CAP))).toBe('published');
   });
+
+  it('carries what the sender asks Ask to do: draft by default, send only when asked', () => {
+    expect(publishAskWorkspaceDraft('cooler')).toBe('published');
+    expect(useAskWorkspaceDraftStore.getState().pending).toMatchObject({ text: 'cooler', intent: 'draft' });
+    expect(consumeAskWorkspaceDraft(useAskWorkspaceDraftStore.getState().pending!.sequence)).toBe('cooler');
+    expect(publishAskWorkspaceDraft('  make it warmer ', 'send')).toBe('published');
+    expect(useAskWorkspaceDraftStore.getState().pending).toMatchObject({ text: 'make it warmer', intent: 'send' });
+    // A send obeys the same guards as a draft: it never overwrites unsent words.
+    expect(publishAskWorkspaceDraft('brighter', 'send')).toBe('pending');
+  });
 });

@@ -1,0 +1,248 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { commandAliasKeywords } from './commandAliases';
+import { commandPaletteRowAppliesAtOnce, rankPaletteCommands, type PaletteCommand } from './commandPalette';
+
+/**
+ * MAGIC2 P2 — the palette's real menu corpus (the pinned Pro-with-a-document menu tree, every leaf, with its
+ * curated aliases joined on exactly as MenuBar does) ranked for ordinary command searches. The expected orders
+ * below were recorded from the alias table as it stood before MAGIC2 added request phrases to it; adding an alias
+ * must not move an ordinary search.
+ */
+interface PinnedItem { label: string; commandId?: string; children?: PinnedItem[] }
+interface PinnedSurface { surface: string; menus: Array<{ label: string; items: PinnedItem[] }> }
+
+const pin = JSON.parse(readFileSync(resolve(process.cwd(), 'src/ui/layout/MenuBar.menuTreePin.json'), 'utf8')) as PinnedSurface[];
+
+function menuCorpus(): PaletteCommand[] {
+  const surface = pin.find((entry) => entry.surface === 'pro-with-document');
+  if (!surface) throw new Error('The menu pin has no pro-with-document surface.');
+  const commands: PaletteCommand[] = [];
+  const seen = new Set<string>();
+  const visit = (group: string, items: readonly PinnedItem[]) => {
+    for (const item of items) {
+      if (item.label === '-') continue;
+      if (item.children) { visit(group, item.children); continue; }
+      const title = item.label.replace(/^✓\s*/u, '').replace(/…$/u, '').trim();
+      const id = item.commandId ?? `human:${group}:${title}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      commands.push({ id, title, group, keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
+    }
+  };
+  for (const menu of surface.menus) visit(menu.label, menu.items);
+  return commands;
+}
+
+const corpus = menuCorpus();
+const top = (query: string, count = 8) => rankPaletteCommands(corpus, query, count).map((match) => `${match.command.group} > ${match.command.title}`);
+
+const ORDINARY_QUERIES = [
+  'blur', 'levels', 'export', 'crop', 'curves', 'new layer', 'gaussian', 'sharpen', 'hue', 'rotate',
+  'flip', 'mask', 'text', 'undo', 'save', 'select all', 'invert', 'resize', 'contrast', 'duplicate',
+] as const;
+
+describe('MAGIC2 P2: ordinary command searches rank as before', () => {
+  it('ranks twenty ordinary searches exactly as before the request aliases', () => {
+    expect(Object.fromEntries(ORDINARY_QUERIES.map((query) => [query, top(query)]))).toMatchInlineSnapshot(`
+      {
+        "blur": [
+          "Filter > Box Blur",
+          "Filter > Motion Blur",
+          "Filter > Radial Blur",
+          "Image > Surface Blur",
+          "Filter > Gaussian Blur",
+          "Image > Edge-Preserving Smooth (Anisotropic)",
+          "Select > Feather",
+          "Filter > Tilt-Shift",
+        ],
+        "contrast": [
+          "Edit > Copy Contrast Summary",
+          "Edit > Save Contrast Pair",
+          "Image > Auto Contrast",
+          "Image > Brightness-Contrast",
+          "Edit > Set Readable Foreground",
+          "Edit > Set Readable Background",
+          "Edit > Copy Color CSS Tokens",
+          "Image > Curves",
+        ],
+        "crop": [
+          "Image > Crop to Selection",
+          "Layer > Crop Layer to Canvas",
+          "Layer > Crop Layer to Selection",
+          "Layer > Fill Layer to Canvas",
+          "Layer > Fill Layer to Selection",
+        ],
+        "curves": [
+          "Image > Curves",
+          "Layer > New Curves Adjustment Layer",
+        ],
+        "duplicate": [
+          "Layer > Duplicate Layer",
+          "Layer > Duplicate Selected Layers",
+        ],
+        "export": [
+          "File > Export OpenRaster (.ora)",
+          "File > Export OpenRaster — Flattened (.ora)",
+          "File > Export Photoshop (.psd)",
+          "File > Export for Web",
+          "File > Quick Export PNG",
+          "File > Try Sample: Handoff",
+          "Layer > Copy Layer Position CSS",
+          "Layer > Copy Layer Position HTML",
+        ],
+        "flip": [
+          "Image > Flip Horizontal",
+          "Image > Flip Vertical",
+          "Layer > Flip Layer Horizontal",
+          "Layer > Flip Layer Vertical",
+        ],
+        "gaussian": [
+          "Filter > Gaussian Blur",
+          "Image > Ink Sketch (XDoG)",
+        ],
+        "hue": [
+          "Image > Hue-Saturation",
+          "Edit > Sort Saved Palette by Hue",
+          "Select > Color Range",
+        ],
+        "invert": [
+          "Image > Invert",
+          "Select > Invert",
+          "Image > Linear Invert",
+          "Image > Solarize",
+          "Select > Load Selection",
+        ],
+        "levels": [
+          "Image > Levels",
+          "Image > Auto Levels",
+          "Layer > New Levels Adjustment Layer",
+          "Image > Posterize",
+        ],
+        "mask": [
+          "Layer > Mask to Selection",
+          "Layer > Create Clipping Mask",
+          "Layer > Add White Layer Mask",
+          "Layer > Add Black Layer Mask",
+          "Layer > Add Mask from Selection",
+          "Layer > Disable Layer Mask",
+          "Layer > Apply Layer Mask",
+          "Layer > Delete Layer Mask",
+        ],
+        "new layer": [
+          "Layer > New Layer",
+          "Layer > New Curves Adjustment Layer",
+          "Layer > Stamp Visible",
+        ],
+        "resize": [
+          "Image > Image Size",
+          "Image > Canvas Size",
+          "File > Prepare Image Sizes",
+          "Edit > Free Transform",
+          "Layer > Fit Layer to Canvas",
+          "Layer > Fit Layer to Selection",
+        ],
+        "rotate": [
+          "Image > Rotate 90° CW",
+          "Image > Rotate 90° CCW",
+          "Layer > Rotate Layer 90° CCW",
+          "Layer > Rotate Layer 90° CW",
+          "Edit > Free Transform",
+          "Filter > Twirl",
+        ],
+        "save": [
+          "File > Save Project",
+          "File > Save Project As",
+          "Edit > Save Contrast Pair",
+          "Edit > Save Recent Colors to Palette",
+          "Edit > Save Last Picked Color",
+          "Select > Save Selection",
+          "Edit > Paste Saved Palette",
+          "Edit > Copy Saved Palette",
+        ],
+        "select all": [
+          "Edit > Copy Editor Handoff Pack",
+          "Select > Load Selection",
+        ],
+        "sharpen": [
+          "Filter > Sharpen",
+          "Filter > Unsharp Mask",
+          "Filter > High Pass",
+          "Image > Clarity",
+        ],
+        "text": [
+          "Layer > Text to Selection",
+          "Layer > Add Text Layer",
+          "Layer > Center Text in Canvas",
+          "Layer > Center Text Horizontally",
+          "Layer > Center Text Vertically",
+          "Layer > Fit Text to Canvas",
+          "Layer > Fit Text to Selection",
+          "Layer > Fit Text to Canvas Width",
+        ],
+        "undo": [
+          "Edit > Undo",
+          "Edit > Undo Saved Palette Change",
+          "Edit > Step Backward",
+          "Edit > Clear History",
+          "Edit > Copy History Summary",
+          "Window > Focus History Panel",
+        ],
+      }
+    `);
+  });
+});
+
+describe('MAGIC2 P2: request phrases find the command first', () => {
+  it.each([
+    ['remove the background', ['Select > Subject', 'Select > Background']],
+    ['select the subject', ['Select > Subject']],
+    ['blur the background', ['Filter > Gaussian Blur']],
+    ['straighten', ['Edit > Free Transform']],
+    // Free Transform and Image Size tie on "resize" and keep their menu order, as they did before MAGIC2.
+    ['resize for', ['Edit > Free Transform', 'Image > Image Size']],
+    ['instagram sizes', ['File > Prepare Image Sizes']],
+    ['marketplace', ['File > Make Marketplace-Ready Images']],
+    ['amazon listing', ['File > Make Marketplace-Ready Images']],
+  ] as const)('%s lists %j first', (query, expected) => {
+    expect(new Set(top(query, expected.length))).toEqual(new Set(expected));
+  });
+
+  it('never lets an alias outrank a command whose title is the query', () => {
+    const outranked = corpus.filter((command) => {
+      const best = rankPaletteCommands(corpus, command.title, 1)[0];
+      return best?.command.title.toLowerCase() !== command.title.toLowerCase();
+    }).map((command) => command.title);
+    expect(outranked).toEqual([]);
+  });
+});
+
+
+describe('MAGIC2 P4: which rows say Applies', () => {
+  const meta = (id: string, sideEffect: 'reversible-edit' | 'destructive' | 'view' | 'external', requiresInput = false) =>
+    ({ id, requiresConfirmation: false, requiresInput, sideEffect, sideEffectSource: 'declared' as const });
+  const row = (group: string, id: string, sideEffect: Parameters<typeof meta>[1], requiresInput = false): PaletteCommand =>
+    ({ id, title: id, group, enabled: true, run: () => {}, automation: meta(id, sideEffect, requiresInput) });
+
+  it('marks commands that change the photo the moment they run', () => {
+    expect(commandPaletteRowAppliesAtOnce(row('Image', 'editor.image.auto-contrast', 'reversible-edit'))).toBe(true);
+    expect(commandPaletteRowAppliesAtOnce(row('Filter', 'editor.filter.sharpen', 'reversible-edit'))).toBe(true);
+    expect(commandPaletteRowAppliesAtOnce(row('Layer', 'editor.layer.flatten-image', 'destructive'))).toBe(true);
+    expect(commandPaletteRowAppliesAtOnce(row('Edit', 'editor.edit.content-aware-fill', 'reversible-edit'))).toBe(true);
+    expect(commandPaletteRowAppliesAtOnce({ id: 'preset:look:vivid', title: 'Vivid', group: 'Look Presets', enabled: true, run: () => {} })).toBe(true);
+  });
+
+  it('leaves dialogs, selection, swatches, History, view and file rows unmarked', () => {
+    expect(commandPaletteRowAppliesAtOnce(row('Image', 'editor.image.levels', 'reversible-edit', true))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('Select', 'editor.select.all', 'reversible-edit'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('Edit', 'editor.edit.set-readable-foreground', 'reversible-edit'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('Edit', 'editor.edit.undo', 'reversible-edit'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('View', 'editor.view.clear-guides', 'destructive'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('File', 'editor.file.close-document', 'destructive'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce(row('Image', 'editor.image.copy-status', 'external'))).toBe(false);
+    expect(commandPaletteRowAppliesAtOnce({ id: 'tool:crop', title: 'Crop', group: 'Tools', enabled: true, run: () => {} })).toBe(false);
+  });
+});

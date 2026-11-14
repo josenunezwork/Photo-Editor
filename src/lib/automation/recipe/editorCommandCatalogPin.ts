@@ -93,6 +93,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'File', id: 'editor.file.export-openraster-flattened-ora', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Export OpenRaster — Flattened (.ora)' },
   { group: 'File', id: 'editor.file.export-openraster-ora', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Export OpenRaster (.ora)' },
   { group: 'File', id: 'editor.file.export-photoshop-psd', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Export Photoshop (.psd)' },
+  { group: 'File', id: 'editor.file.make-marketplace-ready-images', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Make Marketplace-Ready Images' },
   { group: 'File', id: 'editor.file.new', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'New' },
   { group: 'File', id: 'editor.file.open', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open' },
   { group: 'File', id: 'editor.file.open-folder', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open Folder' },
