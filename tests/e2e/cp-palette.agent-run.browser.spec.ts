@@ -132,7 +132,6 @@ test('CP17 Search Commands: a pointer click on a disabled row runs nothing and k
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
-  const before = await getStatus(page);
 
   const dialog = await openPalette(page);
   await dialog.getByRole('combobox').fill('duplicate selected layers');
@@ -146,13 +145,12 @@ test('CP17 Search Commands: a pointer click on a disabled row runs nothing and k
   // person makes — and require the honest label to survive it.
   const box = await blocked.boundingBox();
   expect(box).not.toBeNull();
-  if (box) {
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(blocked).toHaveAttribute('data-active', 'true');
-    await expectRowRestsUnderPointer(page, blocked);
-    await page.mouse.down();
-    await page.mouse.up();
-  }
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect(blocked).toHaveAttribute('data-active', 'true');
+  await expectRowRestsUnderPointer(page, blocked);
+  const before = await getStatus(page);
+  await page.mouse.down();
+  await page.mouse.up();
 
   await expect(dialog).toBeVisible();
   expect(await getStatus(page)).toEqual(before);
