@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, startMarkAreaFromOptions, submitPublicAsk } from './cp-acceptance-fixtures';
@@ -372,4 +372,83 @@ test('CP19 public Ask: a request past the clause budget refuses in its own words
   await expect(host.getByRole('heading', { name: ASK_COPY.kept, exact: true })).toBeVisible();
   await attachCpEvidence(testInfo, 'clause-budget-receipts.json', JSON.stringify({ source, kept }), 'application/json');
   errors.assertClean();
+});
+
+test('Search Commands sends a served request straight to a draft without changing History', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFreshEditor(page);
+  const original = await importCcFixture(page, 'Ask command send');
+  let releaseStrength!: () => void;
+  const strengthReady = new Promise<void>(resolve => { releaseStrength = resolve; });
+  await page.route('**/src/ui/automation/agentRun/creative/partner/AskStrength.tsx*', async route => {
+    await strengthReady;
+    await route.continue();
+  });
+  try {
+    await page.locator('#canvas-workspace').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.locator('input[role="combobox"]').fill('make it warmer');
+    await expect(page.locator('[data-command-palette-ask-served="true"]')).toBeVisible();
+    await page.keyboard.press('Enter');
+    const bar = page.locator('[data-ask-draft-bar="true"]');
+    await expect(bar).toBeVisible();
+    const before = await bar.boundingBox();
+    await expect(bar.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeVisible();
+    expect(await readCcDocument(page)).toEqual(original);
+    releaseStrength();
+    await expect(bar.getByRole('slider')).toBeVisible();
+    const after = await bar.boundingBox();
+    expect(after).toEqual(before);
+    expect(after?.y).toBe(before?.y);
+    expect(await readCcDocument(page)).toEqual(original);
+    await attachCpEvidence(testInfo, 'first-draft-bar-layout.json', JSON.stringify({ before, after }), 'application/json');
+  } finally { releaseStrength(); }
+});
+
+test('Ask uses the middle-third selection only after the explicit area decision', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFreshEditor(page);
+  await importCcFixture(page, 'Ask selected area');
+  const host = await openPublicAsk(page);
+  const geometry = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const box = document.getElementById('canvas-workspace')!.getBoundingClientRect();
+    return { x: box.x + state.viewport.panX, y: box.y + state.viewport.panY,
+      width: state.document!.width * state.viewport.zoom, height: state.document!.height * state.viewport.zoom };
+  });
+  const original = await page.screenshot({ clip: geometry });
+  await page.getByRole('button', { name: 'Marquee tool, shortcut M', exact: true }).click();
+  await page.mouse.move(geometry.x + geometry.width / 3, geometry.y);
+  await page.mouse.down();
+  await page.mouse.move(geometry.x + geometry.width * 2 / 3, geometry.y + geometry.height, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await readCcDocument(page))?.selection).toBe(true);
+  await host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true }).click();
+  const area = host.getByRole('button', { name: ASK_COPY.keepToSelectedArea, exact: true });
+  await expect(area).toBeVisible();
+  const before = await readCcDocument(page);
+  await area.click();
+  await expect(host.getByText(ASK_COPY.selectedArea, { exact: true })).toBeVisible();
+  const keep = page.locator('[data-ask-keep="bar"]');
+  await expect(keep).toBeEnabled();
+  await keep.click();
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(before!.undo + 1);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^None/ }).click();
+  await expect.poll(async () => (await readCcDocument(page))?.selection).toBe(false);
+  const after = await page.screenshot({ clip: geometry });
+  const { PNG } = await import('pngjs');
+  const a = PNG.sync.read(original), b = PNG.sync.read(after);
+  expect([b.width, b.height]).toEqual([a.width, a.height]);
+  let outsideMismatch = 0, insideChanged = 0;
+  for (let y = 2; y < a.height - 2; y += 1) for (let x = 2; x < a.width - 2; x += 1) {
+    const offset = (y * a.width + x) * 4;
+    const changed = a.data.subarray(offset, offset + 4).some((value, channel) => value !== b.data[offset + channel]);
+    if (x < a.width / 3 - 2 || x > a.width * 2 / 3 + 2) outsideMismatch += Number(changed);
+    else insideChanged += Number(changed);
+  }
+  expect(outsideMismatch).toBe(0);
+  expect(insideChanged).toBeGreaterThan(0);
+  await attachCpEvidence(testInfo, 'selected-area-pixels.json', JSON.stringify({ outsideMismatch, insideChanged }), 'application/json');
 });
