@@ -18,6 +18,7 @@ describe('headless coding-agent kit', () => {
       expect(automationManifestPayload().localAgentKit.files).toContain(path);
     }
     expect(kit.files.find(file => file.path === 'prompts/headless-task.md')?.content).toBe(HEADLESS_TASK);
+    expect(HEADLESS_TASK).toContain('Omit optional\nattribution unless the operator supplies exact attribution text.');
     const recipe = (agent: string) => kit.files.find(file => file.path === 'prompts/headless-' + agent + '.md')!.content;
     expect(recipe('codex')).toContain('codex exec --cd "$WORK_DIR" --skip-git-repo-check -m "$MODEL"');
     expect(recipe('codex')).toContain('model_reasoning_effort="low"');

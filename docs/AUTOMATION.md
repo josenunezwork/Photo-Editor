@@ -25,6 +25,9 @@ pack. Choose fresh output children beneath an existing private output parent;
 PNG bytes separately from time/path-bearing reports. These synthetic inputs prove
 CLI operation and repeatability, not photograph quality.
 
+The [measured CLI proof](agents/agent-cli-batch-proof.md) records exact commands,
+wall times, image hashes, metadata differences and verification limits.
+
 The generator checks this checkout's `package.json`: it advertises the
 `catalogue:prepare` entry only when installed. Otherwise the short rules direct
 agents to the existing pipelines listed in [scripts/README.md](../scripts/README.md).

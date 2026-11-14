@@ -90,7 +90,8 @@ approved. Sort their names. Use stable asset ids equal to each filename stem
 and target id square-white. Using the shipped graphics:pack pipeline, contain-fit
 each entire original frame to 800 by 800 pixels on white, without cropping or
 upscaling. Compute SHA-256 of each original and write the canonical input manifest
-at <OUTPUT_DIR>/input-manifest.json, with absolute input paths. Create only the
+at <OUTPUT_DIR>/input-manifest.json, with absolute input paths. Omit optional
+attribution unless the operator supplies exact attribution text. Create only the
 output parent; the pipeline destination <OUTPUT_DIR>/pack must not exist yet.
 Run the pack and its --verify command. Do not write a replacement image pipeline.
 Do not upload anything or invoke any other model, agent, image service or server.

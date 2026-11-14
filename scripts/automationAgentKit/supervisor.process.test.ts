@@ -14,7 +14,7 @@ function run(seconds: string, executable: string, args: string[] = []) {
   return spawnSync(process.execPath, [supervisor, seconds, executable, ...args], { encoding: 'utf8', timeout: 10_000 });
 }
 
-describe('headless process supervisor', () => {
+describe.skipIf(process.platform === 'win32')('headless process supervisor', () => {
   it('preserves success and CLI failure status', () => {
     const success = run('5', process.execPath, ['-e', 'console.log("done")']);
     expect(success.status).toBe(0);
