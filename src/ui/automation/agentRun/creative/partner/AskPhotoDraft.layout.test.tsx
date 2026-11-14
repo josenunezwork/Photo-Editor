@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskDraftBar, askDraftBarLayout, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskStrengthControlView } from './AskStrength';
@@ -75,4 +75,52 @@ it('measures the portal container, restores labels as it grows, and retains acce
   expect(before.textContent).toBe(ASK_COPY.holdBefore);
   resize(640);
   expect(before.textContent).toBe(ASK_COPY.before);
+});
+
+function addToast(host: HTMLElement, bottom = 102) {
+  const stack = document.createElement('div'); stack.dataset.canvasToastStack = 'true';
+  vi.spyOn(stack, 'getBoundingClientRect').mockReturnValue({ bottom, height: 90 } as DOMRect);
+  host.append(stack);
+  return stack;
+}
+
+it('translates below toasts and returns with a reduced-motion-aware 150 ms transition', async () => {
+  const { host, bar } = mountBar();
+  expect(bar.className).toContain('transition-transform');
+  expect(bar.className).toContain('duration-150');
+  expect(bar.className).toContain('motion-reduce:transition-none');
+  expect(bar.style.top).toBe('');
+  let toast!: HTMLElement;
+  await act(async () => { toast = addToast(host); });
+  expect(bar.style.transform).toBe('translate(-50%, 62px)');
+  await act(async () => { toast.remove(); });
+  expect(bar.style.transform).toBe('translate(-50%, 0px)');
+  await act(async () => { addToast(host, 20); });
+  expect(bar.style.transform).toBe('translate(-50%, 0px)');
+});
+
+it('does not move under the pointer, and catches up when the pointer leaves', async () => {
+  const { host, bar } = mountBar();
+  fireEvent.pointerEnter(bar);
+  let toast!: HTMLElement;
+  await act(async () => { toast = addToast(host); });
+  expect(bar.style.transform).toBe('translate(-50%, 0px)');
+  fireEvent.pointerLeave(bar);
+  expect(bar.style.transform).toBe('translate(-50%, 62px)');
+  fireEvent.pointerEnter(bar);
+  await act(async () => { toast.remove(); });
+  expect(bar.style.transform).toBe('translate(-50%, 62px)');
+  fireEvent.pointerLeave(bar);
+  expect(bar.style.transform).toBe('translate(-50%, 0px)');
+});
+
+it.each(['pointerUp', 'pointerCancel'] as const)('waits for %s after a strength drag leaves the bar', async event => {
+  const { host, bar } = mountBar();
+  fireEvent.pointerEnter(bar);
+  fireEvent.pointerDown(within(bar).getByRole('button', { name: ASK_COPY.strengthDown }));
+  fireEvent.pointerLeave(bar);
+  await act(async () => { addToast(host); });
+  expect(bar.style.transform).toBe('translate(-50%, 0px)');
+  fireEvent[event](window);
+  expect(bar.style.transform).toBe('translate(-50%, 62px)');
 });

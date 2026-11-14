@@ -43,11 +43,10 @@ export const ASK_DRAFT_BAR_TOP_PX = 48;
 const TOAST_GAP_PX = 8;
 
 /**
- * MAGIC1 A2 item 7: the editor's toasts ("Opened…", "Image flattened") stack at the top centre of the same canvas area
- * the bar sits in, above it. While any is showing, the bar seats itself under the stack; it moves back when they go.
- * Reads the stack's box only (the toast component is not changed); null while no toast shows.
+ * The bar clears the canvas toast stack without changing its layout seat. Freeze clearance during pointer work so
+ * an arriving or leaving toast cannot move the control being used; measure the current stack when interaction ends.
  */
-export function useAskToastClearance(host: HTMLElement | null): number | null {
+export function useAskToastClearance(host: HTMLElement | null, interacting = false): number | null {
   const [clearance, setClearance] = useState<number | null>(null);
   useLayoutEffect(() => {
     if (!host || typeof MutationObserver !== 'function') return undefined;
@@ -57,13 +56,14 @@ export function useAskToastClearance(host: HTMLElement | null): number | null {
       const next = host!.querySelector(':scope > [data-canvas-toast-stack="true"]');
       if (next !== stack) { if (stack) resize?.unobserve(stack); stack = next; if (next) resize?.observe(next); }
       const box = next?.getBoundingClientRect();
+      if (interacting) return;
       setClearance(box && box.height > 0 ? Math.ceil(box.bottom - host!.getBoundingClientRect().top + TOAST_GAP_PX) : null);
     }
     const mutations = new MutationObserver(measure);
     mutations.observe(host, { childList: true });
     measure();
     return () => { mutations.disconnect(); resize?.disconnect(); };
-  }, [host]);
+  }, [host, interacting]);
   return clearance;
 }
 
@@ -92,7 +92,16 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const host = useCanvasArea();
   const layout = askDraftBarLayout(useCanvasWidth(host));
   const statusId = useId();
-  const toastClearance = useAskToastClearance(host);
+  const [pointerInside, setPointerInside] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const toastClearance = useAskToastClearance(host, pointerInside || dragging);
+  useEffect(() => {
+    if (!dragging) return undefined;
+    const end = () => setDragging(false);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return () => { window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); };
+  }, [dragging]);
   const holdingRef = useRef(holding);
   holdingRef.current = holding;
   // A hold never outlives the bar.
@@ -117,13 +126,15 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const status = keep.pending ? ASK_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
     : keep.samePhoto ? ASK_COPY.samePhoto : ASK_COPY.draftBar;
   const statusKind = keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo' : 'draft';
-  const top = toastClearance !== null && toastClearance > ASK_DRAFT_BAR_TOP_PX ? toastClearance : undefined;
-  return createPortal(<section aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" style={{ top, ...(layout.fitted ? {
+  const offset = Math.max(0, (toastClearance ?? ASK_DRAFT_BAR_TOP_PX) - ASK_DRAFT_BAR_TOP_PX);
+  return createPortal(<section aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" onPointerEnter={() => setPointerInside(true)} onPointerLeave={() => setPointerInside(false)}
+    onPointerDownCapture={event => { if ((event.target as Element).closest('[data-ask-strength="true"]')) setDragging(true); }}
+    style={{ transform: `translate(-50%, ${offset}px)`, ...(layout.fitted ? {
       width: 'calc(100% - 32px)', maxWidth: 960,
       '--ask-strength-slider-width': `${layout.slider}px`,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
     } : {}) } as CSSProperties}
-    className="pointer-events-auto absolute left-1/2 top-12 z-[9] flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl">
+    className="pointer-events-auto absolute left-1/2 top-12 z-[9] flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl transition-transform duration-150 motion-reduce:transition-none">
     <div className={`grid min-w-0 leading-4 ${layout.fitted ? 'flex-1' : 'w-[13rem] shrink'}`} data-ask-name-truncated={layout.truncateName || undefined}>
       <p className="truncate text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name}>{name}</p>
       <p id={statusId} className={layout.secondary ? 'truncate text-[11px] text-secondary' : 'sr-only'} data-ask-draft-status={statusKind}>{status}</p>
