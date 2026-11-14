@@ -6,6 +6,8 @@ import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount, askC
 export interface AskComposerProps {
   readonly text: string;
   readonly continuation: boolean;
+  readonly requestHistory: readonly string[];
+  readonly requestSessionId: string;
   readonly submitLabel: string;
   readonly canSubmit: boolean;
   readonly disabledReason: string | null;
@@ -21,13 +23,15 @@ export interface AskComposerProps {
 }
 
 /** This component never becomes read-only merely because work is pending. */
-export function AskComposer({ text, continuation, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
+export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
-  const previousRequest = useRef<string | null>(null);
-  const recalled = useRef(false);
+  const recalled = useRef<{ index: number; text: string } | null>(null);
+  const requestCount = requestHistory.length;
+  const latestRequest = requestHistory[requestCount - 1];
+  useLayoutEffect(() => { recalled.current = null; }, [requestCount, latestRequest, requestSessionId]);
   const [sent, setSent] = useState(false);
   const bindInput = useCallback((node: HTMLTextAreaElement | null) => {
     fieldRef.current = node;
@@ -44,8 +48,7 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
   const showHint = !sent && !continuation;
   const submit = () => {
     if (!sendable || composing.current || compositionActive) return;
-    previousRequest.current = text;
-    recalled.current = false;
+    recalled.current = null;
     setSent(true);
     onSubmit();
     fieldRef.current?.focus({ preventScroll: true });
@@ -67,7 +70,7 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
       placeholder={ASK_COPY.composerExamples[example]}
       onBlur={() => { if (!composing.current) setExample(index => (index + 1) % ASK_COPY.composerExamples.length); }}
-      onChange={(event) => { recalled.current = false; onChange(event.currentTarget.value); }}
+      onChange={(event) => { recalled.current = null; onChange(event.currentTarget.value); }}
       onCompositionStart={() => { composing.current = true; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}
       onKeyDown={(event) => {
@@ -79,18 +82,23 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
         event.stopPropagation();
         if (event.key === 'Escape') {
           event.preventDefault();
-          recalled.current = false;
+          recalled.current = null;
           onChange('');
         } else if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
-          && event.key === 'ArrowUp' && text.length === 0 && previousRequest.current !== null) {
+          && event.key === 'ArrowUp' && requestCount > 0
+          && (text.length === 0 || recalled.current?.text === text)) {
           event.preventDefault();
-          recalled.current = true;
-          onChange(previousRequest.current);
+          const index = Math.max(0, recalled.current === null ? requestCount - 1 : recalled.current.index - 1);
+          const words = requestHistory[index]!;
+          recalled.current = { index, text: words };
+          onChange(words);
         } else if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
-          && event.key === 'ArrowDown' && recalled.current && text === previousRequest.current) {
+          && event.key === 'ArrowDown' && recalled.current?.text === text) {
           event.preventDefault();
-          recalled.current = false;
-          onChange('');
+          const index = recalled.current.index + 1;
+          const words = requestHistory[index] ?? '';
+          recalled.current = index < requestCount ? { index, text: words } : null;
+          onChange(words);
         } else if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
           event.preventDefault();
           submit();
@@ -106,6 +114,7 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
         <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!sendable || compositionActive}>{submitLabel}</button>
       </div>
     </div>
-    {showHint ? <p id={`${id}-hint`} className="text-[11px] text-muted">{ASK_COPY.shortcut}</p> : null}
+    <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
+      className="min-h-[1.5em] text-[11px] leading-normal text-muted">{showHint ? ASK_COPY.shortcut : null}</p>
   </form>;
 }

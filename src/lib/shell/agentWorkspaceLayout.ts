@@ -57,20 +57,15 @@ const AGENT_WORKSPACE_SHARED_WIDTH_KEY = 'gimpshop:agentWorkspaceSharedWidth';
 const AGENT_WORKSPACE_DOCK_BESIDE_ASK_KEY = 'gimpshop:agentWorkspaceDockBesideAsk';
 
 /*
- * MAGIC2 W — Ask beside the panels (`.codex/magic2-20261113-ask-everywhere.md`).
- *
- * From 1440 px of window width Ask's column and the panel dock share the row
- * instead of Ask replacing the dock: rail | canvas | 4 px | Ask | 4 px | dock.
- * Ask is narrower there (360 px by default, its own persisted width, so the
- * 460 px column preference is never rewritten by it) and the canvas keeps at
- * least 640 px. The arithmetic at exactly 1440, dock at its 288 px default:
- * Essentials (52 px rail) 1440 − 52 − 4 − 360 − 4 − 288 = 732 px of canvas;
- * Pro (the two-column rail, 88 px) 1440 − 88 − 8 − 360 − 288 = 696 px. A dock
- * widened past 344 px (Pro) or 380 px (Essentials) at 1440 leaves less than
- * 640 px, and the row falls back to today's: Ask replaces the dock.
+ * Ask and the panel dock share a desktop row when the photo keeps a usable width:
+ * rail | canvas | 4 px | Ask | 4 px | dock. The separate shared-width preference
+ * keeps resizing this row from overwriting the ordinary column's width.
+ * At 1280 px, a 360 px Ask and 240 px dock leave 620 px in Essentials (52 px rail)
+ * or 584 px in Pro (88 px rail). Wider panels fall back to the single column
+ * whenever they would leave less than 560 px for the photo.
  */
-export const AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH = 1440;
-export const AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH = 640;
+export const AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH = 1280;
+export const AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH = 560;
 export const AGENT_WORKSPACE_SHARED_MIN_WIDTH = 360;
 export const AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH = 360;
 /** The two 4 px separators: canvas | Ask and Ask | dock. */
@@ -94,8 +89,8 @@ export interface AgentWorkspaceSharedRowInput {
 
 /**
  * The largest column Ask may take beside the dock while the canvas keeps its
- * 640 px, or `null` when the row cannot hold Ask's 360 px floor, the dock and
- * that canvas at all (or the window is under 1440 px) — then today's layout
+ * 560 px, or `null` when the row cannot hold Ask's 360 px floor, the dock and
+ * that canvas at all (or the window is under 1280 px) — then today's layout
  * stays exactly. Pure: the caller supplies the geometry it is laying out.
  */
 export function agentWorkspaceSharedRowMaxWidth(input: Omit<AgentWorkspaceSharedRowInput, 'preferredWidth'>): number | null {

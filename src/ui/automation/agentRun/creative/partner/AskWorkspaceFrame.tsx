@@ -40,9 +40,6 @@ export const ASK_SHORT_CHROME = {
   bodyFloor: '[@media(max-height:820px)]:min-h-8',
   /** Frame: one decision may not become the column. */
   decisionCap: '[@media(max-height:820px)]:max-h-[40%]',
-  /** Composer: the textarea keeps a usable field, just a shorter one. */
-  inputFloor: '[@media(max-height:820px)]:min-h-14',
-  inputPadding: '[@media(max-height:820px)]:p-2',
   /** Kept in the accessibility tree, off the visible line. */
   hideLine: '[@media(max-height:820px)]:sr-only',
   hideMeaningLine: '[@media(max-height:820px)]:[&_p]:sr-only',

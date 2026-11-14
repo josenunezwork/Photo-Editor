@@ -7,8 +7,8 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtur
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
-import type { AskBodyView, AskDraft } from './askPresentationTypes';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
+import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 
@@ -25,6 +25,100 @@ function noSource(): CreativeAssignmentViewV1 {
 }
 
 describe('Ask controlled continuity and admission', () => {
+  it.each([1, 0])('returns focus after starter and follow-up activation with click detail %i', async detail => {
+    const onInput = vi.fn();
+    const empty = creativeAssignmentViewFixtureV1({ brief: null });
+    const input = props({ view: empty, onInput });
+    const mounted = render(<AskExperience {...input} />);
+    const starter = screen.getByRole('button', { name: ASK_STARTERS[0]!.label });
+    starter.focus();
+    fireEvent.click(starter, { detail });
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'submit', text: ASK_STARTERS[0]!.text }));
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    mounted.rerender(<AskExperience {...input} view={{ ...checked, strength: { percent: 100 } }} />);
+    for (const chip of ASK_FOLLOW_UPS) {
+      const button = screen.getByRole('button', { name: chip.label });
+      button.focus();
+      fireEvent.click(button, { detail });
+      expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: chip.text }));
+      expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    }
+    mounted.rerender(<AskExperience {...input} view={{ ...checked, actions: { ...checked.actions,
+      steer: { enabled: false, reason: 'busy' }, submit: { enabled: false, reason: 'busy' } } }} />);
+    onInput.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: ASK_FOLLOW_UPS[0]!.label }));
+    expect(onInput).not.toHaveBeenCalled();
+  });
+
+  it('recalls sent starters, typed requests and follow-ups from the same session in order', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    function Harness() {
+      const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+      const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
+      const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+      return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onInput: input => {
+        if (input.type === 'submit' || input.type === 'steer') {
+          setMessages(current => [...current, { id: String(current.length), role: 'user', text: input.text },
+            { id: `reply-${current.length}`, role: 'assistant', text: 'Reply' }]);
+          setDraft({ text: '', context: null });
+          setView(checked);
+        }
+      } })} />;
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_STARTERS[0]!.label }));
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'warmer still' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: ASK_FOLLOW_UPS[0]!.label }));
+    for (const expected of [ASK_FOLLOW_UPS[0]!.text, 'warmer still', ASK_STARTERS[0]!.text]) {
+      fireEvent.keyDown(field, { key: 'ArrowUp' });
+      expect(field.value).toBe(expected);
+    }
+    for (const expected of ['warmer still', ASK_FOLLOW_UPS[0]!.text, '']) {
+      fireEvent.keyDown(field, { key: 'ArrowDown' });
+      expect(field.value).toBe(expected);
+    }
+  });
+
+  it('announces each request reply once, without the generic completion or strength ticks', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const reply = { kind: 'draft' as const, text: ASK_STARTERS[0]!.label, parts: [] };
+    const first: AskMessage[] = [{ id: 'request-1', role: 'user', text: ASK_STARTERS[0]!.text }];
+    const input = props({ view: { ...checked, reply: null, announcement: null }, messages: first });
+    const mounted = render(<AskExperience {...input} />);
+    const status = screen.getByRole('status');
+    const observer = new MutationObserver(() => {});
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+    const sequence: (string | null)[] = [];
+    const show = (view: CreativeAssignmentViewV1, messages = first) => {
+      mounted.rerender(<AskExperience {...input} view={view} messages={messages} />);
+      if (observer.takeRecords().length) sequence.push(status.textContent);
+    };
+    const working: CreativeAssignmentViewV1 = { ...checked, reply: null, announcement: { id: 'working-1', code: 'working' } };
+    const ready: CreativeAssignmentViewV1 = { ...checked, reply, announcement: { id: 'ready-1', code: 'draft-ready' } };
+    show(working);
+    show(ready);
+    const spoken = status.firstElementChild;
+    show({ ...ready, viewRevision: ready.viewRevision + 1, announcement: { id: 'ready-new-revision', code: 'draft-ready' } });
+    show({ ...ready, reply: { ...reply, text: ASK_FOLLOW_UPS[0]!.label }, strength: { percent: 110 } });
+    expect(status.firstElementChild).toBe(spoken);
+    const second = [...first, { id: 'request-2', role: 'user' as const, text: ASK_FOLLOW_UPS[0]!.text }];
+    show({ ...working, announcement: { id: 'working-2', code: 'working' } }, second);
+    show({ ...ready, announcement: { id: 'ready-2', code: 'draft-ready' } }, second);
+    show({ ...ready, refusal: 'unsupported' }, second);
+    show({ ...ready, refusal: 'unsupported', viewRevision: ready.viewRevision + 1 }, second);
+    expect(sequence).toEqual([ASK_ANNOUNCEMENT_COPY.working, reply.text, ASK_ANNOUNCEMENT_COPY.working,
+      reply.text, ASK_REFUSAL_COPY.unsupported]);
+    expect(sequence).not.toContain(ASK_ANNOUNCEMENT_COPY['draft-ready']);
+    for (const code of ['clause-withdrawn', 'paused', 'stopped', 'source-changed', 'recovery-required', 'committed'] as const) {
+      show({ ...ready, announcement: { id: code, code } }, second);
+      expect(status.textContent).toBe(ASK_ANNOUNCEMENT_COPY[code]);
+    }
+    observer.disconnect();
+  });
+
   it('offers a sample beside Open Photo when there is no photo, and not once there is one', () => {
     const onTrySample = vi.fn();
     const view = render(<AskExperience {...props({ view: noSource(), onOpenPhoto: vi.fn(), onTrySample })} />);
@@ -115,7 +209,7 @@ describe('Ask controlled continuity and admission', () => {
     const view = { ...base, brief: satisfied, reply: { kind: 'hint' as const, reason: 'already-there' as const, text: 'Balanced.' } };
     const mounted = render(<AskExperience {...props({ view })} />);
     expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
-    expect(screen.getByText('Balanced.')).toBeTruthy();
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(view.reply.text);
     mounted.rerender(<AskExperience {...props({ view: { ...view, brief: base.brief } })} />);
     expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
     mounted.rerender(<AskExperience {...props({ view: { ...await creativeAssignmentCheckedViewFixtureV1(), brief: satisfied } })} />);

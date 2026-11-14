@@ -184,7 +184,7 @@ Stop first says Stopping… until settlement. Then distinguish unchanged, kept e
 
 ## 12. Keyboard, focus and assistive behavior
 
-- Enter inserts a newline; Cmd/Ctrl+Enter submits. IME composition never submits or dismisses.
+- Enter sends; Shift+Enter inserts a newline; Cmd/Ctrl+Enter also sends. IME composition never submits or dismisses. Updated 2026-11-14 to match the shipped composer keyboard behavior.
 - Reopening Ask focuses the current blocking decision when one exists, otherwise the composer/prior meaningful control. It does not create another assignment.
 - Completion announces politely once and never steals focus from typing. Use one shared live status source; do not announce every slider tick or streamed token.
 - Escape acts on the innermost gesture/dialog/disclosure, never bubbles into a second destructive action. Explicit Stop remains reachable.

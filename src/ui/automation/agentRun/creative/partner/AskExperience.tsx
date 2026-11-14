@@ -239,7 +239,8 @@ export function AskExperience(props: AskExperienceProps) {
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
   const onDeviceCannot = subjectBackgroundFailure !== null || refusedUnsupported || currentFailure === ASK_REFUSAL_COPY['needs-clarification'];
-  const latestWords = [...messages].reverse().find(message => message.role === 'user')?.text ?? '';
+  const latestMessage = [...messages].reverse().find(message => message.role === 'user');
+  const latestWords = latestMessage?.text ?? '';
   const engineWords = draft.text.trim().length > 0 ? draft.text : latestWords;
   const toolWords = view.brief?.clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided'
     || clause.support === 'needs-clarification' || clause.support === 'needs-target').map(clause => clause.wording) ?? [];
@@ -285,6 +286,7 @@ export function AskExperience(props: AskExperienceProps) {
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     emit({ type: 'submit', text: starter.text, context: unboundAdmission ? null : view.inputContext });
+    inputRef.current?.focus({ preventScroll: true });
   };
   const canAuditionStarter = useRef(false);
   canAuditionStarter.current = view.currentDraft === null && progressive === null && !areaStarters;
@@ -367,6 +369,7 @@ export function AskExperience(props: AskExperienceProps) {
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     emit({ type: wordsAction, text, context: view.inputContext });
+    inputRef.current?.focus({ preventScroll: true });
   };
   // Ask's newest line (and the chips under it) come into view inside the conversation when they change: scrolling only,
   // focus stays where the person left it.
@@ -417,6 +420,14 @@ export function AskExperience(props: AskExperienceProps) {
   // MAGIC1 A2: a hint is Ask's line in the conversation; a refusal the view also carries still says its reason here
   // (R27: an attempt announces the reason it actually has).
   const statusShown = subjectBackgroundFailure === null && !hasTools && (currentFailure !== null || engineReply);
+  const replyRequestKey = `${view.sessionId}:${latestMessage?.id ?? view.assignmentId}`;
+  const announcedReply = useRef<{ key: string; text: string } | null>(null);
+  const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
+  // A request owns one spoken reply; view revisions and strength ticks do not speak it again.
+  if (replyLine && !kept && !undone && !showProgressive && !currentFailure && replyStatus
+    && announcedReply.current?.key !== replyRequestKey) announcedReply.current = { key: replyRequestKey, text: replyLine };
+  const requestReply = replyStatus && !kept && !undone && announcedReply.current?.key === replyRequestKey
+    ? announcedReply.current.text : null;
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
@@ -435,8 +446,9 @@ export function AskExperience(props: AskExperienceProps) {
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
           {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
-            : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${view.viewRevision.toString()}`}>{currentFailure}</span>
+            : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
+            : requestReply ? <span key={`reply-${replyRequestKey}`}>{requestReply}</span>
             : showProgressive ? <span key={progressive.displayId}>{ASK_COPY.progressiveShown}</span>
             : view.announcement ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
         </div>
@@ -534,6 +546,7 @@ export function AskExperience(props: AskExperienceProps) {
       {simplifiedEmpty && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
         engineStarters={engineStarters} renderStarter={starterButton} /> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
+        requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
         disabledReason={duplicateReason ? null : disabledReason}
         reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}

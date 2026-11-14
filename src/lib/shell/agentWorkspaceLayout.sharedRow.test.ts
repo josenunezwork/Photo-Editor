@@ -1,9 +1,4 @@
 // @vitest-environment jsdom
-/*
- * MAGIC2 W — Ask beside the panels (`.codex/magic2-20261113-ask-everywhere.md`, W1–W3).
- * From 1440 px Ask and the dock share the row while the canvas keeps 640 px; below that,
- * or when the canvas would be narrower, today's layout stays exactly.
- */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -23,7 +18,7 @@ import {
   useAgentWorkspaceStore,
   type AgentWorkspaceSeatingInput,
 } from '@/lib/shell/agentWorkspaceLayout';
-import { PANEL_DOCK_DEFAULT_WIDTH } from '@/lib/shell/panelDock';
+import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/shell/panelDock';
 
 const ESSENTIALS_RAIL = 52;
 const PRO_RAIL = 88;
@@ -46,37 +41,37 @@ afterEach(() => {
 });
 
 describe('the shared row geometry', () => {
-  it('pins the contracted numbers: 1440 px window, 640 px canvas, a 360 px Ask', () => {
-    expect(AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH).toBe(1440);
-    expect(AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH).toBe(640);
+  it('pins the desktop floor, photo floor and separate Ask width', () => {
+    expect(AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH).toBe(1280);
+    expect(AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH).toBe(560);
     expect(AGENT_WORKSPACE_SHARED_MIN_WIDTH).toBe(360);
     expect(AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH).toBe(360);
   });
 
-  it('holds both at exactly 1440 in Essentials and Pro, with the canvas arithmetic stated', () => {
-    // Essentials: 1440 − 52 − 8 − 288 − 640 = 452 px of room for Ask; at 360 the canvas gets 732.
-    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1440, toolbarWidth: ESSENTIALS_RAIL, dockWidth: PANEL_DOCK_DEFAULT_WIDTH })).toBe(452);
-    // Pro's two-column rail: 1440 − 88 − 8 − 288 − 640 = 416; at 360 the canvas gets 696.
-    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1440, toolbarWidth: PRO_RAIL, dockWidth: PANEL_DOCK_DEFAULT_WIDTH })).toBe(416);
-    expect(agentWorkspaceSharedRowWidth({ viewportWidth: 1440, toolbarWidth: PRO_RAIL, dockWidth: PANEL_DOCK_DEFAULT_WIDTH, preferredWidth: 360 })).toBe(360);
+  it.each([ESSENTIALS_RAIL, PRO_RAIL])('seats the minimum dock and Ask at 1280 with a %i px rail', toolbarWidth => {
+    const geometry = { viewportWidth: 1280, toolbarWidth, dockWidth: PANEL_DOCK_MIN_WIDTH, preferredWidth: 360 };
+    expect(agentWorkspaceSharedRowWidth(geometry)).toBe(360);
+    expect(1280 - toolbarWidth - 8 - 360 - PANEL_DOCK_MIN_WIDTH).toBeGreaterThanOrEqual(560);
+    expect(agentWorkspaceSharedRowWidth({ ...geometry, viewportWidth: 1279 })).toBeNull();
   });
 
-  it('keeps today\'s layout one pixel under the window threshold', () => {
-    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1439, toolbarWidth: ESSENTIALS_RAIL, dockWidth: PANEL_DOCK_DEFAULT_WIDTH })).toBeNull();
+  it('holds the default dock at 1280 in Essentials and 1366 in both modes', () => {
+    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1280, toolbarWidth: ESSENTIALS_RAIL, dockWidth: PANEL_DOCK_DEFAULT_WIDTH })).toBe(372);
+    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1280, toolbarWidth: PRO_RAIL, dockWidth: PANEL_DOCK_DEFAULT_WIDTH })).toBeNull();
+    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1366, toolbarWidth: ESSENTIALS_RAIL, dockWidth: PANEL_DOCK_DEFAULT_WIDTH })).toBe(458);
+    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1366, toolbarWidth: PRO_RAIL, dockWidth: PANEL_DOCK_DEFAULT_WIDTH })).toBe(422);
     expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: Number.NaN, toolbarWidth: ESSENTIALS_RAIL, dockWidth: PANEL_DOCK_DEFAULT_WIDTH })).toBeNull();
   });
 
-  it('keeps today\'s layout when a wide dock would leave the canvas under 640 px', () => {
-    // Pro at 1440: a 344 px dock leaves exactly 360 for Ask and 640 for the canvas; 345 does not.
-    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1440, toolbarWidth: PRO_RAIL, dockWidth: 344 })).toBe(360);
-    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1440, toolbarWidth: PRO_RAIL, dockWidth: 345 })).toBeNull();
-    // Essentials at 1440: the dock's own 420 px ceiling still fits (1440 − 52 − 8 − 420 − 640 = 320 < 360: no).
-    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1440, toolbarWidth: ESSENTIALS_RAIL, dockWidth: 420 })).toBeNull();
-    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1440, toolbarWidth: ESSENTIALS_RAIL, dockWidth: 380 })).toBe(360);
+  it('rejects a dock that would put the photo one pixel below its floor', () => {
+    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1280, toolbarWidth: PRO_RAIL, dockWidth: 264 })).toBe(360);
+    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1280, toolbarWidth: PRO_RAIL, dockWidth: 265 })).toBeNull();
+    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1280, toolbarWidth: ESSENTIALS_RAIL, dockWidth: 300 })).toBe(360);
+    expect(agentWorkspaceSharedRowMaxWidth({ viewportWidth: 1280, toolbarWidth: ESSENTIALS_RAIL, dockWidth: 301 })).toBeNull();
   });
 
-  it('lets Ask widen only while the canvas keeps its 640 px, and never past the 640 px column ceiling', () => {
-    expect(agentWorkspaceSharedRowWidth({ viewportWidth: 1440, toolbarWidth: PRO_RAIL, dockWidth: 288, preferredWidth: 600 })).toBe(416);
+  it('caps Ask at the width that preserves the photo, and at its own maximum', () => {
+    expect(agentWorkspaceSharedRowWidth({ viewportWidth: 1440, toolbarWidth: PRO_RAIL, dockWidth: 288, preferredWidth: 600 })).toBe(496);
     expect(agentWorkspaceSharedRowWidth({ viewportWidth: 2560, toolbarWidth: PRO_RAIL, dockWidth: 288, preferredWidth: 900 })).toBe(640);
     expect(agentWorkspaceSharedRowWidth({ viewportWidth: 1680, toolbarWidth: PRO_RAIL, dockWidth: 288, preferredWidth: 200 })).toBe(360);
     expect(clampAgentWorkspaceSharedWidth(Number.NaN)).toBe(360);
@@ -104,7 +99,7 @@ describe('where the workspace sits', () => {
     dockBesideAsk: true,
   };
 
-  it('shares the row when the window holds Ask, the dock and a 640 px canvas', () => {
+  it('shares the row when the window holds Ask, the dock and a 560 px canvas', () => {
     expect(agentWorkspaceSeating(wide)).toEqual({ seating: 'shared-row', sharedRowAvailable: true });
   });
 
