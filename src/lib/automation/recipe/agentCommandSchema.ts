@@ -75,6 +75,28 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
       },
     },
     {
+      type: 'object', required: ['command', 'payload'], additionalProperties: false,
+      properties: {
+        command: { const: 'correct-photo-tone' },
+        payload: {
+          type: 'object', required: ['allowed', 'caps', 'target', 'holdIfUncertain'], additionalProperties: false,
+          properties: {
+            allowed: { type: 'object', required: ['exposure', 'contrast', 'whiteBalance', 'shadowsHighlights', 'vibrance'], additionalProperties: false, properties: Object.fromEntries(['exposure', 'contrast', 'whiteBalance', 'shadowsHighlights', 'vibrance'].map(key => [key, { type: 'boolean' }])) },
+            caps: { type: 'object', required: ['exposure', 'contrast', 'whiteBalance', 'shadowsHighlights', 'vibrance'], additionalProperties: false, properties: Object.fromEntries(['exposure', 'contrast', 'whiteBalance', 'shadowsHighlights', 'vibrance'].map(key => [key, { type: 'integer', minimum: 0, maximum: 1000 }])) },
+            target: { type: 'object', required: ['exposure', 'whiteBalance'], additionalProperties: false, properties: {
+              exposure: { type: 'number', minimum: 0.01, maximum: 1 }, whiteBalance: { enum: ['neutral', 'keep-cast'] },
+              whitePoint: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number', exclusiveMinimum: 0, maximum: 1 } },
+              backdrop: { type: 'object', required: ['region', 'target'], additionalProperties: false, properties: {
+                region: { type: 'object', required: ['x', 'y', 'width', 'height'], additionalProperties: false, properties: Object.fromEntries(['x', 'y', 'width', 'height'].map(key => [key, { type: 'number', minimum: 0, maximum: 1 }])) },
+                target: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number', exclusiveMinimum: 0, maximum: 1 } },
+              } },
+            } },
+            holdIfUncertain: { type: 'boolean' },
+          },
+        },
+      },
+    },
+    {
       type: 'object',
       required: ['command', 'payload'],
       additionalProperties: false,

@@ -53,6 +53,80 @@ All 21 parameterized whole-layer photo filters use that same headless contract. 
 
 Editor-command outcomes form a closed vocabulary: `completed` means a witnessed document change (or observed completion of asynchronous workspace work), `invoked` means an observed synchronous workspace-state change, `opened-ui` means a declared human-input command was dispatched to its controls, and `unverified` means the handler returned without observable completion evidence. Neither `opened-ui` nor `unverified` proves a document mutation or successful external side effect. Do not automatically retry an uncertain external action. Promise settlement alone never proves completion. Historical `invoked` results may predate this evidence check and must not be treated as verified edits.
 
+## Bounded Local Catalogue Tone
+
+`catalogue:tone` prepares local candidates from an explicit colour policy. It
+makes no provider requests and needs no running interactive app. It starts a
+private loopback module server and headless Chromium, then applies the editor's
+native WebGL effects at the source dimensions. Chromium with float-capable WebGL2 must already
+be installed; there is no automatic download or CPU approximation of the shaders.
+
+```sh
+npm run catalogue:tone -- --input /shop/photos --policy /shop/tone.json \
+  --out /shop/tone-candidates --assume-srgb
+```
+
+The input is a flat folder of PNG/JPEG images. The output must be a fresh folder
+separate from the input. Originals remain unchanged. `--assume-srgb` is the
+caller's explicit colour-space assumption; this route is not an ICC conversion
+pipeline. A corrupt or unsupported image produces an error row while other images
+continue. Inspect the summary and per-image reports; a successful render is a
+candidate, never an approval for customer publication.
+
+Every policy choice is required. Caps are absolute milli-EV for exposure and
+permille for the other effects. The conservative planner additionally limits
+white balance to 300 permille temperature and 150 permille tint, even if the
+policy allows more. For example:
+
+```json
+{
+  "allowed": {
+    "exposure": true, "contrast": true, "whiteBalance": true,
+    "shadowsHighlights": true, "vibrance": false
+  },
+  "caps": {
+    "exposure": 500, "contrast": 100, "whiteBalance": 150,
+    "shadowsHighlights": 250, "vibrance": 0
+  },
+  "target": { "exposure": 0.2, "whiteBalance": "neutral" },
+  "holdIfUncertain": true
+}
+```
+
+`target.exposure` is linear-light luminance. `target.whiteBalance` can be
+`"keep-cast"` to preserve a deliberate colour cast. An optional `whitePoint` is
+an sRGB triple in (0, 1], interpreted by channel ratios. An optional `backdrop`
+names a known normalized rectangle and target sRGB triple, for example
+`{"region":{"x":0,"y":0,"width":0.1,"height":0.1},"target":[1,1,1]}`.
+Only declare a backdrop region that actually represents the background. It does
+not replace, mask, or recognize the background. Highlight bounds and caps may
+prevent reaching its target exactly.
+
+`--cohere` first measures the set and proposes one shared policy from median
+exposure and white-point estimates. It flags mixed lighting and holds outliers
+instead of forcing them to match. The shared proposal and per-image corrections
+are available as the pure `proposeCatalogueTone` function too. A consistent cast
+can remain in the shared target; choose the explicit neutral policy without
+`--cohere` when neutralizing that cast is the intended result.
+
+Each eligible image retains a native-size PNG candidate, an editable `.gimpshop`
+project whose raster source is preserved beneath ordinary effect nodes, and a
+report containing source/output hashes, statistics before and after, chosen
+values, skipped reasons, holds and elapsed time. The set summary records totals,
+shared targets when requested, and zero provider requests/spend. Image and native
+project bytes are deterministic on the same renderer and environment; elapsed
+time is observational metadata. GPU/driver changes are not qualified as
+byte-identical. Estimates do not establish product-colour accuracy, badge removal,
+semantic matching or release readiness.
+
+The closed browser automation command uses the same statistics and planner:
+`window.gimpshopAutomation.correctPhotoTone(policy)` (DOM command
+`correct-photo-tone`). Calling it explicitly applies a whole-photo adjustment
+layer as one History command; Undo removes that command. Invalid policies,
+uncertain holds and balanced no-ops write no History. It refuses an active
+selection rather than silently widening the correction. Ask retains its draft
+and Keep interaction. See [ADR 0108](adr/0108-bounded-local-catalogue-tone.md).
+
 ## Recipe Contract
 
 The TypeScript source of truth is `src/lib/automation/recipe/recipes.ts`.

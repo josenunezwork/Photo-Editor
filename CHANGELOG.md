@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Added
+
+- Bounded, provider-free catalogue tone correction with explicit policies, native editable effects, per-image operation reports and failure continuation.
+
 ### Changed
 
 - **Automation uses the values you supply.** Color Range and all 21 parameterized photo filters complete without opening controls, preserve their result receipts, and retain native Undo. Empty Color Range matches respect Replace and Intersect. Command results distinguish unverified callbacks from witnessed edits, and preparation refusals retain their machine-readable codes.

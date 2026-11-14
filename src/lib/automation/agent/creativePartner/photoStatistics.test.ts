@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analysePhotoStatistics, autoCorrection, autoCorrectionKind } from './photoStatistics';
+import { analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection, autoCorrectionKind } from './photoStatistics';
 
 const image = (pixel: (index: number) => readonly number[], count = 1000) => {
   const data = new Uint8Array(count * 4);
@@ -129,4 +129,13 @@ it('keeps optional colour-range metadata independent from automatic correction',
   expect(autoCorrection({ ...stats, colorRangeFractions: undefined })).toEqual(expected);
   expect(autoCorrection({ ...stats, colorRangeFractions: [NaN] })).toEqual(expected);
   expect(autoCorrection({ ...stats, medianLuminance: NaN })).toEqual([]);
+});
+
+describe('known backdrop coverage', () => {
+  it('uses pixel centers and holds subpixel regions with no evidence', () => {
+    const sample = { width: 256, height: 16, data: image(() => [180, 160, 140, 255], 256 * 16) };
+    expect(analysePhotoRegionStatistics(sample, { x: 0, y: 0, width: .001, height: 1 })).toBeNull();
+    expect(analysePhotoRegionStatistics(sample, { x: 0, y: 0, width: 1 / 256, height: 1 })?.sampleCount).toBe(16);
+    expect(analysePhotoRegionStatistics(sample, { x: .9, y: 0, width: .2, height: 1 })).toBeNull();
+  });
 });
