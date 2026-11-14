@@ -85,6 +85,9 @@ export function liveTaskImageServiceCheck(options: Pick<LiveTaskOptions, 'maxIma
   if (options.maxImageCostMicros > 0 && planner.imageCost !== null && options.maxImageCostMicros < planner.imageCost) throw new Error('--max-image-cost-micros must cover at least one image request (--image-cost-micros).');
 }
 
+/** Private ports reconcile only their own containers; the default port retains the normal worker namespace. */
+export function liveTaskWorkerNamespace(port: number): string | undefined { return port === WORKER_PORT ? undefined : `live-task-${String(port)}`; }
+
 /** Seconds since the task started, to a tenth, for the receipt's steps; 0 before it starts. */
 export function liveTaskSeconds(startedAt: number | null, now: number): number {
   return startedAt === null ? 0 : Math.max(0, Math.round((now - startedAt) / 100) / 10);
@@ -193,7 +196,8 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     child.once('close', code => { timeline.push({ kind: 'docker', command: args.slice(2, args[2] === 'container' || args[2] === 'image' ? 4 : 3).join(' '), startMs, endMs: ms(), code }); });
     return child;
   };
-  const runner = new GeneralImageDockerRunner({ dockerSocket: options.dockerSocket, ...toolkit, spawn: spawnDocker, ...(options.port === WORKER_PORT ? {} : { namespace: 'live-task' }) });
+  const namespace = liveTaskWorkerNamespace(options.port);
+  const runner = new GeneralImageDockerRunner({ dockerSocket: options.dockerSocket, ...toolkit, spawn: spawnDocker, ...(namespace ? { namespace } : {}) });
   if (!await runner.available()) throw new Error('The sandbox is unavailable: start the container runtime and check --docker-socket and --toolkit-image.');
   const steps: unknown[] = [];
   // Set just before the task starts; each step carries its seconds since then.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTimelineGaps, providerUsage, refusedRequest } from './liveTask';
+import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTaskWorkerNamespace, liveTimelineGaps, providerUsage, refusedRequest } from './liveTask';
 
 const base = ['--allow-live', '--image', '/tmp/photo.png', '--goal', 'Ground the product.', '--out', '/tmp/run'];
 
@@ -47,6 +47,11 @@ describe('live task options', () => {
     expect(refusedRequest(undefined)).toBeNull();
   });
 
+  it('isolates private-port container cleanup from the shared worker and other private ports', () => {
+    expect(liveTaskWorkerNamespace(48732)).toBeUndefined();
+    expect(liveTaskWorkerNamespace(48798)).toBe('live-task-48798');
+    expect(liveTaskWorkerNamespace(48798)).not.toBe(liveTaskWorkerNamespace(48799));
+  });
   it('warms the supplied photo only when requested', () => {
     expect(liveTaskOptions(base).prewarmPhoto).toBe(false);
     expect(liveTaskOptions([...base, '--prewarm-photo']).prewarmPhoto).toBe(true);
