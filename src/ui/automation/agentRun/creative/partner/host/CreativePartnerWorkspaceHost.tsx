@@ -1,3 +1,5 @@
+import { retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
@@ -221,12 +223,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
   const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
   const libraryProjects = useLibraryStore(state => state.projects);
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
-  const retainReply = useCallback((reply: string) => {
-    setMessages(current => {
-      const latest = current.map(message => message.role).lastIndexOf('user');
-      if (latest < 0 || current[latest]!.discarded || current[latest]!.reply === reply) return current;
-      return current.map((message, index) => index === latest ? { ...message, reply } : message);
-    });
+  const retainReply = useCallback((reply: string, drafted: boolean) => {
+    setMessages(current => retainAskReply(current, reply, drafted));
   }, []);
   const [peekRequested, setPeekRequested] = useState(false);
   const demonstrationForeground = active && !peekRequested
@@ -497,8 +495,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     const result = await live.captureBeforeImage(signal);
     return result.code === 'captured' ? result : null;
   }, []);
+  const readPhotoStatistics = useCallback(() => session?.peekPhotoStatistics?.() ?? null, [session]);
+  const observePhotoStatistics = useCallback((listener: () => void) => session?.subscribePhotoStatistics?.(listener) ?? (() => undefined), [session]);
+  const measuredStatistics = useSyncExternalStore(observePhotoStatistics, readPhotoStatistics, readPhotoStatistics);
   const currentPhoto = photoNow();
-  const measuredEnhance = currentPhoto ? askOnDeviceGraphV1('enhance', currentPhoto, session?.peekPhotoStatistics?.() ?? null) : null;
+  const measuredEnhance = currentPhoto ? askOnDeviceGraphV1('enhance', currentPhoto, measuredStatistics) : null;
   const photoPorts = useMemo<AskPhotoPorts | undefined>(() => session ? { audition, endAudition, auditioning, captureBefore, measuredEnhance } : undefined,
     [audition, auditioning, captureBefore, endAudition, session, measuredEnhance]);
   // MAGIC1 A1 item 3: Undo beside "Kept." is the editor's own Undo of the one command the Keep added (MAGIC1 E4's hook).
@@ -596,10 +597,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
     const result = live.client.dispatch(input);
     if (input.type === 'dismiss-preview' && result.code === 'accepted') {
-      setMessages(current => {
-        const latest = current.map(message => message.role).lastIndexOf('user');
-        return current.map((message, index) => index === latest ? { ...message, discarded: true } : message);
-      });
+      setMessages(current => settleAskMessages(current, 'discard'));
     }
     if (input.type === 'stop' && result.code === 'accepted') {
       live.demonstration.retireStagingForStop();
@@ -634,8 +632,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
   const onDeviceServes = (text: string): boolean => {
     const document = useEditorStore.getState().document;
     const photo = photoNow();
-    return document !== null && (readSubjectBackgroundRequest(text, 'local') !== null
-      || photo !== null && askOnDeviceGraphV1(text, photo) !== null);
+    return document !== null && (autoCorrectionKind(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
+      || photo !== null && askOnDeviceGraphV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null) !== null);
   };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && generalImageSessionSetup.get() !== null
@@ -781,6 +779,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
           const outcome = await live.keep(review);
           if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
           else if (outcome.code === 'committed' && mounted.current) {
+            setMessages(current => settleAskMessages(current, 'keep'));
             const layerId = useEditorStore.getState().document?.activeLayerId;
             if (layerId) keptUndo.admit(historyBefore, layerId);
           }

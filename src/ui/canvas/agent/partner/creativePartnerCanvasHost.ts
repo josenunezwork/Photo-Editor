@@ -971,6 +971,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return result.code === 'refused' ? result : { code: 'admitted' as const };
       } finally { reviewedWork--; }
     },
+    subscribePhotoStatistics: photoStatistics.subscribe,
     peekPhotoStatistics() {
       const sample = photoStatistics.peek();
       return sample ? sample.source.document.selection ? sample.selected : sample.whole : null;

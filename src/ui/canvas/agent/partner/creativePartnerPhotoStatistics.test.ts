@@ -92,3 +92,17 @@ it('caches accepted-area statistics separately and discards a closed source', as
   expect(await f.cache.get(new AbortController().signal)).toBeNull();
   expect(f.capture).toHaveBeenCalledTimes(1);
 });
+
+it('notifies subscribers when preparation settles and stops notifying after unsubscribe', async () => {
+  const f = fixture();
+  const counts: (number | null)[] = [];
+  const unsubscribe = f.cache.subscribe(() => counts.push(f.cache.peek()?.whole?.sampleCount ?? null));
+  f.cache.prepare();
+  expect(counts).toEqual([null]);
+  await vi.runAllTimersAsync();
+  expect(counts).toEqual([null, 100]);
+  f.cache.invalidate();
+  expect(counts).toEqual([null, 100, null]);
+  unsubscribe(); f.cache.prepare(); await vi.runAllTimersAsync();
+  expect(counts).toEqual([null, 100, null]);
+});

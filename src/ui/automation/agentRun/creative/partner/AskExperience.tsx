@@ -250,7 +250,7 @@ export function AskExperience(props: AskExperienceProps) {
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(toolWords.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
   const hasTools = !taskWorkspaceActive && toolCommands.length > 0;
   const engineReply = !taskWorkspaceActive && onOpenEngine !== undefined && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
-  const disconnectedEngineReply = subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined && (onDeviceCannot || hasTools || view.brief?.clauses.some(clause => clause.support === 'unsupported' || clause.support === 'guided')) && engineWords.trim().length > 0;
+  const disconnectedEngineReply = subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined && (onDeviceCannot || latestMessage?.reply === ASK_COPY.engineDisconnected || view.reply?.kind === 'draft' && (view.reply.skipped?.length ?? 0) > 0) && engineWords.trim().length > 0;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -339,8 +339,13 @@ export function AskExperience(props: AskExperienceProps) {
   const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && view.decision === null
     && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
-  const replyLine = !view.currentDraft && disconnectedEngineReply ? ASK_COPY.engineDisconnected : !view.currentDraft && hasTools && !engineReply ? ASK_COPY.editorTools : subjectBackgroundFailure ?? (undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt : askReplyLineV1(view));
-  useEffect(() => { if (replyLine) onReply?.(replyLine); }, [onReply, replyLine, latestMessage?.id]);
+  const replySettled = view.successor === null && !['interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
+  const replyLine = undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
+    : !replySettled ? null : disconnectedEngineReply && (latestMessage?.replyDrafted === false || view.reply?.kind !== 'draft') ? ASK_COPY.engineDisconnected
+    : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
+    : !view.currentDraft && hasTools && !engineReply ? ASK_COPY.editorTools : subjectBackgroundFailure ?? askReplyLineV1(view);
+  const requestDrafted = replySettled && !kept && !undone && view.reply?.kind === 'draft' && latestMessage?.replyDrafted !== false;
+  useEffect(() => { if (replySettled && replyLine && !kept && !undone && view.reply) onReply?.(replyLine, requestDrafted); }, [onReply, replyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, replySettled]);
   const replyKind = undone ? 'undone' : kept ? 'kept' : view.reply?.kind === 'hint' ? 'hint' : 'reply';
   // MAGIC1 A2 item 4: beside the canvas the bar's Keep is the one primary Keep in view. The panel's Keep (the same
   // `useAskKeep`, so the same action and enablement) is a compact control on Ask's reply row: reached in reading and
@@ -353,9 +358,10 @@ export function AskExperience(props: AskExperienceProps) {
     <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
     {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}
   </> : null;
-  const replyAction = disconnectedEngineReply ? <>{view.currentDraft ? panelKeep : null}{view.currentDraft ? <p className="text-[12px] text-secondary">{ASK_COPY.engineDisconnected}</p> : null}<button type="button" className={`${view.currentDraft ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} w-fit`}
-    onClick={() => onConnectEngine?.(engineWords)}>{ASK_COPY.connectEngine}</button></> : kept && !undone && keptUndo?.available
-    ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : panelKeep;
+  const keptAction = kept && !undone && keptUndo?.available
+    ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : null;
+  const replyAction = disconnectedEngineReply ? <>{keptAction}{requestDrafted ? panelKeep : null}{requestDrafted ? <p className="text-[12px] text-secondary">{ASK_COPY.engineDisconnected}</p> : null}<button type="button" className={`${requestDrafted ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} w-fit`}
+    onClick={() => onConnectEngine?.(engineWords)}>{ASK_COPY.connectEngine}</button></> : keptAction ?? panelKeep;
   // MAGIC1 A2 item 3: the likely next words while a draft is unkept. Each sends through the box's own path; a chip the
   // view would answer with a hint stays (the hint explains), except Undo That with nothing to take back.
   const unkeptDraft = !taskWorkspaceActive && view.currentDraft !== null && view.sourceStatus === 'current' && barDecision

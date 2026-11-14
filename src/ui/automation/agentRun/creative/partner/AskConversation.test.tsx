@@ -138,3 +138,9 @@ describe('Ask compact transcript', () => {
     expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
   });
 });
+
+it('keeps an unserved request card hidden when an older draft changes strength', async () => {
+  const view = await withUnmetClause({ reply: { kind: 'draft', text: 'Warmer', parts: [] } });
+  render(<AskConversation view={view} messages={[{ id: 'hint', role: 'user', text: 'Add a balloon', reply: 'Needs the engine', replyDrafted: false }]} />);
+  expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+});

@@ -953,9 +953,53 @@ it('shows one disconnected-engine reply, announces it once, and waits for the co
 it('keeps a mixed draft and its unmet work visible with the connect action', async () => {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const unmet = { ...checked.brief!.clauses[0]!, clauseId: 'balloon', wording: 'Add a red balloon', support: 'unsupported' as const, operation: null };
-  render(<AskExperience {...props({ view: { ...checked, refusal: 'unsupported', brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, unmet] } },
-    messages: [{ id: 'one', role: 'user', text: 'Warmer and add a red balloon' }], onConnectEngine: vi.fn() })} />);
+  const input = props({ view: { ...checked, refusal: null, reply: { kind: 'draft', text: 'Warmer; balloon not changed', parts: [], skipped: ['Add a red balloon'] }, brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, unmet] } },
+    messages: [{ id: 'one', role: 'user', text: 'Warmer and add a red balloon' }], onConnectEngine: vi.fn() });
+  const mounted = render(<AskExperience {...input} />);
   expect(screen.getByRole('region', { name: ASK_COPY.remaining })).toBeTruthy();
   expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
   expect(screen.getByRole('button', { name: ASK_COPY.keep })).toBeTruthy();
+  mounted.rerender(<AskExperience {...input} view={{ ...input.view, reply: { kind: 'draft', text: 'More contrast', parts: [] } }}
+    messages={[...input.messages!, { id: 'two', role: 'user', text: 'More contrast' }]} />);
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.getByRole('region', { name: ASK_COPY.remaining })).toBeTruthy();
+});
+
+it('answers an unsupported follow-up once while preserving the older draft', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const unmet = { ...checked.brief!.clauses[0]!, clauseId: 'balloon', wording: 'Add a red balloon', support: 'unsupported' as const, operation: null };
+  render(<AskExperience {...props({ view: { ...checked, refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' },
+    brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, unmet] } },
+    messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.engineDisconnected);
+  expect(screen.queryByText('Old fallback')).toBeNull();
+  expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+  expect(screen.getAllByRole('button', { name: ASK_COPY.connectEngine })).toHaveLength(1);
+});
+
+it('keeps Undo beside the receipt after keeping a mixed result', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const onUndo = vi.fn();
+  render(<AskExperience {...props({ view: { ...checked, publication: 'committed', decision: null,
+    reply: { kind: 'draft', text: 'Warmer', parts: [], skipped: ['Add a balloon'] } },
+    messages: [{ id: 'one', role: 'user', text: 'Warmer and add a balloon' }],
+    onConnectEngine: vi.fn(), keptUndo: { available: true, undone: false, onUndo } })} />);
+  expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
+  expect(onUndo).toHaveBeenCalledOnce();
+});
+
+it('does not retain the old reply while a successor is queued or still rendering', async () => {
+  const base = await creativeAssignmentCheckedViewFixtureV1();
+  const onReply = vi.fn();
+  const input = props({ view: { ...base, reply: { kind: 'draft', text: 'Old reply', parts: [] },
+    successor: { text: 'New request', context: base.inputContext!, status: 'queued' } },
+    messages: [{ id: 'next', role: 'user', text: 'New request' }], onReply });
+  const mounted = render(<AskExperience {...input} />);
+  expect(onReply).not.toHaveBeenCalled();
+  mounted.rerender(<AskExperience {...input} view={{ ...input.view, successor: null, execution: 'rendering' }} />);
+  expect(onReply).not.toHaveBeenCalled();
+  mounted.rerender(<AskExperience {...input} view={{ ...input.view, successor: null, execution: 'idle',
+    reply: { kind: 'draft', text: 'New reply', parts: [] } }} />);
+  expect(onReply).toHaveBeenCalledExactlyOnceWith('New reply', true);
 });

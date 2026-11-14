@@ -10,19 +10,21 @@ export const PHOTO_STATISTICS_WAIT_MS = 250;
 /** A private revision cache. Scheduled sampling never runs in the composer's event handler. */
 export function createCreativePartnerPhotoStatistics(read: () => Source | null) {
   let snapshot: Snapshot | null = null;
+  const listeners = new Set<() => void>();
+  const notify = () => { for (const listener of listeners) listener(); };
   let pending: Promise<Snapshot | null> | null = null;
   let pendingSource: Source | null = null;
   let generation = 0;
   let completedSource: Source | null = null;
   const regions = new WeakMap<Snapshot, Map<string, PhotoStatistics | null>>();
   const matches = (a: Source | null, b: Source | null) => !!a && !!b && a.document === b.document && a.renderer === b.renderer;
-  const invalidate = () => { generation++; completedSource = null; snapshot = null; pending = null; pendingSource = null; };
+  const invalidate = () => { generation++; completedSource = null; snapshot = null; pending = null; pendingSource = null; notify(); };
   function prepare() {
     const source = read();
     if (!source) { invalidate(); return; }
     if (matches(source, completedSource) || matches(source, pendingSource)) return;
     const token = ++generation;
-    snapshot = null; pendingSource = source;
+    snapshot = null; pendingSource = source; notify();
     pending = new Promise(resolve => {
       setTimeout(() => {
         let result: Snapshot | null = null;
@@ -43,13 +45,14 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
               selected: coverage ? analysePhotoStatistics(sample.data, coverage) : null };
           }
         } catch { /* Unreadable pixels leave the ordinary unserved path available. */ }
-        if (token === generation) { completedSource = source; snapshot = result; pending = null; pendingSource = null; }
+        if (token === generation) { completedSource = source; snapshot = result; pending = null; pendingSource = null; notify(); }
         resolve(result);
       }, 0);
     });
   }
   return {
     prepare,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     peek(): Snapshot | null {
       return snapshot && matches(snapshot.source, read()) ? snapshot : null;
     },

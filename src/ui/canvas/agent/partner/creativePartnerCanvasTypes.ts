@@ -245,6 +245,7 @@ export interface CreativePartnerCanvasSessionV1 {
   audition?(graph: CreativeAssignmentGraphV1, options?: Readonly<{ presentation?: TransientDocumentPreviewPresentation }>): Promise<CreativePartnerAuditionV1 | CreativeAssignmentRefusedV1>;
   /** Cached current-photo estimates only; this read never samples or waits (ADR 0103). */
   peekPhotoStatistics?(): PhotoStatistics | null;
+  subscribePhotoStatistics?(listener: () => void): () => void;
   /** MAGIC1 S3 — see `CreativePartnerBeforeImageV1`. */
   captureBeforeImage?(signal?: AbortSignal): Promise<CreativePartnerBeforeImageV1 | CreativeAssignmentRefusedV1>;
   /** Consumes only the exact live review prepared by the private native host. */

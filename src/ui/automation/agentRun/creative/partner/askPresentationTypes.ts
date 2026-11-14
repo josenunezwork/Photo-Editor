@@ -25,7 +25,9 @@ export interface AskMessage {
   readonly text: string;
   readonly requestOrdinal?: number;
   readonly reply?: string;
+  readonly replyDrafted?: boolean;
   readonly discarded?: boolean;
+  readonly unkept?: boolean;
 }
 
 export type AskRequestDraftRefusal = 'unsent-words' | 'checking-source' | 'pending-ingress' | 'composing' | 'unavailable';
@@ -135,7 +137,7 @@ export interface AskExperienceProps {
   /** Present while the image engine is connected: sends these words to it instead of the on-device edits. */
   readonly onSendToEngine?: (text: string) => void;
   readonly onConnectEngine?: (text: string) => void;
-  readonly onReply?: (text: string) => void;
+  readonly onReply?: (text: string, drafted: boolean) => void;
   /**
    * Present while an engine is offered by its link or connected: opens the engine panel with these words carried into
    * its request box. It starts nothing; a first engine request still needs the person's own Start (ADR 0097).

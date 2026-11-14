@@ -71,7 +71,8 @@ export interface AskConversationProps {
 
 export function AskConversation({ view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null }: AskConversationProps) {
   // Only work that produced a draft needs a reminder of its unmet parts after Keep.
-  const unmet = view.currentDraft || view.publication === 'committed' ? askUnmetClauses(view) : [];
+  const latestMessage = [...messages].reverse().find(message => message.role === 'user');
+  const unmet = latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && (view.currentDraft || view.publication === 'committed') ? askUnmetClauses(view) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   let latestRequestId: string | null = null;
