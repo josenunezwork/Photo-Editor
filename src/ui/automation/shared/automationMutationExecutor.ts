@@ -1,5 +1,5 @@
-import { correctPhotoTone } from './correctPhotoTone';
-import type { TonePolicy, ToneReport } from '@/lib/automation/agent/creativePartner/tonePolicy';
+import type { TonePolicy } from '@/lib/automation/recipe/tonePolicySchema';
+import type { ToneReport } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import type { AutomationCreateAndRunRecipeJsonPayload, AutomationCreateAndRunRecipeJsonVariantsPayload, AutomationCreateBlankDocumentPayload, AutomationOpenImageDataUrlPayload } from '@/lib/automation/recipe/commands';
 import { aiTreatmentPlanLookPresetSnapshots, type AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import type { AiTreatmentPlanReplayProvenance, AutomationReportSource } from '@/lib/automation/recipe/reports';
@@ -71,7 +71,7 @@ export class AutomationMutationExecutor {
   }
 
   correctPhotoTone(policy: TonePolicy): Promise<ToneReport> {
-    return withAutomationRuntimeSession(() => { this.deps.assertDocumentTransitionIdle(); return correctPhotoTone(policy); });
+    return withAutomationRuntimeSession(() => this.correctPhotoToneInSession(policy));
   }
 
   runEditorCommand(request: AutomationEditorCommandRunRequest): Promise<EditorCommandAutomationResult> {
@@ -127,6 +127,13 @@ export class AutomationMutationExecutor {
   async openProjectDocumentInSession(_session: AutomationRuntimeSession, projectId: string, documentId: string): Promise<AutomationEditorStatus> {
     this.deps.assertDocumentTransitionIdle();
     return this.deps.openProjectDocument(projectId, documentId);
+  }
+
+  async correctPhotoToneInSession(policy: TonePolicy): Promise<ToneReport> {
+    this.deps.assertDocumentTransitionIdle();
+    const { correctPhotoTone } = await import('./correctPhotoTone');
+    this.deps.assertDocumentTransitionIdle();
+    return correctPhotoTone(policy);
   }
 
   async runEditorCommandInSession(_session: AutomationRuntimeSession, request: AutomationEditorCommandRunRequest): Promise<EditorCommandAutomationResult> {
@@ -219,7 +226,7 @@ export class AutomationMutationExecutor {
       case 'create-and-run-recipe-json': return this.createAndRunRecipeJsonInSession(session, command, reportSource);
       case 'create-and-run-recipe-json-variants': return this.createAndRunRecipeJsonVariantsInSession(session, command, reportSource);
       case 'open-image-data-url': return this.openImageDataUrlInSession(session, command.image);
-      case 'correct-photo-tone': this.deps.assertDocumentTransitionIdle(); return correctPhotoTone(command.policy);
+      case 'correct-photo-tone': return this.correctPhotoToneInSession(command.policy);
       case 'run-editor-command': return this.runEditorCommandInSession(session, command.request);
       case 'run-recipe-by-id': return this.runRecipeInSession(session, this.recipeById(command.id), command.variables, reportSource);
       case 'run-recipe-json': return this.runRecipeInSession(session, this.parseRecipe(command.json), command.variables, reportSource);

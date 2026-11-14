@@ -799,11 +799,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerReviewedRegionInspection.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSourceOpacity.ts' },
   // Geometry execution enters CanvasView only through its reviewed dynamic
   // import. Its static Agent-family dependencies otherwise form an assets/
   // chunk that cannot resolve after an offline install, so bind this exact
   // adapter to the already-loaded Agent Run family rather than minting a root.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentDocumentGeometryExecution.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
   // ResourceManager reaches the codec only through its fixed dynamic import;
   // the facade also serves ordinary manual geometry. Keep these neutral leaves
   // install-precached and parse them on first use, independently of Agent Run,

@@ -1,4 +1,5 @@
-import type { TonePolicy, ToneReport } from '@/lib/automation/agent/creativePartner/tonePolicy';
+import type { TonePolicy } from '@/lib/automation/recipe/tonePolicySchema';
+import type { ToneReport } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import { useEffect, useRef } from 'react';
 
 import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';

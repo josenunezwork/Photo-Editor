@@ -1,17 +1,15 @@
-import { isRecord } from '@/lib/guards';
+import {
+  TONE_CORRECTION_KEYS as keys,
+  isToneTriple as triple,
+  parseTonePolicy,
+  type ToneCorrection,
+  type TonePolicy,
+  type ToneTriple as Triple,
+} from '@/lib/automation/recipe/tonePolicySchema';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { autoCorrection, type PhotoStatistics } from './photoStatistics';
 
-const keys = ['exposure', 'contrast', 'whiteBalance', 'shadowsHighlights', 'vibrance'] as const;
-export type ToneCorrection = typeof keys[number];
-type Triple = readonly [number, number, number];
-export interface TonePolicy {
-  readonly allowed: Readonly<Record<ToneCorrection, boolean>>;
-  /** Maximum absolute adjustment, in milli-EV or permille as appropriate. */
-  readonly caps: Readonly<Record<ToneCorrection, number>>;
-  readonly target: Readonly<{ exposure: number; whiteBalance: 'neutral' | 'keep-cast'; whitePoint?: Triple; backdrop?: Readonly<{ region: Readonly<{ x: number; y: number; width: number; height: number }>; target: Triple }> }>;
-  readonly holdIfUncertain: boolean;
-}
+export { parseTonePolicy, type ToneCorrection, type TonePolicy };
 export interface ToneReport {
   readonly before: PhotoStatistics;
   readonly backdropBefore: PhotoStatistics | null;
@@ -19,27 +17,6 @@ export interface ToneReport {
   readonly skipped: readonly Readonly<{ correction: ToneCorrection; reason: string }>[];
   readonly uncertain: boolean;
   readonly held: boolean;
-}
-const exact = (x: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean =>
-  required.every(k => Object.hasOwn(x, k)) && Object.keys(x).every(k => required.includes(k) || optional.includes(k));
-const triple = (x: unknown): x is Triple => Array.isArray(x) && x.length === 3 && x.every(v => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1);
-
-/** Strict JSON admission: every correction and limit must be an explicit choice. */
-export function parseTonePolicy(value: unknown): TonePolicy | null {
-  if (!isRecord(value) || !exact(value, ['allowed', 'caps', 'target', 'holdIfUncertain']) || !isRecord(value.allowed) || !isRecord(value.caps) || !isRecord(value.target)) return null;
-  const { allowed, caps, target } = value;
-  if (!exact(allowed, keys) || !exact(caps, keys) || !exact(target, ['exposure', 'whiteBalance'], ['whitePoint', 'backdrop']) ||
-    !keys.every(k => typeof allowed[k] === 'boolean' && typeof caps[k] === 'number' && Number.isInteger(caps[k]) && caps[k] >= 0 && caps[k] <= 1000) ||
-    typeof value.holdIfUncertain !== 'boolean' || typeof target.exposure !== 'number' || !Number.isFinite(target.exposure) || target.exposure < 0.01 || target.exposure > 1 ||
-    (target.whiteBalance !== 'neutral' && target.whiteBalance !== 'keep-cast') ||
-    (target.whitePoint !== undefined && !triple(target.whitePoint))) return null;
-  if (target.backdrop !== undefined) {
-    const b = target.backdrop;
-    if (!isRecord(b) || !exact(b, ['region', 'target']) || !triple(b.target) || !isRecord(b.region) || !exact(b.region, ['x', 'y', 'width', 'height'])) return null;
-    const { x, y, width, height } = b.region;
-    if (![x, y, width, height].every(v => typeof v === 'number' && Number.isFinite(v)) || typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number' || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > 1 || y + height > 1) return null;
-  }
-  return value as unknown as TonePolicy;
 }
 const clamp = (v: number, cap: number): number => Math.max(-cap, Math.min(cap, v));
 const linear = (v: number): number => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;

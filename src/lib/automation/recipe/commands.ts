@@ -1,4 +1,4 @@
-import { parseTonePolicy, type TonePolicy } from '@/lib/automation/agent/creativePartner/tonePolicy';
+import { parseTonePolicy, type TonePolicy } from './tonePolicySchema';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './agentCommandSchema';
