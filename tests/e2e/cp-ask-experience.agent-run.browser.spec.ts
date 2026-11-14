@@ -7,6 +7,7 @@ import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/re
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, startMarkAreaFromOptions, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor, revealAskOptions } from './helpers';
+import { createSubjectPortrait } from './subjectPortraitFixture';
 
 test('CP18 public Ask: reviewed local Keep survives later global Keep and native Undo/Redo', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
@@ -612,7 +613,7 @@ async function subjectCanvasArtifact(page: Page, testInfo: TestInfo, name: strin
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const state = useEditorStore.getState();
     const saved = { viewport: state.viewport, viewportFollowsCanvas: state.viewportFollowsCanvas };
-    state.setViewport({ zoom: 0.5, panX: 0, panY: 0 });
+    state.setViewport({ zoom: 0.3, panX: 0, panY: 0 });
     return saved;
   });
   const style = await page.addStyleTag({ content: '[data-ask-draft-bar], [data-canvas-toast-stack], #canvas-workspace > canvas.pointer-events-none { visibility: hidden !important; }' });
@@ -624,7 +625,9 @@ async function subjectCanvasArtifact(page: Page, testInfo: TestInfo, name: strin
       return { viewport: state.viewport, width: state.document!.width, height: state.document!.height };
     });
     const { viewport } = geometry;
-    const clip = { x: box.x + viewport.panX, y: box.y + viewport.panY,
+    expect(geometry.width * viewport.zoom + 28).toBeLessThanOrEqual(box.width);
+    expect(geometry.height * viewport.zoom + 24).toBeLessThanOrEqual(box.height);
+    const clip = { x: box.x + viewport.panX + 28, y: box.y + viewport.panY + 24,
       width: geometry.width * viewport.zoom, height: geometry.height * viewport.zoom };
     const capture = async () => {
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -670,22 +673,95 @@ function subjectBrowserErrors(page: Page, testInfo: TestInfo) {
   } };
 }
 
+async function installPortraitMaskFixture(page: Page) {
+  await page.route(/\/subjectCutout\.ts(?:\?.*)?$/, route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `import { createSubjectPortrait, downsampleSubjectAlpha } from '/tests/e2e/subjectPortraitFixture.ts';
+      import { refineSubjectCutout } from '/src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts';
+      import { chooseMarketplaceCutout } from '/src/lib/marketplace/plainBackgroundCutout.ts';
+      export async function computeSubjectCutout(pixels, signal, onInference = () => {}) {
+        signal.throwIfAborted();
+        onInference();
+        if (pixels.width !== 1600 || pixels.height !== 1067) throw new Error('Unexpected portrait dimensions');
+        const fixture = createSubjectPortrait(pixels.width, pixels.height);
+        if (pixels.rgba.length !== fixture.rgba.length || pixels.rgba.some((value, i) => value !== fixture.rgba[i])) {
+          throw new Error('Portrait mask does not match the source image');
+        }
+        const grid = { width: 256, height: Math.round(256 * pixels.height / pixels.width) };
+        const alpha = downsampleSubjectAlpha(fixture, grid.width, grid.height);
+        for (let i = 0; i < alpha.length; i++) alpha[i] = alpha[i] >= 140 ? 255 : 0;
+        const nearest = Uint8Array.from({ length: pixels.width * pixels.height }, (_, i) => alpha[
+          Math.min(grid.height - 1, Math.floor(Math.floor(i / pixels.width) * grid.height / pixels.height)) * grid.width
+          + Math.min(grid.width - 1, Math.floor((i % pixels.width) * grid.width / pixels.width))]);
+        const chosen = chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, nearest);
+        if (chosen?.method !== 'portrait') throw new Error('Fixture mask failed cutout admission');
+        return { ...chosen, alpha: refineSubjectCutout(pixels, alpha, grid) };
+      }`,
+  }));
+}
+
+async function portraitScreenshots(page: Page, testInfo: TestInfo, name: string) {
+  const saved = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const previous = { viewport: state.viewport, viewportFollowsCanvas: state.viewportFollowsCanvas };
+    state.fitToWindow();
+    return previous;
+  });
+  try {
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await attachCpEvidence(testInfo, `${name}-fit.png`, await page.screenshot(), 'image/png');
+    const box = await page.locator('#canvas-workspace').boundingBox();
+    if (!box) throw new Error('The canvas has no layout box.');
+    await page.evaluate(async ({ width, height }) => {
+      const { useEditorStore } = await import('/src/state/editorStore.ts');
+      useEditorStore.getState().setViewport({ zoom: 1, panX: width / 2 - 560, panY: height / 2 - 320 });
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }, box);
+    await attachCpEvidence(testInfo, `${name}-hair-100.png`, await page.screenshot({ clip: {
+      x: box.x + box.width / 2 - 200, y: box.y + box.height / 2 - 160, width: 400, height: 320,
+    } }), 'image/png');
+  } finally {
+    await page.evaluate(async saved => {
+      const { useEditorStore } = await import('/src/state/editorStore.ts');
+      useEditorStore.setState(saved);
+      if (saved.viewportFollowsCanvas) useEditorStore.getState().fitToWindow();
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }, saved);
+  }
+}
+
+async function readPortraitDocument(page: Page) {
+  return page.evaluate(async () => {
+    const state = (await import('/src/state/editorStore.ts')).useEditorStore.getState();
+    const document = state.document;
+    if (!document) return null;
+    const digest = async (data: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(data)))).map(value => value.toString(16).padStart(2, '0')).join('');
+    const layers = await Promise.all(document.layers.map(async layer => {
+      const pixels = layer.type === 'raster' ? state.resourceBridge?.readLayerPixels?.(layer) : null;
+      const mask = layer.hasMask ? state.resourceBridge?.readMaskPixels?.(layer) : null;
+      return { id: layer.id, type: layer.type, parentId: layer.parentId, visible: layer.visible, locked: layer.locked,
+        opacity: layer.opacity, blendMode: layer.blendMode, hasMask: layer.hasMask,
+        effects: layer.effects.map(effect => ({ id: effect.id, type: effect.type, params: effect.params })),
+        sourceWidth: pixels?.width ?? null, sourceHeight: pixels?.height ?? null,
+        sourceHash: pixels ? await digest(pixels.data) : null,
+        mask: mask ? { width: mask.width, height: mask.height, hash: await digest(mask.data) } : null };
+    }));
+    return { id: document.id, revision: document.revision, width: document.width, height: document.height,
+      selection: document.selection !== null, undo: state.history.undoStack.length, redo: state.history.redoStack.length, layers };
+  });
+}
+
 async function importAskPortrait(page: Page) {
   const { PNG } = await import('pngjs');
-  const image = new PNG({ width: 640, height: 480 });
-  for (let y = 0; y < image.height; y += 1) for (let x = 0; x < image.width; x += 1) {
-    const head = ((x - 320) / 72) ** 2 + ((y - 160) / 94) ** 2 < 1;
-    const body = ((x - 320) / 150) ** 2 + ((y - 330) / 130) ** 2 < 1;
-    const texture = ((Math.floor(x / 5) + Math.floor(y / 5)) % 2) * 12 - 6;
-    const color = head ? [142, 76, 56, 255] : body ? [42, 67, 105, 255]
-      : [205 + texture, 210 + texture, 205 + texture, 255];
-    image.data.set(color, (y * image.width + x) * 4);
-  }
+  const fixture = createSubjectPortrait(1600, 1067);
+  const image = new PNG({ width: fixture.width, height: fixture.height });
+  image.data.set(fixture.rgba);
   await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({
     name: 'ask-portrait.png', mimeType: 'image/png', buffer: PNG.sync.write(image),
   });
-  await expect.poll(async () => (await readCcDocument(page))?.width).toBe(image.width);
-  return (await readCcDocument(page))!;
+  await expect.poll(async () => (await readPortraitDocument(page))?.width).toBe(image.width);
+  return (await readPortraitDocument(page))!;
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
@@ -693,39 +769,65 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     test.setTimeout(120_000);
     const errors = subjectBrowserErrors(page, testInfo);
     await page.setViewportSize(viewport);
+    await installPortraitMaskFixture(page);
     await openFreshEditor(page);
     const source = await importAskPortrait(page);
     const host = await openPublicAsk(page);
     const original = await subjectCanvasArtifact(page, testInfo, 'background-original');
+    if (viewport.width === 1440) await portraitScreenshots(page, testInfo, 'portrait-original');
     const started = Date.now();
     await host.locator('[data-ask-composer="true"]').fill('blur the background');
     await host.locator('form button[type="submit"]').click();
     await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled({ timeout: 90_000 });
     const firstDraftMilliseconds = Date.now() - started;
-    expect(await readCcDocument(page)).toEqual(source);
+    expect(await readPortraitDocument(page)).toEqual(source);
     const first = await subjectCanvasArtifact(page, testInfo, 'background-draft');
     expect(first.hash).not.toBe(original.hash);
+    if (viewport.width === 1440) await portraitScreenshots(page, testInfo, 'portrait-blur');
     await attachCpEvidence(testInfo, 'background-draft-screen.png', await page.screenshot(), 'image/png');
+    await submitPublicAsk(page, 'undo that');
+    await expect(host.locator('[data-ask-reply="true"]')).toContainText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', '').trim());
+    await submitPublicAsk(page, 'blur the background');
     await submitPublicAsk(page, 'more');
-    expect(await readCcDocument(page)).toEqual(source);
+    await expect(host.locator('[data-ask-reply="true"]')).toContainText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', '').trim());
+    expect(await readPortraitDocument(page)).toEqual(source);
     await expect.poll(async () => (await subjectCanvasArtifact(page, testInfo, 'background-more-poll')).hash).not.toBe(first.hash);
+    if (viewport.width === 1440) await portraitScreenshots(page, testInfo, 'portrait-more');
+    await submitPublicAsk(page, 'less');
+    await expect(host.locator('[data-ask-reply="true"]')).toContainText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', '').trim());
+    await page.getByRole('button', { name: ASK_COPY.strengthUp, exact: true }).click();
+    await expect(host.locator('[data-ask-reply="true"]')).toContainText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', '').trim());
+    await expect(page.locator('[data-ask-keep="bar"]')).toBeEnabled();
     const stronger = await subjectCanvasArtifact(page, testInfo, 'background-more');
-    const kept = await keepPublicAsk(page, source.undo + 1);
+    await host.getByRole('button', { name: ASK_COPY.keep, exact: true }).click();
+    await expect.poll(async () => (await readPortraitDocument(page))?.undo).toBe(source.undo + 1);
+    const kept = (await readPortraitDocument(page))!;
     const maskedBlur = kept.layers.find(layer => layer.hasMask && layer.effects.some(effect => effect.type === 'gaussian-blur'));
     expect(maskedBlur?.mask).toBeTruthy();
     expect(maskedBlur?.effects.find(effect => effect.type === 'gaussian-blur')?.params.subjectSafeMask).toBe(true);
     expect((await subjectCanvasArtifact(page, testInfo, 'background-kept')).hash).toBe(stronger.hash);
     await host.locator('[data-ask-kept-undo="true"]').click();
-    await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(source.undo);
-    expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(source));
+    await expect.poll(async () => (await readPortraitDocument(page))?.undo).toBe(source.undo);
+    const content = ({ revision: _revision, undo: _undo, redo: _redo, ...rest }: NonNullable<Awaited<ReturnType<typeof readPortraitDocument>>>) => rest;
+    expect(content((await readPortraitDocument(page))!)).toEqual(content(source));
     expect((await subjectCanvasArtifact(page, testInfo, 'background-undo')).hash).toBe(original.hash);
-    const undone = await readCcDocument(page);
+    const undone = await readPortraitDocument(page);
     const again = Date.now();
     await host.locator('[data-ask-composer="true"]').fill('blur the background');
     await host.locator('form button[type="submit"]').click();
     await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled({ timeout: 90_000 });
     const secondDraftMilliseconds = Date.now() - again;
-    expect(await readCcDocument(page)).toEqual(undone);
+    expect(await readPortraitDocument(page)).toEqual(undone);
+    if (viewport.width === 1440) {
+      await page.locator('[data-ask-draft-bar="true"]').getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+      for (const [request, name] of [['darken the background', 'portrait-darken'], ['colour pop', 'portrait-colour-pop']] as const) {
+        await submitPublicAsk(page, request);
+        await expect(page.locator('[data-ask-keep="bar"]')).toBeEnabled({ timeout: 90_000 });
+        expect(await readPortraitDocument(page)).toEqual(undone);
+        await portraitScreenshots(page, testInfo, name);
+        await page.locator('[data-ask-draft-bar="true"]').getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+      }
+    }
     await attachCpEvidence(testInfo, 'background-timing.json', JSON.stringify({ viewport, firstDraftMilliseconds, secondDraftMilliseconds }), 'application/json');
     await errors.assertClean();
   });
