@@ -12,57 +12,10 @@ import {
   EMPTY_REGION_PAUSE_ADVICE,
   openRegionPauseTargetV1,
   useRegionPause,
-  type AgentRunPauseOutcomeV1,
 } from './useRegionPause';
 
 const root = resolve(import.meta.dirname, '../../../../..');
 const source = (path: string) => readFileSync(resolve(root, path), 'utf8');
-const workspace = source('src/ui/automation/agentRun/AgentRunWorkspace.tsx');
-
-/** The two `agentGoalRequiresLocalRegionReview(runGoal)` branches, as text. */
-function spatialGoalBranches(): readonly string[] {
-  const branches = [
-    ...workspace.matchAll(
-      /agentGoalRequiresLocalRegionReview\(runGoal\)\) \{[\s\S]*?\n {4,6}\}\n/gu,
-    ),
-  ].map((match) => match[0]);
-  expect(branches).toHaveLength(2);
-  return branches;
-}
-
-/** What the executing branch hands back to the run driver, as a value. */
-function outcomeReturnedBySpatialBranch(branch: string): AgentRunPauseOutcomeV1 {
-  if (branch.includes('return AGENT_RUN_REGION_PAUSE_OUTCOME_V1;'))
-    return AGENT_RUN_REGION_PAUSE_OUTCOME_V1;
-  const literal = /return '([a-z-]+)';/u.exec(branch);
-  return (literal?.[1] ?? 'none') as AgentRunPauseOutcomeV1;
-}
-
-/**
- * A stand-in for `settleAutopilot` that does what the real one does to a run:
- * latches the execution epoch, revokes the grant and appends a terminal
- * receipt to run history. The counters are the ones the real settlement
- * reports. Nothing here is a no-op, so an unwanted settlement is visible as
- * changed state rather than only as a missing spy call.
- */
-function runUnderTest() {
-  const receipts: unknown[] = [];
-  const run = {
-    counters: { mutationAttempts: 3, requests: 5, turns: 7, visuals: 2 },
-    epoch: 4,
-    grantRevoked: false,
-    receipts,
-    stage: 'working' as 'working' | 'paused' | 'finished',
-  };
-  const settle = (outcome: 'partial' | 'unsupported') => {
-    run.epoch += 1;
-    run.grantRevoked = true;
-    run.stage = 'finished';
-    receipts.push({ counts: { ...run.counters }, outcome });
-  };
-  return { run, settle };
-}
-
 describe('the region pause (ADR 0088)', () => {
   it('never settles the run, where an ordinary Autopilot pause does', () => {
     // The exact state F1 was found in: an Autopilot task is live and no
@@ -84,106 +37,8 @@ describe('the region pause (ADR 0088)', () => {
     ).toBe('partial');
   });
 
-  it('leaves the run identity, counters and grant byte-identical across the pause', () => {
-    const { run, settle } = runUnderTest();
-    const before = JSON.stringify(run);
-    const { result } = renderHook(() =>
-      useRegionPause({
-        // What the workspace does on each outcome, as the workspace does it.
-        onCancelled: () => {
-          run.stage = 'paused';
-        },
-        onSettled: () => {
-          run.stage = 'working';
-        },
-      }),
-    );
 
-    // The run driver's own rule decides whether the outcome settles. The
-    // branch that produced this outcome is read from the shipped source, so
-    // returning `'pause'` there again settles the run and fails this test.
-    const [executing] = spatialGoalBranches();
-    const outcome = outcomeReturnedBySpatialBranch(executing);
-    const settlement = agentRunPauseSettlementV1(outcome, {
-      autopilotActive: true,
-      dispatchPending: false,
-    });
-    if (settlement !== null) settle(settlement);
-    act(() => {
-      result.current.openPause({ reviewedGoal: 'remove the logo' });
-    });
-    run.stage = 'paused';
 
-    expect(settlement).toBeNull();
-    expect(run.receipts).toEqual([]);
-    expect(run.grantRevoked).toBe(false);
-    expect(result.current.open).toBe(true);
-    expect(result.current.advice.reviewedGoal).toBe('remove the logo');
-    expect(JSON.stringify({ ...run, stage: 'working' })).toBe(before);
-
-    // Settling the pause resumes the run; cancelling returns it to where the
-    // spatial goal found it. Neither writes a receipt or latches the epoch.
-    act(() => {
-      result.current.settlePause({ completedCount: 1, skippedCount: 0 });
-    });
-    expect(run.stage).toBe('working');
-    expect(JSON.stringify({ ...run, stage: 'working' })).toBe(before);
-
-    act(() => {
-      result.current.openPause();
-    });
-    run.stage = 'paused';
-    act(() => {
-      result.current.cancelPause();
-    });
-    expect(run.stage).toBe('paused');
-    expect(run.receipts).toEqual([]);
-    expect(JSON.stringify({ ...run, stage: 'working' })).toBe(before);
-  });
-
-  it('routes both pause outcomes through that one rule in the run driver', () => {
-    const driver =
-      /if \(next === 'pause' \|\| next === AGENT_RUN_REGION_PAUSE_OUTCOME_V1\) \{[\s\S]*?\n {8}\}/u.exec(
-        workspace,
-      );
-    expect(driver).not.toBeNull();
-    const branch = driver?.[0] ?? '';
-    expect(branch).toContain('agentRunPauseSettlementV1(next, {');
-    // The settlement is taken from the rule and from nowhere else: no literal
-    // outcome may be settled inside this branch.
-    expect(branch).toContain('if (pauseSettlement !== null)');
-    expect(/settleThisAutopilot\('[a-z]+'\)/u.test(branch)).toBe(false);
-  });
-
-  it('holds the run at paused only once the pause has actually opened', () => {
-    // F3: the opener is asynchronous and can report that it could not mount.
-    // Both branches await it, and both keep the base `unsupported` settlement
-    // for that case rather than leaving the run waiting for a surface.
-    const [executing, commonPrelude] = spatialGoalBranches();
-    expect(executing).toContain(
-      "const opened = (await openRegionPauseRef.current?.('run', regionPauseCurrent)) ?? false;",
-    );
-    expect(commonPrelude).toContain(
-      "const opened = (await openRegionPauseRef.current?.('run', regionPauseCurrent)) ?? false;",
-    );
-    for (const branch of [executing, commonPrelude]) {
-      expect(branch).toMatch(/if \(!opened\) \{\n\s+settle\w+\('unsupported'\)/u);
-      expect(branch.indexOf('!opened')).toBeLessThan(
-        branch.indexOf("setStage('paused')"),
-      );
-      // One timeline entry per opening, emitted by the opener itself.
-      expect(
-        branch.match(/addTimeline\('local-region-review-required', 'ok'\)/gu)
-          ?.length ?? 0,
-      ).toBeLessThanOrEqual(1);
-    }
-    expect(
-      agentRunPauseSettlementV1(outcomeReturnedBySpatialBranch(executing), {
-        autopilotActive: true,
-        dispatchPending: false,
-      }),
-    ).toBeNull();
-  });
 
   it('reports a target only when the pause can really mount on it', async () => {
     const addDocumentToProject = vi.fn(async () => ({ id: 'doc-1' }));
@@ -483,12 +338,6 @@ describe('the region pause (ADR 0088)', () => {
     ).toBe(false);
   });
 
-  it('routes the shipped dispatch effect through that same condition', () => {
-    expect(workspace).toContain('agentRunDispatchReentryV1({ controllerActive:');
-    expect(workspace).toMatch(
-      /\}, \[autopilotDispatchPending, executionOwner, preview, run\]\);/u,
-    );
-  });
 
   it('reaches execution only through the reviewed-mask doors the takeover used', () => {
     // ADR 0088 invariant 1: the pause mints an EXISTING one-use capability and
@@ -503,7 +352,6 @@ describe('the region pause (ADR 0088)', () => {
       'regionalGaussianBlurReviewedMask',
     ]) {
       expect(satellite).toContain(door);
-      expect(workspace).not.toContain(door);
     }
   });
 });

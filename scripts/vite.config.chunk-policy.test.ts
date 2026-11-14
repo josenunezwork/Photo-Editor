@@ -226,27 +226,17 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
-    // The set was extracted from the Node 24.20 RF1 baseline's
-    // agentRunReplay source map. It is an explicit baseline, not a directory
-    // convention: a count change requires a new artifact review.
-    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(130);
-    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(130);
-    // Independent oracle: SHA-256 of the sorted, newline-delimited `sources`
-    // entries from dist-854c5249/agent-lazy/agentRunReplay-DH2xYKeK.js.map,
-    // normalized from ../../src/... to src/.... A different membership cannot
-    // pass by merely updating the transparent routing literal above. The
-    // digests are re-spelled, membership and count unchanged, when a member
-    // moves: the five `reviewedProcedure/` members now live under
-    // `agentRun/autopilot/steps/` (ADR 0088; the baseline digest was
-    // 9ac95336…, common 3f66074b…, agentic 1f6e0198…).
+    // The retained projection excludes removed UI sources while pinning its exact membership.
+    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(120);
+    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(120);
     const replaySourceMapDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(replaySourceMapDigest).toBe('e590869ab3d062f2cde448fa140f4f80211f850a2bba2b1932a7cc60b24f5fe4');
+    expect(replaySourceMapDigest).toBe('347871d9c26e829f0f1edb68d545f82cfd389a98b71f912e39e8577d12eeba18');
     const commonDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
-    expect(commonDigest).toBe('472a1c488cbd6d870b89488755759b384e5b232e6f2860dc0be67a06802363dc');
+    expect(commonDigest).toBe('9d49f211f1558bf96eaad9d8d505250495ce5161d0a0b78b95b03716436a0d05');
     const agenticDeltaDigest = createHash('sha256')
       .update(`${[...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS].sort().join('\n')}\n`)
       .digest('hex');
@@ -258,8 +248,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
       ].sort().join('\n')}\n`)
       .digest('hex');
-    expect(agenticDigest).toBe('f8f4fae8b0962e5323a46f1639456b927aa86a8a65c4ecd8881e48bb17539494');
-    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(129);
+    expect(agenticDigest).toBe('6026199bec55ffba120d5c5c023805529a5f59a32553fd448780f1b37eaa358e');
+    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(119);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-run');
@@ -402,7 +392,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
       'src/ui/canvas/agent/creativePartnerSelectionContext.ts',
       'src/lib/automation/agent/agentProviderDeclarationBudget.ts',
-      'src/ui/automation/agentBrief/agentBriefOutcomeChoiceCopy.ts',
       'src/lib/shell/projectContextHandoff.ts',
     ];
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
@@ -760,21 +749,14 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/reviewedAreaPreview.ts': ['agent-reviewed-areas', 'agent-run'],
-  'src/ui/automation/agentRun/ghost/AgentGhostStoryboard.tsx': ['agent-learn', 'agent-run'],
   // OAS M5 (ADR 0088): the steps rung's provenance card sits under the
   // `agent-run` prefix; its exact pin is declared first and keeps winning.
-  'src/ui/automation/agentRun/autopilot/steps/ProcedureProvenanceCard.tsx': ['agent-learn', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-draft', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
-  'src/ui/automation/agentRun/look/AgentLookController.tsx': ['agent-look', 'agent-run'],
-  'src/ui/automation/agentRun/look/AgentLookFindings.tsx': ['agent-look', 'agent-run'],
-  'src/ui/automation/agentRun/look/agentLookCopy.ts': ['agent-look', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/RehearsalSheet.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/agentProjectRehearsalHost.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/creativeSeriesCanaryCapture.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesContinuation.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesContinuationCopy.ts': ['agent-project', 'agent-run'],
@@ -782,10 +764,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/project/projectSeriesManifestCopy.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.tsx': ['agent-review', 'agent-run'],
-  'src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.ts': ['agent-review', 'agent-run'],
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
-  'src/ui/automation/agentRun/workspace/projectLookRolloutCopy.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageCandidateInspector.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageDiagnosticCandidateObservation.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageDiagnosticObservation.tsx': ['agent-image-task', 'agent-run'],
@@ -892,9 +871,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/GeneralImageSendCard.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/workspace/request-composer-lazy/LocalRequestComposer.tsx': ['agent-request-composer', 'agent-run'],
-  'src/ui/automation/agentRun/workspace/request-composer-lazy/localRequestComposerCopy.ts': ['agent-request-composer', 'agent-run'],
-  'src/ui/automation/agentRun/workspace/request-composer-lazy/localRequestComposerModel.ts': ['agent-request-composer', 'agent-run'],
 } as const;
 
 function sourceFiles(root: string): string[] {
@@ -968,7 +944,6 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
-  { chunk: 'agent-request-composer', match: 'prefix', path: 'src/ui/automation/agentRun/workspace/request-composer-lazy/' },
 ] as const;
 
 describe('reviewed workflow source routing', () => {
@@ -976,7 +951,6 @@ describe('reviewed workflow source routing', () => {
     const names = new Set<string>([
       ...REVIEWED_WORKFLOW_CHUNK_NAMES,
       'agent-reviewed-areas',
-      'agent-request-composer',
     ]);
     const configured = MANUAL_CHUNK_SOURCE_PINS.filter(pin => names.has(pin.chunk));
     expect(configured).toEqual(REVIEWED_WORKFLOW_SOURCE_PINS);
@@ -993,12 +967,11 @@ describe('reviewed workflow source routing', () => {
     }
   });
 
-  it('keeps the two Agent UI subfamilies ahead of the broad workspace pin', () => {
+  it('keeps reviewed areas ahead of the broad workspace pin', () => {
     const broad = MANUAL_CHUNK_SOURCE_PINS.findIndex(pin => pin.path === 'src/ui/automation/agentRun/');
     expect(broad).toBeGreaterThan(-1);
     for (const path of [
       'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/',
-      'src/ui/automation/agentRun/workspace/request-composer-lazy/',
     ]) {
       const index = MANUAL_CHUNK_SOURCE_PINS.findIndex(pin => pin.path === path);
       expect(index).toBeGreaterThan(-1);

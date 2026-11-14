@@ -405,13 +405,6 @@ const CR8A_CRITIC_REFERENCES: readonly Readonly<{
   },
   { kind: 'test', path: 'src/lib/automation/agent/review/agentCriticProjectionV1.test.ts' },
   { kind: 'type-only', path: 'src/ui/automation/agentRun/workspace/copy.ts' },
-  { kind: 'type-only', path: 'src/ui/automation/agentRun/workspace/criticVoiceCopy.ts' },
-  { kind: 'test', path: 'src/ui/automation/agentRun/workspace/criticVoiceCopy.test.ts' },
-  {
-    kind: 'dynamic-consumer',
-    path: 'src/ui/automation/agentRun/workspace/CriticFrameVoices.tsx',
-  },
-  { kind: 'test', path: 'src/ui/automation/agentRun/workspace/CriticFrameVoices.test.tsx' },
   /*
     cr8a-feed (2026-09-04, spec § 3.9 rule 3). cr8b shipped
     `AutomationJobCriticDisclosure.tsx` with `thresholdBpByCriticId` as an
@@ -471,7 +464,6 @@ const CR8A_CRITIC_REFERENCES: readonly Readonly<{
  * is a contract failure, not a merge detail.
  */
 const CR8_REVIEWED_DYNAMIC_CONSUMERS = new Set([
-  'CriticFrameVoices.tsx',
   'useEditorGuardController.ts',
   'projectBatchExecutor.ts',
   'AutomationJobCriticDisclosure.tsx',

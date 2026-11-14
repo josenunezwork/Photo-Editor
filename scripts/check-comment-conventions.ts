@@ -263,11 +263,6 @@ export const CITATION_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/automation/agent/operation/agentTasteLedger.ts': 1,
   'src/lib/automation/provider/providerCassette.ts': 4,
   'src/lib/automation/studio/council/designCouncilRoles.ts': 1,
-  'src/ui/automation/agentRun/AgentRunWorkspace.tsx': 1,
-  'src/ui/automation/agentRun/hooks/useAgentRunKeyboard.ts': 1,
-  'src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.tsx': 1,
-  'src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx': 1,
-  'src/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspaceV3.tsx': 1,
   'src/ui/layout/CommandPalette.tsx': 1,
   'src/ui/panels/HistoryPanel.tsx': 1,
   'src/ui/primitives/ToggleGroup.tsx': 1,
@@ -285,7 +280,6 @@ export const ROUND_TAG_BACKLOG: Readonly<Record<string, number>> = {
  * a placeholder alone — an accessibility argument, and the only statement of it.
  */
 export const DEFECT_NARRATION_BACKLOG: Readonly<Record<string, number>> = {
-  'src/ui/automation/agentRun/workspace/GoalComposer.tsx': 1,
   'src/ui/canvas/CanvasView.tsx': 1,
 };
 
@@ -309,10 +303,7 @@ export const ORPHANED_JSDOC_BACKLOG: Readonly<Record<string, number>> = {
   'src/model/Layer.ts': 1,
   'src/state/editorStore.ts': 1,
   'src/tools/paint/spotHeal.ts': 1,
-  'src/ui/automation/agentRun/AgentRunWorkspace.tsx': 4,
-  'src/ui/automation/agentRun/repair/AgentRepairOfferCard.tsx': 1,
   'src/ui/automation/agentRun/run/AgentRunSourceSelector.tsx': 1,
-  'src/ui/automation/agentRun/run/runLedgerPresentation.tsx': 1,
   'src/ui/automation/agentRun/workspace/types.ts': 1,
   'src/ui/canvas/agent/agentSelectionCoverageCompute.ts': 1,
 };

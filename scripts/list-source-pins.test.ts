@@ -577,19 +577,6 @@ describe('live source-pin inventory', () => {
     expect(byPath.get('tests/e2e/agent-run-live-score.ts')?.dependents).toContain(
       'sha-pin:current',
     );
-    expect(byPath.get('src/ui/automation/agentRun/AgentRunWorkspace.tsx')?.dependents).toContain(
-      'source-reader:src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts',
-    );
-    expect(byPath.get('src/ui/automation/agentRun/AgentRunWorkspace.tsx')?.dependents)
-      .toEqual(expect.arrayContaining([
-        'source-reader:src/ui/automation/agentRun/AgentRunWorkspace.regions.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunHistoryRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunIntakeRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunReceiptRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/run/AgentRunStreamRegion.membership.test.ts',
-        'source-reader:src/ui/automation/agentRun/workspace/AgentBriefScopePill.test.tsx',
-      ]));
     expect(byPath.get('src/ui/automation/projectMission/ProjectMissionWorkspace.tsx')?.dependents).toContain(
       'source-reader:src/ui/automation/shared/qr1abExhaustiveDeps.behavior.test.ts',
     );

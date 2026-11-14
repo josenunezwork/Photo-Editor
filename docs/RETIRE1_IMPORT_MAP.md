@@ -18,8 +18,10 @@ The original source inventory below was measured at `f9d5487a8` before removal.
   and immutable manifests are unchanged.
 - No saved records are deleted, migrated, re-keyed, or assigned new retention rules.
   Jobs and AutomationMemoryDatabase keep their existing maintenance unchanged.
-- The 243 candidate modules below are still the source-removal queue. Shared
-  modules and newly verified retained consumers remain protected.
+- Removed 189 legacy UI modules and 156 exclusive unit-test files.
+  Mixed shared tests retain their Ask, Canvas, provider, and region assertions.
+  The remaining library/runtime candidates are still queued; verified shared
+  modules remain protected.
 
 ## Original first-pass evidence
 

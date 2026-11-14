@@ -117,16 +117,13 @@ src/
       snapshot/      # bounded capture, encoding, hydration, and export-region helpers
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
     automation/      # review, consent, previews, recovery, and operator controls
-      agentBrief/     # Agent Brief attachments and handoff surfaces
       agentRun/       # Agent Run orchestration, review, history, and trust surfaces
         generalImage/ # on-demand paired image-task setup, activity, and review
         workspace/    # shell, composer, cards, copy, types, and focus pieces extracted around the workspace
         run/          # run regions, controls, telemetry presentation, receipts, and rollback UI
         plan/         # reviewed plan cards, scorecards, and tighten-only plan editing
         proposal/     # proposal review controls, confidence, and outcome-memory presentation
-        repair/       # repair offers, retry outlook, and repair-ledger copy
         provider/     # browser-provider controls and bounded transport selection
-        ghost/        # first-use on-device Ghost storyboard surface
         autopilot/    # the one-prompt posture's panel, copy, and reviewed pauses
           regions/    # the region pause: local marking, suggestions, and segmentation review
           steps/      # the steps pause: intake route, in-run host, shell, V3 runner, role bindings, skill library, provenance, recovery, and procedure export

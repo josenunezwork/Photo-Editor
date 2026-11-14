@@ -233,12 +233,14 @@ describe('source citations from .codex, docs/adr and docs/plan', () => {
 
 
 describe('retired source references', () => {
-  const target = '../tests/e2e/agent-run.live-gemini.spec.ts';
-  it('resolves a recorded historical source through its pinned pre-retirement revision', async () => {
-    await expect(checkMarkdownReferences(repoRoot, '.codex/history.md', `[source](${target})`)).resolves.toEqual(new Set());
-  });
-  it('still rejects missing current-guide targets and unknown historical sources', async () => {
-    await expect(checkMarkdownReferences(repoRoot, 'docs/current.md', `[source](${target})`)).rejects.toThrow('Missing documentation target');
-    await expect(checkMarkdownReferences(repoRoot, '.codex/history.md', '[source](../src/unknown-retired-source.ts)')).rejects.toThrow('Missing documentation target');
+  it.each([
+    ['docs/current.md', '../tests/e2e/agent-run.live-gemini.spec.ts'],
+    ['.codex/current.md', '../tests/e2e/agent-run.live-gemini.spec.ts'],
+    ['docs/adr/0101-current.md', '../../tests/e2e/agent-run.live-gemini.spec.ts'],
+    ['docs/plan/current.md', '../../tests/e2e/agent-run.live-gemini.spec.ts'],
+    ['docs/evidence/current.md', '../../tests/e2e/agent-run.live-gemini.spec.ts'],
+  ])('rejects missing live-source links from %s', async (file, target) => {
+    await expect(checkMarkdownReferences(repoRoot, file, `[source](${target})`))
+      .rejects.toThrow('Missing documentation target');
   });
 });

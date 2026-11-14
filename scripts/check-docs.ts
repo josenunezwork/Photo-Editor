@@ -20,7 +20,7 @@ import {
   missingGlossaryPaths,
 } from './check-docs-indexes';
 import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
-import { assertSourcePinTargetsExist, retiredSourceExists } from './list-source-pins';
+import { assertSourcePinTargetsExist } from './list-source-pins';
 
 // Raw `vite-node` removes its target from argv. Mark this one supported import
 // so the standalone checker's raw-CLI compatibility path stays side-effect-free.
@@ -328,10 +328,7 @@ export async function checkMarkdownReferences(
     if (!target) continue;
 
     const absoluteTarget = resolve(dirname(absoluteFile), target);
-    const historicalSource = reference.alt === null
-      && /^(?:\.codex|docs\/(?:adr|plan|evidence))\//u.test(file)
-      && retiredSourceExists(relative(repositoryRoot, absoluteTarget).split(sep).join('/'), repositoryRoot);
-    if (!historicalSource) await assertExactPath(absoluteTarget, repositoryRoot);
+    await assertExactPath(absoluteTarget, repositoryRoot);
     if (reference.alt !== null) imageTargets.add(absoluteTarget);
   }
 
@@ -1075,13 +1072,13 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/north-star-ux-agent-improvements.md': 32,
   '.codex/rh1-consumer-audit/verify-docs-tests.md': 11,
   '.codex/ux5-20260914-finish-what-you-start.md': 1,
-  '.codex/ux6-20260914-check-the-thing-itself.md': 1,
+  '.codex/ux6-20260914-check-the-thing-itself.md': 2,
   // OAS M2 (ADR 0088): this RH1 audit file pins seven citations to commit
   // ff15e7f8's tree, where the region rung still lived at
   // `src/ui/automation/localRegion/`. Historical audit evidence is not
   // repointed, so it is recorded here rather than rewritten.
   '.codex/rh1-consumer-audit/baseline-candidates.txt': 8,
-  '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 1,
+  '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 2,
   'docs/adr/0056-bounded-transport-retry-on-rate-limit.md': 4,
   'docs/adr/0058-agent-assignment-record.md': 5,
   'docs/adr/0060-per-document-interactive-review.md': 1,
@@ -1091,24 +1088,31 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   'docs/adr/0066-centaur-turn-human-step.md': 2,
   'docs/adr/0067-numeric-verification-evidence.md': 2,
   'docs/plan/08-creative-studio-and-designer-team.md': 2,
-  'docs/plan/17-comment-audit-2026-09-16.md': 1,
+  'docs/plan/17-comment-audit-2026-09-16.md': 2,
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/ac1-turn-two-consent-fence.md': 1,
   '.codex/ax10-goal-composition.md': 1,
-  '.codex/cr1-canvas-reply.md': 7,
-  '.codex/cr2-numbers-are-our-job.md': 2,
-  '.codex/cr3-the-handle.md': 9,
-  '.codex/cr4-undo-is-the-consent.md': 3,
-  '.codex/cr5-the-fan.md': 4,
-  '.codex/cr6-marks-on-the-photo.md': 7,
-  '.codex/cr7-circle-it.md': 5,
-  '.codex/cr8-the-critics-speak.md': 2,
+  '.codex/cr1-canvas-reply.md': 13,
+  '.codex/cr2-numbers-are-our-job.md': 13,
+  '.codex/cr3-the-handle.md': 22,
+  '.codex/cr4-undo-is-the-consent.md': 14,
+  '.codex/cr5-the-fan.md': 11,
+  '.codex/cr6-marks-on-the-photo.md': 28,
+  '.codex/cr7-circle-it.md': 10,
+  '.codex/cr8-the-critics-speak.md': 13,
   '.codex/north-star-canvas-reply.md': 1,
   '.codex/north-star-frontier-agency-plan.md': 1,
   '.codex/rh1-consumer-audit/REPORT.md': 1,
   '.codex/rh1-consumer-audit/service-worker.md': 1,
   '.codex/rh1-consumer-audit/tests.md': 1,
   '.codex/rh1-consumer-audit/verify-package-dotfiles.md': 1,
+  // Historical citations retain their pre-retirement source revision in the retirement import map.
+  '.codex/cc3-continuous-canvas-experience.md': 1,
+  '.codex/cc6-references-and-series-memory.md': 3,
+  '.codex/cr9-do-this-to-the-rest.md': 2,
+  '.codex/north-star-creative-continuity.md': 1,
+  '.codex/ux7-20260915-feel-finished.md': 1,
+  '.codex/ux9-20260916-close-the-census.md': 1,
 };
 
 export interface DanglingCitation {

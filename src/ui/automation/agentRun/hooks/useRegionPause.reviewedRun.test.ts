@@ -39,53 +39,9 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-const workspace = codeOnly('ui/automation/agentRun/AgentRunWorkspace.tsx');
 
 describe('the reviewed run pauses in place for a region (ruling 5b)', () => {
-  it('routes every reviewed spatial site through the one pause opener', () => {
-    // The three proposal-time sites return the shared helper, which opens the
-    // pause as the run's host and answers `region-pause` when it opened.
-    expect(
-      workspace.match(/return pauseReviewedRunForLocalRegionReview\(\);/gu)
-        ?.length,
-    ).toBe(3);
-    const helper = workspace.slice(
-      workspace.indexOf('const pauseReviewedRunForLocalRegionReview = async'),
-      workspace.indexOf('if (agentGoalRequiresLocalRegionReview(runGoal)) {'),
-    );
-    expect(helper).toContain("openRegionPauseRef.current?.('run', regionPauseCurrent)");
-    expect(helper).toContain(
-      "return opened ? AGENT_RUN_REGION_PAUSE_OUTCOME_V1 : 'pause';",
-    );
-    // The pre-dispatch gate in `run()` opens the pause as the run's host too;
-    // every live-run opening names the host `'run'` and only the Mark names
-    // `'pre-run'`.
-    expect(workspace.match(/openRegionPauseRef\.current\?\.\('run'(?:, regionPauseCurrent)?\)/gu)?.length).toBe(4);
-    expect(workspace.match(/openRegionPauseRef\.current\?\.\('run', regionPauseCurrent\)/gu)?.length).toBe(4);
-    expect(workspace.match(/openRegionPauseRef\.current\?\.\('pre-run'\)/gu)?.length).toBe(1);
-    expect(workspace.match(/openRegionPauseRef\.current\?\.\(\)/gu)).toBeNull();
-  });
 
-  it('marks a region only for the pre-run Mark, never for a paused reviewed run', () => {
-    const settled = workspace.slice(
-      workspace.indexOf('onSettled: () => {'),
-      workspace.indexOf('const [regionPauseProject, setRegionPauseProject]'),
-    );
-    // A reviewed run has no task grant either, so the no-grant branch must
-    // tell the two apart by who opened the pause.
-    expect(settled).toContain(
-      "if (regionPauseHostRef.current === 'pre-run') setRegionMarked(true);",
-    );
-    const cancelled = workspace.slice(
-      workspace.indexOf('onCancelled: () => {'),
-      workspace.indexOf('onSettled: () => {'),
-    );
-    // Cancelling puts a LIVE run back to paused and leaves a pre-run intake
-    // exactly where it was — no stage for a run that does not exist.
-    expect(cancelled).toContain(
-      "if (regionPauseHostRef.current === 'run') setStage('paused');",
-    );
-  });
 
   it('has no producer of the retired affordance left in src', () => {
     const producers = sourceFiles('ui').filter((path) => {

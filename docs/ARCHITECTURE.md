@@ -532,15 +532,12 @@ residency boundaries; it is checked against the contributor tree.
 src/automationRuntime/                         coordinators, bridges, runtime composition
 src/automationRuntime/creativePartner/          bounded assignment lifecycle and stage scheduling
 src/ui/automation/                             review, consent, previews, operator controls
-src/ui/automation/agentBrief/                  Agent Brief attachments and handoffs
 src/ui/automation/agentRun/                    run orchestration, review, history, trust
 src/ui/automation/agentRun/workspace/          extracted shell, composer, cards, copy, types, focus
 src/ui/automation/agentRun/run/                run regions, controls, receipts, rollback UI, and the workspace's pure run helpers
 src/ui/automation/agentRun/plan/               reviewed plans, scorecards, tighten-only edits
 src/ui/automation/agentRun/proposal/           proposal review and outcome presentation
-src/ui/automation/agentRun/repair/             repair offers, outlook, and ledger copy
 src/ui/automation/agentRun/provider/           browser-provider controls and transports
-src/ui/automation/agentRun/ghost/              first-use on-device Ghost storyboard
 src/ui/automation/agentRun/creative/           continuous asking and reviewed correction UI
 src/ui/automation/agentRun/creative/instruments/ bounded treatment controls and retained directions
 src/ui/automation/agentRun/creative/references/ local reference and project-example presentation
@@ -717,7 +714,7 @@ this codebase's idiom for an opaque DTO (214 uses in `src`), and `src/test/agent
 feeds null-prototype objects to wire parsers on purpose. A stricter shared tier would reject values
 the app constructs itself.
 
-**Three groups of local copies survive on purpose, and each says why in place.** Do not "finish the
+**Two groups of local copies survive on purpose, and each says why in place.** Do not "finish the
 dedup" by folding them in — every one of these would be a *weakening*, which is the one thing the
 consolidation forbids:
 
@@ -727,9 +724,6 @@ consolidation forbids:
   `isExactDataRecord` admits, but is
   built from primordials captured at module load and walks keys with an index loop — it refuses to
   depend on a mutable `Array.prototype.every` while canonicalizing an untrusted procedure.
-- `src/ui/automation/agentRun/provider/hostedProviderTransport.ts`'s guard lets **arrays** pass,
-  deliberately, because it
-  duck-checks an opaque SDK object. It is named `isObjectLike` so the difference is visible.
 
 ### An unreferenced export here usually is not dead code
 
@@ -836,10 +830,8 @@ every outcome is literally `committed: false`.
 `src/lib/automation/agent/run/agentRunTelemetry.ts` is a pure, clock-injected budget/latency
 model with no cost fields, and `src/lib/automation/agent/run/agentRunHistoryStore.ts` is a separate client-only IndexedDB
 ledger (bounded LRU, size-capped entries, local-only deletable goal text) whose unavailability can
-never affect a run. `src/ui/automation/agentRun/AgentDiffViewer.tsx` and
-`src/ui/automation/agentRun/AgentRunHistoryPanel.tsx` remain
-pure presentation over these contracts and render no model-authored strings outside the labeled
-narration boundary.
+never affect a run. `src/ui/automation/agentRun/AgentDiffViewer.tsx` remains a shared comparison renderer.
+The legacy run-history panel is retired; the shared storage contract is unchanged.
 
 ### Documents, canvas, and history
 
