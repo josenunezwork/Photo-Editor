@@ -62,7 +62,7 @@ describe('gate scope', () => {
     expect(selected([])).not.toHaveLength(TEST_GROUPS.length);
     expect(selected(Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `src/${index}.ts`))).toHaveLength(TEST_GROUPS.length);
   });
-  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts', 'tests/e2e/helpers-new.ts'])(
+  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts'])(
     'fails open for infrastructure %s', path => {
       expect(isInfrastructure(path)).toBe(true);
       expect(selected([path])).toHaveLength(TEST_GROUPS.length);
@@ -440,4 +440,9 @@ it('does not count retained evidence files as a large change', () => {
   const evidence = Array.from({ length: 5_000 }, (_, index) => `.artifacts/retained/run/${index}.json`);
   expect(unitFallback({ full: false }, [...evidence, 'src/ui/layout/StatusBar.tsx'])).toBeNull();
   expect(unitFallback({ full: false }, Array.from({ length: 1_201 }, (_, index) => `src/lib/a${index}.ts`))).toContain('exceed');
+});
+
+it('does not treat a browser helper as unit-test infrastructure', () => {
+  expect(isInfrastructure('tests/e2e/helpers.ts')).toBe(false);
+  expect(isInfrastructure('tests/runner/isolated-projects.ts')).toBe(true);
 });

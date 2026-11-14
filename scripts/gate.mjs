@@ -200,8 +200,10 @@ export function isInfrastructure(path) {
   return /^(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path)
     || /^(?:vite|vitest|playwright)(?:[./-])/.test(path)
     || /^scripts\/(?:gate|refresh-pins)(?:[.]|\/)/.test(path)
+    // Browser helpers are not listed: both browser suites run on every landing, and a unit test that imports
+    // one is found by related selection.
     || path.startsWith('tests/runner/') || path.startsWith('src/test/')
-    || path.startsWith('tests/e2e/helpers') || /^tsconfig.*\.json$/.test(path);
+    || /^tsconfig.*\.json$/.test(path);
 }
 
 /** @param {string[]} argv */
