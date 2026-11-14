@@ -541,21 +541,6 @@ test('works offline after first Agent Run open and reports the honest first-open
   expect(await shippedStatus(coldPage)).toMatchObject({ document: before.document, history: before.history, structure: before.structure });
   await coldContext.close();
 
-  const networkContext = await browser.newContext();
-  const networkPage = await networkContext.newPage();
-  await prepareProLayeredDocument(networkPage);
-  const networkBefore = await shippedStatus(networkPage);
-  let refuseAsk = true;
-  await networkPage.route('**/agent-lazy/*.js', (route) => refuseAsk ? route.abort('failed') : route.continue());
-  await askShortcut(networkPage).click();
-  const networkRecovery = networkPage.getByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
-  await expect(networkRecovery).toContainText(ASK_WORKSPACE_LOAD_COPY.message);
-  refuseAsk = false;
-  await networkRecovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry }).click();
-  await expect(askComposer(networkPage)).toBeVisible();
-  expect(await shippedStatus(networkPage)).toMatchObject({ document: networkBefore.document, history: networkBefore.history, structure: networkBefore.structure });
-  await networkContext.close();
-
   const warmContext = await browser.newContext();
   const warmPage = await warmContext.newPage();
   // Make the first-use cache claim deterministic: the service worker must own
@@ -578,6 +563,27 @@ test('works offline after first Agent Run open and reports the honest first-open
   await expect(askShortcut(warmPage)).toBeVisible();
   await openShippedAsk(warmPage);
   await warmContext.close();
+
+  const networkContext = await browser.newContext({ serviceWorkers: 'block' });
+  const networkPage = await networkContext.newPage();
+  await prepareProLayeredDocument(networkPage);
+  const networkBefore = await shippedStatus(networkPage);
+  let refuseAsk = true;
+  let failedRequests = 0;
+  await networkPage.route('**/agent-lazy/*.js', (route) => {
+    if (!refuseAsk) return route.continue();
+    failedRequests += 1;
+    return route.abort('failed');
+  });
+  await askShortcut(networkPage).click();
+  const networkRecovery = networkPage.getByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
+  await expect(networkRecovery).toContainText(ASK_WORKSPACE_LOAD_COPY.message);
+  expect(failedRequests).toBeGreaterThan(0);
+  refuseAsk = false;
+  await networkRecovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry }).click();
+  await expect(askComposer(networkPage)).toBeVisible();
+  expect(await shippedStatus(networkPage)).toMatchObject({ document: networkBefore.document, history: networkBefore.history, structure: networkBefore.structure });
+  await networkContext.close();
 });
 
 /* ========================================================================== *
