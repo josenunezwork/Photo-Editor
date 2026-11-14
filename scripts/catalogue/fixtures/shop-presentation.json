@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "background": "#ffffff",
+  "sizes": [
+    {
+      "name": "shop",
+      "width": 256,
+      "height": 256
+    }
+  ],
+  "format": "png",
+  "quality": 95,
+  "framing": {
+    "rule": "centre",
+    "margin": 0.075
+  },
+  "mark": {
+    "file": "shop-mark.png",
+    "anchor": "bottom-right",
+    "inset": 12,
+    "opacity": 75
+  },
+  "filename": "{sku}-{n}-{slug}.{ext}",
+  "blockingQc": [
+    "segmentation",
+    "drift",
+    "holes"
+  ]
+}

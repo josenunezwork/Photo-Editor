@@ -115,3 +115,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0106 | [A Draft Previews; Keep Applies at Full Size](0106-drafts-preview-keep-applies.md) — amends 0082, 0099 and 0102; lifts the 3 MP policy envelope |
 | 0107 | [An Engine Result Is Keepable When It Arrives](0107-engine-result-is-keepable-on-arrival.md) — amends 0091; model review becomes advice |
 | 0108 | [Bounded Local Catalogue Tone](0108-bounded-local-catalogue-tone.md) — explicit local policies, native effects and failure-continuing headless candidates |
+| 0109 | [Local Catalogue Candidate Preparation](0109-local-catalogue-conductor.md) — explicit local inputs, immutable attempts and listing-native exception records |

@@ -34,6 +34,9 @@ If you would rather describe a change than find the control for it, read
 **[Ask](ask.md)** next — it is the plain-language surface, and everything it does is reviewable
 before it touches your document.
 
+For shell-driven product folders, see **[Prepare a shop catalogue](catalogue.md)** for listing
+continuity, staged candidates, exception records and selective retries.
+
 Then read whichever of **[Layers, groups, and masks](layers.md)**,
 **[Selections and masks](selections.md)**, or **[Non-destructive adjustments](adjustments.md)**
 matches what you are actually trying to do. Keep

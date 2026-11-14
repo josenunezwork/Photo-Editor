@@ -4,6 +4,11 @@ GIMPshop Web's automation layer is built around closed, locally validated contra
 
 ## Designer Loops
 
+For shell-driven scraped listings and local asset folders, use
+[catalogue preparation](manual/catalogue.md): `npm run catalogue:prepare` conducts the shipped
+local marketplace, graphics and mark stages, retaining listing identity and an exception ledger.
+Its outputs are unapproved candidates; it makes zero provider requests and changes no editor document.
+
 The built-in recipes target the repetitive work graphic designers run all day:
 
 - Social Pack Starter: campaign grade, headline layer, sticker styling, square and retina exports.
