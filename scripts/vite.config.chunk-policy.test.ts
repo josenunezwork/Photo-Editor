@@ -776,6 +776,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/GeneralImagePerformance.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImagePhotoWarmup.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageRecovery.tsx': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageTaskCompletion.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionAllowance.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionBlobImage.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionBudgetFields.tsx': ['agent-image-task', 'agent-run'],
