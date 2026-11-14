@@ -133,6 +133,15 @@ describe('startup recovery tells, it does not open the review', () => {
     expect(readRecoveryInventory).toHaveBeenCalledTimes(1);
   });
 
+  it('Dismiss also hides a failed-read notice; the Hub button keeps offering the review', async () => {
+    readRecoveryInventory.mockResolvedValue({ status: 'unconfirmed' });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    act(() => { result.current.startupNotice!.onDismiss(); });
+    expect(result.current.startupNotice).toBeNull();
+    expect(result.current.open).toBe(false);
+  });
+
   it('with a document open at startup, still tells (no modal) and, with no Hub on screen, through the toast', async () => {
     useEditorStore.setState({ document: createDocument({ name: 'Open', width: 2, height: 2 }), hubOpen: false });
     const tote = offer('tote', 'Tote bag');
