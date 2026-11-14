@@ -38,7 +38,7 @@ The root Playwright configs and their project names below are the supported rout
   and offline-PWA inspections, and publishes that same `dist/` with no intervening rebuild.
   Its `webServer` owns the full `npm run build`, so callers do not need a separate build first.
   **Never start it while another agent is editing the tree.** Lane implementations still run only
-  their scoped scenarios; the landing/release gate owns the full suites on quiet ground.
+  their scoped scenarios; the scoped landing gate selects its browser groups on quiet ground; the full gate covers both suites before a release tag.
 - **`test:e2e:agent-run:agentic` proves the separate ADR 0046 artifact.** It builds to
   `dist-agentic` and serves that directory, keeping its provider-origin CSP and BYO-key transports
   separate from the standalone artifact. The config itself assumes a built preview, not a live
@@ -65,7 +65,8 @@ The root Playwright configs and their project names below are the supported rout
   Caches are removed after their server closes; browser contexts still start fresh per test.
   Never raise workers against a shared server, edit the tree during a run, or trade retries,
   case ordering or timeouts for speed. Headless overrides support one through four workers;
-  parallel CI/headed/debug overrides are refused. On an 8-core/16 GB machine, prefer
+  parallel CI/headed/debug overrides are refused. `E2E_WORKERS` also configures the worker count
+  within those limits. On an 8-core/16 GB machine, prefer
   `npm run test:e2e:agent-run -- --workers=2` for memory headroom. Record suite wall-clock,
   CPU, sampled process-tree RSS and identical outcomes before accepting a count change.
   BR2 applies the same lifecycle to the default suite through `playwright.default.servers.mjs`:
@@ -90,8 +91,10 @@ helper refuses `--fully-parallel`), so no file may carry more than about 7 minut
 split it by whole `test(...)` blocks into `<topic>.editor-canary.spec.ts` siblings before it does.
 
 **Where each browser suite runs (CI11, 2026-09-17).** The landing proof for every merge is the
-Mac's `npm run gate`, which runs `test:e2e` and `test:e2e:agent-run` on the frozen tree before the
-push. Linux runs no browser suite per push: `ci.yml` keeps the static checks, the unit shards and
+Mac's `npm run gate`, which runs the default suite and Ask/image-engine journeys on the frozen
+tree before the push, adding legacy Agent Run journeys when affected. An unknown merge base or
+shared test infrastructure change selects all groups; `npm run gate:full` is required before a
+release tag and after shared test infrastructure changes. Linux runs no browser suite per push: `ci.yml` keeps the static checks, the unit shards and
 the hosted database, because on the two-core software-GL runner the two dev-server suites take
 4–6× the Mac's time and their remaining reds were runner timing states, not product defects. All
 four browser suites run in `nightly.yml` — the default suite (`browser` matrix: three canary
@@ -101,20 +104,24 @@ and agentic artifact suites (`artifacts`) — once a night against `main` and on
 had per push (`browser-diagnostics-<lane>`, `agent-run-diagnostics-<lane>`). A nightly red is a
 Linux finding to reproduce on the runner's terms (§ below), never a reason to skip the Mac gate.
 
-The agent config's regex is the sharpest edge, because the alternation is followed by a **literal
+The active agent project's shared `AGENT_SPEC_PATTERN` is the sharpest edge, because the alternation is followed by a **literal
 `\.browser\.`**:
 
 ```ts
-// playwright.agent.config.ts, project chromium-agent-run
+// scripts/gate.mjs, consumed by playwright.agent.config.ts
 /(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts/
 ```
+
+Exact basenames in the gate table select `chromium-agent-run-legacy` and are excluded from
+`chromium-agent-run`. Every other matching spec stays in the active project. The table is shared
+with the gate; adding a legacy name requires reviewing its driven source paths and dependencies.
 
 The regex is end-anchored (`…\.browser\.spec\.ts$`), so whatever an alternative matches must be
 **immediately followed by `.browser.spec.ts` at the end of the path**. Consequences:
 
 | Filename | Runs? | Why |
 |---|---|---|
-| `mcp-inbox.agent-run.browser.spec.ts` | ✅ | `agent-run` sits directly before `.browser.` |
+| `mcp-inbox.agent-run.browser.spec.ts` | ✅ | The exact legacy list selects it; the shared pattern also admits its basename |
 | `insights.agent-run.browser.spec.ts` | ✅ | same shape |
 | `agent-run-insights.browser.spec.ts` | ❌ | after `agent-run` comes `-insights`, not `.browser.` |
 | `agent-run.spec.ts` | ❌ | the literal `.browser.` segment is missing |
@@ -161,7 +168,7 @@ spec must match exactly one row:
 | `[<topic>.]editor-canary.spec.ts` | `playwright.config.ts` / `chromium-desktop`: `editor-canary\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `[<topic>.]home-library.spec.ts` | `playwright.config.ts` / `chromium-desktop`: `home-library\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `blend.parity.browser.spec.ts`, `lut3d.parity.browser.spec.ts` | `playwright.config.ts` / `chromium-desktop`: the two exact `*.parity.browser` alternatives | dev server, desktop viewport, real WebGL | `npm run test:e2e` |
-| An `agent-run`, `reviewed-procedure-v2`, `reviewed-procedure-v3`, or `agent-run-evidence-ladder` fragment immediately followed by `.browser.spec.ts` | `playwright.agent.config.ts` / `chromium-agent-run`: the four named alternatives followed by `\.browser\.spec\.ts` | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
+| An `agent-run`, `reviewed-procedure-v2`, `reviewed-procedure-v3`, or `agent-run-evidence-ladder` fragment immediately followed by `.browser.spec.ts` | `playwright.agent.config.ts` / `chromium-agent-run` or `chromium-agent-run-legacy`: the four named alternatives followed by `\.browser\.spec\.ts`, partitioned by the legacy spec list | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
 | `[<topic>.]agent-run.shipped.browser.spec.ts` | `playwright.shipped-agent-run.config.ts` / `chromium-shipped-agent-run`: the end-anchored `agent-run\.shipped\.browser\.spec\.ts$` fragment | built standalone preview | `npm run test:e2e:agent-run:shipped` |
 | `[<topic>.]agent-run.agentic.browser.spec.ts` | `playwright.agentic.config.ts` / `chromium-agentic`: the end-anchored `agent-run\.agentic\.browser\.spec\.ts$` fragment | built agentic preview (`dist-agentic`) | `npm run test:e2e:agent-run:agentic` |
 | `agent-run.live-gemini.spec.ts` | `playwright.agent-live.config.ts` / implicit unnamed project: exact basename plus exact admitted title | live-provider companion, admission-gated | `npm run automation:agent-gemini-browser-eval -- …` (exact title only) |
@@ -242,8 +249,8 @@ server attached to the main checkout.
 The rules, and none of them is negotiable for a speed-up:
 
 - **One file, never a suite.** A lane proves the scenario it changed. `npm run test:e2e` and
-  `npm run test:e2e:agent-run` belong to the landing gate, which still runs both once each,
-  sequentially, on the frozen root with `E2E_PORT_BASE` unset. A lane run is evidence about one
+  `npm run test:e2e:agent-run` belong to the landing gate, which selects browser groups
+  sequentially on the frozen root with `E2E_PORT_BASE` unset. Full gate and nightly cover both projects. A lane run is evidence about one
   spec and nothing else.
 - **Never while the root's gate is running, and never two browser runs at once** — a private port
   band separates the servers, not the machine. Both suites are memory-bound (four default workers

@@ -11,7 +11,8 @@ unclear origin. The one rule everything below serves:
 
 1. Record the exact failing command and its full output first.
 2. Take your changes out of the picture:
-   - Uncommitted work: `git stash`, rerun the exact command, `git stash pop`.
+   - Uncommitted work: reproduce the baseline in a separate throwaway worktree without changing
+     the working tree containing your edits.
    - A claim about some commit: check that SHA out in a **throwaway worktree**
      (`git worktree add /tmp/repro <sha>`) and rerun there — never trust the claim's own words.
 3. Compare like with like: same command, same config, same port, same worker count.
@@ -26,7 +27,7 @@ main-thread-saturating click did exactly that, and flaked a drift-sensitive spec
 
 When two changes share the tree and something broke, do a **three-way A/B**:
 
-1. clean baseline (stash everything) — run twice if timing matters;
+1. clean baseline in a throwaway worktree — run twice if timing matters;
 2. change 1 only;
 3. change 1 + change 2.
 
@@ -48,8 +49,11 @@ the mechanism directly (an open dialog, a disabled control):
 - **Too-short async timeouts under contention** — the project raises testing-library's
   `asyncUtilTimeout` in `src/test/setup.ts`; don't reintroduce per-test 1 s waits.
 
-The landing gate (`npm run gate`) runs the corpus on the parallel runner; a test that passes
-serially and fails there is a finding about the test or about shared state, never a skip. The
+The scoped landing gate (`npm run gate`) runs selected unit groups on the parallel runner;
+`npm run gate:full` runs the complete corpus and is required before a release tag and after
+shared test infrastructure changes. Nightly covers all groups. An unknown merge base or changed
+shared test infrastructure selects every group. A test that passes serially and fails in the
+selected gate is a finding about the test or shared state, never a reason to drop it. The
 serial command `npx vitest run --no-file-parallelism` stays available for exactly this: reproducing
 an order-dependent failure with one file at a time, then the seeded shuffle below.
 

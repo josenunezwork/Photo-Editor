@@ -545,7 +545,8 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |
 | `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
-| `npm run gate` | The landing gate, fast version — the only gate: `verify`, `test:parallel` (the complete unit corpus), `test:e2e`, `test:e2e:agent-run`, `ui:census`, and the bundle budget, in order, stopping at the first red; prints each step's wall time and `GATE_RESULT=GREEN` or `GATE_RESULT=RED:<step>`. about fifteen minutes on a busy machine (twelve is the projection for a quiet one) |
+| `npm run gate` | Scoped landing proof: `verify`, editor units, default and Ask/image-engine browser journeys, UI census and bundle budget; includes worker, offline-pipeline and legacy Agent Run groups when affected. Unknown merge base or shared test infrastructure changes select everything. The result reports scope and skipped groups. |
+| `npm run gate:full` | Run all gate groups; required before a release tag and after shared test infrastructure changes. Nightly also runs the complete unit and browser coverage. |
 | `npm run verify:full` | Run static/build gates, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | Type-check `src/` and `vite.config.ts` |
@@ -555,10 +556,10 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `npm test` | Run the unit suite once |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |
-| `npm run test:parallel` | Run the complete unit corpus with the qualified fresh source workers and exclusive process-boundary tests on a qualified runtime — the unit step of `npm run gate` ([limits and qualification](./tests/runner/README.md)) |
+| `npm run test:parallel` | Run the complete unit corpus with the qualified fresh source workers and exclusive process-boundary tests on a qualified runtime — used by `npm run gate:full` ([limits and qualification](./tests/runner/README.md)) |
 | `npm run test:runner:qualify` | Check fresh worker isolation and native-load refusal for a candidate serial test runtime ([qualification guide](./tests/runner/README.md)) |
 | `npm run test:e2e` | Run the Chromium canaries across desktop, narrow, and hosted profiles |
-| `npm run test:e2e:agent-run` | Run the separate Agent Run browser project (`playwright.agent.config.ts`; all seven Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
+| `npm run test:e2e:agent-run` | Run both Agent Run browser projects (`playwright.agent.config.ts`; all seven Playwright configs are tabulated in [docs/agents/e2e-discipline.md](./docs/agents/e2e-discipline.md)) |
 | `npm run ui:census` | Tour the UI at five viewports and fail if a layout, contrast, naming or overlap count rose against the committed baseline ([method](./docs/agents/ui-census.md); `npm run ui:census:update` rewrites the baseline) |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
@@ -610,6 +611,14 @@ Layer-style presets            11
 ```
 
 ## Testing & quality
+
+The scoped gate compares the merge base with `origin/main` to the working tree, including dirty
+and untracked files. Inspect its decisions with `npm run gate -- --plan`; use
+`npm run gate -- --only <group>` for a diagnostic partial run, not landing proof. The gate refuses
+other active gate, Vitest or Playwright jobs; wait or explicitly use `--allow-concurrent`.
+Historical timings: the full unit corpus took 680 s on a loaded machine (26,646 cases, 2,132
+files), compared with an older quiet-machine 191 s; the default browser suite took about 4 minutes
+(225 cases) and Agent Run about 12.9 minutes (285 cases). Fresh scoped and full timings are pending.
 
 Use `npm run verify:full` for integrated local acceptance. It runs `verify`, the full Vitest
 suite with coverage, both default and Agent Run browser suites, then standalone privacy and bundle

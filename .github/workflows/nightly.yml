@@ -85,7 +85,8 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
 
-      - name: Unit tests + coverage
+      # Full unit discovery includes editor, engine-worker and offline-pipeline groups.
+      - name: Full unit corpus + coverage
         run: npm run test:coverage:ci
 
       - name: Upload unit gate evidence
@@ -434,7 +435,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Agent Run browser canary (${{ matrix.name }})
-        run: npm run test:e2e:agent-run -- ${{ matrix.args }}
+        run: npm run test:e2e:agent-run -- --project=chromium-agent-run --project=chromium-agent-run-legacy ${{ matrix.args }}
 
       - name: Upload Agent Run diagnostics
         if: always()
