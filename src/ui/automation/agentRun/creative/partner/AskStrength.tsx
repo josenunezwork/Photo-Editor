@@ -123,14 +123,14 @@ export function AskStrengthControlView({ control }: Readonly<{ control: AskStren
   return <div role="group" aria-label={ASK_COPY.strength} data-ask-strength="true" className="flex shrink-0 items-center gap-1.5">
     <button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthDown} title={ASK_COPY.strengthDown}
       disabled={!enabled || value <= ASK_STRENGTH_MIN} onClick={() => set(down, true)}>−</button>
-    <div className="w-24" onKeyDownCapture={keyDown}>
+    <div style={{ width: 'var(--ask-strength-slider-width, 96px)' }} onKeyDownCapture={keyDown}>
       <Slider value={value} min={ASK_STRENGTH_MIN} max={ASK_STRENGTH_MAX} step={1} label={ASK_COPY.strength}
         valueText={ASK_COPY.strengthValue(value)} disabled={!enabled} deferKeyboardCommit
         onChange={next => set(next, false)} onCommit={next => set(next, true)} />
     </div>
     <button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthUp} title={ASK_COPY.strengthUp}
       disabled={!enabled || value >= ASK_STRENGTH_MAX} onClick={() => set(up, true)}>+</button>
-    <span aria-hidden="true" data-ask-strength-value="true" className="w-11 shrink-0 text-right text-[11px] tabular-nums text-secondary">{ASK_COPY.strengthValue(value)}</span>
+    <span aria-hidden="true" data-ask-strength-value="true" style={{ display: 'var(--ask-strength-value-display, block)' }} className="w-11 shrink-0 text-right text-[11px] tabular-nums text-secondary">{ASK_COPY.strengthValue(value)}</span>
   </div>;
 }
 
