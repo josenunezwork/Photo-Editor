@@ -31,8 +31,9 @@ export async function computeSubjectCutout(
         sourceDigest: await sha256Bytes(pixels.rgba), width: pixels.width, height: pixels.height };
       signal.throwIfAborted();
       onInference();
-      const candidate = await runtime.segmentSelection({ binding, rgba: pixels.rgba, kind: 'subject', signal });
-      alpha = readLocalSegmentationSelectionCandidateAlpha8(candidate);
+      const candidates = await runtime.segmentSelectionSet({ binding, rgba: pixels.rgba, kinds: ['subject'], signal });
+      const candidate = candidates[0]?.candidate;
+      alpha = candidate ? readLocalSegmentationSelectionCandidateAlpha8(candidate) : null;
     } finally { runtime.dispose(); }
   } catch { signal.throwIfAborted(); unavailable = true; }
   signal.throwIfAborted();

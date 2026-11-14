@@ -8,6 +8,9 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 const runtime = vi.hoisted(() => ({ initialize: vi.fn(), segmentSelection: vi.fn(), dispose: vi.fn(), alpha: new Uint8Array([255, 0]) as Uint8Array | null }));
 vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({ LocalSegmentationRuntime: class {
   initialize = runtime.initialize; segmentSelection = runtime.segmentSelection; dispose = runtime.dispose;
+  async segmentSelectionSet({ kinds, ...input }: { kinds: readonly string[]; binding: unknown; rgba: Uint8Array; signal?: AbortSignal }) {
+    return [{ kind: kinds[0], candidate: await runtime.segmentSelection({ ...input, kind: kinds[0] }) }];
+  }
 } }));
 vi.mock('@/lib/automation/spatial/localSegmentation', () => ({ readLocalSegmentationSelectionCandidateAlpha8: () => runtime.alpha }));
 const pixels = () => ({ kind: 'pixels' as const, width: 2, height: 1, rgba: new Uint8Array([20, 30, 40, 255, 60, 70, 80, 255]) });
