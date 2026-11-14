@@ -36,6 +36,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
   wholePhotoCorrection: 'Based on the whole photo',
+  splitToneQuality: 'split toning',
   absentColor: (range: string) => `I couldn’t find much ${range} in this photo.`,
   colorRange: (range: string, change: string, amount: string, regional = false) => `${range.charAt(0).toUpperCase() + range.slice(1)} ${change}, ${amount} (all ${range} in ${regional ? 'this area' : 'the photo'})`,
   splitTone: (reverse: boolean, amount: string) => `${reverse ? 'Cool highlights and warm shadows' : 'Warm highlights and cool shadows'}, ${amount}`,
@@ -169,21 +170,6 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   const toggle = changes.find(change => change.kind === 'invert');
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
-  const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
-  if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
-  // A recipe is named only when the draft made it: "warmer and a vintage film look" drafts the warmth alone, and
-  // calling that "Vintage feel" would claim the part Ask could not do.
-  const recipeSpec = named?.kind === 'recipe' ? Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label) : undefined;
-  // A step already at its limit changes nothing and still belongs to the recipe; an operation the draft lacks does not.
-  const recipeMade = !recipeSpec || recipeSpec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind));
-  if (named?.kind === 'recipe' && recipeMade) {
-    const spec = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label);
-    const forward = spec ? spec.steps.some(([, field, step]) => changes.some(item => item.field === field
-      && Math.sign(item.to - item.from) === Math.sign(step))) : true;
-    const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(input.text) ? creativeAssignmentLookV1('bw-film') : null;
-    const said = forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label;
-    return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
-  }
   const colours = changes.filter(change => change.kind === 'color-range');
   const split = changes.find(change => change.kind === 'split-tone');
   if (colours.length > 0 || split) {
@@ -200,6 +186,21 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     }
     if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`));
     return reply(descriptions.join('; '));
+  }
+  const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
+  if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
+  // A recipe is named only when the draft made it: "warmer and a vintage film look" drafts the warmth alone, and
+  // calling that "Vintage feel" would claim the part Ask could not do.
+  const recipeSpec = named?.kind === 'recipe' ? Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label) : undefined;
+  // A step already at its limit changes nothing and still belongs to the recipe; an operation the draft lacks does not.
+  const recipeMade = !recipeSpec || recipeSpec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind));
+  if (named?.kind === 'recipe' && recipeMade) {
+    const spec = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label);
+    const forward = spec ? spec.steps.some(([, field, step]) => changes.some(item => item.field === field
+      && Math.sign(item.to - item.from) === Math.sign(step))) : true;
+    const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(input.text) ? creativeAssignmentLookV1('bw-film') : null;
+    const said = forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label;
+    return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
   }
   if (listed.length === 0) return reply(copy.noChange);
   const lessColor = /\bless (yellow|orange|blue|green|magenta|pink)\b/iu.exec(input.text)?.[1]?.toLowerCase();
@@ -279,7 +280,7 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
       const range = CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1[operation.kind]?.find(([name]) => name === field);
       const value = values[field];
-      const quality = FIELD_WORDS[field]?.quality;
+      const quality = FIELD_WORDS[field]?.quality ?? (operation.kind === 'color-range' ? COLOR_RANGES.find(range => field.startsWith(range)) : operation.kind === 'split-tone' ? copy.splitToneQuality : undefined);
       if (range && quality && value !== 0 && (value === range[1] || value === range[2]) && !qualities.includes(quality)) qualities.push(quality);
     }
   }

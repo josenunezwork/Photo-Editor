@@ -7,7 +7,7 @@ import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { creativeAssignmentGraphWithinCp2BoundsV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { interpretCreativeAssignmentForModelV1, interpretCreativeAssignmentLocallyV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentHintV1, describeCreativeAssignmentDraftReplyV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentHintV1, describeCreativeAssignmentUnchangedHintV1, describeCreativeAssignmentDraftReplyV1 } from './replyLine';
 
 const empty: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 function input(text: string, graph = empty, origin: 'local' | 'model' = 'local') {
@@ -44,7 +44,10 @@ describe('named colour treatments', () => {
   it('preserves temperature meanings and combines colours and moods in one owned colour slot', () => {
     for (const text of ['less orange', 'less yellow']) expect(draft(text).graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: -160 }]);
     expect(draft('richer blues and greener grass').graph.operations).toMatchObject([{ kind: 'color-range', bluesSaturationPermille: 250, greensSaturationPermille: 250 }]);
-    expect(draft('golden hour with bluer sky').graph.operations.map(op => op.kind)).toEqual(['exposure', 'temperature', 'vibrance', 'color-range']);
+    const combined = draft('golden hour with bluer sky').graph;
+    expect(combined.operations.map(op => op.kind)).toEqual(['exposure', 'temperature', 'vibrance', 'color-range']);
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'golden hour with bluer sky', before: empty, after: combined })?.text)
+      .toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.colorRange('blues', 'richer', '+25 %'));
     expect(draft('richer blues and tone down the blues').graph).toEqual(empty);
   });
   it('enforces native bounds, exact fields and an unchanged model carry', () => {
@@ -121,7 +124,7 @@ describe('photo-aware colour presence', () => {
     expect(absent).toMatchObject({ graph: empty, brief: { clauses: [{ support: 'unsupported', operation: { kind: 'color-range' } }] } });
     if (absent.code !== 'interpreted') throw new Error(absent.reason);
     expect(describeCreativeAssignmentHintV1({ unserved: absent.brief.clauses, conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.absentColor('blue'));
-    for (const stats of [undefined, blue, { ...red, colorRangeFractions: undefined }, { ...red, colorRangeFractions: [NaN, 0, 0, 0, 0, 0] }]) {
+    for (const stats of [undefined, blue, { ...red, colorRangeFractions: undefined }, { ...red, colorRangeFractions: [NaN, 0, 0, 0, 0, 0] }, { ...red, colorRangeFractions: [0, 0, 0, 0, 0] }]) {
       expect(interpretCreativeAssignmentLocallyV1({ ...request, photoStatistics: stats })).toMatchObject({ graph: { operations: [{ bluesSaturationPermille: 250 }] } });
     }
   });
@@ -164,4 +167,14 @@ it('admits the colour-presence threshold but refuses the amount beyond each nati
     const same = draft(text, graph).graph;
     expect(same.operations).toEqual(graph.operations);
   }
+});
+
+
+it('describes a named colour or split-tone limit and excludes nearly neutral samples', () => {
+  expect(describeCreativeAssignmentUnchangedHintV1([{ kind: 'color-range', ...COLOR_NEUTRAL, bluesSaturationPermille: 1000 }]))
+    .toMatchObject({ reason: 'at-limit', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.atLimit(['blues']) });
+  expect(describeCreativeAssignmentUnchangedHintV1([{ kind: 'split-tone', splitTonePermille: -1000 }]))
+    .toMatchObject({ reason: 'at-limit', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.atLimit([CREATIVE_ASSIGNMENT_REPLY_COPY_V1.splitToneQuality]) });
+  for (const pixel of [[240, 250, 245, 255], [20, 27, 22, 255]]) expect(analysePhotoStatistics(new Uint8Array(pixel))?.colorRangeFractions).toEqual([0, 0, 0, 0, 0, 0]);
+  expect(analysePhotoStatistics(new Uint8Array([20, 50, 30, 255]))?.colorRangeFractions).toEqual([0, 0, 1, 0, 0, 0]);
 });
