@@ -1,3 +1,5 @@
+import { issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
@@ -6,7 +8,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createHistoryState } from '@/state/history';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
-import type { CreativeAssignmentFrameV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerCandidateAdapterV1, CreativePartnerCandidateAdapterDependenciesV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb';
 import { creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -30,9 +32,11 @@ function fixture(width = 9, height = 5) {
   const retained = new Map<string, { attempt: CreativeAssignmentAttemptV1; draft: CreativeAssignmentDraftV1 }>();
   const rendered = (attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1) => {
     frame = { attempt, branchId: draft.branchId, frameId: `native-frame-${++frameSerial}`, graphDigest: draft.graphDigest, quality: 'exact' as const, renderGeneration: frameSerial };
-    return { code: 'draft-ready' as const, draft, frame, evidence: [{ evidenceId: 'native-proof', binding: {
+    const evidence: CreativeAssignmentEvidenceV1[] = [{ evidenceId: 'native-proof', binding: {
       attempt, branchId: draft.branchId, graphDigest: draft.graphDigest, frameId: frame.frameId, renderGeneration: frameSerial, quality: 'exact' as const, contextManifestDigest: candidateDeps?.capturePublicationContext?.(attempt, draft)?.manifestDigest ?? null,
-    }, clauseIds: [], channel: 'mechanical' as const, kind: 'whole-photo-exact' as const, status: 'proven' as const, proofDigest: 'd'.repeat(64), reason: null }] };
+    }, clauseIds: [], channel: 'mechanical' as const, kind: 'whole-photo-exact' as const, status: 'proven' as const, proofDigest: 'd'.repeat(64), reason: null }];
+    if (draft.graph.regions.length) evidence.push({ ...evidence[0]!, evidenceId: 'native-region-proof', channel: 'mechanical', kind: 'preserve-complement', status: 'proven', proofDigest: 'd'.repeat(64), reason: null });
+    return { code: 'draft-ready' as const, draft, frame, evidence };
   };
   const adapter: CreativePartnerCandidateAdapterV1 = {
     inspectAcceptedRegion: vi.fn<CreativePartnerCandidateAdapterV1['inspectAcceptedRegion']>(() => ({ code: 'refused', reason: 'stale-region' })),
@@ -43,6 +47,8 @@ function fixture(width = 9, height = 5) {
     captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     getSource: () => source, isFrameCurrent: candidate => candidate === frame,
+    getSubjectBackgroundCapability: () => undefined,
+    adoptLocalSubjectBackground: vi.fn<CreativePartnerCandidateAdapterV1['adoptLocalSubjectBackground']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     adoptRegion: vi.fn<CreativePartnerCandidateAdapterV1['adoptRegion']>(async () => ({ code: 'refused', reason: 'unsupported' })), releaseRegion: vi.fn(),
     freezeProtection: vi.fn<CreativePartnerCandidateAdapterV1['freezeProtection']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     releaseProtection: vi.fn<CreativePartnerCandidateAdapterV1['releaseProtection']>(() => false),
@@ -83,6 +89,40 @@ function fixture(width = 9, height = 5) {
 }
 
 describe('source-bound subject proposals through the canvas host', () => {
+  it('adopts the first typed mask and shows its draft together without a prior draft or History', async () => {
+    const f = fixture(30, 20);
+    const alpha = Uint8Array.from({ length: 600 }, (_, i) => i % 30 >= 10 && i % 30 < 20 && i >= 150 && i < 450 ? 255 : 0);
+    f.environment.renderer = { captureCompositeSample: () => ({ width: 30, height: 20, data: new Uint8Array(2400).fill(255) }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = { regionId: 'typed-region', acceptanceId: 'typed-acceptance', source: attempt.source,
+        referenceBranchId: 'typed-source', referenceFrameId: 'typed-source-frame', width: 30, height: 20,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(30, 20, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    const before = useEditorStore.getState();
+    expect(f.session.client.dispatch({ type: 'submit', text: 'darken the background', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+    const graph = f.session.client.getView().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(1);
+    expect(graph.operations).toEqual([expect.objectContaining({ kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'typed-region' } })]);
+    expect(f.adapter.adoptRegion).not.toHaveBeenCalled();
+    expect(f.adapter.keep).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    expect(f.session.client.dispatch({ type: 'steer', text: 'more', context: f.session.client.getView().inputContext! }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({ exposureMilliEv: -525 }));
+    expect(subjectCutout.compute).toHaveBeenCalledOnce();
+    expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
+  });
+
   it('shows a detached background mask with no selection, document or History change', async () => {
     const f = fixture(30, 20);
     const rgba = new Uint8Array(2400).fill(255);

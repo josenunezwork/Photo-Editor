@@ -1,3 +1,4 @@
+import type { SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { useEditorStore } from '@/state/editorStore';
@@ -34,7 +35,7 @@ import {
 import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import {
-  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentGraphsLookAlikeV1, creativeAssignmentSubmittedClauseIdsV1, scaleCreativeAssignmentChangeV1,
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1, creativeAssignmentSubmittedClauseIdsV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
@@ -76,6 +77,7 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   }>;
   /** Chosen by explicit host routing, never inferred from allowance or local failure. */
   readonly getOrigin?: () => CreativeAssignmentAttemptV1['origin'];
+  readonly getSubjectBackgroundCapability?: () => SubjectBackgroundCapabilityV1 | undefined;
   /** Local prepared request only. Opens the exact host sharing review and sends nothing. */
   readonly onSharingNeeded?: (request: CreativeAssignmentStageRequestV1) => void;
   readonly renderRevision?: CreativeAssignmentStagePortsV1['render'];
@@ -464,7 +466,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   async function showRetained(candidate: RetainedCandidate, signal: AbortSignal): Promise<RetainedCandidate | null> {
     if (!options.stages.showRetained || !state.view.brief) return null;
     const result = await options.stages.showRetained({ attempt: candidate.attempt, brief: state.view.brief,
-      graph: candidate.draft.graph, currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: acceptedContext?.material ?? null,
+      graph: candidate.draft.graph, currentDraft: state.view.currentDraft, scope: state.view.scope, subjectBackgroundCapability: options.getSubjectBackgroundCapability?.(), contextMaterial: acceptedContext?.material ?? null,
       draft: candidate.draft, frame: candidate.frame }, signal);
     if (signal.aborted || state.disposed || state.workEpoch !== candidate.attempt.workEpoch
       || state.view.sourceStatus !== 'current' || !state.view.source
@@ -535,7 +537,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // CP1 §5: `originalText` stays the assignment's first request. The words this submission is
       // actually making travel beside it, so a correction is never sent as the original instruction.
       let request: CreativeAssignmentStageRequestV1 & Readonly<{ text: string; carriedUnmetClauseIds?: readonly string[]; submittedClauseIds?: readonly string[]; conversation?: CreativeAssignmentConversationV1 | null }> = { attempt, brief: initialBrief, graph: state.graph,
-        currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: contextSnapshot?.material ?? null, text: input.text,
+        currentDraft: state.view.currentDraft, scope: state.view.scope, subjectBackgroundCapability: options.getSubjectBackgroundCapability?.(), contextMaterial: contextSnapshot?.material ?? null, text: input.text,
         ...talk ? { conversation: talk } : {} };
       if (!await boundary(attempt)) return;
       const observed = await options.stages.observe(request, signal);
@@ -871,7 +873,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           if (creativeAssignmentFieldChangesV1(startGraph, settledGraph).length > 0) {
             const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
             // "A bit less" corrects the request before it; "less" after it still means less of that quality.
-            const followed = creativeAssignmentFollowUpV1(input.text) !== null && talk.lastChange !== null;
+            const followed = creativeAssignmentContextualFollowUpV1(input.text, request) !== null && talk.lastChange !== null;
             const basis = followed ? talk.lastChange! : Object.freeze({ before: startGraph, after: settledGraph, wordings });
             steps.push(Object.freeze({ basis, before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }

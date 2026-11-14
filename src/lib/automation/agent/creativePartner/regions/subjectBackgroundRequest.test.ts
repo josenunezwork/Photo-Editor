@@ -35,3 +35,55 @@ describe('local subject and background words', () => {
     expect(readSubjectBackgroundRequest(text, 'local')).toBeNull();
   });
 });
+
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { combineSubjectBackgroundCapabilitiesV1, issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
+import { interpretSubjectBackgroundRequestV1 } from './subjectBackgroundRequest';
+import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
+
+describe('private local subject capability', () => {
+  it('admits the exact local region and rejects copies of authority, changed regions and model origin', () => {
+    const attempt = creativeAssignmentAttemptFixtureV1(), region = creativeAssignmentRegionFixtureV1();
+    const capability = issueSubjectBackgroundCapabilityV1(attempt, [region]);
+    expect(capability).not.toBeNull();
+    const request = { attempt, brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] }, graph: { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] }, currentDraft: null, scope: { kind: 'whole-photo' as const }, text: 'blur the background', subjectBackgroundCapability: capability! };
+    const binding = [{ target: 'background' as const, region }];
+    const result = interpretSubjectBackgroundRequestV1(request, binding);
+    expect(result.code).toBe('interpreted');
+    if (result.code !== 'interpreted') return;
+    expect(creativeAssignmentGraphSupportV1({ graph: result.graph, source: attempt.source, subjectBackgroundCapability: capability!, attemptOrigin: 'local' }).support).toBe('executable');
+    expect(creativeAssignmentGraphSupportV1({ graph: result.graph, source: attempt.source, subjectBackgroundCapability: capability!, attemptOrigin: 'model' }).support).not.toBe('executable');
+    const repeated = interpretSubjectBackgroundRequestV1({ ...request, graph: result.graph, brief: result.brief, text: 'soften the background' }, binding);
+    expect(repeated.code).toBe('interpreted');
+    if (repeated.code === 'interpreted') {
+      expect(repeated.brief.clauses).toHaveLength(1);
+      expect(repeated.brief.clauses[0]!.clauseId).toBe(result.brief.clauses[0]!.clauseId);
+      expect(repeated.graph.operations).toHaveLength(1);
+    }
+    expect(interpretSubjectBackgroundRequestV1({ ...request, subjectBackgroundCapability: { ...capability! } }, binding).code).toBe('refused');
+    expect(interpretSubjectBackgroundRequestV1(request, [{ ...binding[0]!, region: { ...region, maskDigest: 'changed' } }]).code).toBe('refused');
+    expect(interpretSubjectBackgroundRequestV1({ ...request, attempt: { ...attempt, origin: 'model' } }, binding).code).toBe('refused');
+    expect(issueSubjectBackgroundCapabilityV1({ ...attempt, origin: 'model' }, [region])).toBeNull();
+    const layeredAttempt = { ...attempt, source: { ...attempt.source, sourceTier: 'S3' as const } };
+    const layeredRegion = { ...region, source: layeredAttempt.source };
+    const layeredTicket = issueSubjectBackgroundCapabilityV1(layeredAttempt, [layeredRegion])!;
+    const layeredGraph = { ...result.graph, regions: [layeredRegion] };
+    expect(creativeAssignmentGraphSupportV1({ graph: layeredGraph, source: layeredAttempt.source, subjectBackgroundCapability: layeredTicket, attemptOrigin: 'local' }).support).toBe('executable');
+    expect(creativeAssignmentGraphSupportV1({ graph: layeredGraph, source: layeredAttempt.source }).support).toBe('guided');
+    const later = { ...attempt, source: { ...attempt.source, historyEpoch: attempt.source.historyEpoch + 1 } };
+    expect(issueSubjectBackgroundCapabilityV1(later, [region])).toBeNull();
+    const laterRegion = { ...region, regionId: 'region-2', source: later.source };
+    const laterTicket = issueSubjectBackgroundCapabilityV1(later, [laterRegion])!;
+    const combined = combineSubjectBackgroundCapabilitiesV1([capability!, laterTicket])!;
+    expect(subjectBackgroundCapabilityAdmitsV1(combined, 'local', region)).toBe(true);
+    expect(subjectBackgroundCapabilityAdmitsV1(combined, 'local', laterRegion)).toBe(true);
+    expect(combineSubjectBackgroundCapabilitiesV1([capability!, { ...laterTicket }])).toBeNull();
+  });
+  it('scales the starting blur with the photo and recognizes strong', () => {
+    const small = readSubjectBackgroundRequest('blur the background', 'local', { width: 500, height: 500 })![0]!.operations[0]!;
+    const large = readSubjectBackgroundRequest('blur the background strong', 'local', { width: 1500, height: 2000 })![0]!.operations[0]!;
+    expect(small).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 4000 });
+    expect(large).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 24000 });
+    expect(readSubjectBackgroundRequest('blur the background a lot', 'local', { width: 2000, height: 1500 })![0]!.operations[0]).toEqual({ kind: 'gaussian-blur', stdDevMilliPixels: 24000 });
+  });
+});

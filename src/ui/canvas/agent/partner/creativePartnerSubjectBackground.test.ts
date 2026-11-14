@@ -19,6 +19,37 @@ function fixture() {
     change: () => { source = { ...source!, revision: source!.revision + 1 }; }, model: () => { local = false; } };
 }
 describe('local subject proposal host', () => {
+  it('resolves a typed mask without a displayed draft or a review', async () => {
+    const f = fixture(), signal = new AbortController().signal;
+    const pending = f.host.resolve('background', signal);
+    await vi.runAllTimersAsync();
+    const mask = await pending;
+    expect(mask?.[0]).toBe(255);
+    expect(mask?.[10 * 30 + 15]).toBe(0);
+    expect(f.host.getFailure()).toBeNull();
+    expect(f.createReview).not.toHaveBeenCalled();
+    expect(f.accept).not.toHaveBeenCalled();
+    expect(await f.host.resolve('subject', signal)).not.toBeNull();
+    expect(f.cutout).toHaveBeenCalledOnce();
+  });
+  it('refuses typed masks on the model route without capture or review', async () => {
+    const f = fixture(); f.model();
+    const pending = f.host.resolve('subject', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+    expect(f.capture).not.toHaveBeenCalled();
+    expect(f.createReview).not.toHaveBeenCalled();
+  });
+  it('reports a clear subject failure and never creates a review', async () => {
+    const f = fixture(); f.cutout.mockResolvedValue(new Uint8Array(600));
+    const pending = f.host.resolve('background', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+    expect(f.host.getFailure()).toBe(SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject']);
+    expect(f.createReview).not.toHaveBeenCalled();
+    f.host.clearFailure(); expect(f.host.getFailure()).toBeNull();
+    expect(f.cutout).toHaveBeenCalledOnce();
+  });
   it('prepares without a review and proposes the background visibly without accepting it', async () => {
     const f = fixture(), preparation = f.host.prepare();
     expect(f.capture).not.toHaveBeenCalled(); await vi.runAllTimersAsync(); expect(await preparation).toBe('ready');

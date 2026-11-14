@@ -213,9 +213,10 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
         || !nativeMask || nativeMask.width !== width || nativeMask.height !== height || !input.isCurrent()) return null;
       previousIndex = index;
       const outsideDocument = { ...compiled.document, layers: compiled.document.layers.slice(0, index) };
-      const insideDocument = { ...compiled.document, layers: [...outsideDocument.layers, { ...layer, hasMask: false }] };
+      const insideDocument = { ...compiled.document, layers: [...outsideDocument.layers, layer] };
       const stageDocument = { ...compiled.document, layers: compiled.document.layers.slice(0, index + 1) };
-      const outside = capture(outsideDocument); const inside = capture(insideDocument);
+      const outside = capture(outsideDocument);
+      renderer.invalidate(); const inside = renderer.captureCreativeNativeSnapshot(insideDocument, undefined, layer.id);
       const candidate = index === compiled.document.layers.length - 1 ? final : capture(stageDocument);
       if (!outside || !inside || !candidate || !input.isCurrent() || !creativePartnerMaskedFramesMatchV1(outside, inside, candidate, mask.alpha8)) return null;
     }

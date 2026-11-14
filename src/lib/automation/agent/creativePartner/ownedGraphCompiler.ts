@@ -1,3 +1,4 @@
+import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -85,19 +86,21 @@ function sameModel(left: unknown, right: unknown, depth = 0): boolean {
   });
 }
 
-function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: readonly EffectId[], regional = false): AdjustmentNode[] | null {
+function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: readonly EffectId[], regional = false, subjectBackground = false): AdjustmentNode[] | null {
   if (operations.length !== ids.length || operations.length > 8) return null;
   let previous = -1;
   const nodes: AdjustmentNode[] = [];
   for (let index = 0; index < operations.length; index++) {
     const operation = operations[index]!, id = ids[index]!;
-    if (regional && !(CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 as readonly string[]).includes(operation.kind)) return null;
+    if (regional && !(CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 as readonly string[]).includes(operation.kind)
+      && !(subjectBackground && ['brightness-contrast', 'vibrance', 'gaussian-blur'].includes(operation.kind))) return null;
     if (regional && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
     const order = CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.indexOf(operation.kind);
     if (order <= previous || id.instanceId !== operation.instanceId) return null;
     const { instanceId: _instance, scope: _scope, ...value } = operation;
     const node = mapCreativeAssignmentTreatmentV1(value, id.effectId);
     if (!node) return null;
+    if (subjectBackground && operation.kind === 'gaussian-blur') node.params = { ...node.params, subjectSafeMask: true };
     previous = order; nodes.push(node);
   }
   return nodes;
@@ -192,7 +195,8 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       const region = editRegions[index]!, adjustment = ids.regionAdjustments[index]!;
       if (region.regionId !== adjustment.regionId) return refused('stale-region');
       const scoped = locals.filter(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId);
-      const effects = mappedStage(scoped, adjustment.effects, true);
+      const localSubjectBackground = subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region);
+      const effects = mappedStage(scoped, adjustment.effects, true, localSubjectBackground);
       if (!effects) return refused('unsupported');
       const layer = createAdjustmentLayer({ id: adjustment.layerId, name: source.name, width: source.width, height: source.height, effects });
       layer.hasMask = true;

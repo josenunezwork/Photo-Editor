@@ -1,3 +1,5 @@
+import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
+import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { autoCorrection, autoCorrectionKind, type PhotoStatistics } from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
@@ -381,6 +383,19 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
   return { kind: more ? 'more' : 'less', small };
 }
 
+/** Interpret intensity words only for the private background blur they continue. */
+export function creativeAssignmentContextualFollowUpV1(wording: string, request: InterpretInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
+  const ordinary = creativeAssignmentFollowUpV1(wording);
+  if (ordinary) return ordinary;
+  if (request.attempt.origin !== 'local' || !/^(?:strong|a lot)$/u.test(wording.trim().toLowerCase().replace(/[.!?]+$/u, ''))) return null;
+  const last = request.conversation?.lastChange;
+  if (!last || !last.wordings.some(words => readSubjectBackgroundRequest(words, 'local')?.some(item => item.target === 'background' && item.operations.some(operation => operation.kind === 'gaussian-blur')))) return null;
+  const changes = creativeAssignmentFieldChangesV1(last.before, last.after);
+  if (!changes.some(change => change.kind === 'gaussian-blur' && change.scope.kind === 'region' && request.graph.operations.some(operation => operation.kind === 'gaussian-blur' && sameScope(operation.scope, change.scope))
+    && subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, request.graph.regions.find(region => change.scope.kind === 'region' && region.regionId === change.scope.regionId)))) return null;
+  return { kind: 'double', small: false };
+}
+
 type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>> }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
 
@@ -421,7 +436,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   for (const entry of byOperation.values()) {
     const operation = operationOf(request.attempt.origin, entry.kind, entry.values);
     if (!operation) return failure('needs-clarification');
-    items.push({ operation, scope: entry.scope, support: creativeAssignmentOperationSupportV1({ operation, scope: entry.scope, source: request.attempt.source, graph: request.graph }) });
+    items.push({ operation, scope: entry.scope, support: creativeAssignmentOperationSupportV1({ operation, scope: entry.scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
   }
   return items;
 }
@@ -432,7 +447,7 @@ function look(entry: CreativeAssignmentLookV1, request: InterpretInput, scope: C
   // ADR 0099: a look is projected on the native ranges; the model route still may not set past CP2 § 2.
   if (!entry.operations || entry.operations.some(operation => !parseValueFor(request.attempt.origin, operation))) return one({ operation: null, scope, support: 'unsupported', look: entry });
   return entry.operations.map(operation => ({ operation, scope, look: entry,
-    support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) }));
+    support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) }));
 }
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
@@ -448,7 +463,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     let target = scope;
     let corrections = autoCorrection(scope.kind === 'region' && request.regionPhotoStatistics ? request.regionPhotoStatistics : request.photoStatistics, correctionKind);
     const supported = (operation: CreativeAssignmentOperationValueV1, at: CreativeAssignmentScopeV1) =>
-      creativeAssignmentOperationSupportV1({ operation, scope: at, source: request.attempt.source, graph: request.graph });
+      creativeAssignmentOperationSupportV1({ operation, scope: at, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin });
     if (scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supported(operation, scope) !== 'executable'))) {
       target = { kind: 'whole-photo' };
       corrections = autoCorrection(request.photoStatistics, correctionKind);
@@ -474,14 +489,14 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     if (request.attempt.origin !== 'local') return failure('unsupported');
     const operation = { kind: 'invert' as const, enabled: !inversionEnabled(request.graph, scope) };
     return one({ operation, scope,
-      support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+      support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
   }
   // A semantic noun never supplies a mask. The region review owns that identity.
   if (/\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
   // CP1 § 5: "keep" is a wish about the photo, never the Keep gesture; it stays guided.
   if (/\b(?:keep|protect|preserve|unchanged|remove|erase|replace|crop|rotate|straighten)\b/u.test(text)) return failure('guided');
   if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
-  const follow = creativeAssignmentFollowUpV1(wording);
+  const follow = creativeAssignmentContextualFollowUpV1(wording, request);
   if (follow) {
     if (!request.conversation?.lastChange && /^(?:tone it down)$/u.test(text)) return parseClause('muted', request);
     return followUp(follow.kind, follow.small, request, scope);
@@ -562,7 +577,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     // An explicit value is the person's own number: out of range asks, it is never clamped.
     const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');
-    return one({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+    return one({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
   }
   if (direction === 0) return failure('needs-clarification');
   if (spec.absolute) {
@@ -574,7 +589,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
       const operation = operationOf(request.attempt.origin, kind, entry);
       // Outside what this origin may set (the model route's CP2 § 2): not approximated.
       if (!operation) return failure('unsupported');
-      items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+      items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
     }
     return items;
   }
@@ -586,7 +601,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   for (const [kind, entry] of values) {
     const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');
-    items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }),
+    items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }),
       ...(kind === 'shadows-highlights' ? { requestedDirections: Object.fromEntries(steps.map(([, field, step]) => [field, step * direction])) } : {}) });
   }
   return items;
@@ -787,7 +802,7 @@ export function applyCreativeAssignmentOperationValuesV1(
     const value = parseValueFor(attempt.origin, entries[index]);
     if (!value || seen.has(value.kind)) return { code: 'refused', reason: 'invalid-input' };
     seen.add(value.kind);
-    const support = creativeAssignmentOperationSupportV1({ operation: value, source: attempt.source, graph, scope: request.scope });
+    const support = creativeAssignmentOperationSupportV1({ operation: value, source: attempt.source, graph, scope: request.scope, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: attempt.origin });
     if (support !== 'executable') return { code: 'refused', reason: support === 'needs-target' ? 'needs-target' : 'unsupported' };
     const slot = operations.findIndex(operation => operation.kind === value.kind && sameScope(operation.scope, request.scope));
     const operation: CreativeAssignmentOperationV1 = { ...value, scope: { ...request.scope }, instanceId: slot >= 0 ? operations[slot]!.instanceId : ids[index] as string };

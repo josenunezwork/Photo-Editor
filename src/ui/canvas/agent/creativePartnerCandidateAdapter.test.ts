@@ -5,6 +5,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
+import { parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -95,6 +96,38 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
 afterEach(() => useEditorStore.getState().setDocument(null));
 
 describe('Creative Partner private native candidate correlation', () => {
+  it('adopts only a current local subject mask with both edited and protected pixels', async () => {
+    const h = await harness(); const r = await h.request(1);
+    const input = { attempt: r.attempt, target: 'background' as const, alpha8: new Uint8Array([0, 64, 192, 255]) };
+    const accepted = await h.adapter.adoptLocalSubjectBackground(input, r.controller.signal);
+    expect(accepted).toMatchObject({ code: 'accepted', region: { source: r.attempt.source, provenance: 'local-match' } });
+    expect(await h.adapter.adoptLocalSubjectBackground({ ...input, attempt: { ...r.attempt, origin: 'model' } }, r.controller.signal)).toMatchObject({ code: 'refused' });
+    expect(await h.adapter.adoptLocalSubjectBackground({ ...input, alpha8: new Uint8Array(4) }, r.controller.signal)).toMatchObject({ code: 'refused' });
+    expect(await h.adapter.adoptLocalSubjectBackground({ ...input, attempt: { ...r.attempt, source: { ...r.attempt.source, revision: 99 } } }, r.controller.signal)).toMatchObject({ code: 'refused' });
+    h.adapter.dispose();
+  });
+  it('retains both local regions for compilation and denies the same graph to model attempts', async () => {
+    const h = await harness(); const r = await h.request(1);
+    const first = await h.adapter.adoptLocalSubjectBackground({ attempt: r.attempt, target: 'subject', alpha8: new Uint8Array([255, 192, 64, 0]) }, r.controller.signal);
+    const second = await h.adapter.adoptLocalSubjectBackground({ attempt: r.attempt, target: 'background', alpha8: new Uint8Array([0, 63, 191, 255]) }, r.controller.signal);
+    if (first.code !== 'accepted' || second.code !== 'accepted') throw new Error('Region admission');
+    expect(h.adapter.getSubjectBackgroundCapability()).toBe(second.capability);
+    expect(parseCreativeAssignmentRegionV1(first.region)).not.toBeNull();
+    expect(parseCreativeAssignmentRegionV1(second.region)).not.toBeNull();
+    const draft = (await createCreativeAssignmentDraftV1({ assignmentId: r.attempt.assignmentId, branchId: 'regional', intentRevision: r.attempt.intentRevision,
+      parentBranchId: null, graph: { version: 'creative-assignment-graph-v1', sourceDigest: r.attempt.source.sourceDigest,
+        regions: [first.region, second.region], protection: null, operations: [first.region, second.region].map((region, index) => ({
+          kind: 'gaussian-blur' as const, stdDevMilliPixels: 2000, instanceId: `blur-${index}`, scope: { kind: 'region' as const, regionId: region.regionId } })) } }))!;
+    expect(draft).not.toBeNull();
+    expect(await h.adapter.admitDraftGraph({ attempt: r.attempt, draft }, r.controller.signal)).toEqual({ code: 'admitted', capability: 'admitted', protection: 'compatible' });
+    expect(await h.adapter.admitDraftGraph({ attempt: { ...r.attempt, origin: 'model' }, draft }, r.controller.signal)).toMatchObject({ code: 'refused' });
+    h.adapter.dispose();
+  });
+  it('refuses local masks for unsupported layered sources', async () => {
+    const h = await harness({}, { layer: { blendMode: 'screen' } }); const r = await h.request(1);
+    expect(await h.adapter.adoptLocalSubjectBackground({ attempt: r.attempt, target: 'subject', alpha8: new Uint8Array([0, 64, 192, 255]) }, r.controller.signal)).toMatchObject({ code: 'refused' });
+    h.adapter.dispose();
+  });
   it('requires every composite alpha sample to be opaque for S4', async () => {
     for (const alpha of [0, 254]) await expect(harness({}, { layer: { blendMode: 'screen' }, alpha })).rejects.toThrow('Source admission');
     const h = await harness({}, { layer: { blendMode: 'screen' }, alpha: 255 });

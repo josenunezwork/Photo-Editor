@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
@@ -603,3 +603,89 @@ test('Ask auditions a starter and restores the photo without a request or Histor
   await expect.poll(async () => (await canvasArtifact(page, testInfo, 'starter-restored')).hash).toBe(original.hash);
   expect(await readCcDocument(page)).toEqual(source);
 });
+
+/** The floating draft bar can cast its shadow into the short desktop canvas crop. */
+async function subjectCanvasArtifact(page: Page, testInfo: TestInfo, name: string) {
+  const style = await page.addStyleTag({ content: '[data-ask-draft-bar] { visibility: hidden !important; }' });
+  try { return await canvasArtifact(page, testInfo, name); }
+  finally { await style.evaluate(element => element.remove()); }
+}
+
+/** LiteRT writes informational backend diagnostics to stderr; retain them without calling them app errors. */
+function subjectBrowserErrors(page: Page, testInfo: TestInfo) {
+  const diagnostics: string[] = [], failures: string[] = [];
+  page.on('pageerror', error => failures.push(error.message));
+  page.on('console', message => {
+    if (message.type() !== 'error') return;
+    const text = message.text();
+    const known = /^INFO: \[(?:environment|accelerator_registry|gpu_registry|cpu_registry|gpu_environment|compiled_model)\.(?:cc|h):\d+\] /u.test(text)
+      || text === 'INFO: Created TensorFlow Lite XNNPACK delegate for CPU.'
+      || /^WARNING: \[npu_registry\.cc:\d+\] NPU accelerator could not be loaded and registered: kLiteRtStatusErrorInvalidArgument\.$/u.test(text);
+    (known ? diagnostics : failures).push(text);
+  });
+  return { async assertClean() {
+    await attachCpEvidence(testInfo, 'local-model-diagnostics.json', JSON.stringify(diagnostics), 'application/json');
+    expect(failures).toEqual([]);
+  } };
+}
+
+async function importAskPortrait(page: Page) {
+  const { PNG } = await import('pngjs');
+  const image = new PNG({ width: 640, height: 480 });
+  for (let y = 0; y < image.height; y += 1) for (let x = 0; x < image.width; x += 1) {
+    const head = ((x - 320) / 72) ** 2 + ((y - 160) / 94) ** 2 < 1;
+    const body = ((x - 320) / 150) ** 2 + ((y - 330) / 130) ** 2 < 1;
+    const texture = ((Math.floor(x / 5) + Math.floor(y / 5)) % 2) * 12 - 6;
+    const color = head ? [142, 76, 56, 255] : body ? [42, 67, 105, 255]
+      : [205 + texture, 210 + texture, 205 + texture, 255];
+    image.data.set(color, (y * image.width + x) * 4);
+  }
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({
+    name: 'ask-portrait.png', mimeType: 'image/png', buffer: PNG.sync.write(image),
+  });
+  await expect.poll(async () => (await readCcDocument(page))?.width).toBe(image.width);
+  return (await readCcDocument(page))!;
+}
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+  test(`Ask blurs the background and keeps an editable draft at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const errors = subjectBrowserErrors(page, testInfo);
+    await page.setViewportSize(viewport);
+    await openFreshEditor(page);
+    const source = await importAskPortrait(page);
+    const host = await openPublicAsk(page);
+    const original = await subjectCanvasArtifact(page, testInfo, 'background-original');
+    const started = Date.now();
+    await host.locator('[data-ask-composer="true"]').fill('blur the background');
+    await host.locator('form button[type="submit"]').click();
+    await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled({ timeout: 90_000 });
+    const firstDraftMilliseconds = Date.now() - started;
+    expect(await readCcDocument(page)).toEqual(source);
+    const first = await subjectCanvasArtifact(page, testInfo, 'background-draft');
+    expect(first.hash).not.toBe(original.hash);
+    await attachCpEvidence(testInfo, 'background-draft-screen.png', await page.screenshot(), 'image/png');
+    await submitPublicAsk(page, 'more');
+    expect(await readCcDocument(page)).toEqual(source);
+    await expect.poll(async () => (await subjectCanvasArtifact(page, testInfo, 'background-more-poll')).hash).not.toBe(first.hash);
+    const stronger = await subjectCanvasArtifact(page, testInfo, 'background-more');
+    const kept = await keepPublicAsk(page, source.undo + 1);
+    const maskedBlur = kept.layers.find(layer => layer.hasMask && layer.effects.some(effect => effect.type === 'gaussian-blur'));
+    expect(maskedBlur?.mask).toBeTruthy();
+    expect(maskedBlur?.effects.find(effect => effect.type === 'gaussian-blur')?.params.subjectSafeMask).toBe(true);
+    expect((await subjectCanvasArtifact(page, testInfo, 'background-kept')).hash).toBe(stronger.hash);
+    await host.locator('[data-ask-kept-undo="true"]').click();
+    await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(source.undo);
+    expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(source));
+    expect((await subjectCanvasArtifact(page, testInfo, 'background-undo')).hash).toBe(original.hash);
+    const undone = await readCcDocument(page);
+    const again = Date.now();
+    await host.locator('[data-ask-composer="true"]').fill('blur the background');
+    await host.locator('form button[type="submit"]').click();
+    await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled({ timeout: 90_000 });
+    const secondDraftMilliseconds = Date.now() - again;
+    expect(await readCcDocument(page)).toEqual(undone);
+    await attachCpEvidence(testInfo, 'background-timing.json', JSON.stringify({ viewport, firstDraftMilliseconds, secondDraftMilliseconds }), 'application/json');
+    await errors.assertClean();
+  });
+}

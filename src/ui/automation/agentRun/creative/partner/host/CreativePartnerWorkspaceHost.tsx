@@ -1,3 +1,5 @@
+import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
 import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
@@ -224,6 +226,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
   const demonstrationForegroundRef = useRef(demonstrationForeground);
   demonstrationForegroundRef.current = demonstrationForeground;
+  const [subjectSourceFailure, setSubjectSourceFailure] = useState<Readonly<{ document: object; message: string }> | null>(null);
   const [failureState, setFailure] = useState<string | CancelledWrittenIntentionNotice | null>(null);
   const failure = typeof failureState === 'string' || failureState === null ? failureState : failureState.message;
   const [retry, setRetry] = useState(0);
@@ -532,18 +535,26 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     if (outcome.used) { setFailure(null); recordMessage(text.trim()); }
     return outcome.used;
   };
-  const admitSource = async (): Promise<boolean> => {
+  const admitSource = async (requestText?: string): Promise<boolean> => {
     const live = sessionRef.current;
     const document = useEditorStore.getState().document;
     if (!live || !document || checkingRef.current) return false;
     checkingRef.current = true;
     draftReplacement.retireReview();
     setChecking(true);
-    setFailure(null);
+    setFailure(null); setSubjectSourceFailure(null);
     try {
       const result = await live.admitSource(document);
       if (!mounted.current || sessionRef.current !== live) return false;
-      if (result.code !== 'admitted') { setFailure(askSourceRefusalCopy(result)); return false; }
+      if (result.code !== 'admitted') {
+        if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
+          setSubjectSourceFailure({ document, message: document.width * document.height > 3_000_000 ? SUBJECT_BACKGROUND_REFUSAL_COPY['too-large']
+            : 'source' in result && result.source === 'translucent'
+            ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered'
+              ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported });
+        } else setFailure(askSourceRefusalCopy(result));
+        return false;
+      }
       sourceLabel.current = document.name;
       publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
       return true;
@@ -553,7 +564,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
   const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     const live = sessionRef.current;
     const notice = typeof failureState === 'object' && failureState !== null ? failureState : null;
-    if (input.type === 'submit' || input.type === 'steer') endAudition();
+    if (input.type === 'submit' || input.type === 'steer') { endAudition(); setSubjectSourceFailure(null); }
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
     if (input.type === 'submit' && checkingRef.current) return { code: 'refused' as const, reason: 'busy' as const };
@@ -561,7 +572,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
       const request = initialRequest.begin(live, input.text);
       if (!request) return { code: 'refused' as const, reason: 'busy' as const };
       const requestedDocument = useEditorStore.getState().document;
-      void admitSource().then(admitted => {
+      void admitSource(request.text).then(admitted => {
         if (!initialRequest.settle(request, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) return;
         const rebound = { type: 'submit' as const, text: request.text, context: live.client.getView().inputContext };
         const result = live.client.dispatch(rebound);
@@ -608,7 +619,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
   const onDeviceServes = (text: string): boolean => {
     const document = useEditorStore.getState().document;
     const photo = photoNow();
-    return document !== null && photo !== null && askOnDeviceGraphV1(text, photo) !== null;
+    return document !== null && (readSubjectBackgroundRequest(text, 'local') !== null
+      || photo !== null && askOnDeviceGraphV1(text, photo) !== null);
   };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && generalImageSessionSetup.get() !== null
@@ -666,6 +678,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     if (generalImageSessionSetup.get() !== null) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
+  const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
+    : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   const engineOffered = generalImageTasksAvailable && !generalImageOpen && (engineSetup !== null || engineOffer !== null);
   const consumedContext = session?.context.getConsumed() ?? null;
   const taste = view?.decision?.kind === 'taste' ? session?.getTasteReview(view.decision.decisionId) : null;
@@ -734,7 +748,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
           <p id={`${askIds}-pending-request-meaning`} className="text-[11px] leading-4 text-secondary">{COPY.pendingRequestMeaning}</p>
         </> : null}
       </div> : null}
-      <AskExperience editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={view} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
+      <AskExperience subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={view} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === view.viewRevision ? draftReplacement.state.notice : null,
@@ -791,7 +805,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
         } : undefined}
         photoPreviewUrl={photoPreviewUrl}
         engineImageServiceAllowed={engineSetup?.allowImageServices === true}
-        onOpenEngine={engineOffered ? openEngine : undefined}
+        onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? openEngine : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample().then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
