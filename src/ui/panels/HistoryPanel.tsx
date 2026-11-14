@@ -1265,11 +1265,13 @@ export function HistoryPanel() {
         </div>
       ) : null}
       {clearHistoryWorkflow.review ? (
-        <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
-          <Suspense fallback={null}>
-            <ClearHistoryDialog workflow={clearHistoryWorkflow} />
-          </Suspense>
-        </HistoryClearLoadBoundary>
+        <div data-history-clear-visit={clearHistoryWorkflow.focusId}>
+          <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
+            <Suspense fallback={null}>
+              <ClearHistoryDialog workflow={clearHistoryWorkflow} onLoadClose={() => { if (clearHistoryWorkflow.review) clearHistoryWorkflow.close(clearHistoryWorkflow.review.visit); }} />
+            </Suspense>
+          </HistoryClearLoadBoundary>
+        </div>
       ) : null}
       {clearHistoryWorkflow.loadFailure ? (
         <HistoryClearLoadFailureNotice
