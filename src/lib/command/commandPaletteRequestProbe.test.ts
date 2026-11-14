@@ -19,9 +19,13 @@ describe('MAGIC2 P1: the palette asks the on-device planner', () => {
 
   it.each([
     'remove the background', 'blur the background', 'select the subject', 'marketplace', 'straighten', 'levels',
-    'make it look like a quiet autumn morning', 'black and white', 'less', 'undo that', 'warmer and remove the background', '',
+    'make it look like a quiet autumn morning', 'less', 'undo that', 'warmer and remove the background', '',
   ])('does not present %j as served', (text) => {
     expect(probe(text)).toEqual({ served: false, text: text.trim() });
+  });
+
+  it('presents "black and white" as served now that the device can draft it', () => {
+    expect(probe('black and white')).toMatchObject({ served: true });
   });
 
   it('treats a planner that throws, refuses, or describes nothing as unserved', () => {
