@@ -12,10 +12,7 @@ export const PANEL_DOCK_KEYBOARD_STEP = 16;
 export const PANEL_DOCK_KEYBOARD_LARGE_STEP = 48;
 export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 
-// Layers is the panel people work in, so it gets the larger share: 63/37 of the height below
-// the split handle shows five whole layer rows at 1440x900 (205px of stack chrome + 5 x 53px
-// rows = 470px of a 768px split) and three at 1280x720, and leaves the Inspector group about
-// 36% of the dock at both. PanelDock's two-row stack floor never takes the Inspector below 40%.
+// The default allocates the stack first; whole-row rounding gives unused pixels to the Inspector.
 export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 63;
 export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
 export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 72;
@@ -228,6 +225,27 @@ export function clampProPanelDockSplitPercent(percent: number): number {
     PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
     Math.max(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT, Math.round(percent)),
   );
+}
+
+export function wholeLayerListHeight(available: number, rowHeight: number): number {
+  if (!Number.isFinite(available) || !Number.isFinite(rowHeight) || rowHeight <= 0) return 0;
+  return Math.max(0, Math.floor((available + 0.01) / rowHeight)) * rowHeight;
+}
+
+export function defaultProPanelDockStackHeight(height: number, handle: number, chrome: number, row: number): number {
+  const floor = Math.max(0, Math.min(chrome + 2 * row, height * 0.6 - handle));
+  // The raster Inspector keeps its adjustments and collapsed transform row on the first screen.
+  const target = Math.max(floor, Math.min((height - handle) * PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT / 100, height - handle - 269));
+  return Math.max(floor, Math.min(target, chrome + wholeLayerListHeight(target - chrome, row)));
+}
+
+export function hasSavedProPanelDockSplit(): boolean {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PRO_PANEL_DOCK_SPLIT_KEY) : null;
+    return raw !== null && raw !== '' && Number.isFinite(Number(raw));
+  } catch {
+    return false;
+  }
 }
 
 export function loadProPanelDockSplitPercent(): number {

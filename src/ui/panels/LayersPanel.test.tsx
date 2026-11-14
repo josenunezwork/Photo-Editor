@@ -279,7 +279,8 @@ describe('LayersPanel document and row presentation', () => {
     renderPanel();
     canvasFocus.focus();
 
-    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollIntoView.mock.instances.at(-1)).toBe(row('Hero Glow'));
+    scrollIntoView.mockClear();
     act(() => useEditorStore.getState().setActiveLayer(base.id));
 
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
@@ -301,11 +302,61 @@ describe('LayersPanel document and row presentation', () => {
     canvasFocus.remove();
   });
 
+  it('leaves keyboard row navigation to its own focus scrolling', () => {
+    installStandardDocument();
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    renderPanel();
+    const current = row('Hero Glow');
+    current.focus();
+    scrollIntoView.mockClear();
+    fireEvent.keyDown(current, { key: 'ArrowDown' });
+    expect(useEditorStore.getState().activeLayerId).not.toBe('layer-hero');
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('settles initial sizing once and yields to early keyboard navigation: %s', (keyboard) => {
+    installStandardDocument();
+    const frames = new Map<number, FrameRequestCallback>();
+    let frameId = 0;
+    let resize: (() => void) | undefined;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.set(++frameId, callback);
+      return frameId;
+    });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.hasAttribute('data-pro-dock-scroll')) resize = () => this.callback([], this as unknown as ResizeObserver);
+      }
+      disconnect() {}
+      unobserve() {}
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    render(<CanvasActionsProvider><TooltipProvider><div data-pro-dock-scroll="stack"><LayersPanel /></div></TooltipProvider></CanvasActionsProvider>);
+    scrollIntoView.mockClear();
+    if (keyboard) fireEvent.keyDown(row('Hero Glow'), { key: 'ArrowDown' });
+    act(() => {
+      while (frames.size) {
+        const pending = [...frames.values()];
+        frames.clear();
+        pending.forEach(callback => callback(0));
+      }
+    });
+    expect(scrollIntoView).toHaveBeenCalledTimes(keyboard ? 0 : 1);
+    scrollIntoView.mockClear();
+    act(() => resize?.());
+    expect(frames.size).toBe(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
   it('does not reveal an externally selected row while search owns focus or its group is collapsed', async () => {
     const { base, child, group, hero } = installStandardDocument({ collapsed: true });
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
     const user = userEvent.setup();
     renderPanel();
+    scrollIntoView.mockClear();
     revealFindLayers();
 
     act(() => useEditorStore.getState().setActiveLayer(child.id));

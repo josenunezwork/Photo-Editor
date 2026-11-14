@@ -1,3 +1,5 @@
+import { wholeLayerListHeight } from '@/lib/shell/panelDock';
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
@@ -1011,6 +1013,48 @@ export function LayersPanel() {
   const selectionAnchorRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
+  const initialRevealRef = useRef({ documentId: document?.id, pending: true });
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const list = layerListRef.current;
+    const box = list?.parentElement;
+    const viewport = panel?.closest<HTMLElement>('[data-pro-dock-scroll], [data-essential-panel-scroll]');
+    const footer = panel?.querySelector<HTMLElement>('.sticky.bottom-0');
+    if (!panel || !list || !box || !viewport || !footer) return;
+    if (initialRevealRef.current.documentId !== document?.id) {
+      initialRevealRef.current = { documentId: document?.id, pending: true };
+    }
+    let revealFrame = 0;
+    const measure = () => {
+      const row = list.querySelector<HTMLElement>('[data-layer-id]');
+      if (!row || viewport.clientHeight === 0) return;
+      const style = getComputedStyle(panel);
+      const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
+        - footer.getBoundingClientRect().height - parseFloat(style.rowGap) - 2;
+      const custom = panel.closest('[data-pro-dock-custom-split="true"]');
+      box.style.maxHeight = `${2 + (custom ? Math.max(0, available) : wholeLayerListHeight(available, row.getBoundingClientRect().height))}px`;
+      box.style.flexShrink = '0';
+      box.style.scrollSnapType = custom ? '' : 'y mandatory';
+      // The default split and this list settle in separate resize observations.
+      // Reveal once after both have laid out, without following later manual scrolling.
+      if (initialRevealRef.current.pending) {
+        cancelAnimationFrame(revealFrame);
+        revealFrame = requestAnimationFrame(() => {
+          revealFrame = requestAnimationFrame(() => {
+            if (!initialRevealRef.current.pending) return;
+            initialRevealRef.current.pending = false;
+            list.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+          });
+        });
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(panel);
+    observer.observe(list);
+    return () => { observer.disconnect(); cancelAnimationFrame(revealFrame); };
+  }, [document?.id, layerFilterKey]);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
   const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
   const clippingWorkflow = useLayerClippingWorkflow(panelRef);
@@ -1019,7 +1063,8 @@ export function LayersPanel() {
     const panel = panelRef.current;
     return () => { if (panel) retireLayerMaskReviewFromPanel(panel); };
   }, [layerFilterKey]);
-  const observedActiveLayerRef = useRef({ documentId: document?.id ?? null, layerId: activeLayerId });
+  const observedActiveLayerRef = useRef<{ documentId: string | null; layerId: string | null } | null>(null);
+  const keyboardSelectionRef = useRef<string | null>(null);
   const filterDisclosureRef = useRef<HTMLButtonElement | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const blendTargetLayers = useMemo(() => {
@@ -1155,11 +1200,14 @@ export function LayersPanel() {
     const documentId = document?.id ?? null;
     const previous = observedActiveLayerRef.current;
 
-    if (previous.documentId === documentId && previous.layerId === activeLayerId) {
+    if (previous?.documentId === documentId && previous.layerId === activeLayerId) {
       return;
     }
 
     observedActiveLayerRef.current = { documentId, layerId: activeLayerId };
+    const keyboardSelection = keyboardSelectionRef.current === activeLayerId;
+    keyboardSelectionRef.current = null;
+    if (keyboardSelection) return;
 
     // The Move tool prevents pointerdown's default focus change, so a canvas
     // selection can leave an old row focused. Only an editable field owns its
@@ -1458,6 +1506,8 @@ export function LayersPanel() {
       return;
     }
 
+    initialRevealRef.current.pending = false;
+    keyboardSelectionRef.current = nextLayerId;
     if (event.shiftKey && (
       event.key === 'ArrowUp'
       || event.key === 'ArrowDown'
@@ -2880,7 +2930,7 @@ function LayerRow({
             // zero width and hands it to the name, which is the row's actual content.
             //
             // `group` is load-bearing for the rename button below — do not remove it.
-            'group focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0',
+            'group focus-ring relative grid min-h-[53px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left ',
             'transition-colors duration-150 ease-pro hover:bg-hover',
             // The active row is what every command acts on, so it takes the loud
             // accent fill and the wider inset; the rest of a multi-selection takes
@@ -2891,6 +2941,7 @@ function LayerRow({
             matchedSearch && !selected && 'bg-accent-surface',
             dragging && 'opacity-45',
           )}
+          style={{ scrollSnapAlign: 'start' }}
           data-layer-id={layer.id}
           data-layer-name={layer.name}
           draggable={canDrag}
