@@ -124,4 +124,25 @@ describe('local photo preparation after a kept choice', () => {
     expect(signal.aborted).toBe(true);
   });
 
+  it('does not contact the worker when cancelled while its client loads', async () => {
+    let release!: () => void;
+    const loading = new Promise<void>(resolve => { release = resolve; });
+    vi.doMock('@/lib/automation/generalImage/client', async () => {
+      await loading;
+      return { createGeneralImageWorkerClient: () => client };
+    });
+    try {
+      const props = fixture();
+      const view = render(<GeneralImagePhotoWarmup {...props} />);
+      await settle();
+      view.rerender(<GeneralImagePhotoWarmup {...props} enabled={false} />);
+      await act(async () => { release(); await loading; });
+      expect(client.status).not.toHaveBeenCalled();
+      expect(props.capture).not.toHaveBeenCalled();
+      expect(client.prewarmPhoto).not.toHaveBeenCalled();
+    } finally {
+      vi.doMock('@/lib/automation/generalImage/client', () => ({ createGeneralImageWorkerClient: () => client }));
+    }
+  });
+
 });
