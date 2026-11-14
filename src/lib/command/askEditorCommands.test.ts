@@ -106,6 +106,7 @@ const phrases: ReadonlyArray<readonly [string, string | null]> = [
 describe('everyday tool requests', () => {
   it('keeps sixty phrases, including fifteen requests without tool offers', () => {
     expect(phrases).toHaveLength(60);
+    expect(new Set(phrases.map(([phrase]) => phrase)).size).toBe(60);
     expect(phrases.filter(([, title]) => title === null)).toHaveLength(15);
   });
   it.each(phrases)('%s first offers %s', (phrase, title) => {

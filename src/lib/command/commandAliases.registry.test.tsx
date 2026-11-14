@@ -37,8 +37,7 @@ it('resolves every alias and exact phrase key to a command registered by the liv
   const { rerender } = render(<MenuBar />);
   for (const enabled of [false, true]) {
     act(() => useEditorStore.setState({
-      document: { ...doc, layers: doc.layers.map(layer => ({ ...layer, visible: enabled, locked: enabled, maskEnabled: enabled,
-        mask: { id: 'mask', enabled, inverted: false, data: new Float32Array(400), width: 20, height: 20 } })) },
+      document: { ...doc, layers: doc.layers.map(layer => ({ ...layer, visible: enabled, locked: enabled, hasMask: true, maskEnabled: enabled })) },
       experienceMode: enabled ? 'pro' : 'essentials', hubOpen: false,
       showRulers: enabled, showPixelGrid: enabled, showPanels: enabled, showPerfHud: enabled,
       compareEffectsEnabled: enabled,
