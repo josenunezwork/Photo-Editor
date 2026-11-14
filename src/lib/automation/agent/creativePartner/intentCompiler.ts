@@ -1,3 +1,4 @@
+import { autoCorrection, autoCorrectionKind, type PhotoStatistics } from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
@@ -50,7 +51,7 @@ export type CreativeAssignmentConversationV1 = Readonly<{
   lastChange: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; wordings: readonly string[] }> | null;
   lastStep: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null;
 }>;
-type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string; conversation?: CreativeAssignmentConversationV1 | null }>;
+type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string; conversation?: CreativeAssignmentConversationV1 | null; photoStatistics?: PhotoStatistics | null; regionPhotoStatistics?: PhotoStatistics | null }>;
 
 /** The qualities a person can name. Each moves fields of the admitted native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
@@ -418,6 +419,29 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
+  const correctionKind = autoCorrectionKind(wording);
+  if (correctionKind) {
+    if (request.attempt.origin !== 'local' || !request.photoStatistics) return failure('unsupported');
+    let target = scope;
+    let corrections = autoCorrection(scope.kind === 'region' && request.regionPhotoStatistics ? request.regionPhotoStatistics : request.photoStatistics, correctionKind);
+    const supported = (operation: CreativeAssignmentOperationValueV1, at: CreativeAssignmentScopeV1) =>
+      creativeAssignmentOperationSupportV1({ operation, scope: at, source: request.attempt.source, graph: request.graph });
+    if (scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supported(operation, scope) !== 'executable'))) {
+      target = { kind: 'whole-photo' };
+      corrections = autoCorrection(request.photoStatistics, correctionKind);
+    }
+    if (corrections.length === 0) return one({ operation: null, scope: target, support: 'already-satisfied' });
+    return corrections.map(correction => {
+      const current = valuesOf(findOperation(request.graph, correction.kind, target)) ?? NEUTRAL[correction.kind];
+      const values = { ...current };
+      for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind]) {
+        const delta = (correction as unknown as Readonly<Record<string, number>>)[field] ?? 0;
+        values[field] = clampField(request.attempt.origin, correction.kind, field, (current[field] ?? 0) + delta);
+      }
+      const operation = operationOf(request.attempt.origin, correction.kind, values);
+      return { operation, scope: target, support: operation ? supported(operation, target) : 'unsupported' };
+    });
+  }
   if (/^(?:remove|clear) (?:the |my )?vignette$/u.test(text)) {
     const owned = findOperation(request.graph, 'vignette', scope);
     if (request.attempt.origin !== 'local' || !owned) return failure('guided');
@@ -650,7 +674,8 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     scope: input.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [] }] });
   if (!scopeProbe) return { code: 'refused', reason: 'invalid-input' };
   if (route === 'model' && attempt.origin !== 'model') return { code: 'refused', reason: 'invalid-input' };
-  const request: InterpretInput = { ...input, attempt, brief, graph, scope: scopeProbe.clauses[0]!.scope };
+  const request: InterpretInput = { ...input, attempt, brief, graph, scope: scopeProbe.clauses[0]!.scope,
+    photoStatistics: route === 'local' && attempt.origin === 'local' ? input.photoStatistics : null };
   const words = splitSubmission(input.text);
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
@@ -676,7 +701,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index}`;
     const acceptanceMethod = route === 'model' && (item.operation === null || !/[0-9]/u.test(item.wording)) ? 'semantic-advisory' as const : 'mechanical' as const;
     const clause: CreativeAssignmentClauseV1 = { clauseId, wording: item.wording, required: true, acceptanceMethod, operation: item.operation, scope: { ...item.scope }, support,
-      assessment: support === 'executable' ? 'unattempted' : 'unserved', dependsOn: [], conflictsWith: [] };
+      assessment: support === 'executable' || support === 'already-satisfied' ? 'unattempted' : 'unserved', dependsOn: [], conflictsWith: [] };
     if (previous >= 0 && !duplicate) clauses[previous] = clause; else clauses.push(clause);
     submittedIds.add(clauseId);
     if (route === 'model' || support !== 'executable' || !item.operation) continue;

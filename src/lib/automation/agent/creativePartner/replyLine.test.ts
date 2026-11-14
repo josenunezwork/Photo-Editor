@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeBalancedPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 function graphFor(text: string, graph: CreativeAssignmentGraphV1 = EMPTY, conversation?: CreativeAssignmentConversationV1): CreativeAssignmentGraphV1 {
@@ -130,4 +130,26 @@ describe('everyday reply labels', () => {
     expect(creativeAssignmentNamedTreatmentV1('Dramatic')).toMatchObject({ kind: 'look', look: { id: 'dramatic' } });
     expect(creativeAssignmentNamedTreatmentV1('make it look like film')).toBeNull();
   });
+});
+
+describe('photo-aware correction replies', () => {
+  it('names the measured changes and their visible values', () => {
+    const after: CreativeAssignmentGraphV1 = { ...EMPTY, operations: [
+      { instanceId: 'light', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 400 },
+      { instanceId: 'colour', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: -100, tintPermille: 0 },
+    ] };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: EMPTY, after })?.text)
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter +0.4 EV, cooler −10 %'));
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: EMPTY, after, requestedScope: { kind: 'region', regionId: 'area' } })?.text)
+      .toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter +0.4 EV, cooler −10 %')}. ${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.wholePhotoCorrection}`);
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'warmer', before: EMPTY, after })?.text)
+      .not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected(''));
+  });
+});
+
+
+it('limits an unchanged lighting or colour reply to the requested correction', () => {
+  expect(describeBalancedPhotoReplyV1().text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto);
+  expect(describeBalancedPhotoReplyV1('light').text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedLight);
+  expect(describeBalancedPhotoReplyV1('colour').text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedColour);
 });

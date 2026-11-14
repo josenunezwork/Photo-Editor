@@ -1,3 +1,4 @@
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { useEditorStore } from '@/state/editorStore';
 import type { Selection } from '@/model/Selection';
@@ -37,7 +38,7 @@ import {
   type CreativeAssignmentConversationV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
-  describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
+  describeBalancedPhotoReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
   describeCreativeAssignmentHintV1, describeCreativeAssignmentUnchangedHintV1,
 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
@@ -602,6 +603,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // no "no change" question standing in front of Keep.
       const unmet = ownClauses.find((clause) => clause.support === 'needs-clarification' || clause.support === 'needs-target');
       const unmetReason = unmet ? unmet.support as 'needs-clarification' | 'needs-target' : 'unsupported';
+      if (attempt.origin === 'local' && ownClauses.length > 0 && ownClauses.every(clause => clause.support === 'already-satisfied' && autoCorrectionKind(clause.wording) !== null)
+        && canonicalStableJson(interpretedGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(startGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
+        answerWithoutChange(describeBalancedPhotoReplyV1(autoCorrectionKind(input.text) ?? 'all'), null); return;
+      }
       if (hint) { answerWithoutChange(hint, unmetReason); return; }
       // MAGIC1 L2 items 2 and 4: on the device, a typed request that leaves the graph exactly as it was
       // never reaches propose, where re-rendering the unchanged draft raised a "no change" decision in
@@ -873,7 +878,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           }
           // MAGIC1 L2 item 2: a partly understood request names what it skipped.
           const skipped = ownClauses.filter((clause) => clause.support !== 'executable').map((clause) => clause.wording);
-          reply = describeCreativeAssignmentDraftReplyV1({ text: input.text, before: startGraph, after: settledGraph, skipped });
+          reply = describeCreativeAssignmentDraftReplyV1({ text: input.text, before: startGraph, after: settledGraph, skipped, requestedScope: request.scope });
         }
       } else if (mode.kind === 'strength') {
         const step = unkeptStep();

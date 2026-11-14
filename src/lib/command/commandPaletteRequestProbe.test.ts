@@ -21,10 +21,16 @@ describe('MAGIC2 P1: the palette asks the on-device planner', () => {
   });
 
   it.each([
+    'enhance', 'auto enhance', 'auto', 'auto fix', 'fix it', 'fix this photo', 'make it better', 'improve it', 'improve this photo',
+    'fix the lighting', 'fix the exposure', 'fix the colors', 'fix the white balance', 'remove the color cast', 'balance the colors', 'make it look professional',
     'remove the background', 'blur the background', 'select the subject', 'marketplace', 'straighten', 'levels',
-    'make it look like a quiet autumn morning', 'make it look like film', 'golden hour with grain', 'less', 'undo that', 'warmer and remove the background', '',
+    'make it look like a quiet autumn morning', 'make it look like film', 'less', 'undo that', 'warmer and remove the background', '',
   ])('does not present %j as served', (text) => {
     expect(probe(text)).toEqual({ served: false, text: text.trim() });
+  });
+
+  it('presents a mood combined with a finishing touch as served', () => {
+    expect(probe('golden hour with grain')).toMatchObject({ served: true, reply: 'Golden hour, with grain' });
   });
 
   it('presents "black and white" as served now that the device can draft it', () => {

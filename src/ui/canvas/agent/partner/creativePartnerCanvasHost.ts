@@ -6,6 +6,8 @@ import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/crea
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
@@ -137,6 +139,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const assignmentId = createId('assignment');
 
   const read = (): Environment | null => { try { return ports.readEnvironment(); } catch { return null; } };
+  const photoStatistics = createCreativePartnerPhotoStatistics(read);
   /**
    * UX14 A. Asked only after the adapter refused: is the reason a single raster's transparent pixels? A photo with
    * transparency was answered as an unsupported request, which sent people looking for other words. This reads the
@@ -419,14 +422,32 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     async interpret(request, signal) {
       if (signal.aborted) return refused('cancelled');
-      const interpreted = interpretCreativeAssignmentLocallyV1(request);
+      const sample = autoCorrectionKind(request.text) ? await photoStatistics.get(signal) : null;
+      if (signal.aborted) return refused('cancelled');
+      let regionStatistics = null;
+      if (sample && request.scope.kind === 'region' && native) {
+        const regionId = request.scope.regionId;
+        const region = request.graph.regions.find(item => item.regionId === regionId);
+        if (region) regionStatistics = photoStatistics.region(sample, region.acceptanceId, () => {
+          const inspection = native?.inspectAcceptedRegion(region, request.attempt.source);
+          if (!inspection || 'code' in inspection) return null;
+          try {
+            const mask = inspection.copyCoverage();
+            return mask.code === 'coverage' && inspection.isCurrent() ? mask : null;
+          } finally { inspection.release(); }
+        });
+      }
+      const interpreted = interpretCreativeAssignmentLocallyV1({ ...request,
+        photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
+        regionPhotoStatistics: regionStatistics });
       if (interpreted.code !== 'interpreted') return interpreted;
       const contextual = applyCreativeAssignmentContextV1({ ...request, brief: interpreted.brief, graph: interpreted.graph });
-      if (contextual.code !== 'interpreted' || !heldProtection) return contextual;
+      if (contextual.code !== 'interpreted' || !heldProtection) return contextual.code === 'interpreted'
+        ? { ...contextual, submittedClauseIds: interpreted.submittedClauseIds } : contextual;
       // CP0 §3: the constraint is ongoing, so it is re-applied to every later correction
       // — a global update that cannot carry it is refused rather than quietly dropping it.
       const composed = applyCreativePartnerProtectionV1({ graph: contextual.graph, protection: heldProtection.binding });
-      return composed.code === 'composed' ? { ...contextual, graph: composed.graph }
+      return composed.code === 'composed' ? { ...contextual, graph: composed.graph, submittedClauseIds: interpreted.submittedClauseIds }
         : refused(CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1[composed.reason]);
     },
     async propose(request, signal) {
@@ -606,7 +627,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       || next.documentReplacementEpoch !== previous.documentReplacementEpoch) schedulePreparation();
   });
   const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
-    recovering = true; notifyInvalidation();
+    recovering = true; photoStatistics.invalidate(); notifyInvalidation();
     if (!disposed) { clearRegion(); dropProtection(); controller.host.notify({ type: 'source-invalidated', available: false }); }
   });
 
@@ -703,6 +724,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     preparationTimer = null;
     if (disposed || recovering || publishing) return;
     const live = read();
+    photoStatistics.prepare();
     // Mid-edit (or no photo): nothing is read back now; the edit's own commit schedules another try.
     if (!live) return;
     if (native && environmentCurrent()) { discardPrepared(); return; }
@@ -721,6 +743,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   };
   const schedulePreparation = () => {
     if (disposed || recovering) return;
+    photoStatistics.prepare();
     if (prepared && !preparedMatches(prepared, read())) discardPrepared();
     if (preparationTimer !== null) clearTimeout(preparationTimer);
     preparationTimer = setTimeout(startPreparation, CREATIVE_PARTNER_BACKGROUND_ADMISSION_DELAY_MS_V1);
@@ -1033,6 +1056,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       controller.host.notify({ type: 'region-review-cancelled', decisionId: review.decisionId });
     },
     dispose() {
+      photoStatistics.invalidate();
       releaseReviewedPreview();
       if (disposed) return;
       disposed = true; admission += 1; publicationAbort?.abort(); discardPrepared();

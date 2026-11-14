@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { analysePhotoStatistics, autoCorrection, autoCorrectionKind } from './photoStatistics';
+
+const image = (pixel: (index: number) => readonly number[], count = 1000) => {
+  const data = new Uint8Array(count * 4);
+  for (let i = 0; i < count; i++) data.set(pixel(i), i * 4);
+  return data;
+};
+const ramp = (low: number, high: number) => image(i => {
+  const value = Math.round(low + (high - low) * (i % 100) / 99);
+  return [value, value, value, 255];
+});
+const correction = (data: Uint8Array) => autoCorrection(analysePhotoStatistics(data)!);
+
+describe('local photo estimates and conservative correction', () => {
+  it('brightens dark midtones within one stop but never brightens a balanced ramp', () => {
+    expect(correction(ramp(15, 100))).toContainEqual({ kind: 'exposure', exposureMilliEv: 1000 });
+    expect(correction(ramp(15, 235))).toEqual([]);
+    expect(correction(ramp(15, 100)).some(op => op.kind === 'brightness-contrast')).toBe(false);
+  });
+  it('darkens overexposure within one stop instead of clipping more highlights', () => {
+    const changes = correction(ramp(180, 255));
+    expect(changes).toContainEqual({ kind: 'exposure', exposureMilliEv: -1000 });
+    expect(changes.some(op => op.kind === 'exposure' && op.exposureMilliEv > 0)).toBe(false);
+  });
+  it('caps positive exposure at the brightest-channel 99.5th percentile', () => {
+    const data = image(i => i < 6 ? [240, 80, 80, 255] : [50, 50, 50, 255]);
+    const changes = correction(data);
+    const ev = changes.find(op => op.kind === 'exposure');
+    expect(ev?.kind === 'exposure' && ev.exposureMilliEv).toBeGreaterThan(0);
+    const gain = 2 ** ((ev?.kind === 'exposure' ? ev.exposureMilliEv : 0) / 1000);
+    const linear240 = ((240 / 255 + 0.055) / 1.055) ** 2.4;
+    expect(linear240 * gain).toBeLessThanOrEqual(1);
+    expect(correction(image(i => i < 6 ? [255, 80, 80, 255] : [50, 50, 50, 255])).some(op => op.kind === 'exposure')).toBe(false);
+  });
+  it('increases flat contrast but never reduces wide-range contrast', () => {
+    expect(correction(ramp(95, 145))).toContainEqual({ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 180 });
+    expect(correction(ramp(15, 235)).some(op => op.kind === 'brightness-contrast')).toBe(false);
+    expect(correction(ramp(110, 110)).some(op => op.kind === 'brightness-contrast')).toBe(false);
+  });
+  it('warms a blue cast, cools a yellow cast, and skips strong sunset colour', () => {
+    const blue = correction(image(() => [100, 115, 145, 255]));
+    const orange = correction(image(() => [145, 115, 100, 255]));
+    expect(blue.find(op => op.kind === 'temperature')).toMatchObject({ temperaturePermille: 300 });
+    expect(orange.find(op => op.kind === 'temperature')).toMatchObject({ temperaturePermille: -300 });
+    expect(correction(image(() => [220, 105, 30, 255])).some(op => op.kind === 'temperature')).toBe(false);
+    expect(correction(image(() => [0, 0, 0, 255])).some(op => op.kind === 'temperature')).toBe(false);
+  });
+  it('corrects green and magenta in opposite directions and leaves neutral alone', () => {
+    const green = correction(image(() => [120, 140, 120, 255])).find(op => op.kind === 'temperature');
+    const magenta = correction(image(() => [140, 120, 140, 255])).find(op => op.kind === 'temperature');
+    expect(green?.kind === 'temperature' && green.tintPermille).toBeGreaterThan(0);
+    expect(magenta?.kind === 'temperature' && magenta.tintPermille).toBeLessThan(0);
+    expect(correction(ramp(15, 235)).some(op => op.kind === 'temperature')).toBe(false);
+  });
+  it('lifts dull colour slightly but leaves grey and rich colour alone', () => {
+    expect(correction(image(() => [120, 125, 130, 255]))).toContainEqual({ kind: 'vibrance', vibrancePermille: 80, saturationPermille: 0 });
+    for (const data of [ramp(15, 235), image(() => [200, 80, 40, 255])]) {
+      expect(correction(data).some(op => op.kind === 'vibrance')).toBe(false);
+    }
+  });
+  it('ignores transparent and uncovered samples, rejecting empty and oversized inputs', () => {
+    const visible = ramp(15, 235), mixed = new Uint8Array(visible.length * 2);
+    mixed.set(visible); mixed.fill(255, visible.length);
+    for (let i = visible.length + 3; i < mixed.length; i += 4) mixed[i] = 0;
+    expect(analysePhotoStatistics(mixed)).toEqual(analysePhotoStatistics(visible));
+    const coverage = new Uint8Array(mixed.length / 4); coverage.fill(255, 0, visible.length / 4);
+    mixed.fill(255, visible.length);
+    expect(analysePhotoStatistics(mixed, coverage)).toEqual(analysePhotoStatistics(visible));
+    for (const data of [new Uint8Array(0), new Uint8Array(8), new Uint8Array(3), new Uint8Array(256 * 257 * 4).fill(255)]) expect(analysePhotoStatistics(data)).toBeNull();
+    expect(analysePhotoStatistics(visible, new Uint8Array(1))).toBeNull();
+  });
+  it('restricts lighting and colour requests to their own operations', () => {
+    const stats = analysePhotoStatistics(image(() => [70, 80, 100, 255]))!;
+    expect(autoCorrection(stats, 'light').every(op => op.kind === 'exposure' || op.kind === 'brightness-contrast')).toBe(true);
+    expect(autoCorrection(stats, 'colour').every(op => op.kind === 'temperature')).toBe(true);
+    expect(autoCorrection(stats, 'light').length).toBeGreaterThan(0);
+    expect(autoCorrection(stats, 'colour').length).toBeGreaterThan(0);
+  });
+  it('matches whole requests and never swallows additional instructions', () => {
+    for (const words of ['enhance', 'auto', 'auto enhance', 'auto fix', 'fix it', 'fix this photo', 'make it better', 'improve it', 'improve this photo', 'make it look professional']) expect(autoCorrectionKind(words)).toBe('all');
+    for (const words of ['fix the lighting', 'fix the exposure']) expect(autoCorrectionKind(words)).toBe('light');
+    for (const words of ['fix the colors', 'fix the colours', 'fix the white balance', 'remove the color cast', 'balance the colors']) expect(autoCorrectionKind(words)).toBe('colour');
+    for (const words of ['auto crop', 'enhance the sky', 'enhance and remove a person', 'do not enhance', 'enhance 30%']) expect(autoCorrectionKind(words)).toBeNull();
+  });
+});
+
+
+it('requires enough neutral evidence and finite statistics for a colour correction', () => {
+  const sparse = analysePhotoStatistics(image(i => i < 100 ? [100, 115, 145, 255] : [0, 0, 0, 255]))!;
+  expect(autoCorrection(sparse, 'colour')).toEqual([]);
+  expect(autoCorrection({ ...sparse, medianLuminance: Number.NaN })).toEqual([]);
+  expect(autoCorrection({ ...sparse, sampleCount: 0 })).toEqual([]);
+});
