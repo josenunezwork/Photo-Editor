@@ -15,9 +15,9 @@ export function evaluateCommandPaletteArtifact(
   if (!existsSync(assetsPath)) return ['Command palette boundary: missing dist/assets; run npm run build first'];
   const paletteFile = readdirSync(assetsPath).find((file) => /^CommandPalette-[^/]+\.js$/.test(file));
   if (!paletteFile) return ['Command palette boundary: missing emitted CommandPalette asset'];
+  let precache: unknown = [];
   if (artifactKind === 'standalone') {
     if (!existsSync(manifest)) return ['Command palette boundary: standalone artifact is missing dist/precache-manifest.json'];
-    let precache: unknown;
     try {
       precache = JSON.parse(readFileSync(manifest, 'utf8'));
     } catch {
@@ -26,12 +26,22 @@ export function evaluateCommandPaletteArtifact(
     if (!Array.isArray(precache)) return ['Command palette boundary: standalone precache manifest is not an array'];
     if (!precache.includes('./assets/' + paletteFile)) errors.push('Command palette boundary: normal standalone precache does not include ' + paletteFile);
   }
-  const paletteMapPath = resolve(assetsPath, paletteFile + '.map');
-  if (!existsSync(paletteMapPath)) return ['Command palette boundary: missing sourcemap for ' + paletteFile];
-  const paletteMap = JSON.parse(readFileSync(paletteMapPath, 'utf8')) as { sources?: unknown };
-  const paletteSources = Array.isArray(paletteMap.sources) ? paletteMap.sources.filter((source): source is string => typeof source === 'string') : [];
+  const readSources = (file: string): string[] | null => {
+    const mapPath = resolve(assetsPath, file + '.map');
+    if (!existsSync(mapPath)) return null;
+    const sources = (JSON.parse(readFileSync(mapPath, 'utf8')) as { sources?: unknown }).sources;
+    return Array.isArray(sources) ? sources.filter((source): source is string => typeof source === 'string') : [];
+  };
+  const paletteSources = readSources(paletteFile);
+  if (!paletteSources) return ['Command palette boundary: missing sourcemap for ' + paletteFile];
+  // Ask offers editor tools through the same ranking, so the bundler may hoist ranking into a chunk both
+  // surfaces share. That chunk must then be precached too, or the palette would open without ranking offline.
+  const sharedFiles = readdirSync(assetsPath).filter((file) => /^commandPalette-[^/]+\.js$/.test(file));
   for (const required of ['src/ui/layout/CommandPalette.tsx', 'src/lib/command/commandPalette.ts', 'src/lib/shell/favoriteCommands.ts']) {
-    if (!paletteSources.some((source) => source.endsWith(required))) errors.push('Command palette boundary: ' + paletteFile + ' does not contain expected lazy source ' + required);
+    if (paletteSources.some((source) => source.endsWith(required))) continue;
+    const shared = sharedFiles.find((file) => readSources(file)?.some((source) => source.endsWith(required)));
+    if (!shared) errors.push('Command palette boundary: ' + paletteFile + ' does not contain expected lazy source ' + required);
+    else if (artifactKind === 'standalone' && !(precache as unknown[]).includes('./assets/' + shared)) errors.push('Command palette boundary: normal standalone precache does not include shared ranking chunk ' + shared);
   }
 
   const entryMap = readdirSync(assetsPath).find((file) => /^index-[^/]+\.js\.map$/.test(file));
