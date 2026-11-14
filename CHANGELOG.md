@@ -22,6 +22,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - **Native Shadows-Highlights.** Lift shadows and recover highlights with an editable local tone effect, an image-relative radius, exact neutral output, and the standard preview, strength and Undo controls.
 
+- **Ask reads the photo.** "Enhance", "fix the lighting", "fix the colours" and "make it better" draft a correction chosen from the photo's own light and colour, computed on the device; a photo that is already balanced is left alone and Ask says so.
+- **Combined requests.** "Noir with vignette" or "golden hour with grain" draft both parts together.
+- **Shadows-Highlights** (Image → Tone): lift shadows and recover highlights, following GEGL's algorithm.
+- **Crop preset commands.** "Crop to square", "crop 16:9" and other ratios, from Ask or Search Commands, arm Crop with a centred frame to review before applying.
 - **Everyday words in Ask.** "Too dark", "less yellow", "pink tint", "richer colours" and named moods (Golden hour, Winter tones, Autumn tones, Pastel, Night look, High key, Low key, Noir) draft on the device.
 - **Ask offers the editor's tools.** A request Ask cannot draft but the editor has a tool for ("rotate left", "crop", "remove the background") shows that tool as a button; Search Commands and Ask share the same everyday-word table.
 - **Try Again for surfaces that failed to load.** Dialogs and panels recover without a full reload; a reload is offered only after the recovery checkpoint for every open tab is confirmed.
@@ -66,6 +70,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- **Discard in Ask drops the whole unkept draft.** The next request no longer builds on values that were discarded.
 - The Layers list shows only whole rows in both workspaces, its scrollbar no longer narrows the rows, and the status line shortens to the layer name when the canvas is narrow.
 - Ask keeps learning after its remembered examples expire, and unreferenced region masks are reclaimed with their storage limit enforced while live workspaces stay protected.
 - **A recolour keeps the surface's texture.** `recolor_to_target` (v8) carries a surface's fine texture across at its
