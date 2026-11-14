@@ -444,7 +444,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         });
       }
       const targets = readSubjectBackgroundRequest(request.text, request.attempt.origin);
-      let interpreted;
+      let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
       if (targets && native) {
         const adapter = native;
         const preparation = await loadSubjectBackground();
@@ -879,6 +879,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
     subjectBackground: {
       getFailure: () => subjectBackground?.getFailure() ?? null,
+      hasDraft: () => controller.client.getView().currentDraft?.graph.regions.some(region =>
+        [...subjectBackgroundRegions.values()].some(binding => binding.acceptanceId === region.acceptanceId)) ?? false,
       prepare: async () => (await loadSubjectBackground()).prepare(),
       propose: async target => (await loadSubjectBackground()).propose(target),
     },

@@ -827,3 +827,13 @@ describe('subject and background limitations', () => {
     expect(screen.queryByText(SUBJECT_BACKGROUND_REFUSAL_COPY['too-large'])).toBeNull();
   });
 });
+
+
+it('keeps protection options in More Options for a subject draft and preserves ordinary region placement', () => {
+  const view = creativeAssignmentViewFixtureV1();
+  const slots = { sourceActions: <p data-testid="source-actions">Protection options</p> };
+  const mounted = render(<AskExperience {...props({ view, slots, subjectBackgroundDraft: true })} />);
+  expect(screen.getByTestId('source-actions').closest('details')).toBeTruthy();
+  mounted.rerender(<AskExperience {...props({ view, slots })} />);
+  expect(screen.getByTestId('source-actions').closest('details')).toBeNull();
+});

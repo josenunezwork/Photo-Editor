@@ -1086,3 +1086,16 @@ it('explains a typed subject request refused at source admission without dispatc
   await screen.findByText(ASK_COPY.quickEditsNeedOpaque);
   expect(screen.queryByText(SUBJECT_BACKGROUND_REFUSAL_COPY.translucent)).toBeNull();
 });
+
+
+it('names the subject size limit when an oversized source is refused before preparation', async () => {
+  const { admitSource, dispatch } = sessionFixture();
+  admitSource.mockResolvedValue({ code: 'refused', reason: 'capacity' });
+  useEditorStore.setState({ document: createBlankDocument(6000, 5000, 'Large photo') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: 'blur the background' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(screen.getAllByText(SUBJECT_BACKGROUND_REFUSAL_COPY['too-large']).length).toBeGreaterThan(0));
+  expect(dispatch).not.toHaveBeenCalled();
+});

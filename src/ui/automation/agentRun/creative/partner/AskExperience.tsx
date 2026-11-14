@@ -24,7 +24,7 @@ import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ subjectBackgroundFailure?: string | null }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -458,7 +458,7 @@ export function AskExperience(props: AskExperienceProps) {
         </div> : null}
         {view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
-        {!simplifiedEmpty ? slots?.sourceActions : null}
+        {!simplifiedEmpty && !props.subjectBackgroundDraft ? slots?.sourceActions : null}
         {/* UX10 A2: only what is running or what answers the pending question sits above the box. */}
         {stopRunning || view.actions.continue.enabled && view.decision?.kind !== 'permission' || markOffered && markAnswers ? <div className="flex flex-wrap gap-3">
           {stopRunning ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
@@ -569,6 +569,7 @@ export function AskExperience(props: AskExperienceProps) {
               if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
             } : undefined}
             requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} /> : null}
+          {props.subjectBackgroundDraft ? slots?.sourceActions : null}
           {!simplifiedEmpty ? slots?.optionActions : null}
           {slots?.legacySwitch}
           {slots?.advanced}

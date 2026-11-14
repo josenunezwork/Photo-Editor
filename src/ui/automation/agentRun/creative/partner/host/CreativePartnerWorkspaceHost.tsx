@@ -548,7 +548,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
       if (!mounted.current || sessionRef.current !== live) return false;
       if (result.code !== 'admitted') {
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
-          setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
+          setSubjectSourceFailure({ document, message: document.width * document.height > 3_000_000 ? SUBJECT_BACKGROUND_REFUSAL_COPY['too-large']
+            : 'source' in result && result.source === 'translucent'
             ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered'
               ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported });
         } else setFailure(askSourceRefusalCopy(result));
@@ -747,7 +748,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
           <p id={`${askIds}-pending-request-meaning`} className="text-[11px] leading-4 text-secondary">{COPY.pendingRequestMeaning}</p>
         </> : null}
       </div> : null}
-      <AskExperience subjectBackgroundFailure={subjectFailure} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={view} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
+      <AskExperience subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={view} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === view.viewRevision ? draftReplacement.state.notice : null,
