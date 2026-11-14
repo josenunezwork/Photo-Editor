@@ -67,7 +67,6 @@ import {
   agentWorkspaceSeating,
   agentWorkspaceSharedRowMaxWidth,
   clampAgentWorkspaceSharedWidth,
-  clampAgentWorkspaceWidth,
   agentWorkspaceUsesSheet,
   useAgentWorkspaceStore,
 } from '@/lib/shell/agentWorkspaceLayout';
@@ -1709,7 +1708,8 @@ function AgentWorkspaceResizeHandle({
   const widthLabel = width.toString() + ' px';
 
   const updateWidth = (next: number) => {
-    onWidthChange(Math.min(maxWidth, Math.max(minWidth, clampAgentWorkspaceWidth(next))));
+    // Each store clamps again to its own range; this keeps a drag inside the seat it is in.
+    onWidthChange(Number.isFinite(next) ? Math.min(maxWidth, Math.max(minWidth, Math.round(next))) : defaultWidth);
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {

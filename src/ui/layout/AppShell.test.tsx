@@ -1138,6 +1138,22 @@ describe('AppShell Ask beside the panels (MAGIC2 W)', () => {
     await screen.findByRole('button', { name: 'Panel dock action' });
   });
 
+  it('lets the Ask separator reach the shared row\'s 360 px floor and the canvas-keeping ceiling', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, zenMode: false, showPanels: true, panelWidth: 288 });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', sharedWidth: 400, width: 460 });
+    render(<AppShell />);
+    const separator = await screen.findByRole('separator', { name: 'Resize the Agent workspace, 400 px wide' });
+    expect(separator.getAttribute('aria-valuemin')).toBe('360');
+    expect(separator.getAttribute('aria-valuemax')).toBe('416');
+    fireEvent.keyDown(separator, { key: 'Home' });
+    expect(useAgentWorkspaceStore.getState().sharedWidth).toBe(360);
+    fireEvent.keyDown(separator, { key: 'End' });
+    expect(useAgentWorkspaceStore.getState().sharedWidth).toBe(416);
+    // The 460 px column preference is a different seat and is never rewritten from here.
+    expect(useAgentWorkspaceStore.getState().width).toBe(460);
+  });
+
   it('keeps today\'s layout at 1440 in Pro when a widened dock would leave the canvas under 640 px', async () => {
     setViewportWidth(1440);
     useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, zenMode: false, showPanels: true, panelWidth: 345 });
