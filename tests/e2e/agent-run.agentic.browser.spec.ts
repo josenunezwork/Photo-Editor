@@ -1,5 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
+import { createDocument } from '@/model/Document';
+import { fitViewport } from '@/state/slices/viewportSlice';
+import { canvasFitInsets } from '@/lib/shell/canvasFitInsets';
 import { CREATIVE_PARTNER_SHARING_COPY } from '@/ui/automation/agentRun/creative/partner/creativePartnerSharingCopy';
 import { CREATIVE_PARTNER_PROPOSAL_TOOL_V1, CREATIVE_PARTNER_REVIEW_TOOL_V1 } from '@/lib/automation/agent/creativePartner/providerPrompt';
 import { join } from 'node:path';
@@ -145,14 +148,28 @@ async function prepareProLayeredDocument(page: Page): Promise<void> {
 }
 
 async function waitForCanvasToFit(page: Page): Promise<void> {
-  await expect.poll(() => page.evaluate(() => {
-    const status = (window as AgenticAutomationWindow).gimpshopAutomation?.getStatus();
-    const box = document.getElementById('canvas-workspace')?.getBoundingClientRect();
-    if (!status?.document || !box) return false;
-    const { zoom, panX, panY } = status.viewport;
-    return panX === Math.round((box.width - status.document.width * zoom) / 2)
-      && panY === Math.round((box.height - status.document.height * zoom) / 2);
-  }), { message: 'The untouched imported photo has not fitted the current canvas layout.' }).toBe(true);
+  await expect.poll(async () => {
+    // The built artifact exposes status, not its store. Measure the same reserved seats as useCanvasFitInsets.
+    const state = await page.evaluate(() => {
+      const status = (window as AgenticAutomationWindow).gimpshopAutomation?.getStatus();
+      const canvas = document.getElementById('canvas-workspace');
+      if (!status?.document || !canvas) return null;
+      const box = canvas.getBoundingClientRect();
+      const draft = canvas.querySelector('[data-ask-draft-bar]');
+      const bottom = [...document.querySelectorAll<HTMLElement>(
+        '[data-contextual-action-bar], [data-contextual-action-bar-collapsed], [data-instant-effect-pill], [data-canvas-bottom-controls]',
+      )].filter(element => element.getClientRects().length > 0);
+      return { document: status.document, viewport: status.viewport, box: box.toJSON() as DOMRect,
+        top: draft ? [draft.getBoundingClientRect().toJSON() as DOMRect] : [],
+        bottom: bottom.map(element => element.getBoundingClientRect().toJSON() as DOMRect), dpr: devicePixelRatio };
+    });
+    if (!state) return false;
+    const canvasSize = { width: state.box.width, height: state.box.height, dpr: state.dpr,
+      fitInsets: canvasFitInsets(state.box, state.top, state.bottom) };
+    const fitted = fitViewport(createDocument(state.document), canvasSize);
+    return state.viewport.panX === fitted.panX && state.viewport.panY === fitted.panY
+      && Math.abs(state.viewport.zoom - fitted.zoom) < 0.000001;
+  }, { message: 'The untouched imported photo has not fitted the current canvas layout and reserved insets.' }).toBe(true);
 }
 
 /**
