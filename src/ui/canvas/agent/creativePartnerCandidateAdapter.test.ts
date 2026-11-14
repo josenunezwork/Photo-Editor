@@ -112,6 +112,7 @@ describe('Creative Partner private native candidate correlation', () => {
     const r = await h.request(1);
     expect(h.adapter.getSource().sourceTier).toBe('S4');
     expect(await h.adapter.admitDraftGraph(r, r.controller.signal)).toMatchObject({ code: 'admitted' });
+    expect(await h.adapter.captureProviderImage({ attempt: r.attempt, role: 'original' }, r.controller.signal)).toEqual({ code: 'refused', reason: 'unsupported' });
     const model = { ...r.attempt, origin: 'model' as const };
     expect(await h.adapter.admitDraftGraph({ attempt: model, draft: r.draft }, r.controller.signal)).toEqual({ code: 'refused', reason: 'unsupported' });
     expect(await h.adapter.native.prepare(model, r.draft, r.controller.signal)).toEqual({ code: 'refused', reason: 'unsupported' });

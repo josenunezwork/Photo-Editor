@@ -132,7 +132,7 @@ function streamedTierAdmitsSource(graph: CreativeAssignmentGraphV1, width: numbe
 }
 
 /**
- * Pure S0/S2/S3 compiler. The native adapter must establish the source's opaque pixels,
+ * Pure S0/S2/S3/S4 compiler. The native adapter must establish the source's opaque pixels,
  * source digest/resource witnesses, and exact private live anchor before use.
  * The anchor contributes its revision only; it is never a new raster input or
  * evidence that an arbitrary node belongs to the assignment. Every branch is

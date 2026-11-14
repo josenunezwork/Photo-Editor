@@ -49,9 +49,12 @@ describe('ADR 0100: layered backdrop native qualification', () => {
         const baseline = JSON.stringify(source.layers);
         const witnesses = source.layers.filter(layer => layer.type === 'raster').map(layer => renderer.captureLayerResourceWitness(layer.id, width, height)!);
         const core = await (0, eval)('import("/src/lib/automation/core/index.ts")') as typeof import('@/lib/automation/core');
+        const raw = await (0, eval)('import("/src/engine/gl/rawTextureSnapshot.ts")') as typeof import('@/engine/gl/rawTextureSnapshot');
         const resourceBytes = () => Promise.all(source.layers.filter(layer => layer.type === 'raster').map(async layer => {
           const captured = renderer.captureCreativeNativeSnapshot(source, layer.id)!;
-          return core.sha256Bytes(new Uint8Array(captured.data.buffer, captured.data.byteOffset, captured.data.byteLength).slice());
+          const mask = layer.hasMask ? raw.captureRawTextureSnapshot(gl, renderer.resources.getMask(layer.id)!, 'resource-mask') : null;
+          return Promise.all([captured, ...(mask ? [mask] : [])].map(snapshot =>
+            core.sha256Bytes(new Uint8Array(snapshot.data.buffer, snapshot.data.byteOffset, snapshot.data.byteLength).slice())));
         }));
         const originalBytes = JSON.stringify(await resourceBytes());
         const bridge = { copyLayerChecked: (from: string, to: string) => renderer.copyLayerTexture(from, to),
@@ -110,6 +113,7 @@ describe('ADR 0100: layered backdrop native qualification', () => {
           const keptDocument = store.useEditorStore.getState().document!;
           const baselineUnchanged = JSON.stringify(keptDocument.layers.slice(0, 7)) === baseline && keptDocument.layers.length === 8 && keptDocument.selection === selection;
           const resourcesUnchanged = witnesses.every(witness => renderer.layerResourceWitnessMatches(witness)) && JSON.stringify(await resourceBytes()) === originalBytes;
+          const outsideSelectionUnchanged = !selected || keptPixels.every((value, index) => Math.floor(index / 4) % width < width / 2 || value === sourcePixels[index]);
           const effects = keptDocument.layers[7]!.effects.map(node => ({ type: node.type, params: node.params, enabled: node.enabled, opacity: node.opacity ?? 1 }));
           const expected = mapping.mapCreativeAssignmentTreatmentV1(item.operation, 'expected');
           store.useEditorStore.getState().undo();
@@ -121,7 +125,7 @@ describe('ADR 0100: layered backdrop native qualification', () => {
             effects, expected: expected ? { type: expected.type, params: expected.params, enabled: true, opacity: 1 } : null,
             keptEqualsDraft: draftPixels !== null && draftPixels.every((value, index) => value === keptPixels[index]),
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),
-            undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneExactLayers, baselineUnchanged, resourcesUnchanged, sourceTier: adapter.getSource().sourceTier });
+            undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneExactLayers, baselineUnchanged, resourcesUnchanged, sourceTier: adapter.getSource().sourceTier, outsideSelectionUnchanged });
           adapter.dispose();
         }
         return out;
@@ -129,7 +133,7 @@ describe('ADR 0100: layered backdrop native qualification', () => {
       expect(results.map(item => item.label)).toEqual((config.width > 24 ? CASES.slice(0, 1) : CASES).map(item => item.label));
       for (const result of results) {
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
-          keptEqualsDraft: true, changed: true, undoneExact: true, undoneExactLayers: true, baselineUnchanged: true, resourcesUnchanged: true, sourceTier: 'S4' });
+          keptEqualsDraft: true, changed: true, undoneExact: true, undoneExactLayers: true, baselineUnchanged: true, resourcesUnchanged: true, sourceTier: 'S4', outsideSelectionUnchanged: true });
         expect(result.effects, result.label as string).toEqual([result.expected]);
 
       }

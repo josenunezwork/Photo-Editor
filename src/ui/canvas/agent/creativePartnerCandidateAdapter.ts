@@ -675,6 +675,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       } catch { return refused('proof-unavailable'); }
     },
     async captureProviderImage(input, signal) {
+      if (tier === 'S4') return refused('unsupported');
       const attempt = parseCreativeAssignmentAttemptV1(input.attempt);
       const role = input.role; const frame = input.frame;
       const fromCommit = role === 'derived' && input.committedBranchId !== undefined;
