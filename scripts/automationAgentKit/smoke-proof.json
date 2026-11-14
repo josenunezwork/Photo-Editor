@@ -1,0 +1,176 @@
+{
+  "measuredOn": "2026-11-14",
+  "implementationCommit": "605c05f23ea506ed75b54696059158c2a076f80c",
+  "versions": {
+    "node": "v26.12.1",
+    "codex": "0.162.1",
+    "antigravity": "1.5.9"
+  },
+  "outerTimeoutSeconds": 570,
+  "runs": {
+    "codex": {
+      "exitCode": 0,
+      "wallSeconds": 46.56222291698214,
+      "command": [
+        "node",
+        "automation-agent-kit/prompts/run-headless.mjs",
+        "540",
+        "codex",
+        "exec",
+        "--cd",
+        "/Users/josenunez/.gimpshop-worktrees/cx-agykit",
+        "--skip-git-repo-check",
+        "-m",
+        "gpt-6.1-sol",
+        "-c",
+        "service_tier=\"default\"",
+        "-c",
+        "model_reasoning_effort=\"low\"",
+        "--sandbox",
+        "workspace-write",
+        "--add-dir",
+        "/Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex",
+        "Read automation-agent-kit/AGENT_RULES.md completely, then docs/GRAPHICS_PACK.md.\nThis is a local batch execution task, not a repository implementation task.\nThe existing input directory is supplied below. Its three PNGs are synthetic,\nowned and approved for this run, with sRGB sample interpretation explicitly\napproved. Sort their names. Use stable asset ids equal to each filename stem\nand target id square-white. Using the shipped graphics:pack pipeline, contain-fit\neach entire original frame to 800 by 800 pixels on white, without cropping or\nupscaling. Compute SHA-256 of each original and write the canonical input manifest\nat /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/input-manifest.json, with absolute input paths. Create only the\noutput parent; the pipeline destination /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/pack must not exist yet.\nRun the pack and its --verify command. Do not write a replacement image pipeline.\nDo not upload anything or invoke any other model, agent, image service or server.\nDo not edit repository files, install packages, commit or run repository gates.\nWait for real process completion and stop every process you start before returning.\nReport exact commands, exit statuses, output paths and completed/withheld counts.\nIf an input fails, retain its reason and continue only as the pipeline permits.\nInput directory: /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/input\nOutput directory: /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex\n"
+      ],
+      "pack": {
+        "status": "complete",
+        "planned": 3,
+        "completed": 3,
+        "withheld": 0,
+        "outputBytes": 13269
+      },
+      "settings": {
+        "model": "gpt-6.1-sol",
+        "serviceTier": "default",
+        "reasoningEffort": "low"
+      }
+    },
+    "antigravity": {
+      "exitCode": 0,
+      "wallSeconds": 34.35692170797847,
+      "command": [
+        "node",
+        "automation-agent-kit/prompts/run-headless.mjs",
+        "540",
+        "/Users/josenunez/.local/bin/agy",
+        "-p",
+        "Read automation-agent-kit/AGENT_RULES.md completely, then docs/GRAPHICS_PACK.md.\nThis is a local batch execution task, not a repository implementation task.\nThe existing input directory is supplied below. Its three PNGs are synthetic,\nowned and approved for this run, with sRGB sample interpretation explicitly\napproved. Sort their names. Use stable asset ids equal to each filename stem\nand target id square-white. Using the shipped graphics:pack pipeline, contain-fit\neach entire original frame to 800 by 800 pixels on white, without cropping or\nupscaling. Compute SHA-256 of each original and write the canonical input manifest\nat /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/input-manifest.json, with absolute input paths. Create only the\noutput parent; the pipeline destination /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/pack must not exist yet.\nRun the pack and its --verify command. Do not write a replacement image pipeline.\nDo not upload anything or invoke any other model, agent, image service or server.\nDo not edit repository files, install packages, commit or run repository gates.\nWait for real process completion and stop every process you start before returning.\nReport exact commands, exit statuses, output paths and completed/withheld counts.\nIf an input fails, retain its reason and continue only as the pipeline permits.\nInput directory: /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/input\nOutput directory: /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity\n",
+        "--model",
+        "gemini-4-hydrogen-medium",
+        "--dangerously-skip-permissions",
+        "--add-dir",
+        "/Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity",
+        "--print-timeout",
+        "540s"
+      ],
+      "pack": {
+        "status": "complete",
+        "planned": 3,
+        "completed": 3,
+        "withheld": 0,
+        "outputBytes": 13269
+      },
+      "settings": {
+        "model": "gemini-4-hydrogen-medium"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "file": "image-01.png",
+      "bytes": 4506,
+      "sha256": "a1a611b9f2a0348aea4b9b60ecd622d52b25d038c6a8add8b9237d48722ccf11"
+    },
+    {
+      "file": "image-02.png",
+      "bytes": 5230,
+      "sha256": "631e2b0f1031ef1abd5d3212d594b6519c77452eaa467b62728813e8d7fc6894"
+    },
+    {
+      "file": "image-03.png",
+      "bytes": 5880,
+      "sha256": "a41dc29fa652027d606d967b912821bb3b029673b0545727891d562257395288"
+    }
+  ],
+  "comparison": {
+    "images": [
+      {
+        "file": "a001-image-01--t01-square-white--e13c8aaa1ff9fbc7.png",
+        "width": 800,
+        "height": 800,
+        "opaque": true,
+        "whiteCorners": true,
+        "nonWhitePixels": 128721,
+        "bytes": 4438,
+        "sha256": "4ac051902825056f1b358bc9dabeda99e97a01c4b43c2b9af360fed18ebd8618",
+        "byteIdentical": true
+      },
+      {
+        "file": "a002-image-02--t01-square-white--87dac59822d87544.png",
+        "width": 800,
+        "height": 800,
+        "opaque": true,
+        "whiteCorners": true,
+        "nonWhitePixels": 144761,
+        "bytes": 4424,
+        "sha256": "2a4b4984e8c67cbe8ca49e83a69a6340f5c8ceefb43a1a3770eab42eac0e8b09",
+        "byteIdentical": true
+      },
+      {
+        "file": "a003-image-03--t01-square-white--54171b2e701b6908.png",
+        "width": 800,
+        "height": 800,
+        "opaque": true,
+        "whiteCorners": true,
+        "nonWhitePixels": 160800,
+        "bytes": 4407,
+        "sha256": "732e54aaf27f3065110d428dc8b89f234e28bf4c90ece71b1a99a72118974ab7",
+        "byteIdentical": true
+      }
+    ]
+  },
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "httpStatus": 200,
+    "title": "Graphics Delivery Pack Proof",
+    "images": [
+      {
+        "src": "source-001.png",
+        "width": 320,
+        "height": 256
+      },
+      {
+        "src": "a001-image-01--t01-square-white--e13c8aaa1ff9fbc7.png",
+        "width": 800,
+        "height": 800
+      },
+      {
+        "src": "source-002.png",
+        "width": 288,
+        "height": 320
+      },
+      {
+        "src": "a002-image-02--t01-square-white--87dac59822d87544.png",
+        "width": 800,
+        "height": 800
+      },
+      {
+        "src": "source-003.png",
+        "width": 320,
+        "height": 320
+      },
+      {
+        "src": "a003-image-03--t01-square-white--54171b2e701b6908.png",
+        "width": 800,
+        "height": 800
+      }
+    ],
+    "pageErrors": []
+  },
+  "savedManifestsByteIdentical": false,
+  "manifestDifference": "Codex included optional attribution; Antigravity omitted it. Image bytes match.",
+  "postRunRefinement": "Final task omits optional attribution unless operator supplies exact text. Unit tested, model runs not repeated."
+}

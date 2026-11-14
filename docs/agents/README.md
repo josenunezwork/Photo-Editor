@@ -8,6 +8,7 @@ See [AGENTS.md § Agent playbooks](../../AGENTS.md#agent-playbooks-shared-method
 
 | File | What it is | Who reads it | When to read it |
 | --- | --- | --- | --- |
+| [agent-cli-batch-proof.md](agent-cli-batch-proof.md) | Measured Codex and Antigravity headless batch commands, timings, hashes and limits | Batch automation operators and kit maintainers | When reproducing the shared local image job or assessing CLI support |
 | [agent-run-live-gemini-evaluation.md](agent-run-live-gemini-evaluation.md) | Procedure for producing current, optional billed Gemini evidence through the local Agent Run path | Operators and evaluators collecting live-provider evidence | Only when current billed Gemini evidence is required, after reading the E2E discipline playbook |
 | [agent-ux-a11y-audit.md](agent-ux-a11y-audit.md) | Accessibility audit of the automation UI with mechanism-based remediation guidance | Automation UI contributors and accessibility reviewers | When auditing or repairing automation UI accessibility |
 | [automation-contracts.md](automation-contracts.md) | Change recipes and a review checklist for automation commands, manifests, authority, and generated artifacts | Automation implementers and safety reviewers | Before changing or reviewing `src/lib/automation`, editor commands, or generated automation contracts |

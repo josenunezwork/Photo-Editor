@@ -72,6 +72,11 @@ describe('automation agent kit', () => {
 
     expect(kit.files.map((file) => file.path)).toEqual([
       'README.md',
+      'AGENT_RULES.md',
+      'prompts/headless-task.md',
+      'prompts/headless-codex.md',
+      'prompts/headless-antigravity.md',
+      'prompts/run-headless.mjs',
       'manifest/agent-capabilities.json',
       'manifest/agent-run-capabilities.json',
       'manifest/openai-tools.json',
@@ -105,7 +110,7 @@ describe('automation agent kit', () => {
     expect(kit.summary).toEqual({
       apiToolCount: 19,
       capabilityCount: 30,
-      fileCount: 30,
+      fileCount: 35,
       generatedAt: '2026-01-01T00:00:00.000Z',
       promptBytes: kitFile('prompts/llm-automation-prompt.md').length,
       recipeCount: 5,
@@ -356,7 +361,7 @@ describe('automation agent kit', () => {
     });
     expect(summary.apiToolCount).toBe(19);
     expect(summary.capabilityCount).toBe(30);
-    expect(summary.fileCount).toBe(30);
+    expect(summary.fileCount).toBe(35);
   });
 
   it('publishes the v2 Agent Run surface with exact protocol/provider parity and authority boundaries', () => {

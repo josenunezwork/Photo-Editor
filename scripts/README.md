@@ -87,6 +87,11 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | Script | Alias | Purpose |
 |---|---|---|
 | `write-automation-manifest.ts` | `automation:manifest` | Regenerates the canonical `docs/generated/gimpshop-automation-tools.json` and the MCP tool catalog from the command manifest. |
+| `automation-agent-preflight.ts` | `automation:agent-preflight` | Reports installed Codex/Antigravity versions, the 24,000-byte rules pointer and Node pipeline minimum with remedies; only absence of both usable CLI version probes exits nonzero. |
+| `automationAgentKit/smoke-proof.json` | *(measured evidence)* | Exact argv, versions, timings, fixture/output hashes and browser observations from the shared CLI proof. |
+| `automationAgentKit/smoke-inputs.mjs` | `node scripts/automationAgentKit/smoke-inputs.mjs <new-input-directory>` | Generates three deterministic owned synthetic PNGs for the shared coding-agent batch recipe; never writes over inputs. |
+| `automationAgentKit/supervisor.process.test.ts` | *(process tests)* | Proves CLI status forwarding, deadline enforcement, launch failure and descendant cleanup for the generated headless supervisor. |
+| `automationAgentKit/preflight.ts`, `automationAgentKit/preflight.test.ts` | *(preflight helpers and tests)* | Bounded CLI version probes and pure byte-cut, version and availability checks. |
 | `write-automation-agent-kit.ts` | `automation:agent-kit` | Regenerates `automation-agent-kit/`, validating the canonical docs manifest and copying its bytes verbatim into the kit manifest. |
 | `check-automation-artifacts.ts` | `automation:artifacts:check` | Fails if a generated artifact was hand-edited or drifted, or if the agent-kit automation manifest differs byte-for-byte from the canonical docs manifest. |
 | `validate-automation.ts` | `automation:validate`, `automation:check` | Validates automation handoff JSON (and the manifest with `--manifest`). |

@@ -4,6 +4,10 @@ Read this file in full before editing. It is short on purpose: every coding agen
 that cut a rules file off at 24,000 bytes. Detail lives in the linked documents; where one of them disagrees with
 this file, this file wins and the other should be corrected.
 
+An agent doing batch image work from the command line also reads
+[automation-agent-kit/AGENT_RULES.md](automation-agent-kit/AGENT_RULES.md) in full; `npm run automation:agent-preflight`
+says which agent CLIs are usable here.
+
 ## What this is
 
 A browser photo editor whose image core faithfully ports GIMP / GEGL (blend modes, tone and colour operations,

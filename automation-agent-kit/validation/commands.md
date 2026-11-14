@@ -3,6 +3,7 @@
 Run these before asking a browser agent to mutate the editor.
 
 ```bash
+npm run automation:agent-preflight
 npm run automation:validate -- --manifest
 npm run automation:validate -- --recipe ./client-launch-square.gimpshop-recipe.json
 npm run automation:validate -- --command ./agent-command.json

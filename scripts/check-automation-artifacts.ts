@@ -92,7 +92,7 @@ export function checkAutomationArtifacts(
     }
 
     const summaryPath = resolve(agentKitRoot, 'agent-kit-summary.json');
-    const kit = automationAgentKit(generatedAt(summaryPath));
+    const kit = automationAgentKit(generatedAt(summaryPath), Object.hasOwn(jsonObject(resolve(root, 'package.json')).scripts as object, 'catalogue:prepare'));
     const expectedPaths = new Set(kit.files.map((file) => file.path));
     // This deterministic, metadata-only matrix is intentionally adjacent to the
     // generated kit rather than a prompt/artifact snapshot. Invoke its CLI

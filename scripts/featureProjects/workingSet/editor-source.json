@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0c5bf12a1e82207935c2c6b08ba726498f47773b",
-  "editorRevision": "0c5bf12a1e82207935c2c6b08ba726498f47773b",
+  "qualifiedBase": "605c05f23ea506ed75b54696059158c2a076f80c",
+  "editorRevision": "605c05f23ea506ed75b54696059158c2a076f80c",
   "files": [
     {
       "path": "index.html",
@@ -691,8 +691,8 @@
     },
     {
       "path": "scripts/check-automation-artifacts.ts",
-      "sha256": "49f5ce4d9ba5d5791e0530c77d09132f85f4d80f8f5e8e72c360eb63c7ea37c4",
-      "bytes": 6974
+      "sha256": "566d557ae9bf1d64b13bd28aa260b94cda927a34818ebe22dd29b1923231357a",
+      "bytes": 7071
     },
     {
       "path": "scripts/check-bundle-budget.ts",
@@ -2596,8 +2596,8 @@
     },
     {
       "path": "scripts/write-automation-agent-kit.ts",
-      "sha256": "3d7ed8a3301bf9a872cd1ab7c5239fe36a5d499be1a10c6e67403843ab52ada3",
-      "bytes": 4318
+      "sha256": "759ee5318080dfc765a84ccefe1a32a3a50f50e6ceeccd60a082bae160455547",
+      "bytes": 4436
     },
     {
       "path": "scripts/write-automation-manifest.ts",
@@ -3345,14 +3345,19 @@
       "bytes": 5227
     },
     {
+      "path": "src/lib/automation/agent/agentHeadlessKit.ts",
+      "sha256": "b47f4e452030a5b72f367de5535e816a2a0c97936e965ea57b643bea26426ac0",
+      "bytes": 10714
+    },
+    {
       "path": "src/lib/automation/agent/agentImageInspection.ts",
       "sha256": "c6f49221470f1172c9224a5ae10e016c0286edbeb81dea73f2f438c46d44a29d",
       "bytes": 27013
     },
     {
       "path": "src/lib/automation/agent/agentKit.ts",
-      "sha256": "2ea25d3b0f79050dc0c5083762e80ce1f190f67913ed9453d57cbdf59d568f90",
-      "bytes": 50602
+      "sha256": "926ab01e62bd4a3e253f78f6af608b61d833523625c3efb8706b929f1b0684c0",
+      "bytes": 51495
     },
     {
       "path": "src/lib/automation/agent/agentObservationContractV2.ts",
@@ -5811,8 +5816,8 @@
     },
     {
       "path": "src/lib/automation/recipe/agentPlaybook.ts",
-      "sha256": "90aff64ce815342f76c85af5b5e41ff35d7886fc2ff7f157e688a00e70ab8dca",
-      "bytes": 6601
+      "sha256": "c5b2862c852da19526abd71eb4e7597c1063309f4171d127c203ac19034b1f84",
+      "bytes": 6594
     },
     {
       "path": "src/lib/automation/recipe/bridge.ts",
