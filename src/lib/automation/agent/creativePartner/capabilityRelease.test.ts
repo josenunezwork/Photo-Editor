@@ -21,7 +21,7 @@ describe('W1 capability release', () => {
   // R91 removed `CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1`, a standalone W1 descriptor no production
   // code read; the registry row `w1-local-v1` carries the same declaration and is the one the support
   // gate actually asks. What that descriptor asserted about the release is asserted on the row here.
-  it('declares two compiled operations, one area and independent native proof on the W1 row', () => {
+  it('declares six compiled operations, one area and independent native proof on the W1 row', () => {
     const row = creativeAssignmentReleaseProfileV1('w1-local-v1');
     expect(row.wholePhotoOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert']);
     expect(row.localOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert']);

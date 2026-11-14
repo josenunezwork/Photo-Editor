@@ -88,12 +88,9 @@ export function mapCreativeAssignmentTreatmentV1(
 }
 
 /**
- * MAGIC1 L4: a shipped look (the Inspector's Looks list, `OP_PRESETS`) as Ask may name it. `operations`
- * is the look's own effect graph read back into the seven native operations — the inverse of the
- * mapping above — or null when the look uses a node those operations cannot express (vignette, grain,
- * gradient map, black-and-white, …) or a value outside their admitted ranges. A null look is never
- * approximated: Ask names it and points to Looks instead. CP2 § 6: the operation vocabulary grows
- * only after native qualification, so a look is not a reason to widen it.
+ * A shipped Inspector look projected through `LOOK_NODE_KINDS`. Finishing presets can use parameters
+ * outside Ask's fixed mappings, so membership in the treatment grammar alone does not qualify a look.
+ * A null projection is never approximated: Ask names it and points to Looks instead.
  */
 export interface CreativeAssignmentLookV1 {
   readonly id: string;
