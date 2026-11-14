@@ -108,3 +108,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0099 | [On-Device Ask Uses the Native Effect Ranges](0099-on-device-ask-uses-native-ranges.md) — amends 0082's bounds for person-typed, on-device requests |
 | 0100 | [On-Device Ask Above an Existing Layer Stack](0100-on-device-ask-layered-backdrop.md) — opaque whole-photo S4 drafts preserve all baseline layers |
 | 0101 | [Ask Is the AI Surface](0101-ask-only-ai-surface.md) — retires the reviewed-run workspace and Autopilot |
+
+| 0102 | [On-Device Ask Finishing Operations](0102-on-device-ask-finishing-operations.md) — person-typed native finishing drafts; model grammar remains CP2 |

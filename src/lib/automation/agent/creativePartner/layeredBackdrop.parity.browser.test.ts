@@ -4,6 +4,11 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Native S4 proof binds every baseline resource, the exact frame and the one Keep command. */
 const CASES: readonly { label: string; operation: CreativeAssignmentOperationValueV1 }[] = [
+  { label: 'invert', operation: { kind: 'invert' } },
+  { label: 'glow', operation: { kind: 'glow', glowPermille: 500 } },
+  { label: 'sepia', operation: { kind: 'sepia', sepiaPermille: 700 } },
+  { label: 'grain', operation: { kind: 'film-grain', grainPermille: 200 } },
+  { label: 'vignette', operation: { kind: 'vignette', vignettePermille: -350 } },
   { label: 'temperature', operation: { kind: 'temperature', temperaturePermille: 480, tintPermille: 0 } },
   { label: 'exposure', operation: { kind: 'exposure', exposureMilliEv: 500 } },
   { label: 'contrast', operation: { kind: 'brightness-contrast', brightnessPermille: 100, contrastPermille: 100 } },
@@ -122,15 +127,15 @@ describe('ADR 0100: layered backdrop native qualification', () => {
           out.push({ label: item.label, prepared: prepared.code, frameQuality: prepared.frame.quality,
             proven: prepared.evidence.length > 0 && prepared.evidence.every(evidence => evidence.channel === 'mechanical' && evidence.status === 'proven' && evidence.binding.frameId === prepared.frame.frameId),
             kept: kept.code, commands: historyAfterKeep - historyBefore,
-            effects, expected: expected ? { type: expected.type, params: expected.params, enabled: true, opacity: 1 } : null,
+            effects, expected: expected ? { type: expected.type, params: expected.params, enabled: expected.enabled, opacity: 1 } : null,
             keptEqualsDraft: draftPixels !== null && draftPixels.every((value, index) => value === keptPixels[index]),
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),
             undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneExactLayers, baselineUnchanged, resourcesUnchanged, sourceTier: adapter.getSource().sourceTier, outsideSelectionUnchanged });
           adapter.dispose();
         }
         return out;
-      }, { fallback: config.fallback, selected: config.selected, dimensions: config, cases: config.width > 24 ? CASES.slice(0, 1) : CASES });
-      expect(results.map(item => item.label)).toEqual((config.width > 24 ? CASES.slice(0, 1) : CASES).map(item => item.label));
+      }, { fallback: config.fallback, selected: config.selected, dimensions: config, cases: config.width > 24 ? CASES.filter(item => ['temperature', 'vignette', 'grain', 'sepia', 'glow', 'invert'].includes(item.label)) : CASES });
+      expect(results.map(item => item.label)).toEqual((config.width > 24 ? CASES.filter(item => ['temperature', 'vignette', 'grain', 'sepia', 'glow', 'invert'].includes(item.label)) : CASES).map(item => item.label));
       for (const result of results) {
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
           keptEqualsDraft: true, changed: true, undoneExact: true, undoneExactLayers: true, baselineUnchanged: true, resourcesUnchanged: true, sourceTier: 'S4', outsideSelectionUnchanged: true });

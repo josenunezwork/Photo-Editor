@@ -34,7 +34,7 @@ export function creativeAssignmentSubmittedClauseIdsV1(value: unknown): readonly
 }
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
-const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen'];
+const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert'];
 
 /**
  * MAGIC1 L1: what the conversation has done so far, as the coordinator records it, carried on the
@@ -52,10 +52,11 @@ export type CreativeAssignmentConversationV1 = Readonly<{
 }>;
 type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string; conversation?: CreativeAssignmentConversationV1 | null }>;
 
-/** The qualities a person can name. Each moves one or more fields of the seven native operations. */
+/** The qualities a person can name. Each moves fields of the admitted native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
   | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
-  | 'tint' | 'goldenHour' | 'winter' | 'autumn' | 'pastel' | 'night' | 'highKey' | 'lowKey' | 'noir';
+  | 'tint' | 'goldenHour' | 'winter' | 'autumn' | 'pastel' | 'night' | 'highKey' | 'lowKey' | 'noir'
+  | 'vignette' | 'grain' | 'sepia' | 'glow' | 'dreamy';
 type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
 /** `absolute`: the steps are values to set, not amounts to add — "black and white" is a place, not a direction. */
 type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev' | 'pixels' | 'none'; label: string | null; absolute?: true }>;
@@ -68,6 +69,11 @@ type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev
  * native graph cannot express.
  */
 export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPropertyV1, PropertySpec>> = Object.freeze({
+  glow: { steps: [['glow', 'glowPermille', 500, 170]], numbers: 'permille', label: null },
+  dreamy: { steps: [['glow', 'glowPermille', 170, 60]], numbers: 'permille', label: null },
+  sepia: { steps: [['sepia', 'sepiaPermille', 700, 230]], numbers: 'permille', label: null },
+  grain: { steps: [['film-grain', 'grainPermille', 200, 70]], numbers: 'permille', label: null },
+  vignette: { steps: [['vignette', 'vignettePermille', -350, -120]], numbers: 'permille', label: null },
   temperature: { steps: [['temperature', 'temperaturePermille', 480, 160]], numbers: 'permille', label: null },
   exposure: { steps: [['exposure', 'exposureMilliEv', 350, 120]], numbers: 'ev', label: null },
   brightness: { steps: [['brightness-contrast', 'brightnessPermille', 150, 50]], numbers: 'permille', label: null },
@@ -109,6 +115,10 @@ type Implied = 1 | -1 | 0;
  */
 export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   adjectives: Object.freeze<Record<string, readonly [CreativeAssignmentPropertyV1, Implied]>>({
+    glow: ['glow', 1], dreamy: ['dreamy', 1],
+    sepia: ['sepia', 1],
+    grain: ['grain', 1], grainy: ['grain', 1],
+    vignette: ['vignette', 1], 'white-vignette': ['vignette', -1],
     warm: ['temperature', 1], warmer: ['temperature', 1], warmth: ['temperature', 1], warming: ['temperature', 1], warmed: ['temperature', 1],
     cool: ['temperature', -1], cooler: ['temperature', -1], cooling: ['temperature', -1], colder: ['temperature', -1],
     bright: ['exposure', 1], brighter: ['exposure', 1], brighten: ['exposure', 1], lighter: ['exposure', 1], lighten: ['exposure', 1],
@@ -150,6 +160,8 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     'tone', 'turn', 'bring', 'get', 'can', 'you', 'could', 'would', 'ev', 'stop', 'stops', 'px', 'pixels', 'way', 'lot', 'lots', 'very', 'really', 'bit', 'of', 'more']),
   /** Several words read as one before anything else, so "black and white" is not split on its "and". */
   phrases: Object.freeze<Record<string, string>>({
+    'film grain': 'grain',
+    'darken the edges': 'vignette', 'darken the corners': 'vignette', 'white vignette': 'white-vignette',
     'black and white': 'monochrome', 'black & white': 'monochrome', 'b&w': 'monochrome', 'b & w': 'monochrome', 'teal and orange': 'teal-orange', 'teal & orange': 'teal-orange',
     'not so': 'less', 'not as': 'less', 'not too': 'less', 'too much': 'less', 'too': 'overly', 'a lot': 'lot',
     'colour back': 'more colour', 'color back': 'more color',
@@ -181,6 +193,7 @@ export const CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1 = Object.freeze({ more: 0.5,
 export type CreativeAssignmentFollowUpKindV1 = 'undo' | 'half' | 'double' | 'more' | 'less';
 /** Neutral values for a kind: an operation present at these values changes nothing it amounts to. */
 const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>> = Object.freeze({
+  vignette: { vignettePermille: 0 }, 'film-grain': { grainPermille: 0 }, sepia: { sepiaPermille: 0 }, glow: { glowPermille: 0 }, invert: {},
   exposure: { exposureMilliEv: 0 }, temperature: { temperaturePermille: 0, tintPermille: 0 },
   'brightness-contrast': { brightnessPermille: 0, contrastPermille: 0 }, vibrance: { vibrancePermille: 0, saturationPermille: 0 },
   clarity: { amountPermille: 0, radiusPixels: 8 }, 'gaussian-blur': { stdDevMilliPixels: 0 },
@@ -191,6 +204,7 @@ const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>>
 });
 /** The fields that say how much an operation does; the others (radius, threshold) only shape it. */
 export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1: Readonly<Record<OperationKind, readonly string[]>> = Object.freeze({
+  vignette: ['vignettePermille'], 'film-grain': ['grainPermille'], sepia: ['sepiaPermille'], glow: ['glowPermille'], invert: [],
   exposure: ['exposureMilliEv'], temperature: ['temperaturePermille', 'tintPermille'], 'brightness-contrast': ['brightnessPermille', 'contrastPermille'],
   vibrance: ['vibrancePermille', 'saturationPermille'], clarity: ['amountPermille'], 'gaussian-blur': ['stdDevMilliPixels'], sharpen: ['scalePermille'],
 });
@@ -217,10 +231,14 @@ const parseValueFor = (origin: Origin, value: unknown): CreativeAssignmentOperat
 const operationOf = (origin: Origin, kind: OperationKind, values: Values): CreativeAssignmentOperationValueV1 | null => parseValueFor(origin, { kind, ...values });
 const findOperation = (graph: CreativeAssignmentGraphV1, kind: OperationKind, scope: CreativeAssignmentScopeV1) =>
   graph.operations.find(operation => operation.kind === kind && sameScope(operation.scope, scope));
+const inversionEnabled = (graph: CreativeAssignmentGraphV1, scope: CreativeAssignmentScopeV1): boolean => {
+  const operation = findOperation(graph, 'invert', scope);
+  return operation?.kind === 'invert' && operation.enabled !== false;
+};
 
 /** One field a change moved: from its value before the change to its value after. */
 export type CreativeAssignmentFieldChangeV1 = Readonly<{ scope: CreativeAssignmentScopeV1; kind: OperationKind; field: string; from: number; to: number }>;
-/** MAGIC1 L1/L5: the amount fields that differ between two graphs, in canonical operation order. */
+/** Amount fields and toggle presence that differ between graphs, in canonical operation order. */
 export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1): readonly CreativeAssignmentFieldChangeV1[] {
   const changes: CreativeAssignmentFieldChangeV1[] = [];
   const keys = new Set<string>();
@@ -228,6 +246,12 @@ export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraph
     const key = `${scopeKey(operation.scope)}:${operation.kind}`;
     if (keys.has(key)) continue;
     keys.add(key);
+    if (operation.kind === 'invert') {
+      const from = Number(inversionEnabled(before, operation.scope));
+      const to = Number(inversionEnabled(after, operation.scope));
+      if (from !== to) changes.push(Object.freeze({ scope: operation.scope, kind: 'invert', field: 'present', from, to }));
+      continue;
+    }
     const from = valuesOf(findOperation(before, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const to = valuesOf(findOperation(after, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
@@ -280,6 +304,7 @@ export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGrap
   const bindings = (graph: CreativeAssignmentGraphV1) => canonicalStableJson({ regions: graph.regions, protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
   if (bindings(left) !== bindings(right)) return false;
   for (const operation of [...left.operations, ...right.operations]) {
+    if (operation.kind === 'invert' && inversionEnabled(left, operation.scope) !== inversionEnabled(right, operation.scope)) return false;
     const a = valuesOf(findOperation(left, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const b = valuesOf(findOperation(right, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
@@ -332,7 +357,7 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
   return { kind: more ? 'more' : 'less', small };
 }
 
-type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1 }>;
+type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
 
 /** A follow-up applied to the last change: every field it moved, moved again by a fraction of that move. */
@@ -351,8 +376,12 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   const wordings = conversation?.lastChange?.wordings ?? [];
   const scale = CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1;
   if (kind !== 'undo' && new Set(wordings).size > 1) return failure('needs-clarification');
+  const toggles: ParsedItem[] = changes.filter(change => change.kind === 'invert').map(change => ({
+    operation: { kind: 'invert', enabled: kind === 'undo' ? change.from === 1 : inversionEnabled(request.graph, change.scope) }, scope: change.scope,
+    support: request.attempt.origin === 'local' ? 'executable' : 'unsupported',
+  }));
   const byOperation = new Map<string, { kind: OperationKind; scope: CreativeAssignmentScopeV1; values: Values }>();
-  for (const change of changes) {
+  for (const change of changes.filter(change => change.kind !== 'invert')) {
     const key = `${scopeKey(change.scope)}:${change.kind}`;
     const current = valuesOf(findOperation(request.graph, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
     const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...current } };
@@ -364,7 +393,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     entry.values[change.field] = clampField(request.attempt.origin, change.kind, change.field, next);
     byOperation.set(key, entry);
   }
-  const items: ParsedItem[] = [];
+  const items: ParsedItem[] = [...toggles];
   for (const entry of byOperation.values()) {
     const operation = operationOf(request.attempt.origin, entry.kind, entry.values);
     if (!operation) return failure('needs-clarification');
@@ -389,6 +418,17 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
+  if (/^(?:remove|clear) (?:the |my )?vignette$/u.test(text)) {
+    const owned = findOperation(request.graph, 'vignette', scope);
+    if (request.attempt.origin !== 'local' || !owned) return failure('guided');
+    return one({ operation: { kind: 'vignette', vignettePermille: 0 }, scope, support: 'executable', remove: true });
+  }
+  if (/^(?:invert(?: the colo[u]?rs)?|negative)$/u.test(text)) {
+    if (request.attempt.origin !== 'local') return failure('unsupported');
+    const operation = { kind: 'invert' as const, enabled: !inversionEnabled(request.graph, scope) };
+    return one({ operation, scope,
+      support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+  }
   // A semantic noun never supplies a mask. The region review owns that identity.
   if (/\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
   // CP1 § 5: "keep" is a wish about the photo, never the Keep gesture; it stays guided.
@@ -409,10 +449,11 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (wholeLook) return modified ? failure('needs-clarification') : look(wholeLook, request, scope);
   const properties = new Map<CreativeAssignmentPropertyV1, Implied>();
   const looks = new Map<string, CreativeAssignmentLookV1>();
-  let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false, film = false, complaint = false, large = false;
+  let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false, film = false, complaint = false, large = false, strong = false;
   for (const token of reading.tokens) {
     if (token === 'overly') { complaint = true; continue; }
     if (token === 'way') large = true;
+    if (token === 'strong') { strong = true; continue; }
     // "Black and white film": the film look is in Looks; the words still ask for black and white.
     if (token === 'film') { film = true; continue; }
     const describing = vocabulary.adjectives[token];
@@ -444,6 +485,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (properties.size === 0) return failure('unsupported');
   const [property, implied] = [...properties.entries()][0]!;
   const spec = CREATIVE_ASSIGNMENT_STEPS_V1[property];
+  if (strong && !['vignette', 'grain', 'sepia', 'glow', 'dreamy'].includes(property)) return failure('unsupported');
   // "A vintage film look" is a different look, not the vintage recipe with a word left over.
   if (unknown && properties.size === 1 && spec.label !== null) return failure('unsupported');
   if (properties.size > 1 || unknown || reading.numbers.length > 1 || increase && (decrease || down && !adjective)) return failure('needs-clarification');
@@ -466,8 +508,10 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     if (!Number.isSafeInteger(amount) || Object.is(amount, -0)) return failure('needs-clarification');
     const [kind, field] = steps[0]!;
     const entry = values.get(kind)!;
-    const sign = implied === -1 ? -1 : 1;
-    entry[field] = relative ? (entry[field] ?? 0) + amount * sign * (decrease || down && !adjective ? -1 : 1) : amount;
+    const sign = (implied === -1 ? -1 : 1) * (kind === 'vignette' ? -1 : 1);
+    const unsignedVignette = kind === 'vignette' && !/^[+-]/u.test(numeric);
+    entry[field] = relative ? (entry[field] ?? 0) + amount * sign * (decrease || down && !adjective ? -1 : 1)
+      : unsignedVignette ? amount * sign : amount;
     // An explicit value is the person's own number: out of range asks, it is never clamped.
     const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');
@@ -489,7 +533,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   }
   for (const [kind, field, step, smallStep] of steps) {
     const entry = values.get(kind)!;
-    entry[field] = clampField(request.attempt.origin, kind, field, (entry[field] ?? 0) + (small ? smallStep : step * (complaint && large ? 2 : 1)) * direction);
+    entry[field] = clampField(request.attempt.origin, kind, field, (entry[field] ?? 0) + (small ? smallStep : step * (strong || complaint && large ? 2 : 1)) * direction);
   }
   const items: ParsedItem[] = [];
   for (const [kind, entry] of values) {
@@ -581,7 +625,8 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     const slot = operations.findIndex(operation => operation.kind === item.operation!.kind && sameScope(operation.scope, item.scope));
     const instanceId = slot >= 0 ? operations[slot]!.instanceId : `owned-${attempt.intentRevision}-${index}`;
     const operation: CreativeAssignmentOperationV1 = { ...item.operation, scope: { ...item.scope }, instanceId };
-    if (slot >= 0) operations[slot] = operation; else operations.push(operation);
+    if (item.remove) { if (slot >= 0) operations.splice(slot, 1); }
+    else if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
   // R101: clauses carried in from earlier submissions (`.codex/cp1-ask-experience.md` § 5) stay
   // listed with their unmet
@@ -662,7 +707,7 @@ export function scaleCreativeAssignmentChangeV1(
   const before = parseCreativeAssignmentGraphV1(change.before), reference = parseCreativeAssignmentGraphV1(change.reference);
   if (!before || !reference || !Number.isSafeInteger(percent) || percent < CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.min
     || percent > CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.max) return { code: 'refused', reason: 'invalid-input' };
-  const changes = creativeAssignmentFieldChangesV1(before, reference);
+  const changes = creativeAssignmentFieldChangesV1(before, reference).filter(change => change.kind !== 'invert');
   if (changes.length === 0) return { code: 'refused', reason: 'invalid-input' };
   const groups = new Map<string, { scope: CreativeAssignmentScopeV1; operations: Map<OperationKind, Values> }>();
   for (const item of changes) {

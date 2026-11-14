@@ -27,7 +27,12 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'vibrance'; vibrancePermille: number; saturationPermille: number }>
   | Readonly<{ kind: 'clarity'; amountPermille: number; radiusPixels: number }>
   | Readonly<{ kind: 'gaussian-blur'; stdDevMilliPixels: number }>
-  | Readonly<{ kind: 'sharpen'; stdDevMilliPixels: number; scalePermille: number; thresholdPermille: number }>;
+  | Readonly<{ kind: 'sharpen'; stdDevMilliPixels: number; scalePermille: number; thresholdPermille: number }>
+  | Readonly<{ kind: 'vignette'; vignettePermille: number }>
+  | Readonly<{ kind: 'film-grain'; grainPermille: number }>
+  | Readonly<{ kind: 'sepia'; sepiaPermille: number }>
+  | Readonly<{ kind: 'glow'; glowPermille: number }>
+  | Readonly<{ kind: 'invert'; enabled?: boolean }>;
 /** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
 export type CreativeAssignmentOperationV1 = CreativeAssignmentOperationValueV1 & Readonly<{
   instanceId: string;

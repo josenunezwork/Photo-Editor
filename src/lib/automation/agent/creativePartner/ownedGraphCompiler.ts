@@ -10,7 +10,7 @@ import type {
 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentDefaultReleaseProfileV1, creativeAssignmentStreamedTierAdmitsV1 } from './capabilityRelease';
-import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
+import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 import { parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
 import { preservesCreativePartnerExistingGraphV1, snapshotCreativePartnerExistingGraphV1 } from './existingGraphSnapshot';
@@ -86,12 +86,12 @@ function sameModel(left: unknown, right: unknown, depth = 0): boolean {
 }
 
 function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: readonly EffectId[], regional = false): AdjustmentNode[] | null {
-  if (operations.length !== ids.length || operations.length > 7) return null;
+  if (operations.length !== ids.length || operations.length > 8) return null;
   let previous = -1;
   const nodes: AdjustmentNode[] = [];
   for (let index = 0; index < operations.length; index++) {
     const operation = operations[index]!, id = ids[index]!;
-    if (regional && operation.kind !== 'exposure' && operation.kind !== 'temperature') return null;
+    if (regional && !(CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 as readonly string[]).includes(operation.kind)) return null;
     if (regional && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
     const order = CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.indexOf(operation.kind);
     if (order <= previous || id.instanceId !== operation.instanceId) return null;

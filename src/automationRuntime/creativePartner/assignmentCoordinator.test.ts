@@ -13,6 +13,7 @@ import type {
   CreativeAssignmentPublicationReviewV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { createCreativeAssignmentCoordinatorV1, type CreativeAssignmentCoordinatorOptionsV1 } from './assignmentCoordinator';
 
@@ -1587,6 +1588,42 @@ describe('ADR 0099: Ask’s numeric bounds split by origin', () => {
       return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
     });
 
+  const finishing = [
+    { kind: 'vignette', vignettePermille: -350 }, { kind: 'film-grain', grainPermille: 200 },
+    { kind: 'sepia', sepiaPermille: 700 }, { kind: 'glow', glowPermille: 500 }, { kind: 'invert' },
+  ] as const;
+  it.each(finishing)('refuses a model-origin $kind at interpretation and proposal, while accepting local input', async value => {
+    const operations = [{ ...value, instanceId: 'finishing', scope: { kind: 'whole-photo' as const } }];
+    const local = fixture(); interpretAs(local, operations); local.send('finish'); await finished(local.controller);
+    expect(local.controller.client.getView().refusal).toBeNull();
+    const model = fixture(false, { getOrigin: () => 'model' }); interpretAs(model, operations);
+    model.send('finish'); await until(model.controller, view => view.refusal !== null);
+    expect(model.controller.client.getView().refusal).toBe('invalid-input'); expect(model.stages.render).not.toHaveBeenCalled();
+    const proposal = fixture(false, { getOrigin: () => 'model' }); interpretAs(proposal, []); proposeAs(proposal, operations);
+    proposal.send('finish'); await until(proposal.controller, view => view.refusal !== null);
+    expect(proposal.controller.client.getView().refusal).toBe('invalid-input'); expect(proposal.stages.render).not.toHaveBeenCalled();
+  });
+  it.each([['vignette', 'remove the vignette'], ['invert', 'invert'], ['invert', 'undo that']])('keeps removal of %s complete beside retained sepia', async (first, remove) => {
+    const f = fixture(); f.stages.interpret.mockImplementation(async request => interpretCreativeAssignmentLocallyV1(request));
+    f.send('sepia'); await finished(f.controller);
+    f.send(first); await until(f.controller, view => view.currentDraft?.intentRevision === 2 && view.execution === 'idle');
+    f.send(remove); await until(f.controller, view => view.currentDraft?.intentRevision === 3 && ['idle', 'awaiting-choice'].includes(view.execution));
+    const view = f.controller.client.getView();
+    expect(view.decision?.kind).not.toBe('partial');
+    expect(view.brief?.clauses.every(clause => clause.assessment === 'mechanically-verified')).toBe(true);
+    prepareReview(f.controller); expect(f.controller.client.getView().actions.keep.enabled).toBe(true);
+  });
+  it('keeps invert steering amount-free and hides strength for its isolated toggle', async () => {
+    const f = fixture();
+    f.stages.interpret.mockImplementation(async request => interpretCreativeAssignmentLocallyV1(request));
+    f.send('invert'); await finished(f.controller);
+    expect(f.controller.client.getView().strength).toBeNull();
+    expect(f.controller.client.getView().currentDraft?.graph.operations[0]?.kind).toBe('invert');
+    f.send('more'); await finished(f.controller);
+    expect(f.controller.client.getView().reply).toMatchObject({ reason: 'at-limit' });
+    f.send('undo that'); await finished(f.controller);
+    expect(f.controller.client.getView().currentDraft?.graph.operations.find(operation => operation.kind === 'invert')).toMatchObject({ enabled: false });
+  });
   it.each([[1000], [-1000], [601]])('drafts a person’s on-device warmth of %d ‰, inside the native range', async (value) => {
     const f = fixture();
     interpretAs(f, [temperature(value)]);
@@ -1665,6 +1702,14 @@ describe('moving a selection-clipped draft into its accepted area', () => {
       ...(moveWholePhotoOperations === undefined ? {} : { moveWholePhotoOperations }) });
     return { region, result };
   }
+  it('explains that a vignette cannot target the reviewed area', async () => {
+    const f = selectedFixture(); f.send('Make it warmer'); await finished(f.controller);
+    expect(accept(f).result.code).toBe('accepted');
+    await until(f.controller, view => view.currentDraft?.intentRevision === 2 && view.execution === 'idle');
+    f.send('vignette');
+    await until(f.controller, view => view.reply?.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.vignetteWholePhoto);
+    expect(f.controller.client.getView().currentDraft?.graph.operations.some(operation => operation.kind === 'vignette')).toBe(false);
+  });
   it('moves warmth once, redraws and checks it, and leaves Keep to the person', async () => {
     const f = selectedFixture(); f.send('Make it warmer'); await finished(f.controller);
     const original = f.controller.client.getView().currentDraft!.graph.operations[0]!;

@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
 import { parseCreativePartnerProviderRequestV1, parseCreativePartnerSharingScopeV1 } from './providerValidation';
 import { parseCreativePartnerProviderProposalV1 } from './providerResponse';
+import { creativePartnerProviderToolV1 } from './providerPrompt';
 import type { CreativePartnerProviderRequestV1 } from './providerTypes';
 const request = (): CreativePartnerProviderRequestV1 => ({ version: 'creative-partner-provider-request-v1', requestId: 'request-1', purpose: 'proposal', attempt: creativeAssignmentAttemptFixtureV1(), provider: 'openai', model: 'model-1', scope: { kind: 'whole-photo' }, graphDigest: 'b'.repeat(64), frameId: null, context: null, text: 'Improve light', clauses: [{ clauseId: 'clause-1', text: 'Improve light' }], operations: ['exposure'], images: [{ partId: 'part-1', role: 'original', source: creativeAssignmentSourceFixtureV1(), branchId: null, frameId: null, digest: 'c'.repeat(64), width: 9, height: 5, bytes: 100 }] });
 describe('strict CP provider data', () => {
+  it.each(['vignette', 'film-grain', 'sepia', 'glow', 'invert'] as const)('never offers or parses %s as a model proposal', kind => {
+    const input = { ...request(), operations: ['exposure', kind] as const };
+    expect(parseCreativePartnerProviderRequestV1(input)).toBeNull();
+    expect(JSON.stringify(creativePartnerProviderToolV1(input))).not.toContain(kind);
+    expect(parseCreativePartnerProviderProposalV1({ version: 'creative-partner-proposal-v1', requestId: input.requestId, candidates: [{ operations: [{ kind: 'vignette', vignettePermille: -350 }] }] }, input)).toBeNull();
+  });
   it('snapshots the exact request and rejects extra fields, hidden accessors, aliases and invalid bounds', () => {
     const input = request(); expect(parseCreativePartnerProviderRequestV1(input)).not.toBeNull();
     const parsed = parseCreativePartnerProviderRequestV1(input)!;

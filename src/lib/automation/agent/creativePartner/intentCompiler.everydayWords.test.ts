@@ -33,7 +33,7 @@ const cases = [
 ] as const;
 const served = cases.flatMap(([texts, signs]) => texts.map(text => ({ text, signs })));
 const refused = [
-  'vignette', 'grain', 'sepia', 'shadows', 'highlights', 'glow', 'dehaze', 'noise', 'invert', 'hdr', 'duotone', 'neon',
+  'shadows', 'highlights', 'dehaze', 'noise', 'hdr', 'duotone', 'neon',
   'crop', 'rotate', 'straighten', 'flip', 'remove a person', 'whiten teeth', 'smooth skin', 'blur the background',
   'make the sky bluer', 'make the grass greener', 'enhance', 'fix the lighting', 'auto', 'make it better', 'kodak', 'polaroid',
   'make it look like film', 'vintage film look', 'golden hour with grain', 'pastel sky', 'noir with vignette',

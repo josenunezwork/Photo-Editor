@@ -13,6 +13,8 @@ import {
  * surface that shows a draft must say the same thing about it. Copy lives in this table only.
  */
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
+  inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
+  vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
   nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
   alreadyKept: 'That change is already kept. You can undo it in History.',
@@ -42,6 +44,11 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
 type Words = Readonly<{ quality: string; more: string; less: string; lessOfMore: string; lessOfLess: string }>;
 /** The words for each amount field, in the direction its value moves. */
 const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
+  present: { quality: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversion, more: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted, less: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, lessOfMore: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, lessOfLess: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted },
+  glowPermille: { quality: 'glow', more: 'Glow', less: 'Less glow', lessOfMore: 'less glow', lessOfLess: 'more glow' },
+  sepiaPermille: { quality: 'sepia', more: 'Sepia', less: 'Less sepia', lessOfMore: 'less sepia', lessOfLess: 'more sepia' },
+  grainPermille: { quality: 'grain', more: 'Film grain', less: 'Less grain', lessOfMore: 'less grain', lessOfLess: 'more grain' },
+  vignettePermille: { quality: 'vignette', more: 'White vignette', less: 'Vignette', lessOfMore: 'less white vignette', lessOfLess: 'less vignette' },
   temperaturePermille: { quality: 'warmth', more: 'Warmer', less: 'Cooler', lessOfMore: 'less warm', lessOfLess: 'less cool' },
   tintPermille: { quality: 'tint', more: 'More magenta', less: 'Greener', lessOfMore: 'less magenta', lessOfLess: 'less green' },
   exposureMilliEv: { quality: 'brightness', more: 'Brighter', less: 'Darker', lessOfMore: 'less bright', lessOfLess: 'less dark' },
@@ -67,6 +74,7 @@ const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slic
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
 /** Rough amount in the slider's own terms: per-cent of its range, EV, or pixels. */
 function amount(change: CreativeAssignmentFieldChangeV1): string {
+  if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow')) return `${Math.round(Math.abs(change.to) / 10)} %`;
   if (change.field === 'exposureMilliEv') return `${signed(change.to / 1000, 2).replace(/(\.\d)0$/u, '$1')} EV`;
   if (change.kind === 'gaussian-blur') return `${(change.to / 1000).toFixed(1).replace(/\.0$/u, '')} px`;
   return `${signed(Math.round(change.to / 10), 0)} %`;
@@ -121,6 +129,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     : { kind: 'draft' as const, text, parts });
   if (input.undone === true) return reply(copy.undone(wording));
   if (changes.length === 0) return reply(copy.noChange);
+  const toggle = changes.find(change => change.kind === 'invert');
+  if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
   const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
   if (named?.kind === 'recipe') {
@@ -144,12 +154,13 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
  * number out of range).
  */
 export function describeCreativeAssignmentHintV1(input: Readonly<{
-  unserved: readonly Readonly<{ wording: string; support: CreativeAssignmentSupportV1 }>[];
+  unserved: readonly Readonly<{ wording: string; support: CreativeAssignmentSupportV1; operation?: CreativeAssignmentOperationValueV1 | null }>[];
   conversation: CreativeAssignmentConversationV1 | null;
 }>): CreativeAssignmentReplyV1 | null {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const hint = (reason: Extract<CreativeAssignmentReplyV1, { kind: 'hint' }>['reason'], text: string): CreativeAssignmentReplyV1 => Object.freeze({ kind: 'hint', reason, text });
   for (const clause of input.unserved) {
+    if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
     const follow = creativeAssignmentFollowUpV1(clause.wording);
     const changesOf = (change: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null | undefined) => {
       const before = change ? parseCreativeAssignmentGraphV1(change.before) : null, after = change ? parseCreativeAssignmentGraphV1(change.after) : null;
@@ -197,7 +208,7 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
  */
 export function describeCreativeAssignmentUnchangedHintV1(operations: readonly CreativeAssignmentOperationValueV1[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
-  const qualities: string[] = [];
+  const qualities: string[] = operations.some(operation => operation.kind === 'invert') ? [copy.inversion] : [];
   for (const operation of operations) {
     const values = operation as unknown as Readonly<Record<string, number>>;
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {

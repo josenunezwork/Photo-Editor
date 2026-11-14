@@ -38,13 +38,17 @@ export function projectCreativeAssignmentCompletenessV1(brief: CreativeAssignmen
     || brief.clauses.some(clause => cycle(clause.clauseId, []));
   const contextChanged = evidence !== null && (brief.context?.manifestDigest ?? null) !== evidence.contextManifestDigest;
   const rows = brief.clauses.map(clause => {
-    const operationMatched = clause.operation !== null && evidence?.operations.some(operation => {
+    const absentVignette = clause.operation?.kind === 'vignette' && clause.operation.vignettePermille === 0
+      && clause.scope.kind === 'whole-photo' && evidence !== null
+      && !evidence.operations.some(operation => operation.kind === 'vignette' && operation.scope.kind === 'whole-photo');
+    const operationMatched = absentVignette || clause.operation !== null && evidence?.operations.some(operation => {
       const { instanceId: _instanceId, scope, ...value } = operation;
       return scope.kind === clause.scope.kind && (scope.kind !== 'region'
         || clause.scope.kind === 'region' && scope.regionId === clause.scope.regionId)
         && canonicalStableJson(value, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
           === canonicalStableJson(clause.operation, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
     }) === true;
+    // Zero vignette is identity, so exact whole-photo absence also proves its removal.
     // Native hosts prove graph content, not natural language. A closed mechanical clause may
     // be linked to that proof only by exact operation+scope matching in the proved graph.
     const mechanical = evidence?.mechanical.filter(row => row.clauseIds.includes(clause.clauseId)

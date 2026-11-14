@@ -25,7 +25,7 @@ export function creativePartnerProviderToolV1(request: CreativePartnerProviderRe
     version: { type: 'string', enum: ['creative-partner-proposal-v1'] }, requestId: { type: 'string', enum: [request.requestId] },
     candidates: { type: 'array', minItems: 1, maxItems: request.purpose === 'revision' ? 1 : 2, items: {
       type: 'object', additionalProperties: false, required: ['operations'], properties: {
-        operations: { type: 'array', minItems: 1, maxItems: request.operations.length, items: { anyOf: request.operations.map(kind => ({
+        operations: { type: 'array', minItems: 1, maxItems: request.operations.length, items: { anyOf: request.operations.filter(kind => Object.hasOwn(fields, kind)).map(kind => ({
           type: 'object', additionalProperties: false, required: ['kind', ...Object.keys(fields[kind])], properties: { kind: { type: 'string', enum: [kind] }, ...fields[kind] },
         })) } },
       },

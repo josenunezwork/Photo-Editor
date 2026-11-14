@@ -20,6 +20,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **On-device finishing drafts in Ask.** Draft vignette, film grain, sepia, glow and inversion with native effects; steer and Keep explicitly. Reviewed regions support grain, sepia, glow and inversion.
+
 - **Drafts directly on the photo.** Ask's on-device starting points act on one click; the photo bar offers **Hold to See Before**, **Discard** and **Keep**, followed by **Kept.** and **Undo** after keeping.
 - **Relative directions in Ask.** Follow a draft with “less”, “more”, “half as much” or “undo that”; Ask resolves the last change or asks which change you mean.
 - **Wider on-device adjustments.** Ask can use the native warmth, brightness, contrast, colour and exposure ranges, and “black and white” removes colour without needing the engine.

@@ -316,7 +316,7 @@ it('reviews this submission beside eight carried unmet clauses without spending 
   // CP1 §5 keeps every one of them listed until it is explicitly withdrawn.
   const unmet = ['Give it a vintage film look', 'Add a nostalgic mood', 'Make it feel like a heist film',
     'Give it a moody atmosphere', 'Add a retro vibe', 'Make it look like a painting',
-    'Give it a dreamy quality', 'Add an editorial feel'];
+    'Give it a luminous quality', 'Add an editorial feel'];
   controller.client.dispatch({ type: 'submit', text: unmet.join(', '), context: null });
   await vi.waitFor(() => expect(controller!.client.getView().refusal).toBe('unsupported'));
   expect(controller.client.getView().brief!.clauses.map(clause => clause.wording)).toEqual(unmet);

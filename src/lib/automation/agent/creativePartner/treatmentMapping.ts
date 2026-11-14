@@ -6,7 +6,8 @@ import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation'
 
 /** Retained W1 release qualification; mapper availability alone never promotes a scope. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
-export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 = Object.freeze(['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen'] as const);
+export const CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 = Object.freeze([...CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1, 'film-grain', 'sepia', 'glow', 'invert'] as const);
+export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 = Object.freeze(['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert'] as const);
 
 /**
  * Maps an admitted semantic value to one actual native node, never an accumulated
@@ -26,6 +27,26 @@ export function mapCreativeAssignmentTreatmentV1(
   let type: AdjustmentNode['type'];
   let params: AdjustmentNode['params'];
   switch (admitted.kind) {
+    case 'invert':
+      type = 'invert-perceptual';
+      params = {};
+      break;
+    case 'glow':
+      type = 'glow';
+      params = { strength: admitted.glowPermille / 1000, radius: 8, threshold: 0.4 };
+      break;
+    case 'sepia':
+      type = 'sepia';
+      params = { amount: admitted.sepiaPermille / 1000 };
+      break;
+    case 'film-grain':
+      type = 'film-grain';
+      params = { intensity: admitted.grainPermille / 1000, size: 1, monochrome: true };
+      break;
+    case 'vignette':
+      type = 'vignette';
+      params = { amount: admitted.vignettePermille / 1000, midpoint: 0.5, roundness: 0.5, feather: 0.4 };
+      break;
     case 'exposure':
       type = 'exposure';
       params = { exposure: admitted.exposureMilliEv / 1000, blackLevel: 0 };
@@ -60,18 +81,16 @@ export function mapCreativeAssignmentTreatmentV1(
   if (specs.length !== Object.keys(params).length) return null;
   for (const spec of specs) {
     const value = params[spec.name];
+    if (spec.kind === 'checkbox' && typeof value === 'boolean') continue;
     if (spec.kind !== 'slider' || typeof value !== 'number' || !Number.isFinite(value) || value < spec.min || value > spec.max) return null;
   }
-  return { id: effectId, type, params, enabled: true, opacity: 1 };
+  return { id: effectId, type, params, enabled: admitted.kind !== 'invert' || admitted.enabled !== false, opacity: 1 };
 }
 
 /**
- * MAGIC1 L4: a shipped look (the Inspector's Looks list, `OP_PRESETS`) as Ask may name it. `operations`
- * is the look's own effect graph read back into the seven native operations — the inverse of the
- * mapping above — or null when the look uses a node those operations cannot express (vignette, grain,
- * gradient map, black-and-white, …) or a value outside their admitted ranges. A null look is never
- * approximated: Ask names it and points to Looks instead. CP2 § 6: the operation vocabulary grows
- * only after native qualification, so a look is not a reason to widen it.
+ * A shipped Inspector look projected through `LOOK_NODE_KINDS`. Finishing presets can use parameters
+ * outside Ask's fixed mappings, so membership in the treatment grammar alone does not qualify a look.
+ * A null projection is never approximated: Ask names it and points to Looks instead.
  */
 export interface CreativeAssignmentLookV1 {
   readonly id: string;

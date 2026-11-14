@@ -23,4 +23,5 @@ export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
 export const CREATIVE_PARTNER_OPERATION_COPY: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], string>> = Object.freeze({
   exposure: 'Exposure', temperature: 'Temperature and Tint', 'brightness-contrast': 'Brightness and Contrast', vibrance: 'Vibrance and Saturation',
   clarity: 'Clarity', 'gaussian-blur': 'Gaussian Blur', sharpen: 'Sharpen',
+  vignette: 'Vignette', 'film-grain': 'Film Grain', sepia: 'Sepia', glow: 'Glow', invert: 'Invert',
 });
