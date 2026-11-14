@@ -110,13 +110,19 @@ The scrolling list at the bottom of the panel is the timeline. Each row shows, l
 3. **A kind icon** — brush, fill, layer, mask, adjustment, selection, transform, file, or a generic
    fallback. A command can declare its own icon; otherwise the kind is inferred from the command
    label.
-4. **The command label**, truncated if long.
+4. **The command label**, truncated if long. Effect-parameter edits name both the effect and the
+   control that changed (for example, *Gaussian Blur: Size X*), including slider drags.
 5. **A phase badge**: **Current** (with a check icon) for the state on canvas, **Undo** for states
    behind it, **Redo** for states ahead of it. Redo rows are dimmed.
 
 Rows behave as buttons. The tooltip includes the state number, complete edit label and action:
 *Undo to this state*, *Redo to this state*, or *Current state*. The accessible name includes the label
 and action, and the current row is marked `aria-current="step"` for screen readers.
+
+Opening the History panel scrolls the timeline to reveal the marked **Current** row (including edits
+made while its tab was hidden) without moving keyboard focus or overriding deliberate timeline or
+dock scrolling. Undoing back to the exact opened or saved state clears the tab's unsaved mark, and
+redoing marks it unsaved again.
 
 A readout above the timeline keeps the current state number and label visible. If search or kind
 filters hide that row, it says so without clearing your filters. State numbers describe the currently

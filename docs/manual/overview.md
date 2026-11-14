@@ -189,10 +189,12 @@ With the hub closed and a document open, the window is laid out top to bottom:
   (hosted builds), the Essentials/Pro control, the editor-handoff button (Pro only), the command
   center launcher. The document's name is on its tab and its zoom in the view bar, so the top bar
   does not repeat them.
-- **Tool options bar** — the options for the current tool. When the row does not fit, previous
-  and next controls scroll through the available options. Switching tools returns the row to its
-  beginning; keyboard focus can also reach every option.
-- **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**; in Pro, when one
+- **Tool options bar** — the options for the current tool, using whole words (`Threshold`,
+  `Opacity`, `Spacing`, `Feather`, `Subtract`, `Intersect`). When space is tight, extra controls
+  move together into **More** and return to the bar when space is available; keyboard focus can
+  also reach every option.
+- **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**, and Zoom, Hand,
+  and **More tools** all fit without rail scrolling at 1280 × 720; in Pro, when one
   column is too tall for the window, the rail becomes two columns, and only if those still do not
   fit do scroll controls appear above and below it.
 - **Document tab strip** — the Home button (**Back to the Project Hub**), one tab per open

@@ -141,13 +141,13 @@ Tool options:
 
 | Control | Range / values | Default | Meaning |
 | --- | --- | --- | --- |
-| **Thr** (threshold) | 0–255 | 15 | How different a pixel may be from the clicked one and still be selected |
+| **Threshold** | 0–255 | 15 | How different a pixel may be from the clicked one and still be selected |
 | **Select by** | Composite, R, G, B, A, H, S, V | Composite | Which quantity is compared |
 | **Contig / All** | — | Contig | Limit to pixels connected to the click point, or match everywhere in the sampled source |
 | **4-way / 8-way** | — | 4-way | Connectivity, shown only in **Contig** mode; 8-way also treats diagonal neighbours as connected |
 | **Merged / Layer** | — | Layer | Compare against the visible merged composite, or against the active layer only |
 | **Smooth / Hard** | — | Smooth | Antialias the matched edge, or keep it hard |
-| **Fea** | 0–256 | 0 | Feather radius applied after matching |
+| **Feather** | 0–256 | 0 | Feather radius applied after matching |
 | **Preview / Hidden** | — | Preview | Show a provisional outline under the pointer |
 
 `Composite` compares the largest of the red, green, and blue differences (a Chebyshev distance).
@@ -157,29 +157,29 @@ maximally different rather than wrapping around an undefined hue.
 With **Preview** on, hovering the canvas draws a lower-emphasis blue outline of what a click would
 select, without touching the selection or History. The preview recomputes when you change
 threshold, criterion, connectivity, sample source, edge, or feather. After hovering a seed, dragging
-the **Thr** readout keeps that seed's outline visible during the scrub and hides it on release until
+the **Threshold** readout keeps that seed's outline visible during the scrub and hides it on release until
 the pointer returns to the canvas. **Esc** clears the preview; so does leaving the canvas or
 switching tools.
 
 History records `Fuzzy select`.
 
-## Selection algebra: New, Add, Sub, Int
+## Selection algebra: New, Add, Subtract, Intersect
 
 The **Selection mode** toggle in the tool options bar decides how a new shape combines with what is
-already selected. The four buttons are labelled **New**, **Add**, **Sub**, and **Int**.
+already selected. The four buttons are labelled **New**, **Add**, **Subtract**, and **Intersect**.
 
 | Mode | Internal name | Per-pixel rule | Tooltip |
 | --- | --- | --- | --- |
 | New | `replace` | new value | "Start a new selection and replace the current selection mask." |
 | Add | `add` | `clamp01(current + new)` | "Add the new shape to the current selection mask." |
-| Sub | `subtract` | `clamp01(current − new)` | "Remove the new shape from the current selection mask." |
-| Int | `intersect` | `min(current, new)` | "Keep only the overlap between the new shape and current selection mask." |
+| Subtract | `subtract` | `clamp01(current − new)` | "Remove the new shape from the current selection mask." |
+| Intersect | `intersect` | `min(current, new)` | "Keep only the overlap between the new shape and current selection mask." |
 
 Because the arithmetic runs on fractional coverage, the modes behave sensibly on soft edges: adding
 two 50% areas gives 100%, subtracting a 30% area from a 100% area leaves 70%, and intersecting takes
 the lower of the two.
 
-When there is no current selection, **Add** and **Int** behave like **New**, and **Sub** produces an
+When there is no current selection, **Add** and **Intersect** behave like **New**, and **Subtract** produces an
 empty selection.
 
 The same four modes appear, with fuller labels, in three other places:
@@ -200,7 +200,7 @@ sub-positions per pixel, so a diagonal or curved edge lands on partial coverage 
 is no toggle for this. The wand and Color Range instead expose **Smooth / Hard**, because their edge
 comes from a colour comparison rather than from geometry.
 
-**Feather** is a Gaussian blur of the mask. The **Fea** field (0–256 px, default 0) applies it at the
+**Feather** is a Gaussian blur of the mask. The **Feather** field (0–256 px, default 0) applies it at the
 moment a marquee, lasso, magnetic-lasso, or wand selection is committed. Internally the radius is
 converted to a Gaussian sigma of `radius / 3.5`, and the blur is edge-locked: coverage is clamped at
 the canvas border rather than fading into it, so a feathered selection that touches the edge of the
@@ -315,8 +315,8 @@ reference color."
 | **Reference** | a colour swatch (`#rrggbb`) | the current foreground colour |
 | **Select by** | Composite, Red, Green, Blue, Alpha, Hue, Saturation, Value | the wand's **Select by** |
 | **Combine** | New, Add, Subtract, Intersect | the current selection mode |
-| **Threshold** | 0–255 | the wand's **Thr** |
-| **Feather** | 0–256 | the tool options **Fea** |
+| **Threshold** | 0–255 | the wand's **Threshold** |
+| **Feather** | 0–256 | the tool options **Feather** |
 | **Edge** | Smooth / Hard | the wand's **Smooth / Hard** |
 
 Opening the dialog copies those current tool settings as starting values; changing them in the

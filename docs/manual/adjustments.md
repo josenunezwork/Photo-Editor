@@ -108,8 +108,11 @@ showing the active layer's name and kind (`Raster layer`, `Adjustment layer`, `G
 The card keeps the selected effect close to its controls:
 
 1. **Header controls** — the stack bypass eye, the **Solo** button, and **Add**.
-2. **Selected effect** — its position, move/duplicate/delete controls, **Reset Strength**,
-   **Full Reset**, and the parameter editor. **Back to effect stack** returns to its row or search.
+2. **Selected effect** — its name and stack position, followed immediately by its parameter editor
+   so parameters come first. Management and settings-reuse actions (move up/down, duplicate,
+   delete, **Reset Strength**, **Full Reset**, and **Reveal selected effect** when search hides its
+   row) sit inside a compact **Effect actions** disclosure. **Back to effect stack** returns to its
+   row or search.
 3. **Solo help line** — appears while Solo is on and explains how to restore the full stack.
 4. **Search and stack** — search the effects already installed on this layer. Rows keep their
    original stack positions, with a selection button and an eye for each effect.
@@ -117,7 +120,8 @@ The card keeps the selected effect close to its controls:
 
 Typing in **Search installed effects** narrows the rows without changing the selected effect.
 Use **Up/Down** to browse results and **Enter** to select one. If the search hides the selected
-row, its editor remains available; **Reveal selected effect** clears the search. Clear search
+row, its editor remains available; **Reveal selected effect** inside **Effect actions** clears the
+search (and takes no space when the row is already visible). Clear search
 before reordering. A layer with no effects shows one empty state.
 
 An unavailable stored operation keeps its name and row. You can select, reorder, disable or delete
@@ -581,7 +585,8 @@ touching its parameters.
 
 Dragging the slider stages preview values without pushing history; releasing commits a single
 `Change effect opacity` command. Parameter drags behave the same way and commit one
-`Change effect parameter` command. If the editing context changes before settlement, the Inspector's
+History command naming both the effect and the control that changed (for example,
+`Gaussian Blur: Size X`). If the editing context changes before settlement, the Inspector's
 recovery card preserves the current image and asks for a decision instead of merging unrelated edits
 into that gesture's Undo.
 
@@ -611,12 +616,12 @@ in the stored stack; exit Solo to judge the full stack.
 | Selected-effect control | Effect |
 | --- | --- |
 | Enable Effect / Disable Effect | Changes the selected effect’s stored enabled state; parameters remain available. |
-| Up arrow | Moves the effect one position earlier; unavailable for the first effect. |
-| Down arrow | Moves it one position later; unavailable for the last effect. |
-| Copy | Inserts a copy immediately after the effect, with the same parameters and seed. |
-| Trash | Deletes the effect. Selection follows the next effect, then the previous one; deleting the last returns to Add. |
-| Reset Strength | Restores 100% strength while retaining parameters and LUT references. |
-| Full Reset | Restores operation defaults, including clearing a LUT reference. |
+| Up arrow *(Effect actions)* | Moves the effect one position earlier; unavailable for the first effect. |
+| Down arrow *(Effect actions)* | Moves it one position later; unavailable for the last effect. |
+| Copy *(Effect actions)* | Inserts a copy immediately after the effect, with the same parameters and seed. |
+| Trash *(Effect actions)* | Deletes the effect. Selection follows the next effect, then the previous one; deleting the last returns to Add. |
+| Reset Strength *(Effect actions)* | Restores 100% strength while retaining parameters and LUT references. |
+| Full Reset *(Effect actions)* | Restores operation defaults, including clearing a LUT reference. |
 
 Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
 stack. A completed move creates one `Reorder effect` History command; a refused or uncertain move
@@ -624,10 +629,10 @@ reports its outcome without automatically retrying. Changing the layer, selectio
 Inspector presentation ends that drag, even if you return to the same view. Search disables both
 drag and arrow reordering so the visible subset cannot conceal where an effect moves.
 
-After a completed stack action, a contextual **Undo** is available while that exact action is
-still the current History step and no adjustment is pending. It becomes unavailable when another
-edit or owner change makes that shortcut stale. The regular History panel remains the place to review
-and undo older actions.
+After a completed stack action, a contextual **Undo** stays beside the result status line while that
+exact action is still the current History step and no adjustment is pending; when no undoable
+action is available, the control takes no space. The regular History panel remains the place to
+review and undo older actions.
 
 ### Bypassing the whole stack
 
@@ -959,8 +964,8 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | New Curves / Levels adjustment layer | **Layer > New Adjustment Layer** |
 | Change an adjustment layer's reach | **Layer > Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
 | Fade one node | Node editor → **Adjustment/filter opacity** |
-| Reset one node | Selected-effect toolbar → **Full Reset** |
-| Reset only effect strength | Selected-effect toolbar → **Reset Strength** |
+| Reset one node | Selected-effect toolbar → **Effect actions** → **Full Reset** |
+| Reset only effect strength | Selected-effect toolbar → **Effect actions** → **Reset Strength** |
 | Bypass one node | The eye on its row |
 | Bypass every node on the layer | The eye in the Adjustments & Filters header |
 | Reorder | Selected-effect up/down arrows, or drag the row; clear search first |

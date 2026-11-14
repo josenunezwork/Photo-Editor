@@ -204,10 +204,13 @@ surface; the panel's own controls simply use the current selection.
 
 From the panel footer (left group of buttons):
 
-**Group Selection…** reviews the selected roots before creating a named group. It shows full paths,
-included descendants, destination and sibling placement, and affected clipping or adjustment scopes.
-Mixed-parent or separated roots may change appearance when grouped. **Create Group** makes the named
-group in one History step; Cancel leaves the stack as it was. Existing immediate grouping commands
+**Group Selection…** reviews the selected roots before creating a named group. It leads with the
+**Group name** and **Layers in This Group** (the layer names), while structural identifiers
+(`Layer ID`) and **Destination and Placement** stay under **Details**; any relevant clipping or
+adjustment-scope changes appear before creation. Mixed-parent or separated roots may change
+appearance when grouped. **Create Group** makes the named group in one History step and replaces
+the form with a compact success message and **Close** button (refused or uncertain outcomes remain
+available for review); **Cancel** leaves the stack as it was. Existing immediate grouping commands
 and shortcuts remain available. If filters hide the structure, use **Clear Filters to Organize**
 before reviewing it. A changed selection or document requires a fresh review.
 
@@ -503,6 +506,11 @@ whose layers disagree shows **Mixed** in the trigger until you choose a mode.
 The full Default and Legacy list stays bounded to the available viewport: scroll it, or move through
 it with the keyboard, to reach every mode without the menu pushing the editor wider or taller than
 the window.
+
+Modes that blend only over visible pixels below (or remove pixels from layers below, such as Erase)
+show a short note beneath the blend-mode control explaining that empty areas below show the
+checkerboard and pointing to adding content below or choosing **Normal**, without changing blend
+math.
 
 ## Layer masks
 

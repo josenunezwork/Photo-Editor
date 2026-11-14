@@ -109,8 +109,10 @@ review itself is open and returns when you dismiss the notice or close the revie
 still waiting.
 
 **Start.** The drop area comes first: drop a photo or a `.gimpshop`, `.ora` or `.psd` document on
-it, or press its one button, **Open File**. Below it is one row of **New Canvas**, **Paste Image** and
-**Open Sample Document**. Everything else — **Import Folder**, **Quick Canvas**, **Make
+it, or press its one button, **Open File**. Dropping or pasting a photo on the Start screen always
+opens it as a visible document tab, even if other documents are already open. Below it is one row
+of **New Canvas**, **Paste Image** and **Open Sample Document**. Everything else — **Import Folder**,
+**Quick Canvas**, **Make
 Marketplace-Ready Images**, **Prepare Image Sizes…**, the sample tours and the canvas presets — is
 under **More starting options**, one disclosure in both workspaces. It is closed by default and
 remembers whether you left it open on this device. The projects line below is one quiet row.
