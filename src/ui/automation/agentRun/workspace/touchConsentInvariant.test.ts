@@ -198,6 +198,7 @@ const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
     uiSurface('../canvas/editor-coach-lazy/EditorGuardLine.tsx'),
   ],
   ['agentRun/creative/partner/AskCanvasStatus.tsx', reviewSurface('agentRun/creative/partner/AskCanvasStatus.tsx')],
+  ['agentRun/creative/partner/useAskKeep.ts', reviewSurface('agentRun/creative/partner/useAskKeep.ts')],
   ['agentRun/creative/partner/AskDecisionSlot.tsx', reviewSurface('agentRun/creative/partner/AskDecisionSlot.tsx')],
 ] as const;
 
@@ -1337,7 +1338,10 @@ describe('Creative Partner retains one labelled Keep and identity-only peek', ()
     expect(status).not.toContain('onKeep');
     expect(status).toContain('onClick={onRequestReview}');
     expect(decision.match(/onClick=\{keep\}/gu)).toHaveLength(1);
-    expect(decision).toContain('const result = onKeep(review);');
+    const keep = surface('agentRun/creative/partner/useAskKeep.ts');
+    expect(keep.match(/onKeep\(review\)/gu)).toHaveLength(1);
+    expect(keep).toContain('if (!canKeep || !review || pendingRef.current === review.reviewId) return;');
+    expect(keep).toContain('const result = onKeep(review);');
     for (const code of [status, decision]) expect(code).not.toMatch(/on(?:Touch|Pointer|DoubleClick|Drag)\w*=/u);
   });
 });
