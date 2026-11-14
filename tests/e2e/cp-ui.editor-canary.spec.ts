@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
 import { askCanvasStatus, attachCpEvidence, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, expectHitTarget, openFreshEditor } from './helpers';
+import { collectBrowserErrors, expectHitTarget, openFreshEditor, openLayeredSample } from './helpers';
 
 /**
  * CP1 §3 and §12: Ask has to stay operable across the shell's real breakpoints
@@ -540,4 +540,24 @@ test('Ask and the dock share a row while the panel button toggles only the dock'
   await expect(dock).toBeVisible();
   await expect(host).toBeVisible();
   await expect(composer).toHaveValue('Keep these words');
+});
+
+test('the draft bar fits the canvas with Ask and the editor dock both shown', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  const host = await openPublicAsk(page);
+  await expect(page.locator('#editor-panel-dock')).toBeVisible();
+  await host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true }).click();
+  const bar = page.locator('[data-ask-draft-bar="true"]');
+  await expect(bar.locator('[data-ask-keep="bar"]')).toBeEnabled();
+  const canvas = await page.locator('#canvas-workspace').boundingBox();
+  const draft = await bar.boundingBox();
+  expect(canvas).not.toBeNull(); expect(draft).not.toBeNull();
+  expect(draft!.x).toBeGreaterThanOrEqual(canvas!.x + 16);
+  expect(draft!.x + draft!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width - 16);
+  await expectHitTarget(bar.locator('[data-ask-keep="bar"]'));
+  await attachCpEvidence(testInfo, 'draft-bar-canvas-fit.json', JSON.stringify({ canvas, draft }), 'application/json');
+  errors.assertClean();
 });
