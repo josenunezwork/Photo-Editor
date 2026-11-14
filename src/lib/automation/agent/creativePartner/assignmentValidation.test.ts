@@ -3,6 +3,11 @@ import { projectContextMaterialFixtureV1, seriesPublicationJournalFixtureV1, ser
 import { parseCreativeAssignmentDemonstrationV1, parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextMaterialV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesTargetColorIntentV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
 
 describe('Creative Partner finite detached contracts', () => {
+  it('parses the S4 source tier without admitting an invented adjacent tier', () => {
+    const source = { ...creativeAssignmentSourceFixtureV1(), sourceTier: 'S4' };
+    expect(parseCreativeAssignmentSourceV1(source)).toEqual(source);
+    expect(parseCreativeAssignmentSourceV1({ ...source, sourceTier: 'S5' })).toBeNull();
+  });
   it('detaches and recursively freezes a native-order global/local graph', () => {
     const input = creativeAssignmentGraphFixtureV1();
     const parsed = parseCreativeAssignmentGraphV1(input)!;

@@ -158,7 +158,8 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       || !Number.isSafeInteger(anchor.revision) || anchor.revision < source.revision || anchor.selection !== null) return refused('stale-source');
     const ids = nativeIds(input.ownedIds);
     if (!ids || ids.baseLayerId !== source.layers[0]!.id) return refused('ownership-changed');
-    if ((tier === 'S3') !== (ids.adjustmentLayerId !== null)) return refused('ownership-changed');
+    if (tier === 'S4' && (graph.regions.length !== 0 || graph.protection !== null || graph.operations.some(operation => operation.scope.kind !== 'whole-photo'))) return refused('unsupported');
+    if ((tier === 'S3' || tier === 'S4') !== (ids.adjustmentLayerId !== null)) return refused('ownership-changed');
     const baselineIds = new Set(source.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
     const freshIds = [...ids.globalEffects.map(entry => entry.effectId), ...(ids.adjustmentLayerId === null ? [] : [ids.adjustmentLayerId]),
       ...ids.regionAdjustments.flatMap(adjustment => [adjustment.layerId, ...adjustment.effects.map(entry => entry.effectId)]), ...(ids.protectionLayerId === null ? [] : [ids.protectionLayerId])];
@@ -180,7 +181,7 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     if (!globalEffects) return refused('unsupported');
     const document = structuredClone(source);
     document.revision = anchor.revision;
-    if (tier === 'S3') {
+    if (tier === 'S3' || tier === 'S4') {
       document.layers.push(createAdjustmentLayer({ id: ids.adjustmentLayerId!, name: source.name, width: source.width, height: source.height, effects: globalEffects }));
     } else document.layers[0]!.effects = [...document.layers[0]!.effects, ...globalEffects];
     const resourcePlan: CreativeAssignmentCompiledV1['resourcePlan'][number][] = [];
@@ -210,11 +211,11 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       const snapshot = snapshotCreativePartnerExistingGraphV1(source);
       if (snapshot.code !== 'snapshotted' || !preservesCreativePartnerExistingGraphV1(snapshot, document, {
         baseEffectIds: tier === 'S2' ? ids.globalEffects.map(entry => entry.effectId) : [],
-        layerIds: [...(tier === 'S3' ? [ids.adjustmentLayerId!] : []), ...ids.regionAdjustments.map(adjustment => adjustment.layerId), ...(ids.protectionLayerId === null ? [] : [ids.protectionLayerId])],
+        layerIds: [...((tier === 'S3' || tier === 'S4') ? [ids.adjustmentLayerId!] : []), ...ids.regionAdjustments.map(adjustment => adjustment.layerId), ...(ids.protectionLayerId === null ? [] : [ids.protectionLayerId])],
       })) return refused('ownership-changed');
     }
     if (!isCanonicalAgentDocumentAfter(anchor, document)) return refused('invalid-input');
-    const affectedLayerIds = [...(tier === 'S3' ? [ids.adjustmentLayerId!] : [ids.baseLayerId]), ...ids.regionAdjustments.map(adjustment => adjustment.layerId), ...(ids.protectionLayerId === null ? [] : [ids.protectionLayerId])];
+    const affectedLayerIds = [...((tier === 'S3' || tier === 'S4') ? [ids.adjustmentLayerId!] : [ids.baseLayerId]), ...ids.regionAdjustments.map(adjustment => adjustment.layerId), ...(ids.protectionLayerId === null ? [] : [ids.protectionLayerId])];
     const affectedEffectIds = [...ids.globalEffects.map(entry => entry.effectId), ...ids.regionAdjustments.flatMap(adjustment => adjustment.effects.map(entry => entry.effectId))];
     return { code: 'compiled', strategy: ids.strategy, proofStages: Object.freeze(proofStages), document, resourcePlan: Object.freeze(resourcePlan), affectedLayerIds: Object.freeze(affectedLayerIds),
       affectedEffectIds: Object.freeze(affectedEffectIds), nativeNodeCount: affectedEffectIds.length,
@@ -224,11 +225,12 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
 
 function nativeBindingsMatch(compiled: CreativeAssignmentCompiledV1, ids: CreativeAssignmentNativeIdsV1): boolean {
   const layers = compiled.document.layers, backdrop = ids.adjustmentLayerId !== null;
-  const globalIndex = backdrop ? 2 : 0, localStart = backdrop ? 3 : 1;
+  const globalIndex = backdrop ? layers.findIndex(layer => layer.id === ids.adjustmentLayerId) : 0;
+  const localStart = backdrop ? globalIndex + 1 : 1;
   const ownedLayer = layers[globalIndex], protectedCount = ids.protectionLayerId === null ? 0 : 1;
   const localCount = ids.regionAdjustments.length;
   if (compiled.code !== 'compiled' || compiled.strategy !== ids.strategy || layers.length !== localStart + localCount + protectedCount
-    || layers[0]?.id !== ids.baseLayerId || !ownedLayer) return false;
+    || layers[0]?.id !== ids.baseLayerId || !ownedLayer || backdrop && globalIndex < 1) return false;
   const plainAdjustment = (index: number, id: string, masked: boolean): boolean => {
     const layer = layers[index];
     return !!layer && layer.id === id && layer.type === 'adjustment' && layer.parentId === null && layer.adjustmentScope === 'backdrop'

@@ -2,6 +2,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { isDefaultBlendIf, type Layer } from '@/model/Layer';
 import { isExactDataRecord } from '@/lib/automation/guards';
+import { isCanonicalAgentDocumentAfter } from '@/lib/automation/agent/execution/agentCanonicalDocumentAfter';
 
 /** Existing native values use the editor's bounds, not CP's narrower authored-value bounds. */
 export const CREATIVE_PARTNER_EXISTING_PARAMS_V1 = Object.freeze({
@@ -19,7 +20,7 @@ export type CreativePartnerExistingGraphRefusalV1 = Readonly<{
 }>;
 export interface CreativePartnerExistingGraphTopologyV1 {
   readonly code: 'topology-supported';
-  readonly tier: 'S2' | 'S3';
+  readonly tier: 'S2' | 'S3' | 'S4';
   readonly strategy: 'append-base-effects' | 'top-level-backdrop-adjustment';
   readonly baselineLayerIds: readonly string[];
   readonly requiredRasterLayerIds: readonly string[];
@@ -63,7 +64,7 @@ function effectRefusal(effect: AdjustmentNode): CreativePartnerExistingGraphRefu
  * or qualify an operation/backend. CP02 must bind every listed native resource and exhaustively
  * prove required alpha; CP10/18 qualify size, rendering, publication and history separately.
  */
-export function classifyCreativePartnerExistingGraphV1(document: Document): CreativePartnerExistingGraphClassificationV1 {
+function classifyLegacyGraph(document: Document): CreativePartnerExistingGraphClassificationV1 {
   try {
     if (!document.id || !dimension(document.width) || !dimension(document.height)
       || !Number.isSafeInteger(document.revision) || document.revision < 0
@@ -104,5 +105,33 @@ export function classifyCreativePartnerExistingGraphV1(document: Document): Crea
       scopes: Object.freeze(tier === 'S2' ? ['whole-photo', 'region'] as const : ['whole-photo'] as const),
       existingEffectCount,
     });
+  } catch { return refused('invalid-source'); }
+}
+
+/** S4 preserves the complete baseline; only the native composite can establish opacity. */
+export function classifyCreativePartnerExistingGraphV1(document: Document): CreativePartnerExistingGraphClassificationV1 {
+  const legacy = classifyLegacyGraph(document);
+  if (legacy.code === 'topology-supported' || ['invalid-source', 'selection', 'duplicate-id', 'effect-parameters'].includes(legacy.reason)) return legacy;
+  try {
+    if (document.layers.length === 0 || document.layers.every(layer => layer.locked)
+      || document.layers.every(layer => !layer.visible)) return legacy;
+    const ids = new Set<string>();
+    for (const layer of document.layers) {
+      if (!layer.id || ids.has(layer.id)) return refused('duplicate-id', layer.id);
+      ids.add(layer.id);
+      if (!['raster', 'group', 'adjustment'].includes(layer.type) || !unit(layer.opacity)
+        || typeof layer.locked !== 'boolean' || typeof layer.visible !== 'boolean') return refused('layer-topology', layer.id);
+      for (const effect of layer.effects) {
+        if (!effect.id || ids.has(effect.id)) return refused('duplicate-id', layer.id);
+        ids.add(effect.id);
+      }
+    }
+    if (!isCanonicalAgentDocumentAfter(document, document)) return legacy;
+    return Object.freeze({ code: 'topology-supported', tier: 'S4', strategy: 'top-level-backdrop-adjustment',
+      baselineLayerIds: Object.freeze(document.layers.map(layer => layer.id)),
+      requiredRasterLayerIds: Object.freeze(document.layers.filter(layer => layer.type === 'raster').map(layer => layer.id)),
+      requiredMaskLayerIds: Object.freeze(document.layers.filter(layer => layer.hasMask).map(layer => layer.id)),
+      opaqueRasterLayerIds: Object.freeze([]), scopes: Object.freeze(['whole-photo'] as const),
+      existingEffectCount: document.layers.reduce((count, layer) => count + layer.effects.length, 0) });
   } catch { return refused('invalid-source'); }
 }

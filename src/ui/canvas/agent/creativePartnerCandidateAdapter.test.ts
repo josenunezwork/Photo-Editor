@@ -34,7 +34,7 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
     }
     return tile.width * tile.height;
   };
-  const renderer = { deepColorReadbackSupported: () => false, captureLayerResourceWitness: () => ({}),
+  const renderer = { resources: { getMask: () => null }, deepColorReadbackSupported: () => false, captureLayerResourceWitness: () => ({}),
     captureCreativeNativeSnapshot: () => structuredClone(raw), captureCompositeSample: () => ({ width: 2, height: 2, data: raw.data }), layerResourceWitnessMatches: () => resourcesCurrent,
     isContextLost: () => !resourcesCurrent, layerResourceAbsent: () => true, invalidate: () => undefined,
     openCreativeNativeCapture: async () => {
@@ -93,6 +93,22 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
 afterEach(() => useEditorStore.getState().setDocument(null));
 
 describe('Creative Partner private native candidate correlation', () => {
+  it('admits local S4 work but refuses model work at both draft entry points', async () => {
+    const h = await harness({}, { layer: { blendMode: 'screen' } });
+    const r = await h.request(1);
+    expect(h.adapter.getSource().sourceTier).toBe('S4');
+    expect(await h.adapter.admitDraftGraph(r, r.controller.signal)).toMatchObject({ code: 'admitted' });
+    const model = { ...r.attempt, origin: 'model' as const };
+    expect(await h.adapter.admitDraftGraph({ attempt: model, draft: r.draft }, r.controller.signal)).toEqual({ code: 'refused', reason: 'unsupported' });
+    expect(await h.adapter.native.prepare(model, r.draft, r.controller.signal)).toEqual({ code: 'refused', reason: 'unsupported' });
+    expect(h.waits.size).toBe(0);
+    const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    expect((await pending).code).toBe('draft-ready');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    h.adapter.dispose();
+  });
+
   it('captures an exact retained frame for a bounded successor request without transferring Keep authority', async () => {
     const h = await harness(); const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
     await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;

@@ -4,7 +4,7 @@ export const CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1 = 'creative-assignment-graph-v
 export const CREATIVE_ASSIGNMENT_LIMITS_V1 = Object.freeze({ briefCharacters: 2000, clauses: 8, operations: 8, regions: 3, candidates: 3 });
 
 export type CreativeAssignmentInvolvementV1 = 'guide' | 'collaborate' | 'finish-draft';
-export type CreativeAssignmentSourceTierV1 = 'S0' | 'S1' | 'S2' | 'S3';
+export type CreativeAssignmentSourceTierV1 = 'S0' | 'S1' | 'S2' | 'S3' | 'S4';
 export interface CreativeAssignmentSourceV1 {
   readonly documentId: string;
   readonly revision: number;

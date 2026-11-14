@@ -8,6 +8,7 @@ import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
 import { creativeInitialSourceShapeIsEligibleV1, creativeStreamedSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
+import { layeredBackdropFixture } from './layeredBackdrop.testFixture';
 
 const sourceDigest = 'a'.repeat(64);
 const source = () => createDocument({ id: 'photo', name: 'User source', width: 9, height: 5,
@@ -43,6 +44,33 @@ function compile(value: CreativeAssignmentCompileInputV1): CreativeAssignmentCom
 }
 
 describe('Creative Partner owned graph compiler', () => {
+  it('appends exactly one S4 adjustment and remaps only owned IDs above all seven baseline layers', () => {
+    const document = layeredBackdropFixture(), original = structuredClone(document);
+    const request = { ...input(), sourceDocument: document, anchorDocument: document,
+      ownedIds: { ...ids(), adjustmentLayerId: 'preview-global' } };
+    const preview = compile(request);
+    expect(preview.document.layers.slice(0, 7)).toEqual(original.layers);
+    expect(preview.document.layers).toHaveLength(8);
+    expect(preview.document.layers[7]).toMatchObject({ id: 'preview-global', type: 'adjustment', parentId: null, adjustmentScope: 'backdrop' });
+    expect(preview.affectedLayerIds).toEqual(['preview-global']);
+    const keptIds = { ...ids(false, 'kept'), adjustmentLayerId: 'kept-global' };
+    const kept = compile({ ...request, ownedIds: keptIds });
+    const remap = { from: request.ownedIds, to: keptIds };
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, remap)).toBe(true);
+    kept.document.layers[4]!.text!.content = 'Changed';
+    expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, remap)).toBe(false);
+    expect(document).toEqual(original);
+  });
+
+  it('refuses S4 regional work, missing owned adjustment and all-locked baselines', () => {
+    const document = layeredBackdropFixture();
+    const request = { ...input(), sourceDocument: document, anchorDocument: document,
+      ownedIds: { ...ids(), adjustmentLayerId: 'preview-global' } };
+    expect(compileCreativeAssignmentGraphV1({ ...request, graph: graph(true), regions: [region()] })).toEqual({ code: 'refused', reason: 'unsupported' });
+    expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds: ids() })).toEqual({ code: 'refused', reason: 'ownership-changed' });
+    document.layers.forEach(layer => { layer.locked = true; });
+    expect(compileCreativeAssignmentGraphV1(request)).toEqual({ code: 'refused', reason: 'unsupported' });
+  });
   it('keeps the immutable source, and emits actual exposure then temperature passes', () => {
     const request = input(), original = structuredClone(request.sourceDocument);
     const result = compile(request);
