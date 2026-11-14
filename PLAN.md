@@ -219,6 +219,23 @@ shipped spec); Pro Layers shows whole rows; expired Ask exemplars and orphaned r
 preview first-hover cost is shader linking inside the engine (no asynchronous program preparation exists); other lazy
 surfaces in `AppShell.tsx` still cache a failed load.
 
+**RETIRE1 — one AI surface (2026-11-13, [spec](.codex/retire1-20261113-one-ai-surface.md), [ADR 0101](docs/adr/0101-ask-only-ai-surface.md)).**
+Owner decision: "ask is the only AI surface going foward". The legacy Agent Run and Autopilot surface is removed with
+its tests: 238 source modules, 213 unit-test files and 30 browser specs (about 181,000 lines); shared modules that Ask
+or the engine import stay under their old names, including the `editor.window.agent-run` command, which opens Ask. No
+stored record is deleted or migrated. Ask's **More Options** no longer offers the older model-backed workspace. The
+on-demand Agent family fell from 758 kB to 334 kB gzip; budgets are unchanged and due a recorded reprice. The offline
+pipelines under `scripts/` were audited and kept: every one had feature work through 2026-11-06. The pre-retirement
+commit is tagged `before-retire1` locally.
+
+**Scoped landing gate (2026-11-13).** `npm run gate` runs what a change can break — static checks, editor unit tests,
+the default browser suite, the Ask and engine journeys, the census and the bundle budget — and adds the engine-worker
+and offline-pipeline unit tests only when their source paths changed; unknown base or changed test infrastructure
+runs everything. `npm run gate:full` is the complete proof (release tags, nightly). `GATE_BASE` names the commit of
+the last green gate during an unpushed stretch (local tag `gate-green`). Full gate on the merged tree, quiet machine:
+GREEN in about 17.5 minutes — verify 78 s, unit corpus 512 s (23,546 tests), default browser 241 s (225), Ask and
+engine 113 s (52), census 103 s, bundle 1 s.
+
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
 price and internal SKU literally and encodes the SKU as ordinary Code 128.
