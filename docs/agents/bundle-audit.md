@@ -36,21 +36,21 @@ alternative does not qualify the failing environment.
   (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because an Ask fetch and an editor-menu fetch are paid
   by different people at different moments.
 
-The install-precache limit is **1466 kB** for offline artifacts. The current on-demand
+The install-precache limit is **1510 kB** for offline artifacts. The current on-demand
 JavaScript gzip limits are:
 
 | Artifact | Entry | Boot | Install precache | On-demand Agent family | Non-Agent on-demand |
 |---|---:|---:|---:|---:|---:|
-| `standalone` | **340 kB** | **700 kB** | **1466 kB** | **375 kB** | **543 kB** |
-| `hosted` | **340 kB** | **700 kB** | Not enforced | **375 kB** | **543 kB** |
-| `agentic` | **340 kB** | **700 kB** | **1466 kB** | **730 kB** | **549 kB** |
+| `standalone` | **340 kB** | **700 kB** | **1510 kB** | **375 kB** | **560 kB** |
+| `hosted` | **340 kB** | **700 kB** | Not enforced | **375 kB** | **560 kB** |
+| `agentic` | **340 kB** | **700 kB** | **1510 kB** | **730 kB** | **565 kB** |
 
 `optionalAggregateBudgetForMode` in `scripts/check-bundle-budget.ts` selects these limits from
 the built artifact's classified mode, not ambient build variables. The executable constants
 (`ON_DEMAND_JS_GZIP_BUDGET_BYTES`, `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES`, and their
 `AGENTIC_` counterparts) carry the measured rationale for each reprice. These are acceptance
 limits, not measurements of the current bundle or its remaining headroom.
-The 2026-11-14 reprice follows [ADR 0101](../adr/0101-ask-only-ai-surface.md):
+The earlier 2026-11-14 Agent-family reprice follows [ADR 0101](../adr/0101-ask-only-ai-surface.md):
 retiring the legacy reviewed-run workspace, Autopilot grants and procedure UI leaves
 **333.85 kB** in standalone and **652.00 kB** in agentic. The latter retains the optional
 image engine. Each ceiling is measured size plus about 12%, rounded to the nearest 5 kB:
@@ -59,6 +59,26 @@ This accommodates the on-device Ask operations and wording in flight plus build 
 the per-change escalation rule still applies. Entry, boot, install, non-Agent, privacy,
 routing and authority limits do not change. Exact runtime, measurements, previous limits
 and validation are in [fence history section 21](../plan/18-bundle-fence-history.md#21-ask-only-retirement-reprice--2026-11-14).
+
+The later planning-session decision under the owner's delegation on 2026-11-14
+sets install precache to **1510 kB**, using the larger offline build's measured
+**1457.739 kB × 1.03**, rounded up to 10 kB. Standalone measures **1456.116 kB**.
+The non-Agent limits apply measured size × 1.04, rounded to the nearest 5 kB:
+**536.971 → 560 kB** standalone/hosted and **543.103 → 565 kB** agentic. Hosted
+shares the standalone policy and was not rebuilt for this decision. Retryable
+surfaces, crop presets, the native Shadows-Highlights effect, shared subject
+cutout and canvas fit insets supply the requested on-device capability. The
+planning audit reports no unreachable code worth evicting; splitting only
+relocates bytes. The fresh inventory and qualification are in
+[fence history section 22](../plan/18-bundle-fence-history.md#22-on-device-capability-install-and-non-agent-reprice--2026-11-14).
+
+Install precache is the **total JavaScript download charged to first installation**,
+including deferred editor chunks, rather than the first-paint payload. It is not
+the full PWA transfer: HTML, CSS, images and other assets are outside this JavaScript
+gate. Increasing its ceiling by **44 kB** permits at most another **44,000 × 8 /
+1,500,000 = 0.2347 seconds** of payload transfer at **1.5 Mbit/s**, before latency
+and protocol overhead. A ceiling change itself adds no bytes. Every future raise
+still needs a measured argument, with this install cost weighed explicitly.
 
 Plus the **shape guard**: the entry chunk's sourcemap must contain no sources under the
 `ENTRY_FORBIDDEN_SOURCE_PREFIXES` (the graphs IMP13 evicted). Byte budgets cannot see one careless
