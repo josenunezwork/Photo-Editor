@@ -1,6 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useEditorStore } from '@/state/editorStore';
-import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import type { GeneralImageAsset, GeneralImageCapture, GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
@@ -44,6 +43,10 @@ export function GeneralImagePhotoWarmup({ pairingAddress, enabled, capture, cont
         let warm: (source: GeneralImageAsset, signal: AbortSignal) => Promise<unknown>;
         if (controller) warm = (source, signal) => controller.prewarmPhoto?.(source, signal) ?? Promise.resolve(false);
         else {
+          // The worker transport cannot run in offline-only builds; keep its protocols behind that boundary.
+          if (!__AGENTIC_PROVIDERS__) return;
+          const { createGeneralImageWorkerClient } = await import('@/lib/automation/generalImage/client');
+          if (!current()) return;
           const client = createGeneralImageWorkerClient(pairingAddress);
           if (!connection.ready) {
             const status = await client.status(abort.signal);

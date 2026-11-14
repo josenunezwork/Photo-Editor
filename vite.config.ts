@@ -6,6 +6,7 @@ import { defineConfig } from 'vite';
 import { deriveCacheVersion, offlinePreloadPlugin, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
+  EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
@@ -340,6 +341,28 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  // These shared leaves are reached only after their owning workspace opens.
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/provider/localPlanningFailure.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/memory/procedureSkillRetrieval.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalRegionHandoff.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localRegionCountBound.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionText.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectMissionModel.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/shared/BatchTreatmentJourney.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/automationCurrentRunCopy.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/recipe/agentRecipeActionLimits.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/recipe/agentTextContentUpdate.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSelectionContext.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderDeclarationBudget.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentBrief/agentBriefOutcomeChoiceCopy.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/shell/projectContextHandoff.ts' },
+  ...EDITOR_BOOT_COLOCATION_SOURCE_PATHS.map((path) => ({
+    chunk: 'editor-core' as const,
+    match: 'exact' as const,
+    path,
+  })),
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatModel.ts' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatCopy.ts' },
@@ -423,19 +446,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // install precache. Rollup does not follow a manual chunk's exclusive
   // dependencies into it; the pin list has to name them.
   //
-  // Nine members of that baseline chunk are deliberately NOT pinned, because a
-  // module a precached consumer statically imports must stay precached or the
-  // static-import boundary reds: `referenceImages/types.ts` and
-  // `referenceImages/encodedImage.ts` (the `referenceImages/` barrel and its
-  // database), `image/encodedDimensions.ts` (`spatial/regionSuggestionPreview`),
-  // `provider/localPlanningFailure.ts` (five companions),
-  // `project/projectVisualAnalysis.ts` (`projectAnalysisCompanion`),
-  // `spatial/regionSuggestionText.ts` (`spatial/regionSuggestion` and its
-  // companion), `project/memory/procedureSkillRetrieval.ts` (the `memory/`
-  // barrel), and `projectMission/projectMissionModel.ts` +
-  // `shared/BatchTreatmentJourney.tsx` (`ProjectMissionWorkspace`, which has
-  // its own reserved root). They extract into `assets/` and stay warmed, which
-  // is the honest answer for code with a precached fetcher.
+  // Shared reference-image contracts still have precached consumers. The image
+  // dimension parser also serves ordinary editor imports. These three stay in
+  // assets; workspace-only helpers are pinned above to their actual consumers.
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/OutcomeMemoryDisclosure.tsx' },
@@ -851,6 +864,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
+  // Draft-only controls load when Ask has a draft, after the workspace opens.
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
   { chunk: 'agent-request-composer', match: 'prefix', path: 'src/ui/automation/agentRun/workspace/request-composer-lazy/' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/generalImageCopy.ts' },
@@ -939,9 +955,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // `assets/` chunk instead.
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureProvenanceV1.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureEnvelopeV1.ts' },
-  // The shared keymap is stable editor-state and shortcut infrastructure. Its
-  // own eager cache chunk keeps ordinary AppShell changes off the main entry.
-  { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/keymap.ts' },
 ] as const satisfies readonly ManualChunkSourcePin[];
 
 export function manualChunkForPinnedSource(id: string, mode: CspBuildMode = 'standalone'): string | undefined {
@@ -1211,6 +1224,8 @@ export default defineConfig(({ command }) => {
           // without duplicating that ordered dispatch here.
           const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);
           if (pinnedChunk !== undefined) return pinnedChunk;
+          // The generated helper depends on the core preload guard and has no source map of its own.
+          if (id === '\0vite/preload-helper.js') return 'editor-core';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.
