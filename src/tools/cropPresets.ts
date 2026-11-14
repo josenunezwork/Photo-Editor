@@ -11,9 +11,9 @@ export const CROP_PRESETS = [
   { value: 'original', label: 'Original Ratio', title: 'Crop: Original Ratio', id: 'original' },
 ] as const satisfies readonly { value: CropAspectRatioPreset; label: string; title: string; id: string }[];
 
-export function cropAspectRatioValue(preset: CropAspectRatioPreset, document: { width: number; height: number }): number | null {
+export function cropAspectRatioValue(preset: CropAspectRatioPreset, document: { width: number; height: number } | null): number | null {
   if (preset === 'free') return null;
-  if (preset === 'original') return document.width / document.height;
+  if (preset === 'original') return document ? document.width / document.height : null;
   const [width, height] = preset.split(':').map(Number);
   return width / height;
 }

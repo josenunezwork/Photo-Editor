@@ -14,8 +14,8 @@ export function selectCropPreset(preset: CropAspectRatioPreset, start: StartPrev
   return start('canvas', opener, true);
 }
 
-export function cropPresetCommands(start: StartPreview | undefined): PaletteCommand[] {
-  const enabled = !!useEditorStore.getState().document && !!start;
+export function cropPresetCommands(start: StartPreview | undefined, hasDocument = !!useEditorStore.getState().document): PaletteCommand[] {
+  const enabled = hasDocument && !!start;
   return CROP_PRESETS.filter(preset => preset.value !== 'free').map(preset => ({
     id: `tool-options:crop:${preset.id}`,
     title: preset.title,

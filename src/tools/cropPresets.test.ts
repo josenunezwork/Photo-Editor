@@ -13,6 +13,7 @@ describe('largest centered crop', () => {
     const document = { width: 1200, height: 800 };
     expect(cropAspectRatioValue('original', document)).toBe(1.5);
     expect(cropAspectRatioValue('free', document)).toBeNull();
+    expect(cropAspectRatioValue('original', null)).toBeNull();
     expect(centeredCropRect('original', document)).toEqual({ x: 0, y: 0, w: 1200, h: 800 });
     expect(centeredCropRect('free', document)).toEqual(centeredCropRect('original', document));
     expect(cropAspectRatioValue('4:5', document)).toBe(0.8);

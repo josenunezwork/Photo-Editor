@@ -3569,7 +3569,7 @@ export function MenuBar() {
       });
     }
 
-    paletteCommands.push(...cropPresetCommands(actions?.startCropPreview));
+    paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument));
 
     for (const option of pickerPaletteOptions) {
       paletteCommands.push({
@@ -3616,7 +3616,7 @@ export function MenuBar() {
   }, [
     applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
-    menusWithDisabledReasons, setActiveTool, updateToolOptions, actions?.startCropPreview, hasDocument,
+    menusWithDisabledReasons, setActiveTool, updateToolOptions, actions, hasDocument,
   ]);
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen
