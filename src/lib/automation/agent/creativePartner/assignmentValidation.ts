@@ -65,6 +65,8 @@ const OP_PARAMS: Readonly<Record<string, readonly (readonly [string, number, num
   'gaussian-blur': [['stdDevMilliPixels', 0, 24000]],
   sharpen: [['stdDevMilliPixels', 240, 2000], ['scalePermille', 0, 1500], ['thresholdPermille', 0, 100]],
 };
+/** MAGIC1 L1/L2: the same field ranges, read by the local grammar to hold a stepped value inside them. */
+export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;
 const OP_ORDER = Object.keys(OP_PARAMS);
 function operation(value: unknown, scoped: boolean): boolean {
   if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(OP_PARAMS, value.kind)) return false;
@@ -203,6 +205,7 @@ function input(value: unknown): boolean {
     case 'set-scope': return fields(value, 'type scope context') && scope(value.scope) && inputContext(value.context);
     case 'set-involvement': return fields(value, 'type involvement') && oneOf(value.involvement, 'guide|collaborate|finish-draft');
     case 'withdraw-clause': return fields(value, 'type clauseId context') && id(value.clauseId) && inputContext(value.context);
+    case 'set-strength': return fields(value, 'type percent context') && integer(value.percent, 0, 200) && inputContext(value.context);
     case 'dismiss-preview': case 'pause': case 'continue': case 'stop': return fields(value, 'type');
     case 'reconcile-source': return fields(value, 'type source') && source(value.source);
     default: return false;

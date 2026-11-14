@@ -29,7 +29,11 @@ import {
 } from './assignmentLifecycle';
 import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
-import { creativeAssignmentSubmittedClauseIdsV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import {
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentSubmittedClauseIdsV1, scaleCreativeAssignmentChangeV1,
+  type CreativeAssignmentConversationV1,
+} from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { decideCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDraftV1, seekCreativeAssignmentRevisionV1 } from '@/lib/automation/agent/creativePartner/assignmentRevisionPolicy';
@@ -80,6 +84,25 @@ type CreativeAssignmentRevisionAdmissionV1 = Readonly<{
 }>;
 
 type AssignmentContextSnapshotV1 = Readonly<{ manifest: ProjectContextManifestV1; material: ProjectContextMaterialV1 }> | null;
+
+/**
+ * MAGIC1 L1/L2: one change a request made to the draft. `reference` is the graph at the strength the
+ * words asked for (100 %); `after` is the graph now shown, at `percent` of that change.
+ */
+interface DraftStep {
+  /** The last request that named what to change, which "less" and "more" refer to; a follow-up inherits it. */
+  readonly basis: NonNullable<CreativeAssignmentConversationV1['lastChange']>;
+  readonly before: CreativeAssignmentGraphV1;
+  readonly reference: CreativeAssignmentGraphV1;
+  readonly after: CreativeAssignmentGraphV1;
+  readonly percent: number;
+  readonly text: string;
+}
+/** What a unit of work is: a person's words, a strength change to the last request, or an accepted demonstration. */
+type RunModeV1 = Readonly<{ kind: 'text' }> | Readonly<{ kind: 'strength'; percent: number }> | Readonly<{ kind: 'demonstration' }>;
+const TEXT_RUN: RunModeV1 = Object.freeze({ kind: 'text' });
+/** Steps remembered for "less", "more" and "undo that"; older ones are forgotten, never undone. */
+const DRAFT_STEP_LIMIT = 16;
 
 interface RetainedCandidate {
   readonly attempt: CreativeAssignmentAttemptV1;
@@ -140,6 +163,24 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
    * withdrawal removes them, but they are not part of what this submission asked for.
    */
   let carriedUnmetClauseIds: ReadonlySet<string> = new Set<string>();
+  /**
+   * MAGIC1 L1: the changes requests made, newest last. The first `keptDepth` have been kept: "undo
+   * that" never steps back past them (History owns a kept change), though "less" and "more" still
+   * read the newest one, so after a Keep "a bit less" starts a new draft from the kept value.
+   */
+  let steps: DraftStep[] = [];
+  let keptDepth = 0;
+  /** MAGIC1 L2: the newest strength asked for while other work ran; only the latest is ever rendered. */
+  let pendingStrength: number | null = null;
+  let activeMode: RunModeV1 = TEXT_RUN;
+  let lastMode: RunModeV1 = TEXT_RUN;
+  const unkeptStep = (): DraftStep | null => steps.length > keptDepth ? steps[steps.length - 1]! : null;
+  const strengthView = () => { const step = unkeptStep(); return step ? Object.freeze({ percent: step.percent }) : null; };
+  function conversation(): CreativeAssignmentConversationV1 {
+    const last = steps[steps.length - 1], unkept = unkeptStep();
+    return Object.freeze({ lastChange: last?.basis ?? null, lastStep: unkept ? Object.freeze({ before: unkept.before, after: unkept.after }) : null });
+  }
+  function forgetSteps(): void { steps = []; keptDepth = 0; pendingStrength = null; }
 
   const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentDispatchResultV1 => Object.freeze({ code: 'refused', reason });
   // Acknowledged installation refusals are a narrower closed set than dispatch refusals; the host
@@ -384,11 +425,14 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     } catch { if (current(candidate.attempt)) stageRefused('proof-unavailable'); }
     finally { interruption.settle(candidate.attempt); drain(); }
   }
-  async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1): Promise<void> {
+  async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN): Promise<void> {
     const workAttempts: CreativeAssignmentAttemptV1[] = [attempt];
     let keptResources = false;
     try {
       if (!state.graph) return;
+      const startGraph = state.graph;
+      // MAGIC1 L1: what "less", "more" and "undo that" refer to, read once as this submission starts.
+      const talk = mode.kind === 'text' ? conversation() : null;
       if (contextSnapshot && !await verifyProjectContextMaterialV1(contextSnapshot.material, contextSnapshot.manifest)) {
         if (current(attempt)) stageRefused('stale-context');
         return;
@@ -404,8 +448,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         involvement: state.view.involvement.effective });
       // CP1 §5: `originalText` stays the assignment's first request. The words this submission is
       // actually making travel beside it, so a correction is never sent as the original instruction.
-      let request: CreativeAssignmentStageRequestV1 & Readonly<{ text: string; carriedUnmetClauseIds?: readonly string[]; submittedClauseIds?: readonly string[] }> = { attempt, brief: initialBrief, graph: state.graph,
-        currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: contextSnapshot?.material ?? null, text: input.text };
+      let request: CreativeAssignmentStageRequestV1 & Readonly<{ text: string; carriedUnmetClauseIds?: readonly string[]; submittedClauseIds?: readonly string[]; conversation?: CreativeAssignmentConversationV1 | null }> = { attempt, brief: initialBrief, graph: state.graph,
+        currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: contextSnapshot?.material ?? null, text: input.text,
+        ...talk ? { conversation: talk } : {} };
       if (!await boundary(attempt)) return;
       const observed = await options.stages.observe(request, signal);
       if (!await boundary(attempt)) return;
@@ -455,8 +500,24 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         submittedClauseIds: request.submittedClauseIds
           ?? creativeAssignmentSubmittedClauseIdsV1(interpreted)
           ?? Object.freeze(decidingBrief.clauses.map((clause) => clause.clauseId)) };
-      update({ brief, execution: 'proposing' });
+      // MAGIC1 L5: when this submission asked for nothing the draft can do, Ask says what to ask
+      // instead. Decided here, from this submission's own clauses, before any later stage refuses.
+      const ownIds = new Set(request.submittedClauseIds);
+      const ownClauses = brief.clauses.filter((clause) => ownIds.has(clause.clauseId));
+      const ownExecutable = ownClauses.filter((clause) => clause.support === 'executable');
+      const hint = talk && ownExecutable.length === 0 ? describeCreativeAssignmentHintV1({ conversation: talk,
+        unserved: ownClauses.map((clause) => ({ wording: clause.wording, support: clause.support })) }) : null;
+      // A strength draft's clause values are published with the draft they describe, never before:
+      // a strength superseded mid-render must not leave the brief describing a graph that never landed.
+      update({ ...mode.kind === 'strength' ? {} : { brief }, execution: 'proposing', ...talk ? { reply: hint } : {} });
       if (!current(attempt)) return;
+      // A follow-up with nothing to refer to, a look Ask cannot draft, words it cannot read: when Ask
+      // has its own answer, the draft on screen stays as it is — no re-render of an unchanged graph and
+      // no "no change" question standing in front of Keep.
+      if (hint) {
+        const unmet = ownClauses.find((clause) => clause.support === 'needs-clarification' || clause.support === 'needs-target');
+        stageRefused(unmet ? unmet.support as 'needs-clarification' | 'needs-target' : 'unsupported'); return;
+      }
       const contextConflicts = creativeAssignmentContextConflictClauseIdsV1(decidingBrief);
       if (contextConflicts.length > 0) {
         const decision: CreativeAssignmentDecisionV1 = Object.freeze({ decisionId: `${attempt.attemptId}:context-conflict`, kind: 'constraint',
@@ -469,7 +530,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (unserved) { stageRefused(unserved); return; }
       if (!await sharingBoundary(request)) return;
       const directDraft = directGraph ? await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId,
-        branchId: `${attempt.attemptId}:demonstrated`, parentBranchId: attempt.parentBranchId, intentRevision: attempt.intentRevision, graph: directGraph }) : null;
+        branchId: `${attempt.attemptId}:${mode.kind === 'strength' ? 'strength' : 'demonstrated'}`, parentBranchId: attempt.parentBranchId, intentRevision: attempt.intentRevision, graph: directGraph }) : null;
       if (!await boundary(attempt)) return;
       if (directGraph && !directDraft) { stageRefused('invalid-input'); return; }
       const proposed = directDraft ? { code: 'proposed' as const, drafts: [directDraft] } : await options.stages.propose(request, signal);
@@ -684,8 +745,37 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // R70: a carried unmet clause is still listed and still unmet, but it is not unresolved work
       // this submission left behind, so it never turns this result into a Partial Draft.
       const unresolved = unresolvedNow(completeness.unresolvedRequiredClauseIds);
-      if (directGraph) finalEvaluation = Object.freeze({ disposition: 'no-change', branchId: selected.draft.branchId,
+      if (directGraph && mode.kind !== 'strength') finalEvaluation = Object.freeze({ disposition: 'no-change', branchId: selected.draft.branchId,
         clauseIds: unresolved, evidence: selected.evidence });
+      // MAGIC1 L2: a strength draft is the same request at another strength, never a question.
+      if (mode.kind === 'strength' && finalEvaluation.disposition === 'no-change') finalEvaluation = Object.freeze({ disposition: 'stop',
+        branchId: selected.draft.branchId, clauseIds: [], evidence: [] });
+      // MAGIC1 L1/L2/L5: record what this unit of work changed, and describe it.
+      let reply = state.view.reply;
+      const settledGraph = selected.draft.graph;
+      if (mode.kind === 'text' && talk && ownExecutable.length > 0) {
+        const undo = creativeAssignmentFollowUpV1(input.text)?.kind === 'undo';
+        if (undo && steps.length > keptDepth) {
+          const undone = steps.pop()!;
+          reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: undone.after, after: settledGraph, undone: true });
+        } else {
+          if (creativeAssignmentFieldChangesV1(startGraph, settledGraph).length > 0) {
+            const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
+            // "A bit less" corrects the request before it; "less" after it still means less of that quality.
+            const followed = creativeAssignmentFollowUpV1(input.text) !== null && talk.lastChange !== null;
+            const basis = followed ? talk.lastChange! : Object.freeze({ before: startGraph, after: settledGraph, wordings });
+            steps.push(Object.freeze({ basis, before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }));
+            if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
+          }
+          reply = describeCreativeAssignmentDraftReplyV1({ text: input.text, before: startGraph, after: settledGraph });
+        }
+      } else if (mode.kind === 'strength') {
+        const step = unkeptStep();
+        if (step) {
+          steps[steps.length - 1] = Object.freeze({ ...step, after: settledGraph, percent: mode.percent });
+          reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: step.before, after: settledGraph });
+        }
+      } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
       const advised = finalEvaluation.disposition === 'ask' ? finalEvaluation.decision : null;
       const decision = advised && !canDelegateAssignmentDecisionV1(advised, state.view.involvement.effective) ? advised
         : selection.status === 'needs-choice' && state.view.involvement.effective !== 'finish-draft'
@@ -699,7 +789,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         retainedDrafts: Object.freeze([...retained.values()].map((item) => item.draft)), decision, execution: decision ? 'awaiting-choice' : 'idle',
         presentation: presentationDismissed ? 'live-document' : 'exact-draft', publication: 'none', publicationReview: null,
         inputContext: Object.freeze({ ...context(), parentBranchId: selected.draft.branchId, decisionId: decision?.decisionId ?? null }),
-        announcement: announce(decision?.kind === 'partial' || terminalRefusal ? 'partial' : decision ? 'choice-required' : 'draft-ready') }, { graph: selected.draft.graph });
+        announcement: announce(decision?.kind === 'partial' || terminalRefusal ? 'partial' : decision ? 'choice-required' : 'draft-ready'),
+        reply, strength: strengthView() }, { graph: selected.draft.graph });
       if (presentationDismissed && current(attempt)) options.stages.dismissPreview();
 
     } catch {
@@ -897,7 +988,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     void runTaste(base, attempt, signal, operation.instanceId);
     return Object.freeze({ code: 'accepted' });
   }
-  function start(input: AssignmentWorkInputV1, directGraph: CreativeAssignmentGraphV1 | null = null, directParent: string | null = null): void {
+  function start(input: AssignmentWorkInputV1, directGraph: CreativeAssignmentGraphV1 | null = null, directParent: string | null = null, mode: RunModeV1 = TEXT_RUN): void {
     if (state.disposed || interruption.hasPending() || state.publicationAttempt || !state.view.source || !state.graph) return;
     if (!state.contextCurrent) return;
     acceptedContext = selectedContext;
@@ -911,24 +1002,54 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (!signal) return;
     presentationDismissed = false;
     lastDirectGraph = directGraph; lastDirectParent = directParent; pendingDemonstration = null;
+    activeMode = mode; lastMode = mode;
     update({ execution: 'interpreting', successor: null, decision: null, publicationReview: null, refusal: null,
-      publication: 'none', announcement: announce('working'),
+      publication: 'none', announcement: announce('working'), ...mode.kind === 'strength' ? {} : { reply: null },
       inputContext: Object.freeze({ sourceDigest: attempt.source.sourceDigest, intentRevision: attempt.intentRevision,
         workEpoch: nextEpoch, parentBranchId: attempt.parentBranchId, decisionId: null }) },
     { workEpoch: nextEpoch, intentRevision: attempt.intentRevision, lastInput: input, pendingInput: null });
-    void run(input, attempt, signal, directGraph, contextSnapshot);
+    void run(input, attempt, signal, directGraph, contextSnapshot, mode);
+  }
+  /**
+   * MAGIC1 L2: the newest unkept request's change at `percent` of its own values, through the same
+   * direct-graph path an accepted demonstration takes — observe, propose, render, check — so the
+   * draft it shows is checked before Keep exactly as a typed request's is. Always scaled from the
+   * request's own 100 % graph, so strengths never compound.
+   */
+  function startStrength(percent: number): CreativeAssignmentDispatchResultV1 {
+    const step = unkeptStep();
+    const draft = state.view.currentDraft;
+    if (!step || !draft || !state.graph || !state.view.source || !state.view.brief) return refused('needs-target');
+    const probe = parseCreativeAssignmentAttemptV1({ sessionId: state.view.sessionId, assignmentId: state.view.assignmentId,
+      intentRevision: state.intentRevision + 1, workEpoch: state.workEpoch + 1, attemptId: `strength-${attemptSerial + 1}`,
+      source: state.view.source, parentBranchId: draft.branchId, origin: 'local' });
+    if (!probe) return refused('invalid-input');
+    const scaled = scaleCreativeAssignmentChangeV1({ attempt: probe, brief: { ...state.view.brief, intentRevision: probe.intentRevision },
+      graph: state.graph, currentDraft: draft, scope: state.view.scope }, { before: step.before, reference: step.reference }, percent);
+    if ('code' in scaled) return refused(scaled.reason);
+    if (canonicalStableJson(scaled, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(state.graph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
+      // The same graph at another percentage (a value already at its native limit): nothing to render.
+      steps[steps.length - 1] = Object.freeze({ ...step, percent });
+      update({ strength: strengthView() });
+      return Object.freeze({ code: 'accepted' });
+    }
+    start({ type: 'submit', text: step.text, context: context() }, scaled, draft.branchId, Object.freeze({ kind: 'strength', percent }));
+    return Object.freeze({ code: 'accepted' });
   }
   function drain(): void {
     if (state.disposed || interruption.hasPending() || state.publicationAttempt || state.view.sourceStatus !== 'current'
       || state.view.publication === 'uncertain' || state.view.execution === 'stopped'
       || state.view.execution === 'stopping' || state.view.execution === 'paused' || !state.contextCurrent || state.view.successor?.status === 'blocked') return;
     const pending = state.pendingInput;
-    if (pending) start({ ...pending, context: context() });
+    if (pending) { start({ ...pending, context: context() }); return; }
+    if (pendingStrength !== null) { const percent = pendingStrength; pendingStrength = null; startStrength(percent); }
   }
   function submit(input: AssignmentWorkInputV1): CreativeAssignmentDispatchResultV1 {
     if (input.context !== null && !assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');
     if (input.context === null && state.view.inputContext !== null) return refused('stale-attempt');
     if (state.publicationAttempt || interruption.hasPending()) {
+      // A typed request supersedes a strength change still waiting: the words make a new request.
+      pendingStrength = null;
       const successorContext = input.context ?? context();
       update({ successor: Object.freeze({ text: input.text, context: successorContext, status: 'queued' }),
         ...(state.view.execution === 'paused' ? { execution: 'interpreting' as const } : {}) }, { pendingInput: input });
@@ -993,7 +1114,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const hadWork = state.view.brief !== null || interruption.hasPending();
     selectedContext = next;
     acceptedContext = null;
-    pendingDemonstration = null; lastDirectGraph = null; lastDirectParent = null;
+    pendingDemonstration = null; lastDirectGraph = null; lastDirectParent = null; forgetSteps();
     interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null;
     options.coverage.revoke(); options.stages.dismissPreview();
     for (const candidate of retained.values()) release(candidate.attempt);
@@ -1012,13 +1133,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       inputContext: state.view.inputContext && state.view.source ? Object.freeze({ ...context(), workEpoch: nextEpoch, parentBranchId: null, decisionId: null }) : null,
       successor: state.view.successor ? Object.freeze({ ...state.view.successor, status: 'blocked' }) : null,
       allowance: options.coverage.getSnapshot(), refusal: hadWork || event.type === 'context-invalidated' ? 'stale-context' : null,
-      announcement: announce('idle') }, { graph: baselineGraph, workEpoch: nextEpoch, pendingInput: null, lastInput: null,
+      announcement: announce('idle'), reply: null, strength: null }, { graph: baselineGraph, workEpoch: nextEpoch, pendingInput: null, lastInput: null,
       contextCurrent: event.type === 'context-installed' });
     return contextsEqual(selectedContext, next) && (event.type === 'context-invalidated' || state.contextCurrent)
       ? Object.freeze({ code: 'installed' }) : contextRefused('stale-context');
   }
   function stop(): void {
-    pendingDemonstration = null;
+    pendingDemonstration = null; pendingStrength = null;
     interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null;
     options.coverage.revoke();
     const partial = state.view.decision?.kind === 'partial' ? state.view.decision : null;
@@ -1033,19 +1154,32 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (!availability.enabled) return refused(availability.reason);
     switch (input.type) {
       case 'submit': case 'steer': return submit(input);
+      case 'set-strength': {
+        if (!assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');
+        if (state.publicationAttempt) return refused('busy');
+        if (!unkeptStep()) return refused('needs-target');
+        if (interruption.hasPending()) {
+          // Coalesce: keep only the newest strength. A strength draft still rendering is superseded
+          // (its abort settles, then `drain` starts this one); a typed request in flight finishes first.
+          pendingStrength = input.percent;
+          if (activeMode.kind === 'strength' && !state.pendingInput) { interruption.abort(); resumeStage?.(false); resumeStage = null; }
+          return Object.freeze({ code: 'queued' });
+        }
+        return startStrength(input.percent);
+      }
       case 'accept-demonstration': {
         const demonstration = pendingDemonstration;
         if (!demonstration || demonstration.reviewId !== input.reviewId
           || !assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');
         if (interruption.hasPending() || state.publicationAttempt) return refused('busy');
         if (!state.view.brief) return refused('invalid-input');
-        pendingDemonstration = null; sourceAdmissionFresh = true; baselineGraph = demonstration.graph;
+        pendingDemonstration = null; sourceAdmissionFresh = true; baselineGraph = demonstration.graph; forgetSteps();
         for (const candidate of retained.values()) release(candidate.attempt);
         retained.clear();
         update({ source: demonstration.currentSource, sourceStatus: 'current', decision: null, currentDraft: null, displayedFrame: null, retainedDrafts: [],
           scope: Object.freeze({ kind: 'whole-photo' }), execution: 'idle', publication: 'none', publicationReview: null, refusal: null },
         { graph: demonstration.graph, pendingInput: null });
-        start({ type: 'submit', text: state.view.brief.originalText, context: state.view.inputContext }, demonstration.graph, demonstration.baseBranchId);
+        start({ type: 'submit', text: state.view.brief.originalText, context: state.view.inputContext }, demonstration.graph, demonstration.baseBranchId, Object.freeze({ kind: 'demonstration' }));
         break;
       }
       case 'start-taste':
@@ -1110,7 +1244,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           update({ execution: partial ? 'awaiting-choice' : 'idle', refusal: null,
             announcement: announce(partial ? 'partial' : state.view.currentDraft ? 'draft-ready' : 'idle') });
           // Explicit Continue may retry interrupted work against fresh bindings. A settled draft is not rerun.
-          if (unfinished && state.lastInput) start({ ...state.lastInput, context: context() }, lastDirectGraph, lastDirectParent);
+          if (unfinished && state.lastInput) start({ ...state.lastInput, context: context() }, lastDirectGraph, lastDirectParent, lastMode);
         }
         break;
       }
@@ -1122,8 +1256,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const nextGraph = parseCreativeAssignmentGraphV1({ version: 'creative-assignment-graph-v1', sourceDigest: input.source.sourceDigest,
           operations: [], regions: [], protection: null });
         if (!nextGraph) return refused('invalid-input');
-        baselineGraph = nextGraph;
-        update({ sourceStatus: 'current', currentDraft: null, retainedDrafts: [], displayedFrame: null,
+        baselineGraph = nextGraph; forgetSteps();
+        update({ sourceStatus: 'current', currentDraft: null, retainedDrafts: [], displayedFrame: null, reply: null, strength: null,
           publication: 'none', publicationReview: null, successor: null, decision: null, scope: Object.freeze({ kind: 'whole-photo' }),
           brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze([]) }) : null,
           inputContext: null, execution: 'idle', refusal: null, announcement: announce('idle') }, { graph: nextGraph, pendingInput: null });
@@ -1277,7 +1411,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             break;
           }
           baselineGraph = state.view.currentDraft!.graph;
-          update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null,
+          // MAGIC1 L1: a kept change is History's; "undo that" no longer steps back past it.
+          keptDepth = steps.length; pendingStrength = null;
+          update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null, strength: null,
             presentation: 'live-document', displayedFrame: null, execution: stopped ? 'stopped' : 'idle',
             inputContext: Object.freeze({ ...context(), sourceDigest: anchor.sourceDigest }),
             allowance: options.coverage.getSnapshot(), announcement: announce(state.view.brief?.clauses.some((clause) => clause.required

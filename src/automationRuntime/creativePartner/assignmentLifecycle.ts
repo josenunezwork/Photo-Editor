@@ -24,7 +24,7 @@ export interface AssignmentLifecycleV1 {
 }
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
-  'submit', 'steer', 'accept-demonstration', 'start-taste', 'view-taste', 'finish-taste', 'choose-direction', 'answer-taste', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
+  'submit', 'steer', 'set-strength', 'accept-demonstration', 'start-taste', 'view-taste', 'finish-taste', 'choose-direction', 'answer-taste', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
   'withdraw-clause', 'pause', 'continue', 'stop', 'reconcile-source', 'keep',
 ];
 
@@ -68,6 +68,9 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
       : view.execution === 'paused' || view.execution === 'stopped' || view.decision?.kind === 'permission' ? { enabled: true } : refused('busy');
     if (stopped) return refused('cancelled');
     if (id === 'submit' || id === 'steer') return { enabled: true };
+    // MAGIC1 L2: like a typed follow-up, a strength change may arrive while a draft renders and
+    // supersedes it; it needs an unkept change to scale and never runs during a Keep.
+    if (id === 'set-strength') return committing ? refused('busy') : view.strength !== null ? { enabled: true } : refused('needs-target');
     if (id === 'pause') return busy && !committing && view.execution !== 'pause-requested'
       ? { enabled: true } : refused('busy');
     if (busy || committing || view.execution === 'paused') return refused('busy');
@@ -112,7 +115,7 @@ export function createAssignmentLifecycleV1(input: Readonly<{
       currentDraft: null, retainedDrafts: Object.freeze([]), displayedFrame: null, publicationReview: null, inputContext: null,
       decision: null, successor: null, allowance: Object.freeze({ ...input.allowance }),
       involvement: Object.freeze({ selected: input.involvement, effective: input.involvement, pending: null, revision: 0, qualified: Object.freeze(['guide', 'collaborate', 'finish-draft'] as const) }),
-      actions: {} as CreativeAssignmentViewV1['actions'], announcement: null, refusal: null,
+      actions: {} as CreativeAssignmentViewV1['actions'], announcement: null, refusal: null, reply: null, strength: null,
     },
   };
   return refreshAssignmentLifecycleV1(state);

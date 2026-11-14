@@ -1,10 +1,12 @@
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
-import { parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
+import { creativeAssignmentLookV1, type CreativeAssignmentLookV1 } from './treatmentMapping';
 
 type Result = Awaited<ReturnType<CreativeAssignmentStagePortsV1['interpret']>>;
+type OperationKind = CreativeAssignmentOperationValueV1['kind'];
 type Parsed = Readonly<{ operation: CreativeAssignmentOperationValueV1 | null; scope: CreativeAssignmentScopeV1; support: CreativeAssignmentSupportV1 }>;
 /**
  * `.codex/cp0-contracts-and-decisions.md` § 35 as amended (R101): the clauses ONE submission may carry.
@@ -33,95 +35,378 @@ const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): 
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
 const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen'];
 
-function extendedTreatment(text: string, request: CreativeAssignmentStageRequestV1, scope: CreativeAssignmentScopeV1): Parsed | null {
-  const subjects = text.match(/\b(?:brightness|contrast|vibrance|vivid|saturation|saturated|clarity|blur|soften|sharpen|sharper)\b/gu) ?? [];
-  if (subjects.length === 0) return null;
-  const failure = (): Parsed => ({ operation: null, scope, support: 'needs-clarification' });
-  if (subjects.length !== 1) return failure();
-  // UX14 A: "More Vivid" is a starter's own label, and Ask's description promises saturation, so the
-  // adjectives read as the treatments they name.
-  const subject = subjects[0] === 'vivid' ? 'vibrance' : subjects[0] === 'saturated' ? 'saturation' : subjects[0]!;
-  const remainder = text.replace(/\b(?:please|make|it|the|this|that|photo|image|area|region|selection|selected|whole|entire|globally|overall|a|bit|little|slightly|more|less|to|by|set|increase|decrease|reduce|raise|lower|add|boost|again|further|brightness|contrast|vibrance|vivid|saturation|saturated|clarity|blur|soften|sharpen|sharper|px|pixels)\b/gu, '').replace(/[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu, '').replace(/\s+/gu, '');
-  if (remainder.length > 0) return failure();
-  const numbers = text.match(/[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu) ?? [];
-  if (numbers.length > 1) return failure();
-  const kind = subject === 'brightness' || subject === 'contrast' ? 'brightness-contrast'
-    : subject === 'vibrance' || subject === 'saturation' ? 'vibrance'
-      : subject === 'blur' || subject === 'soften' ? 'gaussian-blur' : subject === 'sharpen' || subject === 'sharper' ? 'sharpen' : 'clarity';
-  const prior = request.graph.operations.find(operation => operation.kind === kind && sameScope(operation.scope, scope));
-  const oldValue = prior?.kind === 'brightness-contrast' ? subject === 'brightness' ? prior.brightnessPermille : prior.contrastPermille
-    : prior?.kind === 'vibrance' ? subject === 'vibrance' ? prior.vibrancePermille : prior.saturationPermille
-      : prior?.kind === 'clarity' ? prior.amountPermille : prior?.kind === 'gaussian-blur' ? prior.stdDevMilliPixels : prior?.kind === 'sharpen' ? prior.scalePermille : 0;
-  const decrease = /\b(?:less|decrease|reduce|lower)\b/u.test(text);
-  let value: number;
-  if (numbers.length === 1) {
-    const numeric = numbers[0]!;
-    if (kind === 'gaussian-blur' && numeric.includes('%') || kind !== 'gaussian-blur' && /\b(?:px|pixels)\b/u.test(text)) return failure();
-    const amount = Number(numeric.replace('%', '').trim()) * (numeric.includes('%') ? 10 : 1000);
-    if (!Number.isSafeInteger(amount) || Object.is(amount, -0)) return failure();
-    value = /\b(?:by|increase|decrease|reduce|raise|lower|add|boost)\b/u.test(text) ? oldValue + amount * (decrease ? -1 : 1) : amount;
-  } else {
-    const small = /\b(?:little|bit|slightly)\b/u.test(text);
-    const delta = kind === 'gaussian-blur' ? small ? 500 : 1500 : kind === 'sharpen' ? small ? 150 : 600 : small ? 50 : 100;
-    value = oldValue + delta * (decrease ? -1 : 1);
+/**
+ * MAGIC1 L1: what the conversation has done so far, as the coordinator records it, carried on the
+ * stage request beside the words. An absent or unreadable record reads as "nothing has changed yet".
+ * - `lastChange` is the last request that named what to change ("Make it warmer", "make it pop"): the
+ *   graphs either side of it at the strength its words asked for, and the distinct wordings that asked.
+ *   "Less", "more", "half as much" refer to it, so "a bit less" then "more" means more warmth again,
+ *   and it survives a Keep, so after a Keep "a bit less" starts a new draft from the kept value.
+ * - `lastStep` is the newest change still unkept in the draft — what "undo that" steps back. Null once
+ *   it is kept: stepping a kept change back is History's job, never Ask's.
+ */
+export type CreativeAssignmentConversationV1 = Readonly<{
+  lastChange: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; wordings: readonly string[] }> | null;
+  lastStep: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null;
+}>;
+type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string; conversation?: CreativeAssignmentConversationV1 | null }>;
+
+/** The qualities a person can name. Each moves one or more fields of the seven native operations. */
+export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
+  | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer';
+type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
+type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev' | 'pixels' | 'none'; label: string | null }>;
+
+/**
+ * MAGIC1 L3: the step a bare request takes, chosen by eye on the flattened sample and by the mean
+ * pixel change it produces there (each starting point at least 6 of 255 on a 24×24 downsample,
+ * without tipping into garish). "A bit", "slightly" and "less" take the small step, about a third.
+ * A recipe ("make it pop") is a fixed set of these slider steps, never a model and never a look the
+ * native graph cannot express.
+ */
+export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPropertyV1, PropertySpec>> = Object.freeze({
+  temperature: { steps: [['temperature', 'temperaturePermille', 480, 160]], numbers: 'permille', label: null },
+  exposure: { steps: [['exposure', 'exposureMilliEv', 350, 120]], numbers: 'ev', label: null },
+  brightness: { steps: [['brightness-contrast', 'brightnessPermille', 150, 50]], numbers: 'permille', label: null },
+  contrast: { steps: [['brightness-contrast', 'contrastPermille', 150, 50]], numbers: 'permille', label: null },
+  vibrance: { steps: [['vibrance', 'vibrancePermille', 250, 80]], numbers: 'permille', label: null },
+  saturation: { steps: [['vibrance', 'saturationPermille', 150, 50]], numbers: 'permille', label: null },
+  vivid: { steps: [['vibrance', 'vibrancePermille', 300, 100], ['vibrance', 'saturationPermille', 120, 40]], numbers: 'permille', label: null },
+  clarity: { steps: [['clarity', 'amountPermille', 150, 50]], numbers: 'permille', label: null },
+  blur: { steps: [['gaussian-blur', 'stdDevMilliPixels', 1500, 500]], numbers: 'pixels', label: null },
+  sharpen: { steps: [['sharpen', 'scalePermille', 900, 300]], numbers: 'permille', label: null },
+  pop: { steps: [['brightness-contrast', 'contrastPermille', 120, 40], ['vibrance', 'vibrancePermille', 250, 80]], numbers: 'none', label: 'More pop' },
+  moody: { steps: [['exposure', 'exposureMilliEv', -250, -80], ['brightness-contrast', 'contrastPermille', 150, 50], ['vibrance', 'saturationPermille', -120, -40]], numbers: 'none', label: 'Moodier' },
+  vintage: { steps: [['brightness-contrast', 'brightnessPermille', 40, 15], ['brightness-contrast', 'contrastPermille', -120, -40], ['temperature', 'temperaturePermille', 250, 80], ['vibrance', 'saturationPermille', -150, -50]], numbers: 'none', label: 'Vintage feel' },
+  cinematic: { steps: [['brightness-contrast', 'contrastPermille', 150, 50], ['temperature', 'temperaturePermille', -120, -40], ['vibrance', 'saturationPermille', -100, -35]], numbers: 'none', label: 'Cinematic feel' },
+  softer: { steps: [['brightness-contrast', 'contrastPermille', -80, -25], ['clarity', 'amountPermille', -200, -70]], numbers: 'none', label: 'Softer' },
+} satisfies Record<CreativeAssignmentPropertyV1, PropertySpec>);
+
+/** Which way a property word points on its own: +1/−1, or 0 for a noun that needs "more", "less" or a number. */
+type Implied = 1 | -1 | 0;
+/**
+ * MAGIC1 L4: every word Ask reads, in one table. A property word names what to change and the
+ * direction it implies by itself; nouns ("contrast", "temperature") take "up"/"down" as direction,
+ * adjectives and verbs ("warmer", "cool it down") do not. Phrases of several words are joined before
+ * reading, and the follow-up phrases below are matched on the whole clause.
+ */
+export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
+  adjectives: Object.freeze<Record<string, readonly [CreativeAssignmentPropertyV1, Implied]>>({
+    warm: ['temperature', 1], warmer: ['temperature', 1], warmth: ['temperature', 1], warming: ['temperature', 1], warmed: ['temperature', 1],
+    cool: ['temperature', -1], cooler: ['temperature', -1], cooling: ['temperature', -1], colder: ['temperature', -1],
+    bright: ['exposure', 1], brighter: ['exposure', 1], brighten: ['exposure', 1], lighter: ['exposure', 1], lighten: ['exposure', 1],
+    dark: ['exposure', -1], darker: ['exposure', -1], darken: ['exposure', -1],
+    vivid: ['vivid', 1], vivider: ['vivid', 1], vibrant: ['vivid', 1], colorful: ['vivid', 1], colourful: ['vivid', 1],
+    saturated: ['saturation', 1],
+    blur: ['blur', 1], blurry: ['blur', 1], blurrier: ['blur', 1], soften: ['blur', 1],
+    sharpen: ['sharpen', 1], sharper: ['sharpen', 1], sharp: ['sharpen', 1], crisper: ['sharpen', 1], crisp: ['sharpen', 1], crispen: ['sharpen', 1],
+    pop: ['pop', 1], punchier: ['pop', 1], punchy: ['pop', 1], punch: ['pop', 1], pops: ['pop', 1],
+    moody: ['moody', 1], moodier: ['moody', 1],
+    vintage: ['vintage', 1], retro: ['vintage', 1],
+    cinematic: ['cinematic', 1], filmic: ['cinematic', 1],
+    softer: ['softer', 1], gentler: ['softer', 1],
+  }),
+  nouns: Object.freeze<Record<string, readonly [CreativeAssignmentPropertyV1, Implied]>>({
+    temperature: ['temperature', 0], exposure: ['exposure', 0], brightness: ['brightness', 1], contrast: ['contrast', 1],
+    vibrance: ['vibrance', 1], saturation: ['saturation', 1], clarity: ['clarity', 1], sharpness: ['sharpen', 1],
+  }),
+  increase: Object.freeze(['more', 'increase', 'raise', 'boost', 'add', 'up', 'higher', 'stronger', 'extra']),
+  decrease: Object.freeze(['less', 'decrease', 'reduce', 'lower', 'down', 'weaker', 'fewer']),
+  /** Words that make the step the small one. "less" does too: it corrects rather than reverses. */
+  small: Object.freeze(['bit', 'little', 'slightly', 'touch', 'tad', 'less', 'subtle', 'subtly', 'gently']),
+  /** With a number, these make it a change from the current value instead of a value to set. */
+  relative: Object.freeze(['by', 'increase', 'decrease', 'reduce', 'raise', 'lower', 'add', 'boost']),
+  filler: Object.freeze(['please', 'make', 'it', 'its', "it's", 'is', 'the', 'this', 'that', 'photo', 'image', 'picture', 'area', 'region', 'selection', 'selected',
+    'whole', 'entire', 'globally', 'overall', 'a', 'an', 'some', 'much', 'to', 'set', 'again', 'further', 'even', 'just', 'give', 'look', 'feel', 'style',
+    'tone', 'turn', 'bring', 'get', 'can', 'you', 'could', 'would', 'ev', 'stop', 'stops', 'px', 'pixels', 'way', 'lot', 'lots', 'very', 'really', 'bit', 'of', 'more']),
+  /** Several words read as one before anything else, so "black and white" is not split on its "and". */
+  phrases: Object.freeze<Record<string, string>>({
+    'black and white': 'monochrome', 'black & white': 'monochrome', 'b&w': 'monochrome', 'b & w': 'monochrome', 'teal and orange': 'teal-orange', 'teal & orange': 'teal-orange',
+    'not so': 'less', 'not as': 'less', 'not too': 'less', 'too much': 'less', 'too': 'less', 'a lot': 'lot',
+  }),
+  /** Whole-clause follow-ups (CP1 § 5). Matched after the joins above and with "please"/"just" removed. */
+  followUps: Object.freeze([
+    [/^(?:undo|revert|reverse)(?: (?:that|it|this|the last(?: change| one)?|last change))?$/u, 'undo'],
+    [/^(?:go|step|take (?:that|it)|put it|change it) back$/u, 'undo'],
+    [/^(?:back|back to how it was|back to before|go back to before)$/u, 'undo'],
+    [/^half as much$/u, 'half'],
+    [/^(?:twice as much|double it|double that)$/u, 'double'],
+  ] as const),
+  /** Other names the shipped looks go by. A look resolves only through the Looks registry. */
+  lookAliases: Object.freeze<Record<string, string>>({ faded: 'matte-fade', fade: 'matte-fade', matte: 'matte-fade', 'washed-out': 'matte-fade',
+    monochrome: 'bw-film', grayscale: 'bw-film', greyscale: 'bw-film', 'teal-orange': 'teal-orange' }),
+});
+/** MAGIC1 L1: how far a bare follow-up moves each field of the last change, as a fraction of that change. */
+export const CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1 = Object.freeze({ more: 0.5, littleMore: 0.25, less: -1 / 3, littleLess: -1 / 6 });
+
+export type CreativeAssignmentFollowUpKindV1 = 'undo' | 'half' | 'double' | 'more' | 'less';
+/** Neutral values for a kind: an operation present at these values changes nothing it amounts to. */
+const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>> = Object.freeze({
+  exposure: { exposureMilliEv: 0 }, temperature: { temperaturePermille: 0, tintPermille: 0 },
+  'brightness-contrast': { brightnessPermille: 0, contrastPermille: 0 }, vibrance: { vibrancePermille: 0, saturationPermille: 0 },
+  clarity: { amountPermille: 0, radiusPixels: 8 }, 'gaussian-blur': { stdDevMilliPixels: 0 },
+  sharpen: { stdDevMilliPixels: 750, scalePermille: 0, thresholdPermille: 0 },
+});
+/** The fields that say how much an operation does; the others (radius, threshold) only shape it. */
+export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1: Readonly<Record<OperationKind, readonly string[]>> = Object.freeze({
+  exposure: ['exposureMilliEv'], temperature: ['temperaturePermille', 'tintPermille'], 'brightness-contrast': ['brightnessPermille', 'contrastPermille'],
+  vibrance: ['vibrancePermille', 'saturationPermille'], clarity: ['amountPermille'], 'gaussian-blur': ['stdDevMilliPixels'], sharpen: ['scalePermille'],
+});
+
+type Values = Record<string, number>;
+const valuesOf = (operation: CreativeAssignmentOperationValueV1 | CreativeAssignmentOperationV1 | undefined | null): Values | null => {
+  if (!operation) return null;
+  const { kind: _kind, instanceId: _instance, scope: _scope, ...rest } = operation as CreativeAssignmentOperationV1;
+  return { ...rest } as Values;
+};
+function clampField(kind: OperationKind, field: string, value: number): number {
+  const range = CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1[kind]?.find(([name]) => name === field);
+  const rounded = Math.round(value);
+  const clamped = range ? Math.min(range[2], Math.max(range[1], rounded)) : rounded;
+  return Object.is(clamped, -0) ? 0 : clamped;
+}
+const operationOf = (kind: OperationKind, values: Values): CreativeAssignmentOperationValueV1 | null => parseCreativeAssignmentOperationValueV1({ kind, ...values });
+const findOperation = (graph: CreativeAssignmentGraphV1, kind: OperationKind, scope: CreativeAssignmentScopeV1) =>
+  graph.operations.find(operation => operation.kind === kind && sameScope(operation.scope, scope));
+
+/** One field a change moved: from its value before the change to its value after. */
+export type CreativeAssignmentFieldChangeV1 = Readonly<{ scope: CreativeAssignmentScopeV1; kind: OperationKind; field: string; from: number; to: number }>;
+/** MAGIC1 L1/L5: the amount fields that differ between two graphs, in canonical operation order. */
+export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1): readonly CreativeAssignmentFieldChangeV1[] {
+  const changes: CreativeAssignmentFieldChangeV1[] = [];
+  const keys = new Set<string>();
+  for (const operation of [...after.operations, ...before.operations]) {
+    const key = `${scopeKey(operation.scope)}:${operation.kind}`;
+    if (keys.has(key)) continue;
+    keys.add(key);
+    const from = valuesOf(findOperation(before, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
+    const to = valuesOf(findOperation(after, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
+    for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
+      if ((from[field] ?? 0) !== (to[field] ?? 0)) changes.push(Object.freeze({ scope: operation.scope, kind: operation.kind, field, from: from[field] ?? 0, to: to[field] ?? 0 }));
+    }
   }
-  const operation = parseCreativeAssignmentOperationValueV1(kind === 'brightness-contrast'
-    ? { kind, brightnessPermille: subject === 'brightness' ? value : prior?.kind === kind ? prior.brightnessPermille : 0, contrastPermille: subject === 'contrast' ? value : prior?.kind === kind ? prior.contrastPermille : 0 }
-    : kind === 'vibrance' ? { kind, vibrancePermille: subject === 'vibrance' ? value : prior?.kind === kind ? prior.vibrancePermille : 0, saturationPermille: subject === 'saturation' ? value : prior?.kind === kind ? prior.saturationPermille : 0 }
-      : kind === 'clarity' ? { kind, amountPermille: value, radiusPixels: prior?.kind === kind ? prior.radiusPixels : 8 }
-        : kind === 'gaussian-blur' ? { kind, stdDevMilliPixels: value }
-          : { kind, stdDevMilliPixels: prior?.kind === kind ? prior.stdDevMilliPixels : 750, scalePermille: value, thresholdPermille: prior?.kind === kind ? prior.thresholdPermille : 0 });
-  return operation ? { operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) } : failure();
+  return Object.freeze(changes.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)));
+}
+
+/** Lower-cased, joined and tokenised wording. Numbers are lifted out; everything else is a token. */
+type Reading = Readonly<{ text: string; tokens: readonly string[]; numbers: readonly string[] }>;
+const NUMBER = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu;
+function read(wording: string): Reading {
+  let text = ` ${wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ').trim()} `;
+  const joins = Object.entries(CREATIVE_ASSIGNMENT_VOCABULARY_V1.phrases).sort((a, b) => b[0].length - a[0].length);
+  for (const [phrase, joined] of joins) text = text.split(` ${phrase} `).join(` ${joined} `);
+  text = text.trim();
+  const numbers = text.match(NUMBER) ?? [];
+  const tokens = text.replace(NUMBER, ' ').split(/\s+/u).filter(Boolean);
+  return { text, tokens, numbers };
+}
+const FOLLOW_UP_POLITE = new Set(['please', 'just', 'ok', 'okay', 'now']);
+/**
+ * MAGIC1 L1: reads a clause as a follow-up that refers to the last change, or null. "less", "a bit
+ * more", "too much", "not so much", "more please", "undo that", "go back", "half as much". A clause
+ * that names a property ("less warm") is not one: it says what to change itself.
+ */
+export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
+  const reading = read(wording);
+  if (reading.numbers.length > 0) return null;
+  const core = reading.tokens.filter(token => !FOLLOW_UP_POLITE.has(token));
+  for (const [pattern, kind] of CREATIVE_ASSIGNMENT_VOCABULARY_V1.followUps) if (pattern.test(core.join(' '))) return { kind, small: false };
+  const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
+  let more = false, less = false, small = false;
+  for (const token of core) {
+    if (token === 'less') { less = true; continue; }
+    if (token === 'more' || token === 'stronger' || token === 'extra') { more = true; continue; }
+    if (['bit', 'little', 'slightly', 'touch', 'tad'].includes(token)) { small = true; continue; }
+    if (['a', 'an', 'much', 'even', 'again', 'still', 'of', 'that', 'it', 'some', 'tone', 'down', 'way', 'lot', 'same', 'but', 'thing', 'the'].includes(token)) {
+      if (token === 'down') less = true;
+      continue;
+    }
+    if (vocabulary.adjectives[token] || vocabulary.nouns[token]) return null;
+    return null;
+  }
+  if (more === less) return null;
+  return { kind: more ? 'more' : 'less', small };
+}
+
+type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1 }>;
+const one = (item: ParsedItem): readonly ParsedItem[] => [item];
+
+/** A follow-up applied to the last change: every field it moved, moved again by a fraction of that move. */
+function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, scope: CreativeAssignmentScopeV1): readonly ParsedItem[] {
+  const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
+  const conversation = request.conversation;
+  // "Undo that" steps back the newest unkept change; the others refer to the last named change.
+  const referent = kind === 'undo' ? conversation?.lastStep : conversation?.lastChange;
+  const before = referent ? parseCreativeAssignmentGraphV1(referent.before) : null;
+  const after = referent ? parseCreativeAssignmentGraphV1(referent.after) : null;
+  // Nothing to refer to, or only a kept change to undo: the reply says what to ask instead (`replyLine.ts`).
+  if (!before || !after) return failure('unsupported');
+  const changes = creativeAssignmentFieldChangesV1(before, after);
+  if (changes.length === 0) return failure('unsupported');
+  // CP1 § 5: "same but less" resolves to the last single discussed property, or asks which.
+  const wordings = conversation?.lastChange?.wordings ?? [];
+  const scale = CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1;
+  if (kind !== 'undo' && new Set(wordings).size > 1) return failure('needs-clarification');
+  const byOperation = new Map<string, { kind: OperationKind; scope: CreativeAssignmentScopeV1; values: Values }>();
+  for (const change of changes) {
+    const key = `${scopeKey(change.scope)}:${change.kind}`;
+    const current = valuesOf(findOperation(request.graph, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
+    const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...current } };
+    const delta = change.to - change.from;
+    const next = kind === 'undo' ? change.from
+      : kind === 'half' ? change.from + delta / 2
+        : kind === 'double' ? change.from + delta * 2
+          : (current[change.field] ?? 0) + delta * (kind === 'more' ? small ? scale.littleMore : scale.more : small ? scale.littleLess : scale.less);
+    entry.values[change.field] = clampField(change.kind, change.field, next);
+    byOperation.set(key, entry);
+  }
+  const items: ParsedItem[] = [];
+  for (const entry of byOperation.values()) {
+    const operation = operationOf(entry.kind, entry.values);
+    if (!operation) return failure('needs-clarification');
+    items.push({ operation, scope: entry.scope, support: creativeAssignmentOperationSupportV1({ operation, scope: entry.scope, source: request.attempt.source, graph: request.graph }) });
+  }
+  return items;
+}
+
+/** A shipped look the native graph can express, applied as the values it sets. */
+function look(entry: CreativeAssignmentLookV1, request: InterpretInput, scope: CreativeAssignmentScopeV1): readonly ParsedItem[] {
+  // A look the seven native operations cannot express is not approximated: the reply names it in Looks.
+  if (!entry.operations) return one({ operation: null, scope, support: 'unsupported', look: entry });
+  return entry.operations.map(operation => ({ operation, scope, look: entry,
+    support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) }));
 }
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
-function parseClause(wording: string, request: CreativeAssignmentStageRequestV1): Parsed {
-  const text = wording.toLowerCase().replace(/[.!?]+$/u, '').trim();
+function parseClause(wording: string, request: InterpretInput): readonly ParsedItem[] {
+  const reading = read(wording);
+  const text = reading.text;
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : request.scope;
-  const failure = (support: CreativeAssignmentSupportV1): Parsed => ({ operation: null, scope, support });
+  const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
   // A semantic noun never supplies a mask. The region review owns that identity.
   if (/\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
+  // CP1 § 5: "keep" is a wish about the photo, never the Keep gesture; it stays guided.
   if (/\b(?:keep|protect|preserve|unchanged|remove|erase|replace|crop|rotate|straighten)\b/u.test(text)) return failure('guided');
   if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
-  const extended = extendedTreatment(text, request, scope);
-  if (extended) return extended;
-  const warm = /\b(?:warm|warmer|warmth|warming)\b/u.test(text), cool = /\b(?:cool|cooler|cooling)\b/u.test(text);
-  const bright = /\b(?:bright|brighter|brighten)\b/u.test(text), dark = /\b(?:dark|darker|darken)\b/u.test(text);
-  const temperature = warm || cool || /\btemperature\b/u.test(text), exposure = bright || dark || /\bexposure\b/u.test(text);
-  if (temperature === exposure || warm && cool || bright && dark) return failure(temperature || exposure ? 'needs-clarification' : 'unsupported');
-  const remainder = text.replace(/\b(?:please|make|it|the|this|that|photo|image|area|region|selection|selected|whole|entire|globally|overall|a|bit|little|slightly|much|more|less|warmer|warm|warmth|warming|cool|cooler|cooling|temperature|exposure|bright|brighter|brighten|dark|darker|darken|to|by|ev|stop|stops|set|increase|decrease|reduce|raise|lower|add|again|further)\b/gu, '').replace(/[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu, '').replace(/\s+/gu, '');
-  if (remainder.length > 0) return failure('needs-clarification');
-  const numbers = text.match(/[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu) ?? [];
-  if (numbers.length > 1) return failure('needs-clarification');
-  const kind = temperature ? 'temperature' : 'exposure';
-  const prior = request.graph.operations.find(operation => operation.kind === kind && sameScope(operation.scope, scope));
-  const oldValue = prior?.kind === 'temperature' ? prior.temperaturePermille : prior?.kind === 'exposure' ? prior.exposureMilliEv : 0;
-  const negative = /\b(?:less|decrease|reduce|lower)\b/u.test(text) ? -1 : 1;
-  const direction = (cool || dark ? -1 : 1) * negative;
-  let value: number;
-  if (numbers.length === 1) {
-    const numeric = numbers[0]!;
-    if (exposure && numeric.includes('%')) return failure('needs-clarification');
-    const scaled = Number(numeric.replace('%', '').trim()) * (numeric.includes('%') ? 10 : 1000);
-    if (!Number.isSafeInteger(scaled) || Object.is(scaled, -0)) return failure('needs-clarification');
-    const relative = /\b(?:by|increase|decrease|reduce|raise|lower|add)\b/u.test(text);
-    value = relative ? oldValue + scaled * direction : scaled;
-  } else {
-    if (!warm && !cool && !bright && !dark) return failure('needs-clarification');
-    const small = /\b(?:slightly|little|bit|less)\b/u.test(text);
-    const delta = temperature ? small ? 60 : 180 : small ? 100 : 250;
-    value = oldValue + delta * direction;
+  const follow = creativeAssignmentFollowUpV1(wording);
+  if (follow) return followUp(follow.kind, follow.small, request, scope);
+
+  const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
+  // A multi-word look name ("matte fade", "cool cinematic") is read against the registry as a whole first.
+  const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
+  const wholeLook = core.length > 1 && reading.numbers.length === 0 ? creativeAssignmentLookV1(core.join(' ')) : null;
+  const modified = reading.tokens.some(token => vocabulary.increase.includes(token) || vocabulary.decrease.includes(token) || vocabulary.small.includes(token));
+  // A look is applied as it is: "a bit more Matte Fade" asks something a look cannot say.
+  if (wholeLook) return modified ? failure('needs-clarification') : look(wholeLook, request, scope);
+  const properties = new Map<CreativeAssignmentPropertyV1, Implied>();
+  const looks = new Map<string, CreativeAssignmentLookV1>();
+  let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false;
+  for (const token of reading.tokens) {
+    const describing = vocabulary.adjectives[token];
+    const known = describing ?? vocabulary.nouns[token];
+    if (known) {
+      const previous = properties.get(known[0]);
+      // "Warmer or cooler": the same property pulled both ways asks rather than guesses.
+      if (previous !== undefined && previous !== 0 && known[1] !== 0 && previous !== known[1]) return failure('needs-clarification');
+      properties.set(known[0], describing ? known[1] : previous ?? known[1]);
+      if (describing) adjective = true;
+      continue;
+    }
+    const lookEntry = creativeAssignmentLookV1(vocabulary.lookAliases[token] ?? token);
+    if (lookEntry && !vocabulary.filler.includes(token)) { looks.set(lookEntry.id, lookEntry); continue; }
+    if (vocabulary.relative.includes(token)) { relative = true; if (token === 'by') continue; }
+    // "Cool it down", "warm it up": with a word that already has a direction, up and down are only emphasis.
+    if (token === 'down' || token === 'up') { if (token === 'down') down = true; else increase = true; continue; }
+    if (vocabulary.decrease.includes(token)) { decrease = true; if (token === 'less') small = true; continue; }
+    if (vocabulary.increase.includes(token)) { increase = true; continue; }
+    if (vocabulary.small.includes(token)) { small = true; continue; }
+    if (vocabulary.filler.includes(token)) continue;
+    unknown = true;
   }
-  const operation = parseCreativeAssignmentOperationValueV1(temperature
-    ? { kind: 'temperature', temperaturePermille: value, tintPermille: prior?.kind === 'temperature' ? prior.tintPermille : 0 }
-    : { kind: 'exposure', exposureMilliEv: value });
-  if (!operation) return failure('needs-clarification');
-  return { operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) };
+  if (looks.size > 0) {
+    if (looks.size > 1 || properties.size > 0 || reading.numbers.length > 0 || unknown || increase || decrease || down || small) return failure(unknown ? 'unsupported' : 'needs-clarification');
+    return look([...looks.values()][0]!, request, scope);
+  }
+  if (properties.size === 0) return failure('unsupported');
+  const [property, implied] = [...properties.entries()][0]!;
+  const spec = CREATIVE_ASSIGNMENT_STEPS_V1[property];
+  // "A vintage film look" is a different look, not the vintage recipe with a word left over.
+  if (unknown && properties.size === 1 && spec.label !== null) return failure('unsupported');
+  if (properties.size > 1 || unknown || reading.numbers.length > 1 || increase && (decrease || down && !adjective)) return failure('needs-clarification');
+  // An adjective or verb carries its own direction and is negated only by "less", "reduce", "lower";
+  // a noun takes its direction from "more", "up", "less", "down" — or, for contrast and the like, means more.
+  const direction = adjective ? implied * (decrease ? -1 : 1)
+    : decrease || down ? -1 : increase ? 1 : implied;
+  const steps = spec.steps;
+  const values = new Map<OperationKind, Values>();
+  for (const [kind] of steps) values.set(kind, { ...(valuesOf(findOperation(request.graph, kind, scope)) ?? NEUTRAL[kind]) });
+  if (reading.numbers.length === 1) {
+    if (spec.numbers === 'none' || steps.length === 0) return failure('needs-clarification');
+    const numeric = reading.numbers[0]!;
+    const percent = numeric.includes('%');
+    const pixelWords = /\b(?:px|pixels)\b/u.test(text), evWords = /\b(?:ev|stop|stops)\b/u.test(text);
+    if (spec.numbers === 'ev' && (percent || pixelWords) || spec.numbers === 'pixels' && (percent || evWords)
+      || spec.numbers === 'permille' && (pixelWords || evWords)) return failure('needs-clarification');
+    const amount = Number(numeric.replace('%', '').trim()) * (percent ? 10 : 1000);
+    if (!Number.isSafeInteger(amount) || Object.is(amount, -0)) return failure('needs-clarification');
+    const [kind, field] = steps[0]!;
+    const entry = values.get(kind)!;
+    const sign = implied === -1 ? -1 : 1;
+    entry[field] = relative ? (entry[field] ?? 0) + amount * sign * (decrease || down && !adjective ? -1 : 1) : amount;
+    // An explicit value is the person's own number: out of range asks, it is never clamped.
+    const operation = operationOf(kind, entry);
+    if (!operation) return failure('needs-clarification');
+    return one({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+  }
+  if (direction === 0) return failure('needs-clarification');
+  for (const [kind, field, step, smallStep] of steps) {
+    const entry = values.get(kind)!;
+    entry[field] = clampField(kind, field, (entry[field] ?? 0) + (small ? smallStep : step) * direction);
+  }
+  const items: ParsedItem[] = [];
+  for (const [kind, entry] of values) {
+    const operation = operationOf(kind, entry);
+    if (!operation) return failure('needs-clarification');
+    items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+  }
+  return items;
+}
+
+/**
+ * MAGIC1 L4: what a request names, for the reply line — a recipe, a shipped look, or neither. Reads
+ * the same table the grammar does, so the reply can never name something the draft did not do.
+ */
+export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ kind: 'recipe'; label: string } | { kind: 'look'; look: CreativeAssignmentLookV1 }> | null {
+  const reading = read(wording);
+  const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
+  for (const token of reading.tokens) {
+    const known = vocabulary.adjectives[token] ?? vocabulary.nouns[token];
+    // As in the grammar, a property word is never read as a look ("vivid" is vibrance, not the Vivid look).
+    if (known) { const label = CREATIVE_ASSIGNMENT_STEPS_V1[known[0]].label; if (label) return { kind: 'recipe', label }; continue; }
+    const entry = creativeAssignmentLookV1(vocabulary.lookAliases[token] ?? token);
+    if (entry) return { kind: 'look', look: entry };
+  }
+  const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
+  const named = core.length > 1 ? creativeAssignmentLookV1(core.join(' ')) : null;
+  return named ? { kind: 'look', look: named } : null;
+}
+
+/**
+ * Words that read as one clause although they contain a connective — "black and white", "same but
+ * less" — are held together through the split. Their spaces become a placeholder the split cannot
+ * see, and are restored afterwards, so every clause keeps the person's own wording.
+ */
+const HELD = '\u0000';
+const SPLIT = /\s+(?:and|but|then)\s+|[;,\n]+/iu;
+function splitSubmission(text: string): readonly string[] {
+  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|teal\s*(?:and|&)\s*orange)\b|^\s*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
+    phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
+  return held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean);
 }
 
 /** Pure interpretation only; no renderer, provider, resource, publication, or mask authority. */
-function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>, route: 'local' | 'model'): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
+function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | 'model'): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
   const attempt = parseCreativeAssignmentAttemptV1(input.attempt), brief = parseCreativeAssignmentBriefV1(input.brief), graph = parseCreativeAssignmentGraphV1(input.graph);
   if (!attempt || !brief || !graph || typeof input.text !== 'string' || input.text.trim().length === 0 || input.text.length > 2000
     || attempt.assignmentId !== brief.assignmentId || attempt.intentRevision !== brief.intentRevision) return { code: 'refused', reason: 'invalid-input' };
@@ -130,8 +415,8 @@ function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 &
     scope: input.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [] }] });
   if (!scopeProbe) return { code: 'refused', reason: 'invalid-input' };
   if (route === 'model' && attempt.origin !== 'model') return { code: 'refused', reason: 'invalid-input' };
-  const request = { ...input, attempt, brief, graph, scope: scopeProbe.clauses[0]!.scope };
-  const words = input.text.split(/\s+(?:and|but|then)\s+|[;,\n]+/iu).map(piece => piece.trim()).filter(Boolean);
+  const request: InterpretInput = { ...input, attempt, brief, graph, scope: scopeProbe.clauses[0]!.scope };
+  const words = splitSubmission(input.text);
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
   if (words.length === 0) return { code: 'refused', reason: 'invalid-input' };
@@ -140,7 +425,9 @@ function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 &
   // R110: it is a limit on how much of a request one submission may carry, not on what this device
   // can hold, so it refuses in its own words and `capacity` keeps its resource meaning.
   if (words.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return { code: 'refused', reason: 'clause-budget' };
-  const parsed = words.map(wording => ({ wording, ...parseClause(wording, request) }));
+  // A recipe, a look or a follow-up names several operations; each is its own clause with the same words.
+  const parsed = words.flatMap(wording => parseClause(wording, request).map(item => ({ wording, ...item })));
+  if (parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return { code: 'refused', reason: 'clause-budget' };
   const counts = new Map<string, number>();
   for (const item of parsed) if (item.operation) { const key = `${scopeKey(item.scope)}:${item.operation.kind}`; counts.set(key, (counts.get(key) ?? 0) + 1); }
   const operations = [...graph.operations];
@@ -185,7 +472,7 @@ function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 &
   return { code: 'interpreted', brief: nextBrief, graph: nextGraph, submittedClauseIds: Object.freeze([...submittedIds]) };
 }
 
-export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
+export function interpretCreativeAssignmentLocallyV1(input: InterpretInput): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
   return interpretCreativeAssignmentV1(input, 'local');
 }
 
@@ -195,7 +482,7 @@ export function interpretCreativeAssignmentLocallyV1(input: CreativeAssignmentSt
  * Operation values are inert intent descriptors here: only a separately reviewed
  * provider proposal can enter the native graph. Unsupported meaning stays visible.
  */
-export function interpretCreativeAssignmentForModelV1(input: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
+export function interpretCreativeAssignmentForModelV1(input: InterpretInput): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
   return interpretCreativeAssignmentV1(input, 'model');
 }
 
@@ -223,4 +510,42 @@ export function applyCreativeAssignmentOperationValuesV1(
   const scopeOrder = (scope: CreativeAssignmentScopeV1): number => scope.kind === 'whole-photo' ? -1 : graph.regions.findIndex(region => region.regionId === scope.regionId);
   operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
   return parseCreativeAssignmentGraphV1({ ...graph, operations }) ?? { code: 'refused', reason: 'invalid-input' };
+}
+
+/** MAGIC1 L2: the strength a draft may be set to, as a percentage of what its request asked. */
+export const CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1 = Object.freeze({ min: 0, max: 200, default: 100 });
+/**
+ * MAGIC1 L2: the graph a request's change becomes at `percent` of its own values. Every amount field
+ * the change moved goes to `before + (reference − before) × percent / 100`, rounded and held inside
+ * its native range; the rest of `request.graph` is untouched. Always computed from the 100 % graph,
+ * so repeated strength changes never compound. Applied through the same slot semantics as model and
+ * template values (`applyCreativeAssignmentOperationValuesV1`), one scope at a time.
+ */
+export function scaleCreativeAssignmentChangeV1(
+  request: CreativeAssignmentStageRequestV1,
+  change: Readonly<{ before: CreativeAssignmentGraphV1; reference: CreativeAssignmentGraphV1 }>,
+  percent: number,
+): CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1 {
+  const before = parseCreativeAssignmentGraphV1(change.before), reference = parseCreativeAssignmentGraphV1(change.reference);
+  if (!before || !reference || !Number.isSafeInteger(percent) || percent < CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.min
+    || percent > CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.max) return { code: 'refused', reason: 'invalid-input' };
+  const changes = creativeAssignmentFieldChangesV1(before, reference);
+  if (changes.length === 0) return { code: 'refused', reason: 'invalid-input' };
+  const groups = new Map<string, { scope: CreativeAssignmentScopeV1; operations: Map<OperationKind, Values> }>();
+  for (const item of changes) {
+    const group = groups.get(scopeKey(item.scope)) ?? { scope: item.scope, operations: new Map() };
+    const values = group.operations.get(item.kind) ?? { ...(valuesOf(findOperation(reference, item.kind, item.scope)) ?? NEUTRAL[item.kind]) };
+    values[item.field] = clampField(item.kind, item.field, item.from + (item.to - item.from) * percent / 100);
+    group.operations.set(item.kind, values);
+    groups.set(scopeKey(item.scope), group);
+  }
+  let graph: CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1 = request.graph;
+  for (const group of groups.values()) {
+    if ('code' in graph) return graph;
+    const values = [...group.operations].map(([kind, entry]) => operationOf(kind, entry));
+    if (values.some(value => value === null)) return { code: 'refused', reason: 'invalid-input' };
+    const ids = [...group.operations.keys()].map(kind => findOperation(reference, kind, group.scope)?.instanceId ?? `strength-${scopeKey(group.scope).replace(/[^a-zA-Z0-9]/gu, '-')}-${kind}`);
+    graph = applyCreativeAssignmentOperationValuesV1({ ...request, graph, scope: group.scope }, values as CreativeAssignmentOperationValueV1[], ids);
+  }
+  return graph;
 }

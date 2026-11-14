@@ -314,7 +314,7 @@ it('reviews this submission beside eight carried unmet clauses without spending 
 
   // Eight clauses this workflow cannot execute. They are refused before anything is shared, and
   // CP1 §5 keeps every one of them listed until it is explicitly withdrawn.
-  const unmet = ['Give it a vintage film look', 'Add a nostalgic mood', 'Make it feel cinematic',
+  const unmet = ['Give it a vintage film look', 'Add a nostalgic mood', 'Make it feel like a heist film',
     'Give it a moody atmosphere', 'Add a retro vibe', 'Make it look like a painting',
     'Give it a dreamy quality', 'Add an editorial feel'];
   controller.client.dispatch({ type: 'submit', text: unmet.join(', '), context: null });

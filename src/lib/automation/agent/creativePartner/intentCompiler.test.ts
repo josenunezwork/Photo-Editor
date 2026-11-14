@@ -52,14 +52,14 @@ describe('bounded local assignment interpretation', () => {
     const input = request('Please make this photo warmer and a little brighter'); const before = structuredClone(input);
     const result = interpret(input);
     expect(result.graph.operations.map(op => op.kind)).toEqual(['exposure', 'temperature']);
-    expect(result.graph.operations).toMatchObject([{ exposureMilliEv: 100 }, { temperaturePermille: 180, tintPermille: 0 }]);
+    expect(result.graph.operations).toMatchObject([{ exposureMilliEv: 120 }, { temperaturePermille: 480, tintPermille: 0 }]);
     expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable', 'executable']);
     expect(input).toEqual(before);
   });
   it('retains semantic slots and original words while relative steering changes absolute values', () => {
     const first = interpret(request('Warm the photo and brighten it'));
     const second = interpret(steer(first, 'A little less warm'));
-    expect(second.graph.operations).toMatchObject([{ kind: 'exposure', exposureMilliEv: 250 }, { kind: 'temperature', temperaturePermille: 120 }]);
+    expect(second.graph.operations).toMatchObject([{ kind: 'exposure', exposureMilliEv: 350 }, { kind: 'temperature', temperaturePermille: 320 }]);
     expect(second.graph.operations.map(op => op.instanceId)).toEqual(first.graph.operations.map(op => op.instanceId));
     expect(second.brief.originalText).toBe(first.brief.originalText);
     expect(second.brief.clauses).toHaveLength(2);
@@ -78,7 +78,7 @@ describe('bounded local assignment interpretation', () => {
     const graph = { ...input.graph, regions: [creativeAssignmentRegionFixtureV1()] };
     expect(interpret({ ...input, graph }).brief.clauses[0]!.support).toBe('needs-target');
     const selected = interpret({ ...input, graph, scope: { kind: 'region', regionId: 'region-1' } });
-    expect(selected.graph.operations[0]).toMatchObject({ scope: { kind: 'region', regionId: 'region-1' }, temperaturePermille: -180 });
+    expect(selected.graph.operations[0]).toMatchObject({ scope: { kind: 'region', regionId: 'region-1' }, temperaturePermille: -480 });
     const overall = interpret({ ...input, text: 'Make it warmer overall', graph, scope: { kind: 'region', regionId: 'region-1' } });
     expect(overall.graph.operations[0]!.scope).toEqual({ kind: 'whole-photo' });
   });
@@ -94,7 +94,7 @@ describe('bounded local assignment interpretation', () => {
     expect(last.graph.operations[2]).toEqual(local.graph.operations[1]);
   });
   it('preserves partial and unsupported requests clause by clause', () => {
-    const result = interpret(request('Make it warmer and remove the sign and make it cinematic'));
+    const result = interpret(request('Make it warmer and remove the sign and add a lens flare'));
     expect(result.graph.operations).toHaveLength(1);
     expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable', 'guided', 'unsupported']);
     expect(result.brief.clauses.map(clause => clause.assessment)).toEqual(['unattempted', 'unserved', 'unserved']);
@@ -186,13 +186,13 @@ describe('bounded local assignment interpretation', () => {
   });
 
   it.each([
-    ['Increase contrast', { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 100 }],
+    ['Increase contrast', { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 150 }],
     ['Set brightness to -10%', { kind: 'brightness-contrast', brightnessPermille: -100, contrastPermille: 0 }],
-    ['Boost vibrance', { kind: 'vibrance', vibrancePermille: 100, saturationPermille: 0 }],
-    ['Reduce saturation', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -100 }],
-    ['Add clarity', { kind: 'clarity', amountPermille: 100, radiusPixels: 8 }],
+    ['Boost vibrance', { kind: 'vibrance', vibrancePermille: 250, saturationPermille: 0 }],
+    ['Reduce saturation', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -150 }],
+    ['Add clarity', { kind: 'clarity', amountPermille: 150, radiusPixels: 8 }],
     ['Blur the whole photo by 2 pixels', { kind: 'gaussian-blur', stdDevMilliPixels: 2000 }],
-    ['Make it sharper', { kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0 }],
+    ['Make it sharper', { kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 900, thresholdPermille: 0 }],
   ])('applies qualified whole-photo wording: %s', (text, operation) => {
     const result = interpret(request(text as string));
     expect(result.brief.clauses[0]).toMatchObject({ operation, support: 'executable', assessment: 'unattempted' });
@@ -267,7 +267,7 @@ describe('explicit model intent interpretation', () => {
     expect(interpretCreativeAssignmentForModelV1(request(input.text))).toEqual({ code: 'refused', reason: 'invalid-input' });
   });
   it('keeps explicit numeric instructions mechanical and unsupported requests visible without a warmth fallback', () => {
-    const result = interpretModel(model('Set exposure to 0.5 EV and remove the wires and make it cinematic'));
+    const result = interpretModel(model('Set exposure to 0.5 EV and remove the wires and add a lens flare'));
     expect(result.brief.clauses.map(clause => [clause.acceptanceMethod, clause.support, clause.operation?.kind ?? null])).toEqual([
       ['mechanical', 'executable', 'exposure'], ['semantic-advisory', 'guided', null], ['semantic-advisory', 'unsupported', null],
     ]);

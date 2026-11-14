@@ -8,7 +8,19 @@ import type {
 export type CreativeAssignmentExecutionPhaseV1 = 'idle' | 'interpreting' | 'proposing' | 'rendering' | 'evaluating' | 'awaiting-choice' | 'pause-requested' | 'paused' | 'stopping' | 'stopped';
 export type CreativeAssignmentPublicationPhaseV1 = 'none' | 'preparing-review' | 'committing' | 'committed' | 'refused' | 'uncertain';
 export type CreativeAssignmentPresentationV1 = 'live-document' | 'progressive-draft' | 'exact-draft' | 'comparison';
-export type CreativeAssignmentActionV1 = 'submit' | 'steer' | 'choose-direction' | 'accept-demonstration' | 'answer-taste' | 'start-taste' | 'view-taste' | 'finish-taste' | 'accept-region' | 'set-scope' | 'set-involvement' | 'dismiss-preview' | 'withdraw-clause' | 'pause' | 'continue' | 'stop' | 'reconcile-source' | 'keep';
+export type CreativeAssignmentActionV1 = 'submit' | 'steer' | 'set-strength' | 'choose-direction' | 'accept-demonstration' | 'answer-taste' | 'start-taste' | 'view-taste' | 'finish-taste' | 'accept-region' | 'set-scope' | 'set-involvement' | 'dismiss-preview' | 'withdraw-clause' | 'pause' | 'continue' | 'stop' | 'reconcile-source' | 'keep';
+/** MAGIC1 L5: one quality a reply line names, and which way the draft moved it. */
+export type CreativeAssignmentReplyPartV1 = Readonly<{ quality: string; direction: 'more' | 'less' }>;
+/**
+ * MAGIC1 L5: Ask's own reply, derived from the request's words and the graph it produced, never from
+ * a model. `draft` describes the change on the photo ("Warmer, +48 %", "Brighter and more contrast",
+ * "Matte Fade look", "A little less warm"); `hint` says what to ask instead when nothing changed
+ * ("Say what to change first, …"). The text is the one product sentence the domain writes
+ * (`replyLine.ts` holds all of it); a surface shows it as given.
+ */
+export type CreativeAssignmentReplyV1 =
+  | Readonly<{ kind: 'draft'; text: string; parts: readonly CreativeAssignmentReplyPartV1[] }>
+  | Readonly<{ kind: 'hint'; reason: 'no-last-change' | 'nothing-to-undo' | 'already-kept' | 'which-quality' | 'look-elsewhere' | 'not-understood'; text: string }>;
 export type CreativeAssignmentActionAvailabilityV1 = Readonly<{ enabled: true }> | Readonly<{ enabled: false; reason: CreativeAssignmentRefusalV1 }>;
 export interface CreativeAssignmentViewV1 {
   readonly sessionId: string;
@@ -39,6 +51,16 @@ export interface CreativeAssignmentViewV1 {
   readonly actions: Readonly<Record<CreativeAssignmentActionV1, CreativeAssignmentActionAvailabilityV1>>;
   readonly successor: Readonly<{ text: string; context: CreativeAssignmentInputContextV1; status: 'queued' | 'blocked' }> | null;
   readonly allowance: CreativeAssignmentAllowanceV1;
+  /**
+   * MAGIC1 L5: the reply line for the latest request — a description of the draft it produced, or a
+   * hint when it produced none. Null while work runs and when there is nothing Ask's own words add.
+   */
+  readonly reply: CreativeAssignmentReplyV1 | null;
+  /**
+   * MAGIC1 L2: the current draft's strength, as a percentage (0–200) of what its request asked. Null
+   * when there is no unkept change to scale; then `set-strength` is refused.
+   */
+  readonly strength: Readonly<{ percent: number }> | null;
   /** UI copy maps the closed state code; domain modules contain no product sentences. */
   readonly announcement: Readonly<{ id: string; code: 'idle' | 'working' | 'draft-ready' | 'choice-required' | 'paused' | 'stopped' | 'committed' | 'partial' | 'clause-withdrawn' | 'source-changed' | 'recovery-required' }> | null;
 }

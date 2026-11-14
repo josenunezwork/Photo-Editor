@@ -1,0 +1,260 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import type {
+  CreativeAssignmentControllerV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1,
+} from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { parseCreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { createCreativeAssignmentCoordinatorV1 } from './assignmentCoordinator';
+
+function until(controller: CreativeAssignmentControllerV1, predicate: (view: CreativeAssignmentViewV1) => boolean): Promise<void> {
+  if (predicate(controller.client.getView())) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => { unsubscribe(); reject(new Error(`View did not settle: ${controller.client.getView().execution}`)); }, 2000);
+    const unsubscribe = controller.client.subscribe(() => {
+      if (predicate(controller.client.getView())) { clearTimeout(timeout); unsubscribe(); resolve(); }
+    });
+  });
+}
+const settled = (controller: CreativeAssignmentControllerV1) => until(controller, view => view.execution === 'idle' || view.execution === 'awaiting-choice');
+function prepared(request: CreativeAssignmentStageRequestV1 & { draft: CreativeAssignmentDraftV1 }): CreativeAssignmentNativeResultV1 {
+  const frame: CreativeAssignmentFrameV1 = { frameId: `frame-${request.attempt.attemptId}`, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest,
+    attempt: request.attempt, renderGeneration: request.attempt.source.rendererGeneration, quality: 'exact' };
+  const evidence: CreativeAssignmentEvidenceV1 = { evidenceId: `proof-${request.attempt.attemptId}`,
+    binding: { attempt: request.attempt, branchId: frame.branchId, graphDigest: frame.graphDigest, frameId: frame.frameId,
+      renderGeneration: frame.renderGeneration, quality: 'exact', contextManifestDigest: null },
+    clauseIds: [], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null };
+  return { code: 'draft-ready', draft: request.draft, frame, evidence: [evidence] };
+}
+
+/** The canvas host's local stages, minus the GPU: the real grammar, a canonical draft, an exact frame. */
+function fixture() {
+  const source = creativeAssignmentSourceFixtureV1();
+  const graph: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null };
+  const coverage = { getSnapshot: () => ({ allowanceId: null, status: 'none' as const, requestsSpent: 0, requestsLimit: 0, modelAttemptsSpent: 0, modelAttemptsLimit: 0,
+    automaticRevisionsSpent: 0, automaticRevisionsLimit: 0, activeMillisecondsSpent: 0, activeMillisecondsLimit: 0, expiresAt: null }),
+  admit: vi.fn(() => ({ code: 'admitted' as const })), revoke: vi.fn(), continue: vi.fn(() => ({ code: 'covered' as const })) };
+  let branch = 0;
+  const gate: { next: Promise<void> | null } = { next: null };
+  const stages = {
+    observe: vi.fn<CreativeAssignmentStagePortsV1['observe']>(async request => ({ code: 'observed', source: request.attempt.source })),
+    interpret: vi.fn<CreativeAssignmentStagePortsV1['interpret']>(async request => interpretCreativeAssignmentLocallyV1(request)),
+    propose: vi.fn<CreativeAssignmentStagePortsV1['propose']>(async request => {
+      if (!request.brief.clauses.some(clause => clause.support === 'executable')) return { code: 'refused', reason: 'needs-clarification' };
+      const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `branch-${++branch}`,
+        parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph: request.graph });
+      return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
+    }),
+    render: vi.fn<CreativeAssignmentStagePortsV1['render']>(async request => {
+      const wait = gate.next; gate.next = null;
+      if (wait) await wait;
+      return prepared(request);
+    }),
+    evaluate: vi.fn<CreativeAssignmentStagePortsV1['evaluate']>(async request => ({ code: 'evaluated', evaluation: {
+      disposition: request.currentDraft?.graphDigest === request.draft.graphDigest ? 'no-change' : 'present',
+      branchId: request.draft.branchId, clauseIds: [], evidence: request.evidence } })),
+    showRetained: vi.fn<NonNullable<CreativeAssignmentStagePortsV1['showRetained']>>(async request => prepared(request)),
+    dismissPreview: vi.fn(), release: vi.fn(),
+  };
+  const controller = createCreativeAssignmentCoordinatorV1({ sessionId: 'session-1', assignmentId: 'assignment-1', source, graph, stages, coverage });
+  const view = () => controller.client.getView();
+  const say = async (text: string) => {
+    expect(controller.client.dispatch({ type: 'submit', text, context: view().inputContext }).code).toBe('accepted');
+    await settled(controller);
+  };
+  const strength = (percent: number) => controller.client.dispatch({ type: 'set-strength', percent, context: view().inputContext } as CreativeAssignmentInputV1);
+  const value = (kind: string, field: string) => (view().currentDraft?.graph.operations.find(operation => operation.kind === kind) as unknown as Record<string, number> | undefined)?.[field];
+  const warmth = () => value('temperature', 'temperaturePermille');
+  const keep = () => {
+    const current = view();
+    const review = { reviewId: `review-${current.currentDraft!.branchId}`, branchId: current.currentDraft!.branchId, graphDigest: current.currentDraft!.graphDigest,
+      source: current.source!, finalFrameId: current.displayedFrame!.frameId, proofDigests: ['d'.repeat(64)], destination: 'active-document' as const, count: 1 as const };
+    controller.host.notify({ type: 'publication-review-prepared', review });
+    expect(view().actions.keep.enabled).toBe(true);
+    controller.host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
+    controller.host.notify({ type: 'publication-settled', outcome: { code: 'committed', reviewId: review.reviewId, branchId: review.branchId,
+      anchor: { currentSource: { ...review.source, revision: review.source.revision + 1, historyEpoch: review.source.historyEpoch + 1, sourceDigest: 'b'.repeat(64) },
+        publicationId: review.reviewId, commandId: `command-${review.reviewId}`, ownedGraphDigest: review.graphDigest } } });
+  };
+  return { controller, stages, view, say, strength, warmth, value, keep, gate };
+}
+
+describe('MAGIC1 L1: follow-ups through the coordinator', () => {
+  it('walks "Make it warmer" → "a bit less" → "more" → "undo that" on the draft, describing each', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    expect(f.warmth()).toBe(480);
+    expect(f.view().reply).toMatchObject({ kind: 'draft', text: 'Warmer, +48 %' });
+    await f.say('a bit less');
+    expect(f.warmth()).toBe(400);
+    expect(f.view().reply?.text).toBe('A little less warm');
+    // "More" is more of the quality the person named, not more of the correction.
+    await f.say('more');
+    expect(f.warmth()).toBe(600);
+    expect(f.view().reply?.text).toBe('Warmer, +60 %');
+    await f.say('undo that');
+    expect(f.warmth()).toBe(400);
+    expect(f.view().reply?.text).toBe('Took back “more”');
+    await f.say('go back');
+    expect(f.warmth()).toBe(480);
+    await f.say('undo that');
+    expect(f.warmth()).toBe(0);
+    expect(f.view().reply?.text).toBe('Took back “Make it warmer”');
+    // Nothing left to step back: a one-line hint, the draft untouched, and no new render.
+    const renders = f.stages.render.mock.calls.length;
+    const before = f.view().currentDraft;
+    f.controller.client.dispatch({ type: 'submit', text: 'undo that', context: f.view().inputContext });
+    await until(f.controller, view => view.refusal !== null);
+    expect(f.view().reply).toMatchObject({ kind: 'hint', reason: 'nothing-to-undo' });
+    expect(f.view().currentDraft).toBe(before);
+    expect(f.stages.render.mock.calls.length).toBe(renders);
+  });
+  it('answers a bare relative word with nothing before it with what to ask instead', async () => {
+    const f = fixture();
+    f.controller.client.dispatch({ type: 'submit', text: 'a bit less', context: null });
+    await until(f.controller, view => view.refusal === 'unsupported');
+    expect(f.view().reply).toEqual({ kind: 'hint', reason: 'no-last-change', text: 'Say what to change first, for example “Make it warmer” or “More contrast”.' });
+    expect(f.stages.render).not.toHaveBeenCalled();
+  });
+  it('never undoes a kept change, and starts a new draft from the kept value for "a bit less"', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    f.keep();
+    expect(f.view().publication).toBe('committed');
+    expect(f.view().strength).toBeNull();
+    expect(f.view().actions['set-strength']).toEqual({ enabled: false, reason: 'needs-target' });
+    const renders = f.stages.render.mock.calls.length;
+    f.controller.client.dispatch({ type: 'submit', text: 'undo that', context: f.view().inputContext });
+    await until(f.controller, view => view.refusal === 'unsupported');
+    expect(f.view().reply).toMatchObject({ kind: 'hint', reason: 'already-kept', text: 'That change is already kept. You can undo it in History.' });
+    expect(f.stages.render.mock.calls.length).toBe(renders);
+    await f.say('a bit less');
+    expect(f.warmth()).toBe(400);
+    expect(f.view().publication).toBe('none');
+    expect(f.view().strength).toEqual({ percent: 100 });
+    // This new draft can be stepped back to the kept value, and no further.
+    await f.say('undo that');
+    expect(f.warmth()).toBe(480);
+    f.controller.client.dispatch({ type: 'submit', text: 'undo that', context: f.view().inputContext });
+    await until(f.controller, view => view.refusal === 'unsupported');
+    expect(f.view().reply).toMatchObject({ reason: 'already-kept' });
+  });
+  it('never treats "yes" as Keep', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    f.controller.client.dispatch({ type: 'submit', text: 'yes', context: f.view().inputContext });
+    await settled(f.controller);
+    expect(f.view().publication).toBe('none');
+    expect(f.warmth()).toBe(480);
+  });
+});
+
+describe('MAGIC1 L2: the strength input', () => {
+  it.each([[0, 0, 0], [50, 240, 175], [100, 480, 350], [200, 600, 700]] as const)('sets the draft to %d %% of its request and checks it before Keep', async (percent, warmth, exposure) => {
+    const f = fixture();
+    await f.say('Make it warmer and brighter');
+    expect(f.view().strength).toEqual({ percent: 100 });
+    expect(f.view().actions['set-strength'].enabled).toBe(true);
+    const renders = f.stages.render.mock.calls.length;
+    expect(f.strength(percent).code).toBe('accepted');
+    await settled(f.controller);
+    expect(f.warmth()).toBe(warmth);
+    expect(f.value('exposure', 'exposureMilliEv')).toBe(exposure);
+    expect(f.view().strength).toEqual({ percent });
+    // The normal path: a new render with its own exact frame, no question, and Keep only after review.
+    expect(f.stages.render.mock.calls.length).toBe(percent === 100 ? renders : renders + 1);
+    expect(f.view().decision).toBeNull();
+    expect(f.view().displayedFrame?.quality).toBe('exact');
+    expect(f.view().actions.keep.enabled).toBe(false);
+    expect(f.view().publication).toBe('none');
+    expect(f.view().reply?.kind).toBe('draft');
+    f.keep();
+    expect(f.view().publication).toBe('committed');
+  });
+  it('never compounds: back to 100 % is the request exactly', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    const original = f.view().currentDraft!.graphDigest;
+    f.strength(30); await settled(f.controller);
+    f.strength(170); await settled(f.controller);
+    f.strength(100); await settled(f.controller);
+    expect(f.view().currentDraft!.graphDigest).toBe(original);
+    expect(f.view().reply?.text).toBe('Warmer, +48 %');
+  });
+  it('coalesces a dragged slider to the latest value instead of queuing a render for each', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    const renders = f.stages.render.mock.calls.length;
+    let release!: () => void;
+    f.gate.next = new Promise<void>(resolve => { release = resolve; });
+    const shown: number[] = [];
+    f.controller.client.subscribe(() => { const view = f.view(); if (view.execution === 'idle' && view.strength) shown.push(view.strength.percent); });
+    expect(f.strength(10).code).toBe('accepted');
+    await until(f.controller, view => view.execution === 'rendering');
+    for (const percent of [20, 30, 40, 50, 60, 70, 80, 90]) expect(f.strength(percent).code).toBe('queued');
+    release();
+    await until(f.controller, view => view.execution === 'idle' && view.strength?.percent === 90);
+    // The superseded render, then only the newest: two, not nine.
+    expect(f.stages.render.mock.calls.length).toBe(renders + 2);
+    expect(f.warmth()).toBe(432);
+    // The superseded strength never landed as the draft.
+    expect(shown).toEqual([90]);
+  });
+  it('lets typed words supersede a waiting strength, and waits for a typed request rather than aborting it', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    let release!: () => void;
+    f.gate.next = new Promise<void>(resolve => { release = resolve; });
+    f.controller.client.dispatch({ type: 'submit', text: 'More contrast', context: f.view().inputContext });
+    await until(f.controller, view => view.execution === 'rendering');
+    expect(f.strength(50).code).toBe('queued');
+    release();
+    // The typed request settles first, then the strength applies to it: the newest request's change.
+    await until(f.controller, view => view.execution === 'idle' && view.strength?.percent === 50);
+    expect(f.value('brightness-contrast', 'contrastPermille')).toBe(75);
+    expect(f.warmth()).toBe(480);
+    // A typed request queued behind a strength change replaces it.
+    f.gate.next = new Promise<void>(resolve => { release = resolve; });
+    f.strength(20);
+    await until(f.controller, view => view.execution === 'rendering');
+    f.strength(40);
+    f.controller.client.dispatch({ type: 'submit', text: 'Brighter', context: f.view().inputContext });
+    release();
+    await until(f.controller, view => view.execution === 'idle' && f.value('exposure', 'exposureMilliEv') === 350);
+    expect(f.view().strength).toEqual({ percent: 100 });
+  });
+  it('refuses without an unkept change, on a stale context, and outside 0–200', async () => {
+    const f = fixture();
+    expect(f.view().actions['set-strength']).toEqual({ enabled: false, reason: 'needs-target' });
+    expect(f.controller.client.dispatch({ type: 'set-strength', percent: 50, context: { sourceDigest: 'a'.repeat(64), intentRevision: 0, workEpoch: 0, parentBranchId: null, decisionId: null } }))
+      .toMatchObject({ code: 'refused' });
+    await f.say('Make it warmer');
+    expect(f.controller.client.dispatch({ type: 'set-strength', percent: 50, context: { ...f.view().inputContext!, workEpoch: 99 } })).toEqual({ code: 'refused', reason: 'stale-attempt' });
+    for (const percent of [-1, 201, 12.5]) expect(f.strength(percent)).toEqual({ code: 'refused', reason: 'invalid-input' });
+    // The wire parser itself holds the 0–200 whole-percent contract, before the coordinator's own check.
+    const context = f.view().inputContext!;
+    for (const percent of [0, 200]) expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent, context })).not.toBeNull();
+    for (const percent of [-1, 201, 12.5, '50']) expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent, context })).toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent: 50, context: null })).toBeNull();
+    expect(f.controller.client.dispatch({ type: 'set-strength', percent: 50, context: f.view().inputContext, keep: true } as unknown as CreativeAssignmentInputV1))
+      .toEqual({ code: 'refused', reason: 'invalid-input' });
+    expect(f.warmth()).toBe(480);
+  });
+  it('scales the newest request, and "undo that" after a strength change steps the whole request back', async () => {
+    const f = fixture();
+    await f.say('Make it brighter');
+    await f.say('Make it warmer');
+    f.strength(50); await settled(f.controller);
+    expect(f.warmth()).toBe(240);
+    expect(f.value('exposure', 'exposureMilliEv')).toBe(350);
+    expect(f.view().reply?.text).toBe('Warmer, +24 %');
+    await f.say('undo that');
+    expect(f.warmth()).toBe(0);
+    expect(f.value('exposure', 'exposureMilliEv')).toBe(350);
+    expect(f.view().strength).toEqual({ percent: 100 });
+  });
+});

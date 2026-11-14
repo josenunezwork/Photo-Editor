@@ -24,6 +24,13 @@ export type CreativeAssignmentInputV1 =
    * these. Explicit withdrawal is the only way an unmet clause leaves the brief.
    */
   | Readonly<{ type: 'withdraw-clause'; clauseId: string; context: CreativeAssignmentInputContextV1 }>
+  /**
+   * MAGIC1 L2: set the current draft to `percent` (an integer 0–200) of what its request asked, so a
+   * surface can offer − / + and a slider without composing sentences. It replaces the draft through
+   * the ordinary observe → propose → render → check path, so Keep's guarantees are unchanged; it never
+   * keeps. While a strength draft is rendering, a newer one supersedes it and only the latest renders.
+   */
+  | Readonly<{ type: 'set-strength'; percent: number; context: CreativeAssignmentInputContextV1 }>
   | Readonly<{ type: 'dismiss-preview' | 'pause' | 'continue' | 'stop' }>
   | Readonly<{ type: 'reconcile-source'; source: CreativeAssignmentSourceV1 }>;
 
