@@ -87,9 +87,10 @@ interface ExportQueuePanelProps {
   widthSetLauncher?: ReactNode;
   /** Essentials' simple form: the active size's Scale, Width and Height, without the queue around them. */
   simple?: boolean;
+  showDimensions?: boolean;
 }
 
-export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false }: ExportQueuePanelProps) {
+export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false, showDimensions = true }: ExportQueuePanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const removalFocusRef = useRef<RemovalFocusIntent | null>(null);
   const activeTarget = deepColor ? rows[0] : queue.items.find((item) => item.id === queue.activeId);
@@ -145,7 +146,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
         >{COPY.includeAll}</button>
       </div>
       {widthSetLauncher}</>}
-      <div className="space-y-1">
+      {showDimensions ? <div className="space-y-1">
         <DraftNumberInput
           disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
           label={COPY.scale} max={800} min={1} step={1}
@@ -169,8 +170,8 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
             <NumberInput aria-label={exportUnavailableDimensionLabel(COPY.height, source.unavailableReason)} disabled disabledTooltip={source.unavailableReason} label={COPY.height} value={COPY.unavailable} />
           </>}
         </div>
-      </div>
-      {!dimensionsAvailable ? <p className="text-[10px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
+      </div> : null}
+      {showDimensions && !dimensionsAvailable ? <p className="text-[10px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
       {simple ? null : <><p className="text-[10px] leading-4 text-muted">{deepColor ? COPY.deepQueue : COPY.linkedDimensions}</p>
       <div className="flex flex-wrap gap-1">
         {[0.5, 1, 2, 3].map((scale) => {

@@ -5,6 +5,7 @@ import {
   EXPORT_DELIVERY_RECEIPT_MAX_FILES, EXPORT_DELIVERY_RECEIPT_MAX_STRING_UNITS,
   projectExportDeliveryReceipt,
 } from './exportDeliveryReceiptModel';
+import { exportCompletedSuccessfully, exportCompletedFileLine, exportCompletionSummary } from './exportCompletionCopy';
 import type { ExportRunRecord } from './exportWorkspaceModel';
 import { useExportDeliveryReceipt } from './useExportDeliveryReceipt';
 
@@ -114,4 +115,41 @@ describe('detached export delivery receipts', () => {
     act(() => result.current.clear());
     expect(result.current.receipt).toBeNull();
   });
+});
+
+
+describe('export completion presentation', () => {
+  it('summarises the native filename, actual bytes and browser destination without changing the retained receipt', () => {
+    const run = settledRun();
+    run.files[0] = { ...run.files[0]!, byteSize: 2048 };
+    expect(exportCompletedSuccessfully(run, null)).toBe(true);
+    expect(exportCompletionSummary(run)).toBe(exportCompletedFileLine('native.png', '2.0 KB'));
+    expect(projectExportDeliveryReceipt(run)?.details?.files[0]).not.toHaveProperty('byteSize');
+    run.files[0] = { ...run.files[0]!, byteSize: undefined };
+    expect(exportCompletionSummary(run)).toBe(exportCompletedFileLine('native.png', '32 × 24 px'));
+  });
+
+  it('totals known native bytes for a batch and omits the total if a handoff lacks size evidence', () => {
+    const run = settledRun();
+    run.files = [run.files[0]!, { ...run.files[0]!, fileName: 'second.png' }].map((file) => ({ ...file, byteSize: 2048 }));
+    expect(exportCompletionSummary(run)).toContain('2 files');
+    expect(exportCompletionSummary(run)).toContain('4.0 KB');
+    expect(exportCompletionSummary(run)).not.toContain('native.png');
+    run.files[1] = { ...run.files[1]!, byteSize: undefined };
+    expect(exportCompletionSummary(run)).not.toContain('KB');
+    expect(exportCompletedSuccessfully(null, null)).toBe(false);
+  });
+
+  it.each(['running', 'failed', 'stopped', 'source-changed', 'unconfirmed', 'omitted', 'earlier uncertainty', 'reason', 'error', 'empty'] as const)(
+    'keeps %s outcomes out of the compact successful state', (kind) => {
+      const run = settledRun();
+      if (kind === 'running' || kind === 'failed' || kind === 'stopped' || kind === 'source-changed') run.outcome = kind;
+      else if (kind === 'unconfirmed') run.files[0] = { ...run.files[0]!, status: 'request-unconfirmed' };
+      else if (kind === 'omitted') run.files[0] = { ...run.files[0]!, status: 'not-requested', decision: 'omit' };
+      else if (kind === 'earlier uncertainty') run.files[0] = { ...run.files[0]!, hadUnconfirmedRequest: true };
+      else if (kind === 'reason') run.files[0] = { ...run.files[0]!, reason: 'Notifications failed.' };
+      else if (kind === 'empty') run.files = [];
+      expect(exportCompletedSuccessfully(run, kind === 'error' ? 'Export failed.' : null)).toBe(false);
+    },
+  );
 });

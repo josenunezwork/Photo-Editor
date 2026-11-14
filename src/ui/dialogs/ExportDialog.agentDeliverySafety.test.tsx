@@ -58,6 +58,7 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 });
 
 import { ExportDialog } from './ExportDialog';
+import { EXPORT_COMPLETION_COPY } from './exportCompletionCopy';
 import { EXPORT_WORKSPACE_COPY, exportSelectedActionLabel, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_REMAINING_REVISION_COPY } from './exportRemainingRevisionCopy';
@@ -219,10 +220,11 @@ function requestDownloads({ targets }: ExportSubmission, controls: ExportBatchCo
   return Promise.resolve();
 }
 
-type RenderExportOptions = Partial<ExportHarnessProps>;
+type RenderExportOptions = Partial<ExportHarnessProps> & { expandOptions?: boolean };
 
 function renderExportDialog(options: RenderExportOptions = {}) {
   const {
+    expandOptions = true,
     actions = createCanvasActions(),
     onOpenChange = vi.fn(),
     onSubmit = vi.fn(requestDownloads),
@@ -238,6 +240,11 @@ function renderExportDialog(options: RenderExportOptions = {}) {
     />,
   );
 
+  if (expandOptions) {
+    for (const button of screen.queryAllByRole('button').filter((element) => element.hasAttribute('data-export-options-disclosure'))) {
+      fireEvent.click(button);
+    }
+  }
   return { actions, onOpenChange, onSubmit, ...view };
 }
 
@@ -308,7 +315,8 @@ describe('Export delivery safety across changing settings and recovery', () => {
     expect(webp.format).toBe('webp');
     expect(webp.metadata).toBeUndefined();
     expect(webp.targets[0]).toEqual(expect.objectContaining({ fileName: 'campaign.webp', format: 'webp', metadata: undefined }));
-    await user.click(await screen.findByRole('button', { name: RECEIPT_COPY.configure }));
+    await user.click(await screen.findByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
+    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.configure }));
     await selectValue(user, 'Export format', 'png');
     expect((screen.getByRole('textbox', { name: 'Author' }) as HTMLInputElement).value).toBe('Example Author');
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));

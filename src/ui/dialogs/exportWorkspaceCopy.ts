@@ -5,6 +5,10 @@ import type { ExportWorkspacePreset } from '@/lib/export/workspace';
 import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 
 export const EXPORT_WORKSPACE_COPY = {
+  batchOptions: 'Batch and File Limits',
+  sourceOptions: 'Source and Color',
+  presetOptions: 'Saved Presets',
+  colorBoundary: 'Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.',
   queueTitle: 'Responsive size queue',
   queueLabel: 'Queued export sizes',
   includeAll: 'Include All',
@@ -23,7 +27,7 @@ export const EXPORT_WORKSPACE_COPY = {
   unavailable: 'Unavailable',
   dimensionsPending: 'Dimensions are unavailable until the selected scope has been captured.',
   dimensionsNoDocument: 'Open or create a document to configure export dimensions',
-  retryPreview: 'Retry Preview',
+  retryPreview: 'Try Again',
   measurementFailed: 'Encoded size could not be measured.',
   duplicateScale: 'Each queued export must use a different scale.',
   duplicateName: 'Each queued export must resolve to a unique file name.',

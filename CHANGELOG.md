@@ -112,6 +112,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Pro gives the Inspector more editing space by default and reveals effect parameters and newly expanded dock panels; saved divider positions stay intact.
 - Opening History reveals the marked current state, including edits made while its tab was hidden, without moving keyboard focus or overriding deliberate timeline or dock scrolling.
+- Export format, quality and size stay above independently collapsible source, batch, metadata, preset and delivery sections; the preview fits short desktop screens.
+- Completed exports lead with the filename, encoded size and browser-download destination, with Done and delivery details on demand.
+- Export preview shows loading until encoding settles and offers Try Again after a failure.
 
 - **Discard in Ask drops the whole unkept draft.** The next request no longer builds on values that were discarded.
 - The Layers list shows only whole rows in both workspaces, its scrollbar no longer narrows the rows, and the status line shortens to the layer name when the canvas is narrow.

@@ -38,6 +38,7 @@ import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, di
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
+import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
 import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
@@ -70,6 +71,7 @@ import { EXPORT_WIDTH_SET_OWNER_COPY } from './exportWidthSetOwnerCopy';
 import { useExportDeliveryReceipt } from './useExportDeliveryReceipt';
 import { ExportDeliveryReceiptOwner } from './ExportDeliveryReceiptOwner';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from './exportDeliveryReceiptOwnerCopy';
+import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSummary } from './exportCompletionCopy';
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -228,6 +230,8 @@ export function ExportDialog({
   const [previewRetryGeneration, setPreviewRetryGeneration] = useState(0);
   const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
   const [metadataOpen, setMetadataOpen] = useState(false);
+  const [completionDetailsOpen, setCompletionDetailsOpen] = useState(false);
+  const [primaryTooltipOpen, setPrimaryTooltipOpen] = useState(false);
   const [metadataStatusMessage, setMetadataStatusMessage] = useState('');
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportScope, setExportScope] = useState<ExportScope>('document');
@@ -491,7 +495,7 @@ export function ExportDialog({
     ? EXPORT_AVIF_PENDING_COPY.previewLabel
     : avifExportBlocked
       ? ''
-      : exportPreviewAssetLabel(displayedPreview.source, displayedPreview.fallbackReason);
+      : exportPreviewAssetLabel(displayedPreview.source, displayedPreview.fallbackReason, displayedPreview.status);
   const exportConfigurationFingerprint = JSON.stringify({
     background: backgroundForFormat,
     bitDepth: deepColor ? 16 : 8,
@@ -990,6 +994,7 @@ export function ExportDialog({
       };
       terminalFocusRef.current = intent;
     }
+    setCompletionDetailsOpen(false);
     setExporting(true);
     setExportError(null);
     setExportProgress({ completed: completedBeforeRun, total, activeIndex: runIndices[0] ?? null, singleFileName, stopRequested: false });
@@ -1095,6 +1100,7 @@ export function ExportDialog({
   // offering Stop there would name a boundary that does not exist.
   const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
   const exportFooterAction = exportFooterActionMeta(exporting, canStopExportBatch, exportProgress?.stopRequested);
+  const successfulCompletion = exportCompletedSuccessfully(partialBatch, exportError);
   const settledComplete = partialBatch !== null && exportRemainingIndices(partialBatch).length === 0;
   useLayoutEffect(() => {
     if (exporting) return;
@@ -1196,11 +1202,11 @@ export function ExportDialog({
       ?? (documentId ? EXPORT_WORKSPACE_COPY.dimensionsPending : EXPORT_WORKSPACE_COPY.dimensionsNoDocument) },
   };
   const previewImage = (
-    <div className="relative grid min-h-[280px] flex-1 place-items-center overflow-hidden p-5" style={backdropStyle}>
+    <div className="relative grid min-h-[180px] flex-1 place-items-center overflow-hidden p-5" style={backdropStyle}>
       {displayedPreview.dataUrl ? (
         <img
           alt={(documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
-          className="max-h-[360px] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
+          className="max-h-[min(300px,28vh)] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
           draggable={false}
           src={displayedPreview.dataUrl}
         />
@@ -1294,7 +1300,7 @@ export function ExportDialog({
               void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
-            {simple && !sourceReason ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
+            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
               <div className="min-w-0 flex-1 text-[11px] leading-4">
                 <h3 className="font-semibold text-primary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
                 {source ? <p className="break-words text-secondary">{exportReviewedSourceLabel(source)}</p> : null}
@@ -1311,10 +1317,17 @@ export function ExportDialog({
                 type="button"
               >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>
             </section>}
-            <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
+            {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
+              <p className="min-w-0 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
+              <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
+                className="focus-ring min-h-8 shrink-0 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
+                onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
+            </div> : null}
+            <div id="export-completion-details" style={successfulCompletion && !completionDetailsOpen ? { display: 'none' } : undefined}
+              className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
               <section
                 aria-label="Live export preview"
-                className={clsx('flex min-w-0 flex-col', !simple && 'min-h-[420px]', 'overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
+                className={clsx('flex min-w-0 flex-col', 'overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
                 data-export-preview={displayedPreview.status}
               >
                 <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
@@ -1337,7 +1350,7 @@ export function ExportDialog({
                   restoreSettings={restoreComparisonSettings} visit={visit}
                 >{previewImage}</ExportEncodingComparisonOwner>}
 
-                <div className="space-y-3 border-t border-border bg-panel px-3 py-3">
+                <div className="space-y-2 border-t border-border bg-panel px-3 py-2">
                   <div className="text-[10px] text-secondary" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   {displayedPreview.error ? <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1371,6 +1384,11 @@ export function ExportDialog({
               </section>
 
               <div className="min-w-0 space-y-3">
+                {successfulCompletion ? <div className="space-y-2 text-[11px] text-secondary">
+                  <p>{EXPORT_COMPLETION_COPY.browserLimit}</p>
+                  <button className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-primary hover:bg-hover`}
+                    onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button>
+                </div> : null}
                 {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <button
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
@@ -1387,67 +1405,13 @@ export function ExportDialog({
                   </button>
                   {hiddenSettings ? <span className="min-w-0 text-[10px] leading-4 text-primary" id="export-hidden-settings">{hiddenSettings}</span> : null}
                 </div> : null}
-                {simple && !deliveryReceipt ? null : <ExportDeliveryReceiptOwner receipt={deliveryReceipt} open={open} visit={visit}
-                  busy={exporting} onClear={clearDeliveryReceipt} />}
                 {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
                   recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
                 {exporting ? <div className="rounded border border-accent-muted bg-accent-surface p-3 text-[11px] text-secondary">
                   <h3 className="font-semibold text-primary">{EXPORT_WORKSPACE_COPY.settingsTitle}</h3>
                   <p className="mt-1 leading-4">{EXPORT_WORKSPACE_COPY.settingsHint}</p>
                 </div> : null}
-                {/* G2 — the right column reads top-to-bottom as the decision the
-                    operator is making: what region is being exported, in what
-                    format, at what sizes, with what metadata, and only then the
-                    preset picker that on a fresh install offers nothing. Export
-                    scope also feeds the Width and Height fields below it, so it
-                    used to sit two sections downstream of its own result. Whole
-                    sections move; nothing inside them is retyped. */}
-                {simple ? scopeNotice : <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
-                  {scopeNotice}
-                  <ToggleGroup
-                    coarse="floor"
-                    items={[
-                      // The note under the group says what the chosen scope exports, so Document and Selection need no tooltip restating it.
-                      { value: 'document', label: 'Document' },
-                      {
-                        disabled: !hasSelection,
-                        disabledReason: selectionUnavailableReason ?? undefined,
-                        value: 'selection',
-                        label: 'Selection',
-                      },
-                      {
-                        disabled: !activeLayerExportable,
-                        disabledReason: layerUnavailableReason ?? undefined,
-                        value: 'active-layer',
-                        label: 'Layer',
-                        tooltip: activeLayerExportable && activeLayerName
-                          ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
-                          : undefined,
-                      },
-                    ]}
-                    label="Export scope"
-                    onValueChange={(value) => changeExportScope(value as ExportScope)}
-                    value={exportScope}
-                  />
-                  {selectionUnavailableReason || layerUnavailableReason ? (
-                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l border-border pl-2 text-[10px] leading-4 text-secondary">
-                      {selectionUnavailableReason ? (
-                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.selectionLabel}:</span> {selectionUnavailableReason}</li>
-                      ) : null}
-                      {layerUnavailableReason ? (
-                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.layerLabel}:</span> {layerUnavailableReason}</li>
-                      ) : null}
-                    </ul>
-                  ) : null}
-                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
-                    {exportScope === 'selection'
-                      ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
-                      : exportScope === 'active-layer'
-                        ? 'Output is cropped to the selected layer bounds on transparency.'
-                        : 'Output uses the full visible document composite.'}
-                  </div>
-                </section>}
+                {scopeNotice}
 
                 <section className="space-y-2 rounded border border-border bg-input p-3">
                   <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Output</div>
@@ -1504,19 +1468,6 @@ export function ExportDialog({
                       />
                     </div>}
                   </div>
-                  {/*
-                    The output colour boundary, stated where the format is chosen.
-
-                    Every format here writes RGB. Someone delivering to a press has no way to tell
-                    that from a format list that includes TIFF and PDF — both of which they would
-                    normally expect to carry CMYK — and the app offers a filter literally named
-                    "CMYK Halftone", which is a look and leaves the layer RGB. One line here is
-                    cheaper than a returned print job. See the "Deliver For Print" section of
-                    docs/CAPABILITY_MATRIX.md.
-                  */}
-                  {simple ? null : <p className="pt-1 text-[10px] leading-4 text-muted" id="export-color-boundary">
-                    Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.
-                  </p>}
                   {exportFormat === 'tiff' && !simple ? (
                     <div className="pt-1">
                       <span className="mb-1 block text-[10px] text-muted">Bit depth</span>
@@ -1555,12 +1506,62 @@ export function ExportDialog({
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
                 </section>
 
-                {simple ? <ExportQueuePanel {...queuePanel} simple /> : <>
+                <ExportQueuePanel {...queuePanel} simple />
+                {simple ? null : <>
+                <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.sourceOptions}>
+                  <section className="space-y-2 rounded border border-border bg-input p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
+                  <ToggleGroup
+                    coarse="floor"
+                    items={[
+                      // The note under the group says what the chosen scope exports, so Document and Selection need no tooltip restating it.
+                      { value: 'document', label: 'Document' },
+                      {
+                        disabled: !hasSelection,
+                        disabledReason: selectionUnavailableReason ?? undefined,
+                        value: 'selection',
+                        label: 'Selection',
+                      },
+                      {
+                        disabled: !activeLayerExportable,
+                        disabledReason: layerUnavailableReason ?? undefined,
+                        value: 'active-layer',
+                        label: 'Layer',
+                        tooltip: activeLayerExportable && activeLayerName
+                          ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
+                          : undefined,
+                      },
+                    ]}
+                    label="Export scope"
+                    onValueChange={(value) => changeExportScope(value as ExportScope)}
+                    value={exportScope}
+                  />
+                  {selectionUnavailableReason || layerUnavailableReason ? (
+                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l border-border pl-2 text-[10px] leading-4 text-secondary">
+                      {selectionUnavailableReason ? (
+                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.selectionLabel}:</span> {selectionUnavailableReason}</li>
+                      ) : null}
+                      {layerUnavailableReason ? (
+                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.layerLabel}:</span> {layerUnavailableReason}</li>
+                      ) : null}
+                    </ul>
+                  ) : null}
+                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
+                    {exportScope === 'selection'
+                      ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
+                      : exportScope === 'active-layer'
+                        ? 'Output is cropped to the selected layer bounds on transparency.'
+                        : 'Output uses the full visible document composite.'}
+                  </div>
+                </section>
+                  <p className="text-[10px] leading-4 text-secondary" id="export-color-boundary">{EXPORT_WORKSPACE_COPY.colorBoundary}</p>
+                </ExportOptionsDisclosure>
+                <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.batchOptions}>
                 <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}
                   maxBytes={byteLimit.maxBytes} error={byteLimit.error} previewBytes={byteLimitPreviewBytes} disabled={exporting} />
 
                 <ExportWidthSetOwner context={widthSetContext} getCurrent={() => widthSetCommitRef.current} onApply={applyWidthSet}>
-                  {(widthSetLauncher) => <ExportQueuePanel {...queuePanel} widthSetLauncher={widthSetLauncher} />}
+                  {(widthSetLauncher) => <ExportQueuePanel {...queuePanel} error={null} showDimensions={false} widthSetLauncher={widthSetLauncher} />}
                 </ExportWidthSetOwner>
 
                 {supportsExportFormatSet(exportFormat) ? <ExportFormatSetPanel
@@ -1577,6 +1578,8 @@ export function ExportDialog({
                     });
                   }}
                 /> : null}
+
+                </ExportOptionsDisclosure>
 
                 <section
                   className="overflow-hidden rounded border border-border bg-input"
@@ -1667,6 +1670,7 @@ export function ExportDialog({
                   </div>
                 </section>
 
+                <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.presetOptions}>
                 <ExportPresetPanel
                   actions={{ apply: applyPreset, delete: presetInventory.remove, name: setPresetName,
                     save: () => presetInventory.save(presetCandidate), replace: () => presetInventory.save(presetCandidate, true),
@@ -1681,12 +1685,17 @@ export function ExportDialog({
                   previousSelection={selectedPreset !== null && !presetInventory.selectedAvailable}
                   dimensionsUnavailableReason={scopedDimensionsReason} retainedRows={displayedRetainedRows} status={presetInventory.status}
                 />
+                </ExportOptionsDisclosure>
                 </>}
+                {deliveryReceipt ? <ExportOptionsDisclosure title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.title}>
+                  <ExportDeliveryReceiptOwner receipt={deliveryReceipt} open={open} visit={visit}
+                    busy={exporting} onClear={clearDeliveryReceipt} />
+                </ExportOptionsDisclosure> : null}
               </div>
             </div>
 
-            <footer className="flex shrink-0 flex-col gap-3 border-t border-border bg-panel-raised px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 flex-1">
+            <footer className={clsx('flex shrink-0 flex-col gap-3 border-t border-border bg-panel-raised px-4 py-3 sm:flex-row sm:items-center', successfulCompletion ? 'sm:justify-end' : 'sm:justify-between')}>
+              <div className={clsx('min-w-0 flex-1', successfulCompletion && 'hidden')}>
                 {/* The summary line is what the bar measures, so the bar wraps it
                     rather than replacing it. `role="progressbar"` may own no
                     interactive child, which is why Stop and Export stay siblings
@@ -1753,7 +1762,7 @@ export function ExportDialog({
                     progress record while the current file finishes. The header
                     close stays shut so a partial batch cannot vanish before it
                     reports at the file boundary. */}
-                <Tooltip content={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : exportFooterAction.tooltip} side="top">
+                {settledComplete ? null : <Tooltip content={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : exportFooterAction.tooltip} side="top">
                   <button
                     aria-label={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.ariaLabel}
                     className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
@@ -1777,7 +1786,7 @@ export function ExportDialog({
                   >
                     {partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.label}
                   </button>
-                </Tooltip>
+                </Tooltip>}
                 {partialBatch && !settledComplete ? <button
                   className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover`}
                   onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button> : null}
@@ -1794,21 +1803,21 @@ export function ExportDialog({
                     </button>
                   </Tooltip>
                 ) : null}
-                <Tooltip content={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint : primaryDisabledReason ?? exportPrimaryLabel} side="top">
+                <Tooltip open={!settledComplete && primaryTooltipOpen} onOpenChange={setPrimaryTooltipOpen} content={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : primaryDisabledReason ?? exportPrimaryLabel} side="top">
                   <button
                     ref={primaryActionRef}
-                    aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
+                    aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
                     className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
                     disabled={!settledComplete && primaryDisabledReason !== null}
                     onClick={(event) => {
                       if (!settledComplete) return;
                       event.preventDefault();
-                      configureNewDelivery(event.currentTarget);
+                      if (!exportAbortRef.current && visit.active) onOpenChange(false);
                     }}
                     type={settledComplete ? 'button' : 'submit'}
                   >
                     {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : !settledComplete ? <Download aria-hidden="true" className="h-4 w-4" /> : null}
-                    {settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure : exportPrimaryLabel}
+                    {settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportPrimaryLabel}
                   </button>
                 </Tooltip>
               </div>

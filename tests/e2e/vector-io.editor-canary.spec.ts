@@ -1,3 +1,4 @@
+import { EXPORT_COMPLETION_COPY } from '@/ui/dialogs/exportCompletionCopy';
 import {
   PNG_SIGNATURE,
   GPU_PHASE_TIMEOUT_MS,
@@ -23,8 +24,6 @@ import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_WORKSPACE_COPY, exportPresetSaved, exportSelectedActionLabel } from '@/ui/dialogs/exportWorkspaceCopy';
 import { EXPORT_MORE_OPTIONS_LABEL } from '@/ui/dialogs/exportMoreOptions';
-import { EXPORT_BYTE_LIMIT_COPY } from '@/ui/dialogs/exportByteLimitCopy';
-import { EXPORT_FORMAT_SET_COPY } from '@/ui/dialogs/exportFormatSetCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
 import { VECTOR_STYLE_COPY } from '@/ui/panels/properties/vectorSectionCopy';
 import { LAYERED_EXPORT_DIALOG_COPY } from '@/ui/dialogs/layeredExportCopy';
@@ -372,6 +371,9 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(exportDialog).toHaveAttribute('data-export-form', 'simple');
   await exportDialog.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL, exact: true }).click();
   await expect(exportDialog).toHaveAttribute('data-export-form', 'full');
+  for (const title of [EXPORT_WORKSPACE_COPY.sourceOptions, EXPORT_WORKSPACE_COPY.batchOptions, EXPORT_WORKSPACE_COPY.presetOptions]) {
+    await exportDialog.getByRole('button', { name: title, exact: true }).click();
+  }
 
   // D6-1 — the size queue, the metadata and the scope are all configured on
   // this one surface, so an Escape meant to undo a mistyped scale must not take
@@ -397,6 +399,9 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
   await expect(exportScale).toBeFocused();
+  for (const title of [EXPORT_WORKSPACE_COPY.sourceOptions, EXPORT_WORKSPACE_COPY.batchOptions, EXPORT_WORKSPACE_COPY.presetOptions]) {
+    await exportDialog.getByRole('button', { name: title, exact: true }).click();
+  }
 
   await exportDialog.getByRole('radio', { name: 'Layer', exact: true }).click();
   // Scoped dimensions publish native inputs only after the selected layer capture resolves.
@@ -470,6 +475,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   expect(metadataPngText).toContain('Description\0\0\0\0\0Layered delivery\nLocal metadata only');
   // ExportDialog retains the settled delivery for review until the operator leaves.
   await expect(exportDialog).toBeVisible();
+  await exportDialog.getByRole('button', { name: EXPORT_COMPLETION_COPY.details, exact: true }).click();
   const exportDetails = exportDialog.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle, exact: true });
   await expect(exportDetails).toContainText(EXPORT_WORKSPACE_COPY.downloadRequested);
   await expect(exportDetails).toContainText('José Núñez');
@@ -481,6 +487,9 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
   const reopenedExportDialog = page.getByRole('dialog', { name: 'Export for Web' });
+  for (const title of [EXPORT_WORKSPACE_COPY.sourceOptions, EXPORT_WORKSPACE_COPY.presetOptions]) {
+    await reopenedExportDialog.getByRole('button', { name: title, exact: true }).click();
+  }
   await expect(reopenedExportDialog.getByRole('radio', { name: 'Layer', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(reopenedExportDialog.getByRole('radio', { name: 'Black', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(reopenedExportDialog.getByRole('spinbutton', { exact: true, name: 'Width' }).and(reopenedExportDialog.locator('input'))).toHaveValue('4');
@@ -573,21 +582,20 @@ test('Export for Web shows a four-digit dimension in full, orders the right colu
   // Essentials opens the simple form; every section pinned below is the full form's.
   await exportDialog.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL, exact: true }).click();
   await expect(exportDialog).toHaveAttribute('data-export-form', 'full');
+  for (const title of [EXPORT_WORKSPACE_COPY.sourceOptions, EXPORT_WORKSPACE_COPY.batchOptions, EXPORT_WORKSPACE_COPY.presetOptions]) {
+    await exportDialog.getByRole('button', { name: title, exact: true }).click();
+  }
   await expect(exportDialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview', 'ready');
 
-  // ExportDialog places delivery history before the draft and keeps limits and
-  // companion formats beside the output and queue decisions they constrain.
-  // Pin every section in DOM order so additions cannot obscure a reordered draft.
+  // Format and dimensions precede the independently disclosed advanced settings.
   const sections = exportDialog.locator('div.min-w-0.space-y-3 > section');
-  await expect(sections).toHaveCount(8);
-  await expect(sections.nth(0)).toContainText(EXPORT_DELIVERY_RECEIPT_OWNER_COPY.title);
-  await expect(sections.nth(1)).toContainText('Export scope');
-  await expect(sections.nth(2)).toContainText('Output');
-  await expect(sections.nth(3)).toContainText(EXPORT_BYTE_LIMIT_COPY.title);
-  await expect(sections.nth(4)).toContainText(EXPORT_WORKSPACE_COPY.queueTitle);
-  await expect(sections.nth(5)).toContainText(EXPORT_FORMAT_SET_COPY.title);
-  await expect(sections.nth(6)).toContainText('Metadata');
-  await expect(sections.nth(7)).toContainText(EXPORT_WORKSPACE_COPY.presetTitle);
+  await expect(sections).toHaveCount(6);
+  await expect(sections.nth(0)).toContainText('Output');
+  await expect(sections.nth(1).getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width, exact: true })).toBeVisible();
+  await expect(sections.nth(2)).toContainText(EXPORT_WORKSPACE_COPY.sourceOptions);
+  await expect(sections.nth(3)).toContainText(EXPORT_WORKSPACE_COPY.batchOptions);
+  await expect(sections.nth(4)).toContainText('Metadata');
+  await expect(sections.nth(5)).toContainText(EXPORT_WORKSPACE_COPY.presetOptions);
 
   // G1 — three fields in the 330px track left each dimension ~99px, and a
   // four-digit width rendered as "160(". Width and Height now share their own

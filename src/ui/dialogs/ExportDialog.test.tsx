@@ -65,6 +65,7 @@ import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_SOURCE_REVIEW_COPY } from './exportSourceReviewCopy';
+import { EXPORT_COMPLETION_COPY, exportCompletedFileLine } from './exportCompletionCopy';
 import { EXPORT_MORE_OPTIONS_LABEL } from './exportMoreOptions';
 import type { ExportSubmission } from './exportWorkspaceModel';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
@@ -73,6 +74,7 @@ import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
 import {
+  EXPORT_PREVIEW_LOADING_LABEL,
   EXPORT_PREVIEW_SOURCE_ERROR_LABEL,
   EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL,
   EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
@@ -234,10 +236,11 @@ function requestDownloads({ targets }: ExportSubmission, controls: ExportBatchCo
   return Promise.resolve();
 }
 
-type RenderExportOptions = Partial<ExportHarnessProps>;
+type RenderExportOptions = Partial<ExportHarnessProps> & { expandOptions?: boolean };
 
 function renderExportDialog(options: RenderExportOptions = {}) {
   const {
+    expandOptions = true,
     actions = createCanvasActions(),
     onOpenChange = vi.fn(),
     onSubmit = vi.fn(requestDownloads),
@@ -253,6 +256,11 @@ function renderExportDialog(options: RenderExportOptions = {}) {
     />,
   );
 
+  if (expandOptions) {
+    for (const button of screen.queryAllByRole('button').filter((element) => element.hasAttribute('data-export-options-disclosure'))) {
+      fireEvent.click(button);
+    }
+  }
   return { actions, onOpenChange, onSubmit, ...view };
 }
 
@@ -322,6 +330,24 @@ afterEach(() => {
 });
 
 describe('ExportDialog', () => {
+  it('labels a pending capture as loading and offers retry only after a terminal failure', async () => {
+    const user = userEvent.setup();
+    let rejectCapture!: (reason: Error) => void;
+    const actions = createCanvasActions();
+    vi.mocked(actions.snapshotComposite).mockReturnValueOnce(new Promise((_resolve, reject) => { rejectCapture = reject; }));
+    renderExportDialog({ actions });
+    await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalled());
+    expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_LOADING_LABEL);
+    expect(screen.queryByText(EXPORT_PREVIEW_SOURCE_ERROR_LABEL)).toBeNull();
+    expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.retryPreview })).toBeNull();
+    await act(async () => rejectCapture(new Error('Capture unavailable.')));
+    expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_SOURCE_ERROR_LABEL);
+    await user.click(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.retryPreview }));
+    await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.retryPreview })).toBeNull());
+    expect(screen.getByTestId('export-preview-source').textContent).not.toBe(EXPORT_PREVIEW_LOADING_LABEL);
+  });
+
   it('uses the encoded browser image and revokes its stale object URL before a source fallback', async () => {
     const createObjectURL = vi.fn(() => 'blob:encoded-preview');
     const revokeObjectURL = vi.fn();
@@ -1036,31 +1062,28 @@ describe('ExportDialog', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
-  it('orders the right column by the decision being made, not by the order it was written', () => {
-    // G2 — the column opened on a picker of presets a first-time user has never
-    // made, while Export scope sat last even though it feeds the Width and
-    // Height fields two sections above it and carries the role="status" notice
-    // that explains a remembered Selection export silently becoming a Document
-    // export. Scope first also puts that notice above the queue, not below it.
-    renderExportDialog();
-
-    const column = screen.getByText('Export scope').closest('section')?.parentElement;
-    expect(column).toBeTruthy();
-
-    const order = Array.from(column?.children ?? []).map(
-      (section) => section.querySelector('.uppercase, h3')?.textContent,
-    );
-
-    expect(order).toEqual([
-      RECEIPT_COPY.title,
-      'Export scope',
-      'Output',
-      EXPORT_BYTE_LIMIT_COPY.title,
-      'Responsive size queue',
-      EXPORT_FORMAT_SET_COPY.title,
-      'Metadata',
-      'Saved preset',
-    ]);
+  it('keeps format, quality and dimensions before independently collapsed advanced controls', async () => {
+    const user = userEvent.setup();
+    renderExportDialog({ initialFormat: 'jpeg', expandOptions: false });
+    const width = await screen.findByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width });
+    expect(screen.getByRole('combobox', { name: 'Export format' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Export quality' })).toBeTruthy();
+    const batch = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
+    const presets = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.presetOptions });
+    expect(width.compareDocumentPosition(batch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(batch.getAttribute('aria-expanded')).toBe('false');
+    expect(presets.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('list', { name: EXPORT_WORKSPACE_COPY.queueLabel })).toBeNull();
+    await user.click(batch);
+    expect(screen.getByRole('list', { name: EXPORT_WORKSPACE_COPY.queueLabel })).toBeTruthy();
+    expect(screen.getAllByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveLength(1);
+    expect(presets.getAttribute('aria-expanded')).toBe('false');
+    await user.click(presets);
+    expect(batch.getAttribute('aria-expanded')).toBe('true');
+    await user.click(batch);
+    expect(screen.queryByRole('list', { name: EXPORT_WORKSPACE_COPY.queueLabel })).toBeNull();
+    expect(presets.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toBe(width);
   });
 
   it('gives Width and Height their own two-column row so a four-digit size still reads', () => {
@@ -1411,7 +1434,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     fireEvent.submit(primary.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     await finish();
-    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.done });
     expect(configure).toBe(primary);
     expect(document.activeElement).toBe(primary);
     expect(primary.disabled).toBe(false);
@@ -1427,7 +1450,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     surface.focus();
     expect(document.activeElement).toBe(surface);
     await finish();
-    await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    await screen.findByRole('button', { name: RECEIPT_COPY.done });
     expect(document.activeElement).toBe(primary);
   });
 
@@ -1457,7 +1480,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
         screen.getByRole('dialog').setAttribute('data-state', 'closed');
       }
       await finish();
-      await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+      await screen.findByRole('button', { name: RECEIPT_COPY.done });
       expect(document.activeElement).not.toBe(primary);
       if (departure === 'later focus') expect(document.activeElement).toBe(name);
     },
@@ -1472,7 +1495,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     await finish();
     expect(document.activeElement).toBe(scale);
     expect(primary.isConnected).toBe(false);
-    expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECEIPT_COPY.done })).toBeNull();
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
@@ -1502,11 +1525,34 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     fireEvent.click(screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }));
     expect(onSubmit.mock.calls[0]![1].signal.aborted).toBe(true);
     await act(async () => { release(); await pending; });
-    await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    await screen.findByRole('button', { name: RECEIPT_COPY.done });
     expect(document.activeElement).not.toBe(primary);
     expect(screen.getByRole('button', { name: RECEIPT_COPY.done })).toBeTruthy();
     fireEvent.submit(primary.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['download-requested', 'request-unconfirmed'] as const)('shows compact completion only for a clean requested download, with %s evidence', async (status) => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onDelivery(0, { status, fileName: request.targets[0]!.fileName, byteSize: 2048 });
+    });
+    renderExportDialog({ onSubmit });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await waitFor(() => expect(screen.getByRole('dialog').querySelector('form')?.getAttribute('aria-busy')).toBe('false'));
+    if (status === 'download-requested') {
+      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB'))).toBeTruthy();
+      expect(screen.queryByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeNull();
+      expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
+      await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
+      expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();
+      expect(screen.getByText(EXPORT_COMPLETION_COPY.browserLimit)).toBeTruthy();
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    } else {
+      expect(screen.queryByRole('button', { name: EXPORT_COMPLETION_COPY.details })).toBeNull();
+      expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();
+      expect(screen.getByRole('button', { name: exportRecoveryChoiceLabel(EXPORT_WORKSPACE_COPY.retryFile, 'campaign.png') })).toBeTruthy();
+    }
   });
 
   it('keeps the terminal primary seat, refuses implicit submit and requires a fresh export gesture', async () => {
@@ -1516,17 +1562,20 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     renderExportDialog({ onSubmit, onOpenChange });
     const primary = screen.getByRole('button', { name: exportSelectedActionLabel(1) });
     await clickWhenEnabled(user, primary);
-    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.done });
     expect(configure).toBe(primary);
     expect(configure.getAttribute('type')).toBe('button');
     expect(document.querySelector('[data-export-progress]')?.textContent).toBe(exportBatchOutcomeMessage(1, 1));
     expect(onOpenChange).not.toHaveBeenCalled();
     fireEvent.submit(configure.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    await user.click(configure);
+    expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
+    await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
+    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.configure }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBe(primary);
     expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining })).toBeNull();
+    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.title, expanded: false }));
     expect(screen.getByRole('button', { name: RECEIPT_COPY.review }).getAttribute('aria-disabled')).toBe('false');
     await clickWhenEnabled(user, primary);
     await screen.findByRole('button', { name: RECEIPT_COPY.done });
@@ -1546,6 +1595,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     await user.click(await screen.findByRole('button', { name: RECEIPT_COPY.done }));
     view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open={false} />);
     view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open />);
+    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.title, expanded: false }));
     await user.click(screen.getByRole('button', { name: RECEIPT_COPY.review }));
     const { EXPORT_DELIVERY_RECEIPT_COPY: copy } = await import('./export-delivery-review-lazy/exportDeliveryReceiptCopy');
     await screen.findByRole('heading', { name: copy.title });
@@ -1556,7 +1606,8 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: copy.close }));
     await user.click(screen.getByRole('button', { name: RECEIPT_COPY.clear }));
-    expect(screen.getByText(RECEIPT_COPY.empty)).toBeTruthy();
+    expect(screen.queryByText(RECEIPT_COPY.empty)).toBeNull();
+    expect(screen.queryByRole('button', { name: RECEIPT_COPY.title })).toBeNull();
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
@@ -1773,7 +1824,8 @@ describe('Export for Web gives every refused control a reason a person can read'
   it('offers no dead Review or Clear before there is a delivery to review', () => {
     renderExportDialog();
 
-    expect(screen.getByText(RECEIPT_COPY.empty)).toBeTruthy();
+    expect(screen.queryByText(RECEIPT_COPY.empty)).toBeNull();
+    expect(screen.queryByRole('button', { name: RECEIPT_COPY.title })).toBeNull();
     expect(screen.queryByRole('button', { name: RECEIPT_COPY.review })).toBeNull();
     expect(screen.queryByRole('button', { name: RECEIPT_COPY.clear })).toBeNull();
   });

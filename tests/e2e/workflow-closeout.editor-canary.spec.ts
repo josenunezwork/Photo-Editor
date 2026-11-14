@@ -1,4 +1,5 @@
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
+import { EXPORT_COMPLETION_COPY } from '@/ui/dialogs/exportCompletionCopy';
 import { readFile } from 'node:fs/promises';
 
 import { expect, test, type Page } from '@playwright/test';
@@ -335,8 +336,10 @@ test('successful PNG delivery stays open, requires deliberate fresh configuratio
   const png = PNG.sync.read(await readFile(outputPath));
   expect({ width: png.width, height: png.height }).toEqual({ width: 64, height: 48 });
   expect(new Set(png.data).size).toBeGreaterThan(16);
+  await expect(dialog.getByRole('button', { name: DELIVERY.done, exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: DELIVERY.configure, exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: EXPORT_COMPLETION_COPY.details, exact: true }).click();
   const configure = dialog.getByRole('button', { name: DELIVERY.configure, exact: true });
-  await expect(configure).toBeFocused();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: DELIVERY.done, exact: true })).toBeEnabled();
   await expect(exportButton).toHaveCount(0);
@@ -361,6 +364,7 @@ test('successful PNG delivery stays open, requires deliberate fresh configuratio
   await expect(dialog).toBeHidden();
   await openExport();
   await expect(scale).toBeFocused();
+  await dialog.getByRole('button', { name: DELIVERY.title, exact: true }).click();
   const historyLauncher = dialog.getByRole('button', { name: DELIVERY.review, exact: true });
   await historyLauncher.press('Enter');
   const report = dialog.getByRole('region', { name: RECEIPT.title, exact: true });

@@ -221,7 +221,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
           await beforeDownload?.();
           if (delivery) delivery.current = { status: 'request-unconfirmed', fileName: deepFileName };
           downloadBlob(deepBlob, deepFileName);
-          if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName };
+          if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
           rememberRecentFile(deepFileName, 'export');
           showToast(`Exported ${deepFileName}`, 'success');
           return;
@@ -249,7 +249,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         await beforeDownload?.();
         if (delivery) delivery.current = { status: 'request-unconfirmed', fileName };
         downloadBlob(blob, fileName);
-        if (delivery) delivery.current = { status: 'download-requested', fileName };
+        if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
         rememberRecentFile(fileName, 'export');
         showToast(`Exported ${fileName}`, 'success');
       } catch (error) {
