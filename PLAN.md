@@ -244,6 +244,19 @@ evidence (no portrait fixture in the repo); follow-up "more"/"less" replies drop
 tight budgets need either a recorded raise or real eviction (a lane found no dead code worth 40 kB); finishing and
 regional drafts are qualified to 3 MP on opaque sources.
 
+**MAGIC4 — the engine answers on the photo, and a faster gate (2026-11-14).** Ask: colours by name and split toning
+(`color-range`, `split-tone`; ADR 0102 amendment), refined subject masks with Subject/Background kept in follow-up
+replies, a compact transcript, Enter to send with the send button in the composer row, Enhance hover and area chip, one
+message with one Connect action when a request needs the engine. Engine: a finished result shows in full with
+hold-to-see Before and optional Compare; the panel is one line while working and one sentence when done, the rest under
+Details; Keep and Discard return to Ask. Verified live with a paid request on a procedural portrait. Budgets: install
+precache 1510 kB and non-Agent on-demand 560 kB, recorded. Gate (FASTGATE2): every failure is reported in one run
+(`--fail-fast` restores the old behaviour); the scoped gate runs change-related unit tests plus 21 named guards and falls
+back to the whole corpus on infrastructure changes; `npm run pins` refreshes the mechanical pins and the gate checks them
+first; the released-source assertion runs in `gate:full` only; Ask journeys overlap the census (about 96 s saved). A
+gate after an infrastructure change still takes about 18 minutes; a gate for an ordinary change has not been timed yet.
+Open: background blur has no real-portrait evidence; the engine's one-sentence description still says "candidate".
+
 **Scoped landing gate (2026-11-13).** `npm run gate` runs what a change can break — static checks, editor unit tests,
 the default browser suite, the Ask and engine journeys, the census and the bundle budget — and adds the engine-worker
 and offline-pipeline unit tests only when their source paths changed; unknown base or changed test infrastructure
