@@ -536,6 +536,7 @@ export function AskExperience(props: AskExperienceProps) {
       {simplifiedEmpty && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
         engineStarters={engineStarters} renderStarter={starterButton} /> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
+        requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
         disabledReason={duplicateReason ? null : disabledReason}
         reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}

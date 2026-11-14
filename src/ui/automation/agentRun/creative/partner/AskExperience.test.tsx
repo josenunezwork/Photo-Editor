@@ -7,7 +7,7 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtur
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
-import type { AskBodyView, AskDraft } from './askPresentationTypes';
+import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
@@ -49,6 +49,37 @@ describe('Ask controlled continuity and admission', () => {
     onInput.mockClear();
     fireEvent.click(screen.getByRole('button', { name: ASK_FOLLOW_UPS[0]!.label }));
     expect(onInput).not.toHaveBeenCalled();
+  });
+
+  it('recalls sent starters, typed requests and follow-ups from the same session in order', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    function Harness() {
+      const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+      const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
+      const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+      return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onInput: input => {
+        if (input.type === 'submit' || input.type === 'steer') {
+          setMessages(current => [...current, { id: String(current.length), role: 'user', text: input.text },
+            { id: `reply-${current.length}`, role: 'assistant', text: 'Reply' }]);
+          setDraft({ text: '', context: null });
+          setView(checked);
+        }
+      } })} />;
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_STARTERS[0]!.label }));
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'warmer still' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: ASK_FOLLOW_UPS[0]!.label }));
+    for (const expected of [ASK_FOLLOW_UPS[0]!.text, 'warmer still', ASK_STARTERS[0]!.text]) {
+      fireEvent.keyDown(field, { key: 'ArrowUp' });
+      expect(field.value).toBe(expected);
+    }
+    for (const expected of ['warmer still', ASK_FOLLOW_UPS[0]!.text, '']) {
+      fireEvent.keyDown(field, { key: 'ArrowDown' });
+      expect(field.value).toBe(expected);
+    }
   });
 
   it('offers a sample beside Open Photo when there is no photo, and not once there is one', () => {
