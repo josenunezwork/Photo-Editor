@@ -20,6 +20,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Everyday words in Ask.** "Too dark", "less yellow", "pink tint", "richer colours" and named moods (Golden hour, Winter tones, Autumn tones, Pastel, Night look, High key, Low key, Noir) draft on the device.
+- **Ask offers the editor's tools.** A request Ask cannot draft but the editor has a tool for ("rotate left", "crop", "remove the background") shows that tool as a button; Search Commands and Ask share the same everyday-word table.
+- **Try Again for surfaces that failed to load.** Dialogs and panels recover without a full reload; a reload is offered only after the recovery checkpoint for every open tab is confirmed.
+- **Marketplace images on product photos.** A subject on a plain background is cut out on the device; when no subject is found the dialog says so and offers to continue without background removal.
+- Effect preview shaders are prepared while idle and when an effect menu opens.
 - **On-device finishing drafts in Ask.** Draft vignette, film grain, sepia, glow and inversion with native effects; steer and Keep explicitly. Reviewed regions support grain, sepia, glow and inversion.
 
 - **Drafts directly on the photo.** Ask's on-device starting points act on one click; the photo bar offers **Hold to See Before**, **Discard** and **Keep**, followed by **Kept.** and **Undo** after keeping.
