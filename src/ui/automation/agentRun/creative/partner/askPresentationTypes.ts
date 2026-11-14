@@ -24,6 +24,8 @@ export interface AskMessage {
   readonly role: 'user' | 'assistant';
   readonly text: string;
   readonly requestOrdinal?: number;
+  readonly reply?: string;
+  readonly discarded?: boolean;
 }
 
 export type AskRequestDraftRefusal = 'unsent-words' | 'checking-source' | 'pending-ingress' | 'composing' | 'unavailable';

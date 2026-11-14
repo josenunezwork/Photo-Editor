@@ -221,6 +221,14 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
   const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
   const libraryProjects = useLibraryStore(state => state.projects);
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+  useEffect(() => {
+    if (!view?.reply) return;
+    setMessages(current => {
+      const latest = current.map(message => message.role).lastIndexOf('user');
+      if (latest < 0 || current[latest]!.discarded || current[latest]!.reply === view.reply!.text) return current;
+      return current.map((message, index) => index === latest ? { ...message, reply: view.reply!.text } : message);
+    });
+  }, [view]);
   const [peekRequested, setPeekRequested] = useState(false);
   const demonstrationForeground = active && !peekRequested
     && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
@@ -586,6 +594,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     const generation = initialRequest.captureDraftGeneration();
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
     const result = live.client.dispatch(input);
+    if (input.type === 'dismiss-preview' && result.code === 'accepted') {
+      setMessages(current => {
+        const latest = current.map(message => message.role).lastIndexOf('user');
+        return current.map((message, index) => index === latest ? { ...message, discarded: true } : message);
+      });
+    }
     if (input.type === 'stop' && result.code === 'accepted') {
       live.demonstration.retireStagingForStop();
     }
