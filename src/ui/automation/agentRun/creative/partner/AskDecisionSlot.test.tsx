@@ -132,7 +132,9 @@ describe('Ask single decision and exact review presentation', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
   });
 
-  it('a committed Keep leaves a receipt and a change summary, not a Keep that can only refuse', async () => {
+  // MAGIC1 A2 item 6: the receipt's words ("Kept." and the change summary) are Ask's line in the conversation
+  // (AskPhotoDraft.test.tsx); the slot keeps the receipt's heading and never a Keep that can only refuse.
+  it('a committed Keep leaves a receipt heading, not a Keep that can only refuse', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const kept: CreativeAssignmentViewV1 = { ...checked, publication: 'committed', publicationReview: null, displayedFrame: null,
       presentation: 'live-document', announcement: { id: 'announcement-kept', code: 'committed' },
@@ -141,8 +143,6 @@ describe('Ask single decision and exact review presentation', () => {
     const input = props(kept);
     const rendered = render(<AskDecisionSlot {...input} />);
     expect(screen.getByRole('heading', { name: ASK_COPY.kept })).not.toBeNull();
-    expect(screen.getByText(ASK_COPY.keptReceipt)).not.toBeNull();
-    expect(screen.getByText(kept.brief!.clauses[0]!.wording)).not.toBeNull();
     expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
     expect(screen.queryByText(ASK_REFUSAL_COPY['proof-unavailable'])).toBeNull();
     // The receipt describes the version, never witness or proof accounting.
@@ -150,10 +150,10 @@ describe('Ask single decision and exact review presentation', () => {
 
     // It clears when the person changes the photo themselves …
     rendered.rerender(<AskDecisionSlot {...input} view={{ ...kept, sourceStatus: 'changed' }} />);
-    expect(screen.queryByText(ASK_COPY.keptReceipt)).toBeNull();
+    expect(screen.queryByRole('heading', { name: ASK_COPY.kept })).toBeNull();
     // … and when the next draft starts.
     rendered.rerender(<AskDecisionSlot {...input} view={{ ...kept, publication: 'none', execution: 'rendering' }} />);
-    expect(screen.queryByText(ASK_COPY.keptReceipt)).toBeNull();
+    expect(screen.queryByRole('heading', { name: ASK_COPY.kept })).toBeNull();
   });
 
   it('a partial Keep receipt keeps the partial disposition the runtime settled on', async () => {
@@ -166,7 +166,6 @@ describe('Ask single decision and exact review presentation', () => {
     const input = props(kept);
     const rendered = render(<AskDecisionSlot {...input} />);
     expect(screen.getByRole('heading', { name: ASK_COPY.partial })).not.toBeNull();
-    expect(screen.getByText(ASK_COPY.keptReceipt)).not.toBeNull();
     expect(screen.queryByRole('heading', { name: ASK_COPY.kept })).toBeNull();
     // CP1 §8 / R70: the same listed clause, carried in from an earlier submission, leaves the
     // kept result complete. The runtime says so by settling on `committed`, and the receipt
@@ -212,32 +211,27 @@ describe('Ask single decision and exact review presentation', () => {
     expect((screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('MAGIC1 A1: after Keep says "Kept." with the editor\'s Undo only while it is offered', async () => {
+  it('MAGIC1 A2: after Keep the slot keeps only its heading; "Kept." and Undo are the conversation\'s line', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const kept: CreativeAssignmentViewV1 = { ...checked, publication: 'committed', publicationReview: null, displayedFrame: null,
       presentation: 'live-document', announcement: { id: 'announcement-kept', code: 'committed' } };
-    const onUndo = vi.fn();
-    const input = props(kept);
-    const rendered = render(<AskDecisionSlot {...input} keptUndo={{ available: true, onUndo }} />);
-    expect(screen.getByText('Kept.')).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
-    expect(onUndo).toHaveBeenCalledTimes(1);
-    rendered.rerender(<AskDecisionSlot {...input} keptUndo={null} />);
+    const { container } = render(<AskDecisionSlot {...props(kept)} />);
+    const section = container.querySelector('[data-ask-decision="kept"]')!;
+    expect(section.classList.contains('sr-only')).toBe(true);
+    expect(screen.queryByText('Kept.')).toBeNull();
+    expect(screen.queryByText('What Changed')).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
-    rendered.rerender(<AskDecisionSlot {...input} keptUndo={{ available: false, onUndo }} />);
-    expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
-    expect(screen.getByText('Kept.')).not.toBeNull();
   });
 
   it('MAGIC1 A1: a shared Keep control is the one the slot offers, enablement included', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const keep = vi.fn();
     const input = props(checked);
-    const rendered = render(<AskDecisionSlot {...input} keepControl={{ canKeep: false, pending: false, checking: true, reason: ASK_COPY.beforeHeld, failure: null, keep }} />);
+    const rendered = render(<AskDecisionSlot {...input} keepControl={{ canKeep: false, pending: false, checking: true, samePhoto: false, reason: ASK_COPY.beforeHeld, failure: null, keep }} />);
     const button = screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.dataset.askKeepChecking).toBe('true');
-    rendered.rerender(<AskDecisionSlot {...input} keepControl={{ canKeep: true, pending: false, checking: false, reason: null, failure: null, keep }} />);
+    rendered.rerender(<AskDecisionSlot {...input} keepControl={{ canKeep: true, pending: false, checking: false, samePhoto: false, reason: null, failure: null, keep }} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.keep }));
     expect(keep).toHaveBeenCalledTimes(1);
     expect(input.onKeep).not.toHaveBeenCalled();

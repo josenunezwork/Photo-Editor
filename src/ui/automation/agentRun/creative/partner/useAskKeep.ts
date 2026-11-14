@@ -22,6 +22,11 @@ export interface AskKeepControl {
   readonly pending: boolean;
   /** The displayed draft's exact check is still running: the quiet "checking" state. */
   readonly checking: boolean;
+  /**
+   * MAGIC1 A2: the draft on screen is the kept photo again ("undo that" back to it, or strength 0 %), so the view
+   * refuses Keep (`invalid-input`, checked last in the actions map). Said, never a dead button with no reason.
+   */
+  readonly samePhoto: boolean;
   /** Why Keep is unavailable, or null while it is available. */
   readonly reason: string | null;
   readonly failure: string | null;
@@ -53,7 +58,10 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
   const checking = !canKeep && !pending && !comparing && view.publication !== 'committing'
     && (progressing || view.currentDraft !== null) && (progressing || view.execution === 'evaluating' || view.execution === 'rendering'
       || view.actions.keep.enabled === false && view.actions.keep.reason === 'proof-unavailable');
+  const samePhoto = !progressing && view.execution === 'idle' && view.presentation === 'exact-draft' && view.currentDraft !== null
+    && !view.actions.keep.enabled && view.actions.keep.reason === 'invalid-input';
   const reason = canKeep ? null : comparing ? ASK_COPY.beforeHeld : progressing ? ASK_REFUSAL_COPY['proof-unavailable']
+    : samePhoto ? ASK_COPY.samePhoto
     : !view.actions.keep.enabled ? ASK_REFUSAL_COPY[view.actions.keep.reason] : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable'];
   const keep = () => {
     const review = view.publicationReview;
@@ -74,5 +82,5 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
       setFailure(ASK_COPY.failedAction); finish();
     }
   };
-  return { canKeep, pending, checking, reason, failure, keep };
+  return { canKeep, pending, checking, samePhoto, reason, failure, keep };
 }

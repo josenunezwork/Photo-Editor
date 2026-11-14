@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { AskExperience } from './AskExperience';
+import { ASK_DRAFT_BAR_TOP_PX } from './AskPhotoDraft';
+import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import type { AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
+
+let workspace: HTMLDivElement;
+let frames: FrameRequestCallback[] = [];
+const messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'Make it warmer', requestOrdinal: 1 }];
+const ports = (): AskPhotoPorts => ({ audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) });
+
+async function drafted(overrides: Partial<CreativeAssignmentViewV1> = {}): Promise<CreativeAssignmentViewV1> {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  return { ...checked, reply: { kind: 'draft', text: 'Warmer, +48 %', parts: [{ quality: 'warmth', direction: 'more' }] },
+    strength: { percent: 100 }, actions: { ...checked.actions, 'set-strength': { enabled: true } }, ...overrides };
+}
+function props(view: CreativeAssignmentViewV1, overrides: Partial<AskExperienceProps> = {}): AskExperienceProps {
+  return { view, draft: { text: '', context: null }, onDraftChange: vi.fn(), onInput: vi.fn(() => ({ code: 'accepted' as const })), onKeep: vi.fn(),
+    presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(), onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(),
+    messages, photo: ports(), ...overrides };
+}
+const bar = () => workspace.querySelector<HTMLElement>('[data-ask-draft-bar="true"]')!;
+const slider = () => within(bar()).getByRole('slider');
+const strengthInputs = (onInput: ReturnType<typeof vi.fn>) => onInput.mock.calls.map(([input]) => input as { type: string; percent?: number })
+  .filter(input => input.type === 'set-strength').map(input => input.percent);
+const flushFrames = () => act(() => { const pending = frames; frames = []; for (const frame of pending) frame(performance.now()); });
+
+beforeEach(() => {
+  workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+  frames = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length; });
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+});
+afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState({ document: null })); });
+
+describe('MAGIC1 A2 item 1: strength on the bar', () => {
+  it('sits in the seat with − / slider / +, readable as "Strength, 100 %", and steps of 25 send the coordinator’s set-strength', async () => {
+    const view = await drafted();
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props(view, { onInput })} />);
+    const seat = bar().querySelector('[data-ask-strength-seat="true"]')!;
+    expect(within(seat as HTMLElement).getByRole('group', { name: ASK_COPY.strength })).not.toBeNull();
+    expect(slider().getAttribute('aria-label')).toBe(ASK_COPY.strength);
+    expect(slider().getAttribute('aria-valuetext')).toBe('100 %');
+    // Before Hold to See Before, so Keep's place never moves.
+    expect(seat.compareDocumentPosition(within(bar()).getByRole('button', { name: ASK_COPY.holdBefore })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'set-strength', percent: 125, context: view.inputContext });
+    // Keep waits for the value to land (the view still says 100 %).
+    expect((within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keys: arrows step by 5, Page by 25, Home and End go to 0 and 200, each sent at once', async () => {
+    const view = await drafted();
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props(view, { onInput })} />);
+    for (const key of ['ArrowRight', 'ArrowLeft', 'PageUp', 'PageDown', 'End', 'Home']) {
+      fireEvent.keyDown(slider(), { key });
+    }
+    // Each key moves from the value now shown (the local value until the view reports it).
+    expect(strengthInputs(onInput)).toEqual([105, 100, 125, 100, 200, 0]);
+  });
+
+  it('at 0 % the bar says there is nothing to keep, and Keep explains itself', async () => {
+    const view = await drafted({ reply: { kind: 'draft', text: 'Back to your photo.', parts: [] }, strength: { percent: 0 } });
+    const zero: CreativeAssignmentViewV1 = { ...view, actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } };
+    render(<AskExperience {...props(zero)} />);
+    expect(within(bar()).getByText('Back to your photo.')).not.toBeNull();
+    const keep = within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
+    expect(keep.disabled).toBe(true);
+    const status = within(bar()).getByText(ASK_COPY.samePhoto);
+    expect(keep.getAttribute('aria-describedby')).toBe(status.id);
+    // The panel's Keep gives the same reason, never the generic "Review your request" refusal.
+    const panel = document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
+    expect(document.getElementById(panel.getAttribute('aria-describedby')!)!.textContent).toBe(ASK_COPY.samePhoto);
+  });
+
+  it('is absent when there is no unkept change to scale, and disabled while a Keep runs', async () => {
+    const view = await drafted({ strength: null, actions: { ...(await drafted()).actions, 'set-strength': { enabled: false, reason: 'needs-target' } } });
+    const rendered = render(<AskExperience {...props(view)} />);
+    expect(bar().querySelector('[data-ask-strength]')).toBeNull();
+    const busy = await drafted({ actions: { ...view.actions, 'set-strength': { enabled: false, reason: 'busy' } } });
+    rendered.rerender(<AskExperience {...props(busy)} />);
+    expect((slider() as HTMLElement).getAttribute('aria-disabled') ?? (slider().closest('[data-disabled]') ? 'true' : null)).toBe('true');
+    expect((within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('MAGIC1 A2 item 1: one dispatch per frame', () => {
+  it('coalesces values inside one frame to the newest, and a final value is sent at once', async () => {
+    const { useAskStrength } = await import('./AskStrength');
+    const view = await drafted();
+    const dispatch = vi.fn((_input: { percent: number }) => ({ code: 'accepted' as const }));
+    let control: ReturnType<typeof useAskStrength> = null;
+    function Probe() { control = useAskStrength(view, dispatch); return null; }
+    render(<Probe />);
+    act(() => { control!.set(110, false); control!.set(130, false); control!.set(150.4, false); });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(control!.value).toBe(150);
+    expect(control!.pending).toBe(true);
+    flushFrames();
+    expect(dispatch.mock.calls.map(([input]) => input.percent)).toEqual([150]);
+    act(() => { control!.set(170, false); control!.set(180, true); });
+    flushFrames();
+    expect(dispatch.mock.calls.map(([input]) => input.percent)).toEqual([150, 180]);
+  });
+
+  it('forgets a value the coordinator refused, so Keep is not held back by it', async () => {
+    const { useAskStrength } = await import('./AskStrength');
+    const view = await drafted();
+    const dispatch = vi.fn(() => ({ code: 'refused' as const, reason: 'busy' as const }));
+    let control: ReturnType<typeof useAskStrength> = null;
+    function Probe() { control = useAskStrength(view, dispatch); return null; }
+    render(<Probe />);
+    act(() => { control!.set(125, true); });
+    expect(control!.pending).toBe(false);
+    expect(control!.value).toBe(100);
+  });
+
+  it('settles once the view reports the value it was sent', async () => {
+    const { useAskStrength } = await import('./AskStrength');
+    const view = await drafted();
+    const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+    let control: ReturnType<typeof useAskStrength> = null;
+    function Probe({ value }: { value: CreativeAssignmentViewV1 }) { control = useAskStrength(value, dispatch); return null; }
+    const rendered = render(<Probe value={view} />);
+    act(() => { control!.set(150, true); });
+    expect(control!.pending).toBe(true);
+    rendered.rerender(<Probe value={{ ...view, viewRevision: 2, strength: { percent: 150 } }} />);
+    expect(control!.pending).toBe(false);
+    expect(control!.value).toBe(150);
+  });
+});
+
+describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', () => {
+  it('shows the reply line in the conversation and as the bar’s name', async () => {
+    render(<AskExperience {...props(await drafted())} />);
+    expect(within(bar()).getByText('Warmer, +48 %')).not.toBeNull();
+    const reply = document.querySelector('[data-ask-reply="true"]')!;
+    expect(reply.textContent).toBe('Warmer, +48 %');
+    expect(screen.queryByText('Here’s a draft.')).toBeNull();
+  });
+
+  it('a hint is Ask’s line; the bar keeps naming the draft and Keep is unchanged', async () => {
+    const view = await drafted();
+    const rendered = render(<AskExperience {...props(view)} />);
+    const hint: CreativeAssignmentViewV1 = { ...view, viewRevision: 2, refusal: 'unsupported',
+      reply: { kind: 'hint', reason: 'not-understood', text: 'I can’t make that change here yet.' } };
+    rendered.rerender(<AskExperience {...props(hint)} />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('I can’t make that change here yet.');
+    expect(within(bar()).getByText('Warmer, +48 %')).not.toBeNull();
+    expect((within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
+    // The refusal keeps its own sentence (R27).
+    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY.unsupported);
+  });
+
+  it('chips after an unkept draft send their words through the box’s path; Undo That only with something to take back', async () => {
+    const view = await drafted();
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    const rendered = render(<AskExperience {...props(view, { onInput })} />);
+    const chips = screen.getByRole('group', { name: ASK_COPY.followUps });
+    expect(within(chips).getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less', 'Undo that']);
+    fireEvent.click(within(chips).getByRole('button', { name: 'A bit less' }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit less', context: view.inputContext });
+    // Chips follow Ask's line directly.
+    const reply = document.querySelector('[data-ask-reply="true"]')!;
+    expect(reply.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    rendered.rerender(<AskExperience {...props({ ...view, strength: null }, { onInput })} />);
+    expect(within(screen.getByRole('group', { name: ASK_COPY.followUps })).queryByRole('button', { name: 'Undo that' })).toBeNull();
+  });
+
+  it('one primary Keep in view beside the canvas: the panel’s is a compact Keep on Ask’s reply row, the same action', async () => {
+    const view = await drafted();
+    const onKeep = vi.fn();
+    const rendered = render(<AskExperience {...props(view, { onKeep })} />);
+    const keeps = [...document.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.textContent === ASK_COPY.keep);
+    expect(keeps.map(button => button.dataset.askKeep).sort()).toEqual(['bar', 'panel']);
+    const primary = keeps.filter(button => button.className.includes('bg-action'));
+    expect(primary.map(button => button.dataset.askKeep)).toEqual(['bar']);
+    const panel = document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
+    // On the reply row, right after Ask's line (reading and keyboard order), never inside the decision slot.
+    const reply = document.querySelector('[data-ask-reply="true"]')!;
+    expect(panel.parentElement).toBe(reply.parentElement);
+    expect(panel.closest('[data-ask-decision]')).toBeNull();
+    fireEvent.click(panel);
+    expect(onKeep).toHaveBeenCalledExactlyOnceWith(view.publicationReview);
+    // In a sheet the bar does not render, and the slot's primary Keep is offered as before.
+    rendered.rerender(<AskExperience {...props(view, { presentation: 'sheet-review' })} />);
+    expect(workspace.querySelector('[data-ask-draft-bar]')).toBeNull();
+    const sheetKeep = document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
+    expect(sheetKeep.closest('[data-ask-decision]')).not.toBeNull();
+    expect(sheetKeep.className).toContain('bg-action');
+  });
+
+  it('after Keep the thread says "Kept." with the change and Undo beside it, and no "What Changed" heading', async () => {
+    const view = await drafted();
+    const rendered = render(<AskExperience {...props(view)} />);
+    const kept: CreativeAssignmentViewV1 = { ...view, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
+      strength: null, announcement: { id: 'kept', code: 'committed' } };
+    const onUndo = vi.fn();
+    rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: true, onUndo } })} />);
+    const line = document.querySelector('[data-ask-reply="true"]')!;
+    expect(line.textContent).toBe(ASK_COPY.keptReceipt);
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48 %');
+    expect(screen.queryByText('What Changed')).toBeNull();
+    expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo } })} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
+    rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo, undone: true } })} />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
+  });
+
+  it('seats the bar under a visible toast stack and returns when it goes', async () => {
+    const stack = document.createElement('div'); stack.dataset.canvasToastStack = 'true';
+    vi.spyOn(stack, 'getBoundingClientRect').mockReturnValue({ top: 12, bottom: 112, height: 100, left: 0, right: 0, width: 400, x: 0, y: 12, toJSON: () => ({}) });
+    vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 600, height: 600, left: 0, right: 800, width: 800, x: 0, y: 0, toJSON: () => ({}) });
+    workspace.append(stack);
+    render(<AskExperience {...props(await drafted())} />);
+    expect(bar().style.top).toBe('120px');
+    await act(async () => { stack.remove(); await Promise.resolve(); });
+    expect(bar().style.top).toBe('');
+    expect(ASK_DRAFT_BAR_TOP_PX).toBe(48);
+  });
+});

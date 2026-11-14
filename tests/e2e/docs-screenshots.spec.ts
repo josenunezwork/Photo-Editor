@@ -720,7 +720,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   const askKeep = askHost.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(askKeep).toBeEnabled({ timeout: 45_000 });
   // MAGIC1 A1: the draft is named by Ask's line and by the bar over the photo; the interpretation is in More Options.
-  await expect(askHost.getByText(ASK_COPY.replyDraft, { exact: true })).toBeVisible();
+  await expect(askHost.locator('[data-ask-reply="true"]')).toBeVisible();
   await expect(page.locator('[data-ask-draft-bar="true"]')).toBeVisible();
   // The draft is displayed, not applied: nothing is kept in this state.
   await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(askBaselineRevision);

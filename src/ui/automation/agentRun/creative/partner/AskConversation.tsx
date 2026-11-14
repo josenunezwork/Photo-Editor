@@ -26,21 +26,28 @@ function askWithdrawableClause(clause: CreativeAssignmentClauseV1): boolean {
 }
 
 /**
- * MAGIC1 A1 — Ask's one line after the person's words. ONE prop, deliberately: the language lane's reply line (a plain
- * description of what the draft does, carried on the assignment view) replaces what `line` is built from, not this
- * component. Until then the host builds it from facts it has (`askReplyLineV1`).
+ * MAGIC1 A1 — Ask's one line after the person's words. ONE prop for the words: MAGIC1 A2 fills it from the language
+ * lane's reply line (`view.reply`), and from the kept and undone receipts. `action` sits beside it (Undo after Keep).
  */
-export function AskReply({ line }: Readonly<{ line: string | null }>) {
-  return line ? <p data-ask-reply="true" className="px-1 text-[13px] leading-5 text-primary">{line}</p> : null;
+export function AskReply({ line, kind = 'reply', detail = null, action = null }: Readonly<{ line: string | null; kind?: 'reply' | 'hint' | 'kept' | 'undone';
+  /** After Keep: what the kept change did, in Ask's own description (CP1 §11's meaningful change summary). */
+  detail?: string | null; action?: ReactNode }>) {
+  return line || action ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
+    {line ? <p data-ask-reply="true" data-ask-reply-kind={kind} data-ask-kept-receipt={kind === 'kept' ? 'true' : undefined}
+      className="min-w-0 text-[13px] leading-5 text-primary">{line}</p> : null}
+    {detail ? <p data-ask-kept-summary="true" className="min-w-0 break-words text-[12px] leading-5 text-secondary">{detail}</p> : null}
+    {action}
+  </div> : null;
 }
 
-/** What Ask says after the latest request, from facts only: a draft on screen. Kept and refused have their own lines. */
-export function askReplyLineV1(view: CreativeAssignmentViewV1, progressiveShown: boolean): string | null {
+/**
+ * What Ask says after the latest request: the view's own reply line (a description of the draft, or a hint when the
+ * request changed nothing). Kept and undone have their own lines; nothing while the photo changed or a Keep settles.
+ */
+export function askReplyLineV1(view: CreativeAssignmentViewV1): string | null {
   if (view.publication === 'committing' || view.publication === 'committed' || view.publication === 'uncertain') return null;
-  if (view.refusal || view.sourceStatus !== 'current') return null;
-  const decision = view.decision;
-  if (decision && decision.kind !== 'keep-review' && decision.kind !== 'partial') return null;
-  return progressiveShown || view.presentation === 'exact-draft' || view.presentation === 'progressive-draft' ? ASK_COPY.replyDraft : null;
+  if (view.sourceStatus !== 'current') return null;
+  return view.reply?.text ?? null;
 }
 
 export interface AskConversationProps {
@@ -51,14 +58,20 @@ export interface AskConversationProps {
   readonly latestRequestRef?: Ref<HTMLLIElement>;
   /** Ask's line after the latest request; see `AskReply`. */
   readonly reply?: string | null;
+  readonly replyKind?: 'reply' | 'hint' | 'kept' | 'undone';
+  readonly replyDetail?: string | null;
+  /** Beside Ask's line: the panel's compact Keep while the bar shows a draft; Undo after Keep. */
+  readonly replyAction?: ReactNode;
   /**
-   * MAGIC1 seat for lane A2: the chips for the likely next words (A bit more, A bit less, Undo that). They send through
-   * the box's own path; this component only places them, directly after Ask's line.
+   * MAGIC1 A2: the chips for the likely next words (A bit more, A bit less, Undo that). They send through the box's own
+   * path; this component only places them, directly after Ask's line.
    */
   readonly followUps?: ReactNode;
 }
 
-export function AskConversation({ view, messages = [], onWithdrawClause, latestRequestRef, reply = null, followUps = null }: AskConversationProps) {
+export function AskConversation({ view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null }: AskConversationProps) {
+  // MAGIC1 A2 item 2 asked for this card to leave while a reply speaks for the request. It stays: CP1 §13.4 ("unmet
+  // work still visible after Keep") and §5/R102 (listed until withdrawn) are pinned by cp-intent and cp-ask-experience.
   const unmet = askUnmetClauses(view);
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
@@ -80,7 +93,7 @@ export function AskConversation({ view, messages = [], onWithdrawClause, latestR
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
       <p className="whitespace-pre-wrap break-words">{message.text}</p>
     </li>; })}</ol> : view.brief ? <p className="ml-6 whitespace-pre-wrap break-words rounded border border-border bg-input p-3">{view.brief.originalText}</p> : null}
-    {messages.length || view.brief ? <AskReply line={reply} /> : null}
+    {messages.length || view.brief ? <AskReply line={reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
     {followUps}
     {unmet.length > 0 ? <section className="rounded border border-warn-border bg-warn-surface p-3" aria-label={ASK_COPY.remaining}>
       {/* CP1 §8 / R70: "Partial Draft" is the disposition of this result, not a count of the

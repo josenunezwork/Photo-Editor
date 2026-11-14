@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 import type { AskBeforeImage, AskPhotoPorts } from './askPresentationTypes';
 import type { AskKeepControl } from './useAskKeep';
+import { AskStrengthControlView, type AskStrengthControl } from './AskStrength';
 
 /** The canvas area the engine's result layer also uses; DOM over the photo, never part of it. */
 const CANVAS_AREA_ID = 'canvas-workspace';
@@ -54,6 +55,36 @@ function useCanvasArea(): HTMLElement | null {
   return host;
 }
 
+/** The bar's own top (Tailwind `top-12`) when nothing sits above it but the canvas's preview chip. */
+export const ASK_DRAFT_BAR_TOP_PX = 48;
+/** Space kept between the editor's toast stack and the bar seated under it. */
+const TOAST_GAP_PX = 8;
+
+/**
+ * MAGIC1 A2 item 7: the editor's toasts ("Opened…", "Image flattened") stack at the top centre of the same canvas area
+ * the bar sits in, above it. While any is showing, the bar seats itself under the stack; it moves back when they go.
+ * Reads the stack's box only (the toast component is not changed); null while no toast shows.
+ */
+export function useAskToastClearance(host: HTMLElement | null): number | null {
+  const [clearance, setClearance] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!host || typeof MutationObserver !== 'function') return undefined;
+    let stack: Element | null = null;
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
+    function measure() {
+      const next = host!.querySelector(':scope > [data-canvas-toast-stack="true"]');
+      if (next !== stack) { if (stack) resize?.unobserve(stack); stack = next; if (next) resize?.observe(next); }
+      const box = next?.getBoundingClientRect();
+      setClearance(box && box.height > 0 ? Math.ceil(box.bottom - host!.getBoundingClientRect().top + TOAST_GAP_PX) : null);
+    }
+    const mutations = new MutationObserver(measure);
+    mutations.observe(host, { childList: true });
+    measure();
+    return () => { mutations.disconnect(); resize?.disconnect(); };
+  }, [host]);
+  return clearance;
+}
+
 /**
  * The before picture over the photo: wiping away once when a draft lands (`mode: 'wipe'`), or shown whole while the
  * person holds Before (`mode: 'hold'`). It never takes a pointer, and it draws only a picture it was handed.
@@ -98,6 +129,8 @@ export interface AskDraftBarProps {
   readonly onHoldChange: (holding: boolean) => void;
   /** Before can be shown: a current picture of the photo without the draft is in hand. */
   readonly beforeAvailable: boolean;
+  /** MAGIC1 A2: strength of the newest unkept request; absent when there is none to scale. */
+  readonly strength?: AskStrengthControl | null;
 }
 
 /**
@@ -105,8 +138,10 @@ export interface AskDraftBarProps {
  * not part of the photo: it sits at a fixed place in the canvas area, below the canvas's own preview chip and clear of
  * the view bar, the bell, Jobs and the Next strip (all at the bottom). Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable }: AskDraftBarProps) {
+export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, strength = null }: AskDraftBarProps) {
   const host = useCanvasArea();
+  const statusId = useId();
+  const toastClearance = useAskToastClearance(host);
   const holdingRef = useRef(holding);
   holdingRef.current = holding;
   // A hold never outlives the bar.
@@ -128,16 +163,18 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault(); release();
   };
-  const status = keep.pending ? ASK_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown : ASK_COPY.draftBar;
-  return createPortal(<section aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true"
+  const status = keep.pending ? ASK_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
+    : keep.samePhoto ? ASK_COPY.samePhoto : ASK_COPY.draftBar;
+  const statusKind = keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo' : 'draft';
+  const top = toastClearance !== null && toastClearance > ASK_DRAFT_BAR_TOP_PX ? toastClearance : undefined;
+  return createPortal(<section aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" style={top !== undefined ? { top } : undefined}
     className="pointer-events-auto absolute left-1/2 top-12 z-[9] flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl">
-    <div className="grid min-w-0 max-w-[18rem] leading-4">
+    <div className={`grid min-w-0 leading-4 ${strength ? 'max-w-[13rem]' : 'max-w-[18rem]'}`}>
       <p className="truncate text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name}>{name}</p>
-      <p className="truncate text-[11px] text-secondary" data-ask-draft-status={keep.checking ? 'checking' : holding ? 'before' : 'draft'}>{status}</p>
+      <p id={statusId} className="truncate text-[11px] text-secondary" data-ask-draft-status={statusKind}>{status}</p>
     </div>
-    {/* MAGIC1 seat for lane A2: the strength control (− / +, with a slider between) goes here, between the name and
-        Before, so Keep's place never moves when it arrives. Empty until then. */}
-    <div data-ask-strength-seat="true" className="contents" />
+    {/* MAGIC1 A2: the strength control sits between the name and Before, so Keep's place never moves. */}
+    <div data-ask-strength-seat="true" className="contents">{strength ? <AskStrengthControlView control={strength} /> : null}</div>
     <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={holding} disabled={!beforeAvailable}
       onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
       onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}>{ASK_COPY.holdBefore}</button>
@@ -145,6 +182,6 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     {/* Spaced from Discard so a misplaced click cannot take its neighbour (CP1 §3). Its label never changes, so its
         place never moves; the line under the name says when it is checking or keeping. */}
     <button type="button" className={`${ASK_PRIMARY_CLASS} ml-2 min-w-20`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
-      disabled={!keep.canKeep} onClick={keep.keep}>{keepLabel}</button>
+      aria-describedby={keep.samePhoto ? statusId : undefined} disabled={!keep.canKeep} onClick={keep.keep}>{keepLabel}</button>
   </section>, host);
 }

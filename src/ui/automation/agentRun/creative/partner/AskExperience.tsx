@@ -9,10 +9,11 @@ import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConvers
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskBeforeLayer, AskDraftBar, askReducedMotion, useAskBeforeImage } from './AskPhotoDraft';
 import { useAskKeep } from './useAskKeep';
+import { useAskStrength } from './AskStrength';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
@@ -225,6 +226,7 @@ export function AskExperience(props: AskExperienceProps) {
   const stopSettled = !stopRunning && view.actions.stop.enabled && view.brief !== null;
   const currentLocalFailure = !view.refusal && failure?.revision === view.viewRevision ? failure : null;
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null;
+
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const layered = documentLayerCount !== undefined && documentLayerCount > 1 && view.source === null;
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
@@ -287,7 +289,10 @@ export function AskExperience(props: AskExperienceProps) {
   // MAGIC1 A1 item 2: while a draft is on the photo, a bar over it names the draft and carries Hold to See Before,
   // Discard and Keep. Beside the canvas only (the column); a sheet covers the photo and the editor panels show the strip.
   const [holding, setHolding] = useState(false);
-  const keepControl = useAskKeep({ view, onKeep, progressing: showProgressive, comparing: holding || (photo?.auditioning ?? false) });
+  // MAGIC1 A2 item 1: strength of the newest unkept request, through the coordinator's own `set-strength`. A value the
+  // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
+  const strength = useAskStrength(view, input => onInput(input));
+  const keepControl = useAskKeep({ view, onKeep, progressing: showProgressive || (strength?.pending ?? false), comparing: holding || (photo?.auditioning ?? false) });
   const barDecision = view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial';
   const draftOnPhoto = !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current'
     && barDecision && view.publication !== 'committed' && view.publication !== 'uncertain'
@@ -307,6 +312,61 @@ export function AskExperience(props: AskExperienceProps) {
   }, [before, draftKey]);
   useEffect(() => { if (!draftOnPhoto) { setHolding(false); setWipeKey(null); } }, [draftOnPhoto]);
   const latestRequestWords = [...messages].reverse().find(message => message.role === 'user')?.text.trim() ?? view.brief?.originalText.trim() ?? '';
+  // MAGIC1 A2 item 2: the bar is named by Ask's description of the draft; the person's words until it lands. A hint
+  // leaves the draft as it was, so the bar keeps the description of the draft it shows.
+  const draftName = useRef<string | null>(null);
+  if (view.reply?.kind === 'draft') draftName.current = view.reply.text;
+  if (view.currentDraft === null && view.publication !== 'committed') draftName.current = null;
+  const barName = view.reply?.kind === 'draft' ? view.reply.text
+    : view.reply?.kind === 'hint' ? draftName.current ?? latestRequestWords : latestRequestWords;
+  // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
+  const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && view.decision === null
+    && !showProgressive;
+  const undone = keptUndo?.undone === true && !draftOnPhoto;
+  const replyLine = undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt : askReplyLineV1(view);
+  const replyKind = undone ? 'undone' : kept ? 'kept' : view.reply?.kind === 'hint' ? 'hint' : 'reply';
+  // MAGIC1 A2 item 4: beside the canvas the bar's Keep is the one primary Keep in view. The panel's Keep (the same
+  // `useAskKeep`, so the same action and enablement) is a compact control on Ask's reply row: reached in reading and
+  // keyboard order right after Ask's line, never a second primary button. In a sheet the slot's own Keep stays.
+  const panelKeep = draftOnPhoto ? <>
+    <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} data-ask-keep="panel" data-ask-keep-checking={keepControl.checking ? 'true' : undefined}
+      disabled={!keepControl.canKeep} onClick={keepControl.keep} aria-describedby={`${id}-keep-reason`}>
+      {keepControl.pending ? ASK_COPY.keeping : view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}</button>
+    {/* The slot's reason, moved with its Keep: what a partial Keep keeps (said in view by the slot), or why Keep waits. */}
+    <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
+    {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}
+  </> : null;
+  const replyAction = kept && !undone && keptUndo?.available
+    ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : panelKeep;
+  // MAGIC1 A2 item 3: the likely next words while a draft is unkept. Each sends through the box's own path; a chip the
+  // view would answer with a hint stays (the hint explains), except Undo That with nothing to take back.
+  const unkeptDraft = !taskWorkspaceActive && view.currentDraft !== null && view.sourceStatus === 'current' && barDecision
+    && view.publication !== 'committed' && view.publication !== 'committing' && view.publication !== 'uncertain'
+    && (view.presentation === 'exact-draft' || view.presentation === 'progressive-draft');
+  const wordsAction = view.actions.steer.enabled && view.inputContext !== null ? 'steer' : 'submit';
+  const wordsSendable = view.actions[wordsAction].enabled && view.inputContext !== null && !composing;
+  const sendWords = (text: string) => {
+    if (!wordsSendable || !view.inputContext) return;
+    setSentOnce(true); setSendCount(count => count + 1);
+    closeOptions();
+    emit({ type: wordsAction, text, context: view.inputContext });
+  };
+  // Ask's newest line (and the chips under it) come into view inside the conversation when they change: scrolling only,
+  // focus stays where the person left it.
+  useLayoutEffect(() => {
+    const container = conversationScrollRef.current;
+    const row = container?.querySelector('[data-ask-reply="true"], [data-ask-keep="panel"]')?.parentElement;
+    if (!container || !row || !container.contains(row)) return;
+    const chips = container.querySelector('[data-ask-follow-ups="true"]');
+    const bottom = Math.max(row.getBoundingClientRect().bottom, chips?.getBoundingClientRect().bottom ?? 0);
+    const overflow = bottom - container.getBoundingClientRect().bottom;
+    if (overflow > 0) container.scrollTop += overflow + 12;
+  }, [replyLine, messages.length]);
+  const followUps = unkeptDraft ? <div role="group" aria-label={ASK_COPY.followUps} data-ask-follow-ups="true" className="flex flex-wrap gap-2 px-1">
+    {ASK_FOLLOW_UPS.filter(chip => chip.id !== 'undo' || view.strength !== null).map(chip => <button type="button" key={chip.id}
+      className={`${ASK_CONTROL_CLASS} rounded-full`} data-ask-follow-up={chip.id} disabled={!wordsSendable}
+      onClick={() => sendWords(chip.text)}>{chip.label}</button>)}
+  </div> : null;
   // R32: one render site for a reason sentence. When the composer's reason is the very
   // sentence the shared status region is already announcing, the composer points at that
   // region through `aria-describedby` instead of printing the same words a second time.
@@ -335,6 +395,8 @@ export function AskExperience(props: AskExperienceProps) {
   }, [demonstrationPending]);
   // UX10 A3: one visible status sentence. A refusal or failure in the live region outranks the stage line, which stays
   // in the accessibility tree because the composer may point at it.
+  // MAGIC1 A2: a hint is Ask's line in the conversation; a refusal the view also carries still says its reason here
+  // (R27: an attempt announces the reason it actually has).
   const statusShown = currentFailure !== null || engineReply;
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
@@ -390,7 +452,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
-          reply={keptUndo?.undone && !draftOnPhoto ? ASK_COPY.replyUndone : askReplyLineV1(view, showProgressive)} /> : null}
+          reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={followUps} /> : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
         {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help={layered ? 'layers' : 'unsupported'} className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
           {layered ? <>
@@ -424,7 +486,7 @@ export function AskExperience(props: AskExperienceProps) {
       </div> : null}
     </>}
     decision={taskWorkspaceActive ? null : <AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
-      progressive={showProgressive ? progressive : null} keepControl={keepControl} keptUndo={keptUndo}
+      progressive={showProgressive ? progressive : null} keepControl={keepControl} keepOnPhoto={draftOnPhoto}
       onChooseDirection={emit}
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
@@ -498,7 +560,7 @@ export function AskExperience(props: AskExperienceProps) {
         </div>
         </AskOptionsCloseContext.Provider>
       </details>
-      {draftOnPhoto ? <AskDraftBar name={latestRequestWords || ASK_COPY.draftBar} keep={keepControl}
+      {draftOnPhoto ? <AskDraftBar name={barName || ASK_COPY.draftBar} keep={keepControl} strength={strength}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
         discardDisabled={!view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending}
         onDiscard={() => { setHolding(false); emit({ type: 'dismiss-preview' }); }}

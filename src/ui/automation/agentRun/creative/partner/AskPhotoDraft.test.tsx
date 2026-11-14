@@ -156,14 +156,14 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
 
 describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
   it('reads as the person’s words, then Ask’s line; reuse and the interpretation live in More Options', async () => {
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const checked = { ...await creativeAssignmentCheckedViewFixtureV1(), reply: { kind: 'draft' as const, text: 'Warmer, +48 %', parts: [] } };
     render(<AskExperience {...props(checked, { onUseRequestAsDraft: vi.fn(() => ({ code: 'staged' as const })) })} />);
     for (const gone of [ASK_COPY.checkedDraft, 'Request 1', 'Review This Draft']) {
       const visible = screen.queryAllByText(gone).filter(element => !element.closest('.sr-only') && !element.classList.contains('sr-only'));
       expect(visible, gone).toEqual([]);
     }
     const words = screen.getByRole('listitem', { name: 'Request 1' });
-    const reply = screen.getByText(ASK_COPY.replyDraft);
+    const reply = within(document.querySelector('[data-ask-conversation-scroll]')!).getByText('Warmer, +48 %');
     expect(words.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(reply.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;

@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { Slider } from '@/ui/primitives/Slider';
+import { ASK_COPY } from './askCopy';
+
+/** MAGIC1 A2: the coordinator's admitted range for `set-strength` (whole percent of the request's own values). */
+export const ASK_STRENGTH_MIN = 0;
+export const ASK_STRENGTH_MAX = 200;
+/** The − and + buttons and Page Up/Down move in quarters; the arrow keys in twentieths. */
+export const ASK_STRENGTH_STEP = 25;
+export const ASK_STRENGTH_KEY_STEP = 5;
+/** A refusal for a context that moved under a coalesced value is retried with the newest context, this many times. */
+const STALE_RETRIES = 3;
+
+type StrengthInput = Extract<CreativeAssignmentInputV1, { type: 'set-strength' }>;
+export type AskStrengthDispatch = (input: StrengthInput) => CreativeAssignmentDispatchResultV1 | undefined | void;
+
+export interface AskStrengthControl {
+  /** The percent shown: the person's own value while it is on its way, the view's once it has landed. */
+  readonly value: number;
+  /** A value the person chose has not landed yet (sent and rendering, or waiting for the next frame). Keep waits. */
+  readonly pending: boolean;
+  readonly enabled: boolean;
+  /** `final` sends at once (release, a key, a button); otherwise at most once per animation frame. */
+  readonly set: (percent: number, final: boolean) => void;
+}
+
+export function askClampStrength(percent: number): number {
+  return Math.min(ASK_STRENGTH_MAX, Math.max(ASK_STRENGTH_MIN, Math.round(percent)));
+}
+
+/**
+ * MAGIC1 A2 item 1 — strength of the newest unkept request. Every value sent goes through the coordinator's own
+ * `set-strength` (render and check of that request at that percent; it never keeps), coalesced to one per animation
+ * frame while a slider moves, with the final value always sent. Null when there is no unkept change to scale.
+ */
+export function useAskStrength(view: CreativeAssignmentViewV1, dispatch: AskStrengthDispatch): AskStrengthControl | null {
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const dispatchRef = useRef(dispatch);
+  dispatchRef.current = dispatch;
+  const [local, setLocal] = useState<number | null>(null);
+  const queued = useRef<number | null>(null);
+  const sent = useRef<number | null>(null);
+  const frame = useRef<number | null>(null);
+  const retries = useRef(0);
+  const settled = view.strength?.percent ?? null;
+
+  const flush = useCallback(() => {
+    frame.current = null;
+    const percent = queued.current;
+    queued.current = null;
+    if (percent === null) return;
+    const current = viewRef.current;
+    const context = current.inputContext;
+    // Nothing to change: the value in flight, or (nothing in flight) the value already on the photo.
+    if (percent === sent.current || sent.current === null && percent === current.strength?.percent) {
+      if (sent.current === null) setLocal(null);
+      return;
+    }
+    if (!context || !current.actions['set-strength'].enabled) { sent.current = null; setLocal(null); return; }
+    let result: CreativeAssignmentDispatchResultV1 | undefined | void;
+    try { result = dispatchRef.current({ type: 'set-strength', percent, context }); } catch { result = undefined; }
+    if (result && result.code === 'refused') {
+      if (result.reason === 'stale-attempt' && retries.current < STALE_RETRIES) {
+        // The context moved between the frame and the dispatch (a strength draft just started); the newest one is
+        // read on the next frame.
+        retries.current += 1; queued.current = percent;
+        frame.current = requestAnimationFrame(() => { flush(); });
+        return;
+      }
+      retries.current = 0; sent.current = null; setLocal(null);
+      return;
+    }
+    retries.current = 0; sent.current = percent;
+  }, []);
+
+  const set = useCallback((percent: number, final: boolean) => {
+    const next = askClampStrength(percent);
+    setLocal(next);
+    queued.current = next;
+    if (final) {
+      if (frame.current !== null) { cancelAnimationFrame(frame.current); frame.current = null; }
+      flush();
+    } else if (frame.current === null) frame.current = requestAnimationFrame(() => { flush(); });
+  }, [flush]);
+
+  // A value has landed once the view reports it; a new request (or none) forgets anything in flight.
+  useEffect(() => {
+    if (settled === null) { sent.current = null; queued.current = null; setLocal(null); return; }
+    if (sent.current === settled) sent.current = null;
+    if (sent.current === null && queued.current === null && frame.current === null) setLocal(current => current === settled ? null : current);
+  }, [settled, view.viewRevision]);
+  useEffect(() => () => { if (frame.current !== null) cancelAnimationFrame(frame.current); }, []);
+
+  if (settled === null) return null;
+  const value = local ?? settled;
+  return { value, pending: local !== null, enabled: view.actions['set-strength'].enabled, set };
+}
+
+const STEP_BUTTON_CLASS = 'focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-panel text-[14px] leading-none text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
+
+/**
+ * The bar's strength control: −, a continuous slider, +. Arrow keys step by 5, Page Up/Down by 25, Home/End go to 0 and
+ * 200; each key sends at once. The slider (the app's own primitive) carries the percent for assistive technology.
+ */
+export function AskStrengthControlView({ control }: Readonly<{ control: AskStrengthControl }>) {
+  const { value, enabled, set } = control;
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const next = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? value + ASK_STRENGTH_KEY_STEP
+      : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? value - ASK_STRENGTH_KEY_STEP
+        : event.key === 'PageUp' ? value + ASK_STRENGTH_STEP : event.key === 'PageDown' ? value - ASK_STRENGTH_STEP
+          : event.key === 'Home' ? ASK_STRENGTH_MIN : event.key === 'End' ? ASK_STRENGTH_MAX : null;
+    if (next === null) return;
+    // Ahead of the primitive's own keys (one step of 1, Page by 10): this control's steps are 5 and 25.
+    event.preventDefault(); event.stopPropagation();
+    if (enabled) set(next, true);
+  };
+  const down = Math.ceil(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP - ASK_STRENGTH_STEP;
+  const up = Math.floor(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP + ASK_STRENGTH_STEP;
+  return <div role="group" aria-label={ASK_COPY.strength} data-ask-strength="true" className="flex shrink-0 items-center gap-1.5">
+    <button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthDown} title={ASK_COPY.strengthDown}
+      disabled={!enabled || value <= ASK_STRENGTH_MIN} onClick={() => set(down, true)}>−</button>
+    <div className="w-24" onKeyDownCapture={keyDown}>
+      <Slider value={value} min={ASK_STRENGTH_MIN} max={ASK_STRENGTH_MAX} step={1} label={ASK_COPY.strength}
+        valueText={ASK_COPY.strengthValue(value)} disabled={!enabled} deferKeyboardCommit
+        onChange={next => set(next, false)} onCommit={next => set(next, true)} />
+    </div>
+    <button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthUp} title={ASK_COPY.strengthUp}
+      disabled={!enabled || value >= ASK_STRENGTH_MAX} onClick={() => set(up, true)}>+</button>
+    <span aria-hidden="true" data-ask-strength-value="true" className="w-11 shrink-0 text-right text-[11px] tabular-nums text-secondary">{ASK_COPY.strengthValue(value)}</span>
+  </div>;
+}

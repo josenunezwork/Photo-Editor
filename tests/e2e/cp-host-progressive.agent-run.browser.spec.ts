@@ -32,7 +32,8 @@ async function recordAskSamples(page: Page): Promise<AskSample[]> {
       });
     };
     record();
-    new MutationObserver(record).observe(host, { attributes: true, characterData: true, childList: true, subtree: true });
+    // MAGIC1 A2: the bar is outside the host (a portal over the photo); watch both.
+    new MutationObserver(record).observe(document.body, { attributes: true, characterData: true, childList: true, subtree: true });
   }, ASK_COPY.keep);
   return samples;
 }
@@ -59,7 +60,7 @@ test('CP19 public Ask: a displayed draft is labelled and unkeepable until the ex
   // The exact frame is the flip: the bar stops checking, Ask says the draft is here, Keep is offered.
   await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]')).toHaveCount(0);
   await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="draft"]')).toBeVisible();
-  await expect(host.getByText(ASK_COPY.replyDraft, { exact: true })).toBeVisible();
+  await expect(host.locator('[data-ask-reply="true"]')).toBeVisible();
   const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
 
@@ -72,7 +73,9 @@ test('CP19 public Ask: a displayed draft is labelled and unkeepable until the ex
   // CP1 §11: the version, not a Keep control that can only refuse.
   const receipt = host.locator('[data-ask-decision="kept"]');
   await expect(receipt).toHaveCount(1);
-  await expect(receipt.getByText(ASK_COPY.keptReceipt, { exact: true })).toBeVisible();
+  // MAGIC1 A2: "Kept." is Ask's line in the conversation; the slot keeps the receipt's heading.
+  await expect(host.locator('[data-ask-kept-receipt="true"]')).toHaveText(ASK_COPY.keptReceipt);
+  await expect(host.locator('[data-ask-kept-receipt="true"]')).toBeVisible();
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   await expect(receipt.getByText(ASK_REFUSAL_COPY['proof-unavailable'], { exact: true })).toHaveCount(0);
   await expect(host.getByText(ASK_REFUSAL_COPY['proof-unavailable'], { exact: true })).toHaveCount(0);

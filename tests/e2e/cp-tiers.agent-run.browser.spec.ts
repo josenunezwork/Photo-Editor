@@ -104,7 +104,8 @@ async function recordAskSamples(page: Page): Promise<AskSample[]> {
       });
     };
     record();
-    new MutationObserver(record).observe(host, { attributes: true, characterData: true, childList: true, subtree: true });
+    // MAGIC1 A2: the bar is outside the host (a portal over the photo); watch both.
+    new MutationObserver(record).observe(document.body, { attributes: true, characterData: true, childList: true, subtree: true });
   }, ASK_COPY.keep);
   return samples;
 }
@@ -150,7 +151,7 @@ test(`CP06 public Ask on a ${width}x${height} streamed-tier photo: a labelled dr
   expect(displayed.length).toBeGreaterThan(0);
   expect(displayed.every(sample => sample.keep !== 'enabled')).toBe(true);
   await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]')).toHaveCount(0);
-  await expect(host.getByText(ASK_COPY.replyDraft, { exact: true })).toBeVisible();
+  await expect(host.locator('[data-ask-reply="true"]')).toBeVisible();
 
   await expectCcHitTarget(keep);
   await keep.click();
