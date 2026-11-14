@@ -20,7 +20,7 @@ import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/acti
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -156,7 +156,6 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   actionsRef.current = actions;
   const currentDocumentName = useEditorStore(state => state.document?.name ?? null);
   const currentDocumentId = useEditorStore(state => state.document?.id ?? null);
-  const currentDocumentLayerCount = useEditorStore(state => state.document?.layers.length);
   // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal.
   const currentDocumentRevision = useEditorStore(state => state.document);
   const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
@@ -455,8 +454,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     const live = sessionRef.current;
     const photo = photoNow();
     const document = useEditorStore.getState().document;
-    // A layered document is not one Ask's quick edits serve; nothing is shown for it.
-    if (!live?.audition || !photo || !document || document.layers.length !== 1) return;
+    if (!live?.audition || !photo || !document) return;
     const graph = askOnDeviceGraphV1(text, photo);
     if (!graph) return;
     const previous = auditionHandle.current;
@@ -544,7 +542,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     try {
       const result = await live.admitSource(document);
       if (!mounted.current || sessionRef.current !== live) return false;
-      if (result.code !== 'admitted') { setFailure(result.source === 'translucent' ? ASK_COPY.quickEditsNeedOpaque : ASK_REFUSAL_COPY[result.reason]); return false; }
+      if (result.code !== 'admitted') { setFailure(askSourceRefusalCopy(result)); return false; }
       sourceLabel.current = document.name;
       publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
       return true;
@@ -609,7 +607,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const onDeviceServes = (text: string): boolean => {
     const document = useEditorStore.getState().document;
     const photo = photoNow();
-    return document !== null && document.layers.length === 1 && photo !== null && askOnDeviceGraphV1(text, photo) !== null;
+    return document !== null && photo !== null && askOnDeviceGraphV1(text, photo) !== null;
   };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && generalImageSessionSetup.get() !== null
@@ -809,8 +807,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
            `AskExperienceProps` for a host that really does close. */
         onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
-        photoPreviewUrl={photoPreviewUrl} documentLayerCount={currentDocumentLayerCount}
-        onFlattenImage={actions?.flattenImage ? () => { actionsRef.current?.flattenImage(); } : undefined}
+        photoPreviewUrl={photoPreviewUrl}
         engineImageServiceAllowed={engineSetup?.allowImageServices === true}
         onOpenEngine={engineOffered ? openEngine : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}

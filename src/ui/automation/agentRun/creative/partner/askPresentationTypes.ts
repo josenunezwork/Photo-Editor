@@ -126,10 +126,6 @@ export interface AskExperienceProps {
   readonly onClose?: () => void;
   readonly onOpenPhoto?: () => void;
   readonly onCreateDocument?: () => void;
-  /** How many layers the open document has; Ask's on-device edits serve exactly one. */
-  readonly documentLayerCount?: number;
-  /** Merges the open document's layers, as the editor's own undoable Flatten Image. */
-  readonly onFlattenImage?: () => void;
   /** Present while the image engine is connected: sends these words to it instead of the on-device edits. */
   readonly onSendToEngine?: (text: string) => void;
   /**

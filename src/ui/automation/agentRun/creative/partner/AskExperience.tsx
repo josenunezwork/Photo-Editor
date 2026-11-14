@@ -34,7 +34,7 @@ export const ASK_STARTER_HOVER_MS = 120;
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
-    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, documentLayerCount, onFlattenImage, onSendToEngine, onOpenEngine, engineImageServiceAllowed = false, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
+    onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, engineImageServiceAllowed = false, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, photo, keptUndo = null } = props;
   const id = useId();
@@ -228,7 +228,6 @@ export function AskExperience(props: AskExperienceProps) {
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null;
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
-  const layered = documentLayerCount !== undefined && documentLayerCount > 1 && view.source === null;
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
@@ -248,7 +247,7 @@ export function AskExperience(props: AskExperienceProps) {
     onOpenEngine?.(engineWords);
   }, [engineReply, engineWords, onOpenEngine, sendCount]);
   const starters = onSendToEngine ? [...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...(engineImageServiceAllowed ? ASK_IMAGE_STARTERS : [])] : ASK_STARTERS;
-  const showHelp = !taskWorkspaceActive && !engineReply && view.brief === null && (refusedUnsupported || layered && !onSendToEngine && sentOnce);
+  const showHelp = !taskWorkspaceActive && !engineReply && view.brief === null && refusedUnsupported;
   // Mark Area is the answer when the runtime asks for an area; otherwise it is an option. Unavailable, it is not shown.
   const markAnswers = view.refusal === 'needs-target';
   const markOffered = showMarkArea && markedEligible;
@@ -386,7 +385,7 @@ export function AskExperience(props: AskExperienceProps) {
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
   const engineEntryShown = taskWorkspaceActive || optionsOpen
-    || !engineReply && (sentOnce || !simplifiedEmpty) && (onDeviceCannot || layered && !onSendToEngine);
+    || !engineReply && (sentOnce || !simplifiedEmpty) && onDeviceCannot;
   // A demonstration review is the pending decision, and Follow This Edit lives in More Options: keep that open for it.
   const demonstrationPending = !taskWorkspaceActive && view.decision?.kind === 'demonstration';
   useEffect(() => {
@@ -455,16 +454,11 @@ export function AskExperience(props: AskExperienceProps) {
           reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={followUps} /> : null}
         {view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
-        {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help={layered ? 'layers' : 'unsupported'} className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
-          {layered ? <>
-            <p className="text-primary">{ASK_COPY.quickEditsNeedOneLayer(documentLayerCount)}</p>
-            {onFlattenImage ? <div className="grid gap-1"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={onFlattenImage}>{ASK_COPY.flattenImage}</button><p className="text-[11px] leading-4 text-secondary">{ASK_COPY.flattenMeaning}</p></div> : null}
-          </> : <>
+        {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help="unsupported" className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
             <p className="text-primary">{ASK_COPY.quickEditsCan}</p>
             <div role="group" aria-label={ASK_COPY.starters} className="flex flex-wrap gap-2">
               {ASK_STARTERS.map(starterButton)}
             </div>
-          </>}
           {onSendToEngine && draft.text.trim().length > 0 ? <div className="grid gap-1"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onSendToEngine(draft.text)}>{ASK_COPY.sendToEngine}</button><p className="text-[11px] leading-4 text-secondary">{ASK_COPY.engineCanMeaning}</p></div> : null}
         </section> : null}
       </div>
