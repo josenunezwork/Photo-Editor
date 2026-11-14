@@ -104,3 +104,23 @@ full/nightly proof; all other native-entry admission tests remain mandatory in s
 Owner-supplied pre-change observations: static 80 s; units 520–550 s; default browser 250 s;
 Ask/engine 115–200 s; census 103 s; bundle 1 s. These are contextual observations, not a matched
 benchmark. Do not claim a measured improvement without fresh complete-command evidence.
+
+
+Collection measurements on Darwin arm64, Node 24.20.0 (1,977 total / 1,778 editor files):
+
+| Distributed source changes | Related plus guards | Discovery seconds |
+| ---: | ---: | ---: |
+| 1 | 22 | 20.56 |
+| 10 | 689 | 20.85 |
+| 50 | 838 | 20.62 |
+| 100 | 1,098 | 21.18 |
+| 200 | 1,195 | 19.93 |
+| 400 | 1,376 | 19.95 |
+| 800 | 1,488 | 19.97 |
+| 1,200 | 1,552 | 19.69 |
+| 1,800 | 1,635 | 19.69 |
+
+These deterministic samples use a private Git index; source bytes and the normal index stay
+unchanged. They measure collection cost and file counts, not execution savings. The count
+cutoff is 1,200; selection covering at least 90% also falls back to all units. This avoids paying
+roughly 20 seconds to omit only a small tail. Infrastructure and non-module assets use all units.

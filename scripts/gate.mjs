@@ -326,7 +326,7 @@ export const UNIT_GUARDS = [
 ];
 
 // Broad patches use the complete corpus before paying dependency-discovery cost.
-export const MAX_CHANGED_FILES = 200;
+export const MAX_CHANGED_FILES = 1200;
 
 /** @param {{ full?: boolean }} options @param {string[] | null} changed */
 export function unitFallback(options, changed) {
@@ -339,6 +339,10 @@ export function unitFallback(options, changed) {
   if (changed.length > MAX_CHANGED_FILES) return `${changed.length} changed files exceed ${MAX_CHANGED_FILES}`;
   return null;
 }
+
+/** @param {string[]} related @param {string[]} all */
+/** @param {number} selected @param {number} total */
+export const relatedCoversCorpus = (selected, total) => selected >= total * 0.9;
 
 /** @param {string[]} related @param {string[]} all */
 export function selectUnitFiles(related, all) {
@@ -487,6 +491,11 @@ export async function main(argv = process.argv.slice(2)) {
     selectedUnits = allUnits;
     discoveryFailures.push({ name: 'unit-discovery', code: 1, reasons: [error instanceof Error ? error.message : String(error)], seconds: (Date.now() - discoveryStart) / 1000 });
     console.error('Unit discovery failed; retaining the full selected corpus and continuing independent checks.');
+  }
+  if (related && relatedCoversCorpus(selectedUnits.length, allUnits.length)) {
+    related = false;
+    selectedUnits = allUnits;
+    console.log('UNIT_FALLBACK related selection covers at least 90% of available files');
   }
   console.log(`=== unit-discovery wall=${((Date.now() - discoveryStart) / 1000).toFixed(2)}s ===`);
   const units = { related, selected: selectedUnits.length, total: allUnits.length };

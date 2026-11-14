@@ -37,3 +37,5 @@ export function unitFallback(options: { full?: boolean }, changed: string[] | nu
 export function selectUnitFiles(related: string[], all: string[]): string[];
 export function discoverUnitFiles(groups: string[], base?: string): string[];
 export function scopeLine(scope: string, units: {related: boolean; selected: number; total: number; proven?: boolean}, ran: string[]): string;
+
+export function relatedCoversCorpus(selected: number, total: number): boolean;

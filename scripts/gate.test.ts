@@ -7,7 +7,7 @@ import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
-  listFiles, parseOptions, planGroups, testSteps, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, discoverUnitFiles,
+  listFiles, parseOptions, planGroups, testSteps, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, discoverUnitFiles, relatedCoversCorpus,
 } from './gate.mjs';
 
 // A landing gate started with a named base exports it to this process; the fixtures below test the default base.
@@ -411,4 +411,11 @@ it('uses the installed Vitest changed-file CLI through the qualified config', ()
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) return;
   const files = discoverUnitFiles(['editor-unit'], 'HEAD');
   expect(files.every(file => classifyUnitTest(file) === 'editor-unit')).toBe(true);
+});
+
+
+it('uses the complete corpus at ninety percent but retains selection below it', () => {
+  expect(relatedCoversCorpus(90, 100)).toBe(true);
+  expect(relatedCoversCorpus(100, 100)).toBe(true);
+  expect(relatedCoversCorpus(89, 100)).toBe(false);
 });
