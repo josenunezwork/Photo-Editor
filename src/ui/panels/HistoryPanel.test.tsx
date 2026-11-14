@@ -68,13 +68,15 @@ function stubTimelineGeometry() {
   const original = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: Element) {
     if (this.getAttribute('aria-label') === 'History timeline') {
-      return { bottom: 120, height: 120, left: 0, right: 200, top: 0, width: 200, x: 0, y: 0, toJSON: () => ({}) };
+      const top = -((this.closest('[data-essential-panel-scroll]') as HTMLElement | null)?.scrollTop ?? 0);
+      return { bottom: top + 120, height: 120, left: 0, right: 200, top, width: 200, x: 0, y: top, toJSON: () => ({}) };
     }
 
     const index = this.getAttribute('data-history-index');
     if (index !== null) {
       const timeline = this.closest('[aria-label="History timeline"]') as HTMLElement | null;
-      const top = (Number(index) + 1) * 40 - (timeline?.scrollTop ?? 0);
+      const outer = (this.closest('[data-essential-panel-scroll]') as HTMLElement | null)?.scrollTop ?? 0;
+      const top = (Number(index) + 1) * 40 - (timeline?.scrollTop ?? 0) - outer;
       return { bottom: top + 40, height: 40, left: 0, right: 200, top, width: 200, x: 0, y: top, toJSON: () => ({}) };
     }
 
@@ -475,6 +477,22 @@ describe('HistoryRow visual scrub interaction', () => {
 });
 
 describe('History timeline follow intent', () => {
+  it.each([[20, 240], [160, 200]])('respects an outer dock scroll of %i while following only visible current rows', (scroll, expected) => {
+    stubTimelineGeometry();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Outer history scroll'));
+    const { container } = render(<div data-essential-panel-scroll="history"><CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider></div>);
+    const outer = container.firstElementChild as HTMLElement;
+    vi.spyOn(outer, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 120, height: 120 } as DOMRect);
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' }) as HTMLElement;
+    addHistoryCommands(7);
+    expect(timeline.scrollTop).toBe(200);
+    outer.scrollTop = scroll;
+    fireEvent.scroll(outer);
+    addHistoryCommands(1);
+    expect(timeline.scrollTop).toBe(expected);
+    expect(outer.scrollTop).toBe(scroll);
+  });
+
   it('waits for reveal before scrolling a force-mounted tab and keeps focus on its opener', () => {
     stubTimelineGeometry();
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Hidden history'));

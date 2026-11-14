@@ -87,6 +87,17 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       await page.getByRole('button', { name: 'Image', exact: true }).click();
       await page.getByRole('menuitem', { name: /^Auto Contrast/ }).click();
       await expectCurrentVisible(page);
+      if (height === 720) {
+        const outer = page.locator('[data-essential-panel-scroll="history"]');
+        await expect.poll(() => outer.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+        await page.locator('[data-history-current-state]').hover();
+        await page.mouse.wheel(0, -1200);
+        await expect.poll(() => outer.evaluate(element => element.scrollTop)).toBe(0);
+        await page.getByRole('button', { name: 'Image', exact: true }).click();
+        await page.getByRole('menuitem', { name: /^Auto Contrast/ }).click();
+        await settleRender(page);
+        expect(await outer.evaluate(element => element.scrollTop)).toBe(0);
+      }
       const timeline = page.getByRole('listbox', { name: 'History timeline' });
       await timeline.hover();
       await page.mouse.wheel(0, -1800);

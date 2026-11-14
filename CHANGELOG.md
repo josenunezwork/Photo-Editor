@@ -87,7 +87,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Fixed
 
 - Pro gives the Inspector more editing space by default and reveals effect parameters and newly expanded dock panels; saved divider positions stay intact.
-- Opening History reveals the marked current state, including edits made while its tab was hidden, without moving keyboard focus or overriding deliberate timeline scrolling.
+- Opening History reveals the marked current state, including edits made while its tab was hidden, without moving keyboard focus or overriding deliberate timeline or dock scrolling.
 
 - **Discard in Ask drops the whole unkept draft.** The next request no longer builds on values that were discarded.
 - The Layers list shows only whole rows in both workspaces, its scrollbar no longer narrows the rows, and the status line shortens to the layer name when the canvas is narrow.
