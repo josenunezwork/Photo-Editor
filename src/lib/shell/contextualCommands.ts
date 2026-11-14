@@ -109,6 +109,7 @@ const SELECTION: readonly Candidate[] = [
   },
   {
     id: 'editor.select.feather',
+    label: 'Feather…',
     rationale: 'Soften the selection edge.',
   },
   {
@@ -183,20 +184,23 @@ const RASTER_LAYER: readonly Candidate[] = [
   { id: 'editor.layer.add-text-layer', rationale: 'Add editable type over the image.' },
 ];
 
+const FIT_TEXT: Candidate = {
+  id: 'editor.layer.fit-text-to-canvas',
+  rationale: 'Fit the text cleanly inside the canvas.',
+};
+const CENTER_TEXT: Candidate = {
+  id: 'editor.layer.center-text-in-canvas',
+  rationale: 'Center the text for a balanced layout.',
+};
+
 const TEXT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Text',
     rationale: 'Edit the text, its font, and its color in the Inspector.',
   },
-  {
-    id: 'editor.layer.fit-text-to-canvas',
-    rationale: 'Fit the text cleanly inside the canvas.',
-  },
-  {
-    id: 'editor.layer.center-text-in-canvas',
-    rationale: 'Center the text for a balanced layout.',
-  },
+  FIT_TEXT,
+  CENTER_TEXT,
   {
     id: 'editor.layer.copy-text-html-and-css',
     rationale: 'Hand off this editable type for the web.',
@@ -219,6 +223,11 @@ const ADJUSTMENT_LAYER: readonly Candidate[] = [
   },
 ];
 
+const EXPORT_AS: Candidate = {
+  id: 'editor.file.export-as',
+  rationale: 'Choose a format and share your work.',
+};
+
 /**
  * Safe document-level outcomes used only when a stronger contextual command is
  * missing from the live registry or currently disabled.
@@ -228,10 +237,7 @@ const FALLBACKS: readonly Candidate[] = [
     id: 'editor.layer.add-text-layer',
     rationale: 'Add editable type to the composition.',
   },
-  {
-    id: 'editor.file.export-as',
-    rationale: 'Choose a format and share your work.',
-  },
+  EXPORT_AS,
   {
     id: 'editor.file.quick-export-png',
     rationale: 'Share a PNG copy of the current result.',
@@ -249,9 +255,9 @@ const CHANGE_RULES: Readonly<Record<string, { readonly follows: readonly Candida
   'Auto White Balance': { follows: CORRECTIONS, layerType: 'raster' },
   'Auto Levels': { follows: CORRECTIONS, layerType: 'raster' },
   ...Object.fromEntries(OP_PRESETS.map((preset) => ['Apply ' + preset.label, { follows: CORRECTIONS, layerType: 'raster' as const }])),
-  'Crop': { follows: [FALLBACKS[1]!] },
-  'Crop to Selection': { follows: [FALLBACKS[1]!] },
-  'Add text layer': { follows: [TEXT_LAYER[1]!, TEXT_LAYER[2]!], layerType: 'text' },
+  'Crop': { follows: [EXPORT_AS] },
+  'Crop to Selection': { follows: [EXPORT_AS] },
+  'Add text layer': { follows: [FIT_TEXT, CENTER_TEXT], layerType: 'text' },
 };
 
 function primaryCandidates(context: ContextualEditorContext): readonly Candidate[] {
@@ -284,10 +290,10 @@ function candidatePlan(context: ContextualEditorContext): readonly Candidate[] {
   }
 
   if (context.hasSelection) {
-    return [...SELECTION, ...primaryCandidates(context), ...FALLBACKS];
+    return [...SELECTION, ...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS];
   }
 
-  if (context.isFreshBlankCanvas) {
+  if (context.isFreshBlankCanvas || context.activeLayerType === null) {
     // Saving or applying photo corrections to a canvas with no authored
     // content is a dead-end first step. Keep the launch choices creative and
     // visible until the first authored content is committed.
@@ -296,8 +302,9 @@ function candidatePlan(context: ContextualEditorContext): readonly Candidate[] {
       : FRESH_BLANK_CANVAS;
   }
 
-  const rule = context.newestChangeLabel ? CHANGE_RULES[context.newestChangeLabel] : undefined;
-  if (rule && !context.activeLayerLocked && (!rule.layerType || rule.layerType === context.activeLayerType)) {
+  const label = context.newestChangeLabel;
+  const rule = label && Object.hasOwn(CHANGE_RULES, label) ? CHANGE_RULES[label] : undefined;
+  if (rule && (!rule.layerType || (!context.activeLayerLocked && rule.layerType === context.activeLayerType))) {
     return rule.follows;
   }
 

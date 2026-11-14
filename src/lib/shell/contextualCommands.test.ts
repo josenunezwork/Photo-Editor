@@ -408,6 +408,17 @@ describe('next steps after a change', () => {
     expect(ids({ ...cleanRasterContext, newestChangeLabel, dirty: true }, commands)).toEqual(['editor.file.export-as']);
   });
 
+  it('keeps document export available after cropping a locked layer', () => {
+    expect(ids({ ...cleanRasterContext, activeLayerLocked: true, newestChangeLabel: 'Crop' }, commands))
+      .toEqual(['editor.file.export-as']);
+    expect(ids({ ...cleanRasterContext, activeLayerLocked: true, newestChangeLabel: 'Auto Contrast' }, commands))
+      .not.toContain('editor.image.auto-color');
+  });
+
+  it.each(['constructor', 'toString', '__proto__'])('treats %s as an unrelated history label', (newestChangeLabel) => {
+    expect(ids({ ...cleanRasterContext, newestChangeLabel }, commands)).toEqual(ids(cleanRasterContext, commands));
+  });
+
   it('offers fit and center after adding text, but never offers text actions on a raster', () => {
     expect(ids({ ...cleanRasterContext, newestChangeLabel: 'Add text layer', activeLayerType: 'text' }, commands))
       .toEqual(['editor.layer.fit-text-to-canvas', 'editor.layer.center-text-in-canvas']);
@@ -441,8 +452,10 @@ describe('next steps after a change', () => {
 
   it('keeps an empty document and a fresh canvas on creation steps, even after a correction label', () => {
     const creation = ['editor.layer.add-text-layer', 'editor.file.place-as-layer', 'editor.layer.new-layer', 'tool:bucket'].map((id) => command(id));
-    expect(ids({ ...cleanRasterContext, activeLayerType: null }, [...commands, ...creation]))
+    expect(ids({ ...cleanRasterContext, dirty: true, activeLayerType: null }, [...commands, ...creation, command('editor.file.save-project')]))
       .toEqual(['editor.layer.new-layer', 'editor.layer.add-text-layer', 'editor.file.place-as-layer']);
+    expect(ids({ ...cleanRasterContext, isFreshBlankCanvas: true, hasSelection: true }, creation.concat(command('editor.image.auto-contrast'))))
+      .not.toContain('editor.image.auto-contrast');
     expect(ids({ ...cleanRasterContext, isFreshBlankCanvas: true, newestChangeLabel: 'Auto Contrast' }, [...commands, ...creation]))
       .toEqual(['editor.layer.add-text-layer', 'editor.file.place-as-layer', 'tool:bucket']);
   });
