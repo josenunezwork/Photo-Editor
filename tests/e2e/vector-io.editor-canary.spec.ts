@@ -1,3 +1,4 @@
+import { EXPORT_COMPLETION_COPY } from '@/ui/dialogs/exportCompletionCopy';
 import {
   PNG_SIGNATURE,
   GPU_PHASE_TIMEOUT_MS,
@@ -470,6 +471,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   expect(metadataPngText).toContain('Description\0\0\0\0\0Layered delivery\nLocal metadata only');
   // ExportDialog retains the settled delivery for review until the operator leaves.
   await expect(exportDialog).toBeVisible();
+  await exportDialog.getByRole('button', { name: EXPORT_COMPLETION_COPY.details, exact: true }).click();
   const exportDetails = exportDialog.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle, exact: true });
   await expect(exportDetails).toContainText(EXPORT_WORKSPACE_COPY.downloadRequested);
   await expect(exportDetails).toContainText('José Núñez');

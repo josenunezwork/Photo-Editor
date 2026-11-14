@@ -70,6 +70,7 @@ import { EXPORT_WIDTH_SET_OWNER_COPY } from './exportWidthSetOwnerCopy';
 import { useExportDeliveryReceipt } from './useExportDeliveryReceipt';
 import { ExportDeliveryReceiptOwner } from './ExportDeliveryReceiptOwner';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from './exportDeliveryReceiptOwnerCopy';
+import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSummary } from './exportCompletionCopy';
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -228,6 +229,7 @@ export function ExportDialog({
   const [previewRetryGeneration, setPreviewRetryGeneration] = useState(0);
   const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
   const [metadataOpen, setMetadataOpen] = useState(false);
+  const [completionDetailsOpen, setCompletionDetailsOpen] = useState(false);
   const [metadataStatusMessage, setMetadataStatusMessage] = useState('');
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportScope, setExportScope] = useState<ExportScope>('document');
@@ -990,6 +992,7 @@ export function ExportDialog({
       };
       terminalFocusRef.current = intent;
     }
+    setCompletionDetailsOpen(false);
     setExporting(true);
     setExportError(null);
     setExportProgress({ completed: completedBeforeRun, total, activeIndex: runIndices[0] ?? null, singleFileName, stopRequested: false });
@@ -1095,6 +1098,7 @@ export function ExportDialog({
   // offering Stop there would name a boundary that does not exist.
   const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
   const exportFooterAction = exportFooterActionMeta(exporting, canStopExportBatch, exportProgress?.stopRequested);
+  const successfulCompletion = exportCompletedSuccessfully(partialBatch, exportError);
   const settledComplete = partialBatch !== null && exportRemainingIndices(partialBatch).length === 0;
   useLayoutEffect(() => {
     if (exporting) return;
@@ -1294,7 +1298,7 @@ export function ExportDialog({
               void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
-            {simple && !sourceReason ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
+            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
               <div className="min-w-0 flex-1 text-[11px] leading-4">
                 <h3 className="font-semibold text-primary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
                 {source ? <p className="break-words text-secondary">{exportReviewedSourceLabel(source)}</p> : null}
@@ -1311,7 +1315,14 @@ export function ExportDialog({
                 type="button"
               >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>
             </section>}
-            <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
+            {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
+              <p className="min-w-0 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
+              <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
+                className="focus-ring min-h-8 shrink-0 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
+                onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
+            </div> : null}
+            <div id="export-completion-details" style={successfulCompletion && !completionDetailsOpen ? { display: 'none' } : undefined}
+              className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
               <section
                 aria-label="Live export preview"
                 className={clsx('flex min-w-0 flex-col', !simple && 'min-h-[420px]', 'overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
@@ -1371,6 +1382,11 @@ export function ExportDialog({
               </section>
 
               <div className="min-w-0 space-y-3">
+                {successfulCompletion ? <div className="space-y-2 text-[11px] text-secondary">
+                  <p>{EXPORT_COMPLETION_COPY.browserLimit}</p>
+                  <button className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-primary hover:bg-hover`}
+                    onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button>
+                </div> : null}
                 {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <button
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
@@ -1686,7 +1702,7 @@ export function ExportDialog({
             </div>
 
             <footer className="flex shrink-0 flex-col gap-3 border-t border-border bg-panel-raised px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 flex-1">
+              <div className={clsx("min-w-0 flex-1", successfulCompletion && "hidden")}>
                 {/* The summary line is what the bar measures, so the bar wraps it
                     rather than replacing it. `role="progressbar"` may own no
                     interactive child, which is why Stop and Export stay siblings
@@ -1753,7 +1769,7 @@ export function ExportDialog({
                     progress record while the current file finishes. The header
                     close stays shut so a partial batch cannot vanish before it
                     reports at the file boundary. */}
-                <Tooltip content={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : exportFooterAction.tooltip} side="top">
+                {settledComplete ? null : <Tooltip content={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : exportFooterAction.tooltip} side="top">
                   <button
                     aria-label={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.ariaLabel}
                     className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
@@ -1777,7 +1793,7 @@ export function ExportDialog({
                   >
                     {partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.label}
                   </button>
-                </Tooltip>
+                </Tooltip>}
                 {partialBatch && !settledComplete ? <button
                   className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover`}
                   onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button> : null}
@@ -1794,21 +1810,21 @@ export function ExportDialog({
                     </button>
                   </Tooltip>
                 ) : null}
-                <Tooltip content={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint : primaryDisabledReason ?? exportPrimaryLabel} side="top">
+                <Tooltip content={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : primaryDisabledReason ?? exportPrimaryLabel} side="top">
                   <button
                     ref={primaryActionRef}
-                    aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
+                    aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
                     className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
                     disabled={!settledComplete && primaryDisabledReason !== null}
                     onClick={(event) => {
                       if (!settledComplete) return;
                       event.preventDefault();
-                      configureNewDelivery(event.currentTarget);
+                      if (!exportAbortRef.current && visit.active) onOpenChange(false);
                     }}
                     type={settledComplete ? 'button' : 'submit'}
                   >
                     {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : !settledComplete ? <Download aria-hidden="true" className="h-4 w-4" /> : null}
-                    {settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure : exportPrimaryLabel}
+                    {settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportPrimaryLabel}
                   </button>
                 </Tooltip>
               </div>

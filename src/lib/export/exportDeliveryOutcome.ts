@@ -4,6 +4,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export interface ExportDeliveryOutcome {
   readonly status: 'not-requested' | 'download-requested' | 'request-unconfirmed';
   readonly fileName: string;
+  readonly byteSize?: number;
   readonly reason?: string;
   readonly sourceChanged?: true;
 }

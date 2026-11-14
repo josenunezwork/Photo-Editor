@@ -65,6 +65,7 @@ import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_SOURCE_REVIEW_COPY } from './exportSourceReviewCopy';
+import { EXPORT_COMPLETION_COPY, exportCompletedFileLine } from './exportCompletionCopy';
 import { EXPORT_MORE_OPTIONS_LABEL } from './exportMoreOptions';
 import type { ExportSubmission } from './exportWorkspaceModel';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
@@ -1430,7 +1431,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     fireEvent.submit(primary.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     await finish();
-    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.done });
     expect(configure).toBe(primary);
     expect(document.activeElement).toBe(primary);
     expect(primary.disabled).toBe(false);
@@ -1446,7 +1447,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     surface.focus();
     expect(document.activeElement).toBe(surface);
     await finish();
-    await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    await screen.findByRole('button', { name: RECEIPT_COPY.done });
     expect(document.activeElement).toBe(primary);
   });
 
@@ -1476,7 +1477,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
         screen.getByRole('dialog').setAttribute('data-state', 'closed');
       }
       await finish();
-      await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+      await screen.findByRole('button', { name: RECEIPT_COPY.done });
       expect(document.activeElement).not.toBe(primary);
       if (departure === 'later focus') expect(document.activeElement).toBe(name);
     },
@@ -1491,7 +1492,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     await finish();
     expect(document.activeElement).toBe(scale);
     expect(primary.isConnected).toBe(false);
-    expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
+    expect(screen.queryByRole('button', { name: RECEIPT_COPY.done })).toBeNull();
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
@@ -1521,11 +1522,34 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     fireEvent.click(screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }));
     expect(onSubmit.mock.calls[0]![1].signal.aborted).toBe(true);
     await act(async () => { release(); await pending; });
-    await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    await screen.findByRole('button', { name: RECEIPT_COPY.done });
     expect(document.activeElement).not.toBe(primary);
     expect(screen.getByRole('button', { name: RECEIPT_COPY.done })).toBeTruthy();
     fireEvent.submit(primary.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['download-requested', 'request-unconfirmed'] as const)('shows compact completion only for a clean requested download, with %s evidence', async (status) => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onDelivery(0, { status, fileName: request.targets[0]!.fileName, byteSize: 2048 });
+    });
+    renderExportDialog({ onSubmit });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await waitFor(() => expect(screen.getByRole('dialog').querySelector('form')?.getAttribute('aria-busy')).toBe('false'));
+    if (status === 'download-requested') {
+      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB'))).toBeTruthy();
+      expect(screen.queryByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeNull();
+      expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
+      await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
+      expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();
+      expect(screen.getByText(EXPORT_COMPLETION_COPY.browserLimit)).toBeTruthy();
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    } else {
+      expect(screen.queryByRole('button', { name: EXPORT_COMPLETION_COPY.details })).toBeNull();
+      expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();
+      expect(screen.getByRole('button', { name: exportRecoveryChoiceLabel(EXPORT_WORKSPACE_COPY.retryFile, 'campaign.png') })).toBeTruthy();
+    }
   });
 
   it('keeps the terminal primary seat, refuses implicit submit and requires a fresh export gesture', async () => {
@@ -1535,14 +1559,16 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     renderExportDialog({ onSubmit, onOpenChange });
     const primary = screen.getByRole('button', { name: exportSelectedActionLabel(1) });
     await clickWhenEnabled(user, primary);
-    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.done });
     expect(configure).toBe(primary);
     expect(configure.getAttribute('type')).toBe('button');
     expect(document.querySelector('[data-export-progress]')?.textContent).toBe(exportBatchOutcomeMessage(1, 1));
     expect(onOpenChange).not.toHaveBeenCalled();
     fireEvent.submit(configure.closest('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    await user.click(configure);
+    expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
+    await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
+    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.configure }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBe(primary);
     expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining })).toBeNull();

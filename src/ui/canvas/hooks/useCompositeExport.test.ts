@@ -225,6 +225,21 @@ describe('native export handoff evidence and byte limits', () => {
     } finally { encode.mockRestore(); encodeDeep.mockRestore(); }
   });
 
+  it.each([8, 16] as const)('reports the exact encoded bytes only after a successful %i-bit handoff', async (bitDepth) => {
+    const native = nativePorts();
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['12345']));
+    const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob').mockResolvedValue(new Blob(['12345']));
+    downloadBlob.mockReset();
+    const { result } = renderHook(() => useCompositeExport(native.ports));
+    try {
+      const receipt = await result.current.exportCompositeWithMetadata({
+        bitDepth, format: bitDepth === 16 ? 'tiff' : 'png', fileName: 'final', quality: 0.82,
+      });
+      expect(receipt).toEqual({ status: 'download-requested', fileName: bitDepth === 16 ? 'final.tif' : 'final.png', byteSize: 5 });
+      expect(downloadBlob).toHaveBeenCalledTimes(1);
+    } finally { encode.mockRestore(); encodeDeep.mockRestore(); }
+  });
+
   it.each(['encode', 'fence', 'download', 'recent', 'toast'] as const)('classifies the exact %s failure without losing native handoff evidence', async (phase) => {
     const native = nativePorts();
     const failure = new Error('Exact failure.');
@@ -242,7 +257,7 @@ describe('native export handoff evidence and byte limits', () => {
       const receipt = await result.current.exportCompositeWithMetadata({ format: 'png', fileName: 'final', quality: 0.82, beforeDownload });
       expect(receipt).toEqual({
         status: phase === 'encode' || phase === 'fence' ? 'not-requested' : phase === 'download' ? 'request-unconfirmed' : 'download-requested',
-        fileName: 'final.png', reason: phase === 'recent' || phase === 'toast' ? EXPORT_DELIVERY_COPY.publicationWarning : failure.message,
+        fileName: 'final.png', ...(phase === 'recent' || phase === 'toast' ? { byteSize: 4 } : {}), reason: phase === 'recent' || phase === 'toast' ? EXPORT_DELIVERY_COPY.publicationWarning : failure.message,
       });
       expect(downloadBlob).toHaveBeenCalledTimes(phase === 'encode' || phase === 'fence' ? 0 : 1);
       expect(native.rememberRecentFile).toHaveBeenCalledTimes(phase === 'recent' || phase === 'toast' ? 1 : 0);

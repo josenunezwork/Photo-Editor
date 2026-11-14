@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Completed exports lead with the filename, encoded size and browser-download destination, with Done and delivery details on demand.
 - Export preview shows loading until encoding settles and offers Try Again after a failure.
 
 ### Changed
