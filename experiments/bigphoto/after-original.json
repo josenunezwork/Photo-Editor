@@ -1,0 +1,362 @@
+[
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "warmer",
+    "drafted": true,
+    "draftMs": 1681,
+    "keepMs": 133,
+    "memory": 185084182,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "enhance",
+    "drafted": true,
+    "draftMs": 1683,
+    "keepMs": 175,
+    "memory": 236271743,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nenhance\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "noir with vignette",
+    "drafted": true,
+    "draftMs": 1683,
+    "keepMs": 130,
+    "memory": 261704000,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nNoir, with a vignette\n\nnoir with vignette\n\nNoir, with a vignette\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "add grain",
+    "drafted": true,
+    "draftMs": 1721,
+    "keepMs": 149,
+    "memory": 260542894,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nFilm grain, 20 %\n\nadd grain\n\nFilm grain, 20 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "sepia",
+    "drafted": true,
+    "draftMs": 1700,
+    "keepMs": 110,
+    "memory": 178503237,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nSepia, 70 %\n\nsepia\n\nSepia, 70 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "lift the shadows",
+    "drafted": true,
+    "draftMs": 1795,
+    "keepMs": 651,
+    "memory": 325904056,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nLifted shadows, 35 %\n\nlift the shadows\n\nLifted shadows, 35 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "make the sky bluer",
+    "drafted": true,
+    "draftMs": 1707,
+    "keepMs": 179,
+    "memory": 155282247,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBlues richer, +25 % (all blues in the photo)\n\nmake the sky bluer\n\nBlues richer, +25 % (all blues in the photo)\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "teal and orange",
+    "drafted": true,
+    "draftMs": 1703,
+    "keepMs": 180,
+    "memory": 262142866,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarm highlights and cool shadows, 40 %\n\nteal and orange\n\nWarm highlights and cool shadows, 40 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "blur the background",
+    "drafted": false,
+    "draftMs": 2305,
+    "keepMs": null,
+    "memory": 393123540,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nI couldn’t find a clear subject in this photo.\n\nblur the background\n\nThat’s a tool in the editor.\n\nThat’s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "darken the background",
+    "drafted": false,
+    "draftMs": 1915,
+    "keepMs": null,
+    "memory": 192402450,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nI couldn’t find a clear subject in this photo.\n\ndarken the background\n\nThat’s a tool in the editor.\n\nThat’s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "colour pop",
+    "drafted": false,
+    "draftMs": 2294,
+    "keepMs": null,
+    "memory": 311261636,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nI couldn’t find a clear subject in this photo.\n\ncolour pop\n\nThat’s a tool in the editor.\n\nThat’s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 1974,
+    "keepMs": 1809,
+    "memory": 394177677,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nKeep It to This Area\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "warmer",
+    "drafted": true,
+    "draftMs": 3905,
+    "keepMs": 198,
+    "memory": 527752929,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "enhance",
+    "drafted": true,
+    "draftMs": 3918,
+    "keepMs": 181,
+    "memory": 669719968,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nenhance\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "noir with vignette",
+    "drafted": true,
+    "draftMs": 4018,
+    "keepMs": 223,
+    "memory": 520055101,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nNoir, with a vignette\n\nnoir with vignette\n\nNoir, with a vignette\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "add grain",
+    "drafted": true,
+    "draftMs": 4024,
+    "keepMs": 201,
+    "memory": 523271719,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nFilm grain, 20 %\n\nadd grain\n\nFilm grain, 20 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "sepia",
+    "drafted": true,
+    "draftMs": 3961,
+    "keepMs": 201,
+    "memory": 523006319,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nSepia, 70 %\n\nsepia\n\nSepia, 70 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "lift the shadows",
+    "drafted": true,
+    "draftMs": 4238,
+    "keepMs": 293,
+    "memory": 533994863,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nLifted shadows, 35 %\n\nlift the shadows\n\nLifted shadows, 35 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "make the sky bluer",
+    "drafted": true,
+    "draftMs": 4096,
+    "keepMs": 184,
+    "memory": 518072422,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBlues richer, +25 % (all blues in the photo)\n\nmake the sky bluer\n\nBlues richer, +25 % (all blues in the photo)\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "teal and orange",
+    "drafted": true,
+    "draftMs": 4028,
+    "keepMs": 188,
+    "memory": 679579236,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarm highlights and cool shadows, 40 %\n\nteal and orange\n\nWarm highlights and cool shadows, 40 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "blur the background",
+    "drafted": false,
+    "draftMs": 4399,
+    "keepMs": null,
+    "memory": 539918925,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nI couldn’t find a clear subject in this photo.\n\nblur the background\n\nThat’s a tool in the editor.\n\nThat’s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "darken the background",
+    "drafted": false,
+    "draftMs": 4256,
+    "keepMs": null,
+    "memory": 539838676,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nI couldn’t find a clear subject in this photo.\n\ndarken the background\n\nThat’s a tool in the editor.\n\nThat’s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "colour pop",
+    "drafted": false,
+    "draftMs": 4134,
+    "keepMs": null,
+    "memory": 540100410,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nI couldn’t find a clear subject in this photo.\n\ncolour pop\n\nThat’s a tool in the editor.\n\nThat’s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 4993,
+    "keepMs": 672,
+    "memory": 628296477,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nKeep It to This Area\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "warmer",
+    "drafted": true,
+    "draftMs": 6458,
+    "keepMs": 211,
+    "memory": 601540324,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "enhance",
+    "drafted": true,
+    "draftMs": 6409,
+    "keepMs": 143,
+    "memory": 600475145,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nenhance\n\nBalanced the light and colour: darker −0.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "noir with vignette",
+    "drafted": true,
+    "draftMs": 6430,
+    "keepMs": 239,
+    "memory": 599162471,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nNoir, with a vignette\n\nnoir with vignette\n\nNoir, with a vignette\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "add grain",
+    "drafted": true,
+    "draftMs": 6393,
+    "keepMs": 263,
+    "memory": 612785611,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nFilm grain, 20 %\n\nadd grain\n\nFilm grain, 20 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "sepia",
+    "drafted": true,
+    "draftMs": 6414,
+    "keepMs": 148,
+    "memory": 197985347,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nSepia, 70 %\n\nsepia\n\nSepia, 70 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "lift the shadows",
+    "drafted": true,
+    "draftMs": 6533,
+    "keepMs": 191,
+    "memory": 172683877,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nLifted shadows, 35 %\n\nlift the shadows\n\nLifted shadows, 35 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "make the sky bluer",
+    "drafted": true,
+    "draftMs": 6390,
+    "keepMs": 207,
+    "memory": 194107350,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBlues richer, +25 % (all blues in the photo)\n\nmake the sky bluer\n\nBlues richer, +25 % (all blues in the photo)\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "teal and orange",
+    "drafted": true,
+    "draftMs": 6412,
+    "keepMs": 155,
+    "memory": 203278701,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarm highlights and cool shadows, 40 %\n\nteal and orange\n\nWarm highlights and cool shadows, 40 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "blur the background",
+    "drafted": false,
+    "draftMs": 6650,
+    "keepMs": null,
+    "memory": 144639674,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nI couldn’t find a clear subject in this photo.\n\nblur the background\n\nThat’s a tool in the editor.\n\nThat’s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "darken the background",
+    "drafted": false,
+    "draftMs": 6714,
+    "keepMs": null,
+    "memory": 144730595,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nI couldn’t find a clear subject in this photo.\n\ndarken the background\n\nThat’s a tool in the editor.\n\nThat’s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "colour pop",
+    "drafted": false,
+    "draftMs": 6647,
+    "keepMs": null,
+    "memory": 144784231,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nI couldn’t find a clear subject in this photo.\n\ncolour pop\n\nThat’s a tool in the editor.\n\nThat’s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 8803,
+    "keepMs": 912,
+    "memory": 317101322,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nKeep It to This Area\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  }
+]

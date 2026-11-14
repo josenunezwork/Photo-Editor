@@ -17,7 +17,7 @@ a property nobody asked for at the price of the feature not working on real phot
 ## Decision
 
 1. **What a draft promises.** A draft shows what the listed operations do to this photo. Keep applies **the same
-   operations, with the same values and the same mask, to the full-resolution document** as ordinary non-destructive
+   operations, with the same values and region target (refining its mask against the full photo), to the full-resolution document** as ordinary non-destructive
    nodes. The promise is the operations, not the pixels of the preview.
 2. **A draft may be rendered at preview size.** Screen-sized rendering (at least the fitted canvas size at device
    pixel ratio) is enough for a draft. No megapixel policy limit applies to an operation that maps to a native
@@ -59,5 +59,5 @@ preview pixels with kept pixels. Native captures retain actual SHA-256 source id
 operations hash for a native-pixel digest. Provider transport limits, budgets, recipients and model proposal ranges
 are unchanged.
 
-Verification and measured limits are recorded in the accompanying implementation report. Procedural fixtures alone
+Verification and measured limits are recorded in the [implementation report](../../experiments/bigphoto/report.md). Procedural fixtures alone
 do not qualify photographic or natural-hair quality.

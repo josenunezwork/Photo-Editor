@@ -1,0 +1,381 @@
+[
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "warmer",
+    "drafted": true,
+    "draftMs": 3037,
+    "keepMs": 180,
+    "keepUiMs": 187,
+    "memory": 352097067,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more \u00b7 less \u00b7 undo that \u00b7 with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options",
+    "keepOutcome": "committed"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "enhance",
+    "drafted": true,
+    "draftMs": 3542,
+    "keepMs": 181,
+    "keepUiMs": 198,
+    "memory": 328686545,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBalanced the light and colour: darker \u22120.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nenhance\n\nBalanced the light and colour: darker \u22120.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nKeep\n\nTry: more \u00b7 less \u00b7 undo that \u00b7 with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options",
+    "keepOutcome": "committed"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "teal and orange",
+    "drafted": false,
+    "draftMs": 1626,
+    "keepMs": null,
+    "memory": 135171844,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nteal and orange\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "noir with vignette",
+    "drafted": true,
+    "draftMs": 3589,
+    "keepMs": 215,
+    "keepUiMs": 226,
+    "memory": 388389277,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nYour Choice\n\nThis change needs the image engine, which is not connected.\nStop\n\nnoir with vignette\n\nNoir, with a vignette. I couldn\u2019t do \u201cvignette\u201d here yet.\n\nKeep Supported Changes\nKeep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\n\nTry: more \u00b7 less \u00b7 undo that \u00b7 with grain\n\nA bit more\nA bit less\nUndo that\n\nThat\u2019s a tool in the editor.\n\nVignette\nPartial Draft\n\nvignette\n\nNeeds another editing workflow\n\nRemove\nPartial Draft\n\nKeep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.\n\nWhat would you change next?\n\nMore Options",
+    "keepOutcome": "committed"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "add grain",
+    "drafted": false,
+    "draftMs": 1627,
+    "keepMs": null,
+    "memory": 134858360,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nadd grain\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "sepia",
+    "drafted": false,
+    "draftMs": 1651,
+    "keepMs": null,
+    "memory": 134625055,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nsepia\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\n\nThat\u2019s a tool in the editor.\n\nSepia\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "lift the shadows",
+    "drafted": false,
+    "draftMs": 1628,
+    "keepMs": null,
+    "memory": 134933882,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nlift the shadows\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "make the sky bluer",
+    "drafted": false,
+    "draftMs": 1646,
+    "keepMs": null,
+    "memory": 135115743,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nmake the sky bluer\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "blur the background",
+    "drafted": false,
+    "draftMs": 1767,
+    "keepMs": null,
+    "memory": 128880973,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nSubject and background drafts support photos up to 3 megapixels.\n\nblur the background\n\nThat\u2019s a tool in the editor.\n\nThat\u2019s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "darken the background",
+    "drafted": false,
+    "draftMs": 2251,
+    "keepMs": null,
+    "memory": 341306564,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nSubject and background drafts support photos up to 3 megapixels.\n\ndarken the background\n\nThat\u2019s a tool in the editor.\n\nThat\u2019s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "colour pop",
+    "drafted": false,
+    "draftMs": 1753,
+    "keepMs": null,
+    "memory": 128878239,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nSubject and background drafts support photos up to 3 megapixels.\n\ncolour pop\n\nThat\u2019s a tool in the editor.\n\nThat\u2019s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 4032,
+    "height": 3024,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 4840,
+    "keepMs": 2028,
+    "keepUiMs": 2049,
+    "memory": 611526441,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more \u00b7 less \u00b7 undo that \u00b7 with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options",
+    "keepOutcome": "committed"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "warmer",
+    "drafted": true,
+    "draftMs": 6795,
+    "keepMs": 152,
+    "keepUiMs": 158,
+    "memory": 531892708,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more \u00b7 less \u00b7 undo that \u00b7 with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options",
+    "keepOutcome": "committed"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "enhance",
+    "drafted": true,
+    "draftMs": 6794,
+    "keepMs": 164,
+    "keepUiMs": 186,
+    "memory": 543180336,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBalanced the light and colour: darker \u22120.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nenhance\n\nBalanced the light and colour: darker \u22120.57 EV, more contrast +18 %, warmer +4 %, more magenta +15 %\n\nKeep\n\nTry: more \u00b7 less \u00b7 undo that \u00b7 with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options",
+    "keepOutcome": "committed"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "noir with vignette",
+    "drafted": true,
+    "draftMs": 6815,
+    "keepMs": 227,
+    "keepUiMs": 241,
+    "memory": 554217206,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nYour Choice\n\nThis change needs the image engine, which is not connected.\nStop\n\nnoir with vignette\n\nNoir, with a vignette. I couldn\u2019t do \u201cvignette\u201d here yet.\n\nKeep Supported Changes\nKeep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\n\nTry: more \u00b7 less \u00b7 undo that \u00b7 with grain\n\nA bit more\nA bit less\nUndo that\n\nThat\u2019s a tool in the editor.\n\nVignette\nPartial Draft\n\nvignette\n\nNeeds another editing workflow\n\nRemove\nPartial Draft\n\nKeep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.\n\nWhat would you change next?\n\nMore Options",
+    "keepOutcome": "committed"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "add grain",
+    "drafted": false,
+    "draftMs": 4151,
+    "keepMs": null,
+    "memory": 623099868,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nadd grain\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "sepia",
+    "drafted": false,
+    "draftMs": 4128,
+    "keepMs": null,
+    "memory": 622769036,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nsepia\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\n\nThat\u2019s a tool in the editor.\n\nSepia\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "lift the shadows",
+    "drafted": false,
+    "draftMs": 4016,
+    "keepMs": null,
+    "memory": 623185281,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nlift the shadows\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "make the sky bluer",
+    "drafted": false,
+    "draftMs": 4009,
+    "keepMs": null,
+    "memory": 623325233,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nmake the sky bluer\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "teal and orange",
+    "drafted": false,
+    "draftMs": 3965,
+    "keepMs": null,
+    "memory": 623424186,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nThis change needs the image engine, which is not connected.\n\nteal and orange\n\nThis change needs the image engine, which is not connected.\n\nConnect Image Engine\u2026\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "blur the background",
+    "drafted": false,
+    "draftMs": 3975,
+    "keepMs": null,
+    "memory": 610600838,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nSubject and background drafts support photos up to 3 megapixels.\n\nblur the background\n\nThat\u2019s a tool in the editor.\n\nThat\u2019s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "darken the background",
+    "drafted": false,
+    "draftMs": 3906,
+    "keepMs": null,
+    "memory": 610471336,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nSubject and background drafts support photos up to 3 megapixels.\n\ndarken the background\n\nThat\u2019s a tool in the editor.\n\nThat\u2019s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "colour pop",
+    "drafted": false,
+    "draftMs": 3920,
+    "keepMs": null,
+    "memory": 610623194,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady for your next direction.\n\nSubject and background drafts support photos up to 3 megapixels.\n\ncolour pop\n\nThat\u2019s a tool in the editor.\n\nThat\u2019s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "warmer in the selected area",
+    "drafted": true,
+    "draftMs": 8882,
+    "keepMs": null,
+    "keepUiMs": null,
+    "memory": 210346605,
+    "sentence": "Ask\n\nSelected Area\n\nfixture\n\nChecked Draft\n\nWarmer, +48 %\n\nwarmer\n\nWarmer, +48 %\n\nKeep\n\nTry: more \u00b7 less \u00b7 undo that \u00b7 with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options",
+    "historyCounterMs": 195,
+    "keepOutcome": "refused",
+    "keepUiTimeoutMs": 120000,
+    "keepRefusalSentence": "This draft could not be kept. Review the current photo before continuing."
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "warmer",
+    "drafted": false,
+    "draftMs": 31,
+    "keepMs": null,
+    "memory": 494506806,
+    "sentence": "This request includes a change this workflow cannot make yet.\n\nAsk\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "enhance",
+    "drafted": false,
+    "draftMs": 24,
+    "keepMs": null,
+    "memory": 508414744,
+    "sentence": "This request includes a change this workflow cannot make yet.\n\nAsk\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "noir with vignette",
+    "drafted": false,
+    "draftMs": 24,
+    "keepMs": null,
+    "memory": 493360190,
+    "sentence": "This request includes a change this workflow cannot make yet.\n\nAsk\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "add grain",
+    "drafted": false,
+    "draftMs": 27,
+    "keepMs": null,
+    "memory": 493346043,
+    "sentence": "This request includes a change this workflow cannot make yet.\n\nAsk\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "sepia",
+    "drafted": false,
+    "draftMs": 32,
+    "keepMs": null,
+    "memory": 493342078,
+    "sentence": "This request includes a change this workflow cannot make yet.\n\nAsk\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "lift the shadows",
+    "drafted": false,
+    "draftMs": 33,
+    "keepMs": null,
+    "memory": 507301914,
+    "sentence": "This request includes a change this workflow cannot make yet.\n\nAsk\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "make the sky bluer",
+    "drafted": false,
+    "draftMs": 23,
+    "keepMs": null,
+    "memory": 508571376,
+    "sentence": "This request includes a change this workflow cannot make yet.\n\nAsk\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "teal and orange",
+    "drafted": false,
+    "draftMs": 23,
+    "keepMs": null,
+    "memory": 493547024,
+    "sentence": "This request includes a change this workflow cannot make yet.\n\nAsk\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "blur the background",
+    "drafted": false,
+    "draftMs": 28,
+    "keepMs": null,
+    "memory": 494351761,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nSubject and background drafts support photos up to 3 megapixels.\n\nThat\u2019s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "darken the background",
+    "drafted": false,
+    "draftMs": 30,
+    "keepMs": null,
+    "memory": 507540168,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nSubject and background drafts support photos up to 3 megapixels.\n\nThat\u2019s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "colour pop",
+    "drafted": false,
+    "draftMs": 25,
+    "keepMs": null,
+    "memory": 491172048,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nSubject and background drafts support photos up to 3 megapixels.\n\nThat\u2019s a tool in the editor.\n\nMarquee\nLasso\nMagic Wand\nWhat would you like to change?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "warmer in the selected area",
+    "drafted": false,
+    "draftMs": 33,
+    "keepMs": null,
+    "memory": 615495345,
+    "sentence": "This request includes a change this workflow cannot make yet.\n\nAsk\n\nThis Photo\n\nfixture\n\nReady to check this photo when you send your request.\n\nWhat would you like to change?\n\nMore Options"
+  }
+]

@@ -1,0 +1,23 @@
+{
+  "keptComplement": {
+    "brokenExit": 1,
+    "failedTests": 2,
+    "restored": "4 passed"
+  },
+  "modelOperationReceipt": {
+    "brokenExit": 1,
+    "failedTests": 1,
+    "restored": "29 passed"
+  },
+  "finalSelectionFingerprint": {
+    "brokenExit": 1,
+    "failedTests": 1,
+    "restored": "passed"
+  },
+  "details": "Detailed red and restored test logs are retained in the authorized scratch directory.",
+  "rawSourceOpacity": {
+    "brokenExit": 1,
+    "failedTests": 3,
+    "restored": "11 passed"
+  }
+}

@@ -1,0 +1,62 @@
+[
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "blur the background",
+    "drafted": true,
+    "draftMs": 4449,
+    "keepMs": 264,
+    "memory": 966922772,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBackground blurred, 8 px\n\nblur the background\n\nBackground blurred, 8 px\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "darken the background",
+    "drafted": true,
+    "draftMs": 4352,
+    "keepMs": 273,
+    "memory": 964023717,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBackground darker, −0.35 EV\n\ndarken the background\n\nBackground darker, −0.35 EV\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 6000,
+    "height": 4000,
+    "prompt": "colour pop",
+    "drafted": true,
+    "draftMs": 4397,
+    "keepMs": 283,
+    "memory": 977002255,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBackground black and white\n\ncolour pop\n\nBackground black and white\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "blur the background",
+    "drafted": true,
+    "draftMs": 7801,
+    "keepMs": 393,
+    "memory": 925249223,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBackground blurred, 9 px\n\nblur the background\n\nBackground blurred, 9 px\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "darken the background",
+    "drafted": true,
+    "draftMs": 7479,
+    "keepMs": 390,
+    "memory": 924556680,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBackground darker, −0.35 EV\n\ndarken the background\n\nBackground darker, −0.35 EV\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  },
+  {
+    "width": 8064,
+    "height": 6048,
+    "prompt": "colour pop",
+    "drafted": true,
+    "draftMs": 7531,
+    "keepMs": 382,
+    "memory": 925476025,
+    "sentence": "Ask\n\nThis Photo\n\nfixture\n\nChecked Draft\n\nBackground black and white\n\ncolour pop\n\nBackground black and white\n\nKeep\n\nTry: more · less · undo that · with grain\n\nA bit more\nA bit less\nUndo that\nReview This Draft\nWhat would you change next?\n\nMore Options"
+  }
+]

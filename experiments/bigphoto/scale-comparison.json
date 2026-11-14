@@ -1,0 +1,59 @@
+[
+  {
+    "type": "film-grain",
+    "fullSizeFit": {
+      "mean": 0.08662666666666667,
+      "max": 1
+    },
+    "previewFit": {
+      "mean": 0.08628533333333334,
+      "max": 1
+    },
+    "previewVsFull1500": {
+      "mean": 2.773789333333333,
+      "max": 14
+    },
+    "previewVsFull6000": {
+      "mean": 2.774072,
+      "max": 14
+    }
+  },
+  {
+    "type": "gaussian-blur",
+    "fullSizeFit": {
+      "mean": 0.007738666666666666,
+      "max": 1
+    },
+    "previewFit": {
+      "mean": 0.018429333333333332,
+      "max": 1
+    },
+    "previewVsFull1500": {
+      "mean": 0.059456,
+      "max": 23
+    },
+    "previewVsFull6000": {
+      "mean": 0.07006666666666667,
+      "max": 23
+    }
+  },
+  {
+    "type": "glow",
+    "fullSizeFit": {
+      "mean": 0.06208,
+      "max": 1
+    },
+    "previewFit": {
+      "mean": 0.06470933333333333,
+      "max": 1
+    },
+    "previewVsFull1500": {
+      "mean": 0.047096,
+      "max": 7
+    },
+    "previewVsFull6000": {
+      "mean": 0.046989333333333334,
+      "max": 7
+    }
+  }
+]
