@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { createDocument } from '@/model/Document';
 import { COPY, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
@@ -12,6 +12,7 @@ vi.mock('./marketplaceRun', async importOriginal => ({
   ...await importOriginal<typeof import('./marketplaceRun')>(),
   runMarketplaceBatchInBrowser: vi.fn(),
 }));
+beforeEach(() => { URL.createObjectURL = vi.fn(() => 'blob:marketplace-test'); URL.revokeObjectURL = vi.fn(); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('marketplace dialog', () => {
   it('explains the worker and why an empty run is disabled', () => {
@@ -138,7 +139,7 @@ it('announces the result limit and unfinished count in the single status', async
 it('seeds the open photo without reading pixels, allows files and removal', async () => {
   const source = createDocument({ name: 'Current.png', width: 1200, height: 800 });
   const capture = vi.fn();
-  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: capture }} />);
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: capture, canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
   expect(screen.getByText(COPY.thisPhoto(source.name, '1200 × 800 px'))).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(false);
   expect(screen.queryByText(COPY.noImages)).toBeNull();
@@ -151,7 +152,7 @@ it('seeds the open photo without reading pixels, allows files and removal', asyn
 });
 it('removing the only photo restores the empty batch and does not reload it', () => {
   const source = createDocument({ name: 'Current.png', width: 100, height: 80 });
-  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn() }} />);
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn(), canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
   fireEvent.click(screen.getByRole('button', { name: COPY.removeImage(source.name) }));
   expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByText(COPY.noImages)).toBeTruthy();
@@ -159,4 +160,71 @@ it('removing the only photo restores the empty batch and does not reload it', ()
 it('does not seed a document without a canvas capture path', () => {
   render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={createDocument({ name: 'Current', width: 10, height: 10 })} />);
   expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
+});
+
+function openPhotoResult(source: ReturnType<typeof createDocument>) {
+  const result = stubResult();
+  const path = result.report.images[0]!.outputs[0]!.path;
+  return { ...result, report: { ...result.report, images: result.report.images.map((image, index) => index === 0 ? { ...image, source: { ...image.source, path: `open-document/${source.id}/${source.name}` } } : image) }, files: new Map([[path, new Blob(['png'], { type: 'image/png' })]]) };
+}
+it('opens only an explicit result click and closes only after a successful open', async () => {
+  const source = createDocument({ name: 'Current', width: 10, height: 10 });
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(openPhotoResult(source));
+  const onClose = vi.fn(), open = vi.fn().mockResolvedValue({ opened: false });
+  render(<MarketplaceBatchDialog onClose={onClose} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn(), canAddDocumentTab: true, openFileByMode: open }} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  const button = await screen.findByRole('button', { name: COPY.openResult });
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await screen.findByText(COPY.openFailed);
+  expect(onClose).not.toHaveBeenCalled();
+  open.mockResolvedValue({ opened: true });
+  fireEvent.click(button);
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(open).toHaveBeenLastCalledWith(expect.any(File), 'open');
+});
+it('keeps the tab-limit reason readable beside a disabled Open Result', async () => {
+  const source = createDocument({ name: 'Current', width: 10, height: 10 });
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(openPhotoResult(source));
+  const open = vi.fn();
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn(), canAddDocumentTab: false, openFileByMode: open }} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  const button = await screen.findByRole('button', { name: COPY.openResult });
+  expect(button.hasAttribute('disabled')).toBe(true);
+  expect(button.getAttribute('aria-describedby')).toBe(screen.getByText(COPY.tabLimit).id);
+  fireEvent.click(button);
+  expect(open).not.toHaveBeenCalled();
+});
+it('does not offer Open Result for added-file results or missing output bytes', async () => {
+  const source = createDocument({ name: 'Current', width: 10, height: 10 });
+  const result = openPhotoResult(source);
+  result.files = new Map();
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(result);
+  render(<MarketplaceBatchDialog onClose={() => {}} sourceDocument={source} canvasActions={{ snapshotComposite: vi.fn(), canAddDocumentTab: true, openFileByMode: vi.fn() }} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByRole('heading', { name: COPY.results });
+  expect(screen.queryByRole('button', { name: COPY.openResult })).toBeNull();
+});
+it('does not offer Open Result for a file added from the Start screen', async () => {
+  const result = stubResult();
+  result.files = new Map([[result.report.images[0]!.outputs[0]!.path, new Blob(['png'])]]);
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(result);
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByRole('heading', { name: COPY.results });
+  expect(screen.queryByRole('button', { name: COPY.openResult })).toBeNull();
+});
+it('keeps unavailable shadows disabled and connects each to its visible reason', () => {
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  const radios = screen.getAllByRole('radio') as HTMLInputElement[];
+  expect(radios[0]!.disabled).toBe(false);
+  for (const radio of radios.slice(1)) {
+    expect(radio.disabled).toBe(true);
+    expect(radio.getAttribute('aria-describedby')).toBe(screen.getByText(COPY.shadowRefusal).id);
+  }
+});
+it('uses the single-photo action only for one source', () => {
+  expect(COPY.run(0)).not.toBe(COPY.run(1));
+  expect(COPY.run(2)).not.toBe(COPY.run(1));
 });
