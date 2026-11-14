@@ -20,7 +20,7 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     const input = dialog.getByRole('combobox');
     await input.pressSequentially('undo');
     const exact = dialog.getByRole('option').first();
-    await expect(exact).toHaveAccessibleName(/^Undo, Edit, unavailable:/);
+    await expect(exact).toHaveAccessibleName(/^Undo, Edit, shortcut [^,]+, unavailable:/);
     await expect(exact).toHaveAttribute('data-active', 'true');
     await expect(exact).toHaveAttribute('aria-disabled', 'true');
     await expect(exact).toHaveAttribute('title', /\S/);
