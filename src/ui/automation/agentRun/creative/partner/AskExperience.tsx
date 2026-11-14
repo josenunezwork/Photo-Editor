@@ -271,9 +271,8 @@ export function AskExperience(props: AskExperienceProps) {
   const markAnswers = view.refusal === 'needs-target';
   const markOffered = showMarkArea && markedEligible;
   const writeStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
-  // MAGIC1 A1 item 1: an on-device starting point acts. Hover auditions its draft (render-only), a click shows it at
-  // once through the same submit Show Me sends. Focus alone does nothing; Enter or Space is the click. An engine
-  // starting point still only writes the box: sending to a model stays the person's own send (ADR 0097).
+  // Local chips draft on click; only mask-free treatments audition on hover. Engine chips open the send card,
+  // where sharing still requires the person's own send (ADR 0097).
   const auditionStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS].map(starter => starter.id));
   const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS].map(starter => starter.id));
   const starterTimer = useRef<number | null>(null);
@@ -448,7 +447,7 @@ export function AskExperience(props: AskExperienceProps) {
       taskWorkspaceActive={taskWorkspaceActive}
       titleId={`${id}-title`} />}
     body={<>
-      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 pt-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}>
+      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} `}>
         {/* MAGIC1 A1: a routine stage (a draft showing, checking, checked, ready) is said by the photo and the bar, so the
             line leaves the view; it stays for assistive technology and for the composer's reason. */}
         <p id={stageId} className={subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
@@ -494,7 +493,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
-        {!taskWorkspaceActive && simplifiedEmpty && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
+        {!taskWorkspaceActive && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
           subjectBackground={props.subjectBackgroundEligible} engineStarters={engineStarters}
           measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
@@ -557,6 +556,10 @@ export function AskExperience(props: AskExperienceProps) {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
+      {simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="border-t border-border px-3 pt-3">
+        <AskStartingPoints area={areaStarters} introduced={false} subjectBackground={props.subjectBackgroundEligible}
+          engineStarters={engineStarters} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} />
+      </div> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
         disabledReason={duplicateReason ? null : disabledReason}

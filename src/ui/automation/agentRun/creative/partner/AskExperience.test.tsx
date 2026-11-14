@@ -1060,3 +1060,14 @@ it('opens every engine starter for review without sending or keeping, and remove
   mounted.rerender(<AskExperience {...input} onOpenEngineStarter={undefined} />);
   expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
 });
+
+it('keeps returning starting points below a balanced conversation without repeating the invitation', () => {
+  const base = creativeAssignmentViewFixtureV1();
+  const brief = { ...base.brief!, clauses: base.brief!.clauses.map(clause => ({ ...clause, support: 'already-satisfied' as const })) };
+  render(<AskExperience {...props({ view: { ...base, brief, reply: { kind: 'hint', reason: 'already-there', text: 'Balanced.' } },
+    messages: [{ id: 'request', role: 'user', text: ASK_STARTERS[0]!.text }] })} />);
+  const starters = screen.getByRole('group', { name: ASK_COPY.starters });
+  expect(starters.closest('[data-ask-composer-band]')).toBeTruthy();
+  expect(starters.closest('[data-ask-conversation-scroll]')).toBeNull();
+  expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
+});

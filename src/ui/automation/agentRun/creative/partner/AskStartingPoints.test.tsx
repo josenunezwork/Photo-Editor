@@ -77,3 +77,9 @@ it('checks only the photo shape and the inclusive three-megapixel boundary', () 
   expect(askSubjectStartersEligible({ ...photo, layers: [...photo.layers, ...photo.layers] })).toBe(false);
   expect(askSubjectStartersEligible({ ...photo, layers: [{ ...photo.layers[0]!, type: 'group' }] })).toBe(false);
 });
+
+it('omits the invitation when returning starting points after a request', () => {
+  render(<AskStartingPoints area={false} introduced={false} engineStarters={[]} renderStarter={button} />);
+  expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
+  expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
+});

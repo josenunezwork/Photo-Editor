@@ -20,7 +20,8 @@ export function askSubjectStartersEligible(document: Document | null): boolean {
     && regionGridIsAdmittedV1(document.width, document.height);
 }
 
-export function AskStartingPoints({ area, engineStarters, renderStarter, measuredEnhance = null, subjectBackground = false }: Readonly<{
+export function AskStartingPoints({ area, engineStarters, renderStarter, measuredEnhance = null, subjectBackground = false, introduced = true }: Readonly<{
+  introduced?: boolean;
   subjectBackground?: boolean;
   measuredEnhance?: CreativeAssignmentGraphV1 | null;
   area: boolean; engineStarters: readonly AskStarter[]; renderStarter: (starter: AskStarter) => ReactNode;
@@ -28,7 +29,7 @@ export function AskStartingPoints({ area, engineStarters, renderStarter, measure
   const available = (starter: AskStarter) => !area || askStarterAvailableInArea(starter, measuredEnhance);
   const extraMoods = ASK_MORE_MOODS.filter(available);
   return <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="grid gap-2">
-    <p data-ask-intro="true" className="text-[12px] leading-4 text-secondary">{area ? ASK_COPY.areaStarters : ASK_COPY.firstScreen}</p>
+    {introduced ? <p data-ask-intro="true" className="text-[12px] leading-4 text-secondary">{area ? ASK_COPY.areaStarters : ASK_COPY.firstScreen}</p> : null}
     {(['fixes', 'moods', 'finishing'] as const).map(group => {
       const starters = ASK_STARTERS.filter(starter => starter.group === group && available(starter));
       if (starters.length === 0) return null;

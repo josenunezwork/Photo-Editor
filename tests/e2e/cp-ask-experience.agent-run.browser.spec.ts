@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PNG } from 'pngjs';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
@@ -552,11 +552,27 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const layout = await host.locator('[data-ask-experience]').evaluate(element => ({
       height: element.clientHeight, scrollHeight: element.scrollHeight, width: element.getBoundingClientRect().width,
       composerBottom: element.querySelector('textarea')!.getBoundingClientRect().bottom,
+      headerBottom: element.querySelector('[data-ask-header-band]')!.getBoundingClientRect().bottom,
+      startersTop: element.querySelector('[data-ask-starters]')!.getBoundingClientRect().top,
+      bodyHeight: element.querySelector('[data-ask-conversation-scroll]')!.clientHeight,
+      bodyScrollHeight: element.querySelector('[data-ask-conversation-scroll]')!.scrollHeight,
+      chipHeights: [...element.querySelectorAll<HTMLElement>('[data-ask-starter]')].filter(chip => !chip.closest('details')).map(chip => chip.getBoundingClientRect().height),
     }));
     expect(layout.scrollHeight).toBeLessThanOrEqual(layout.height);
+    expect(layout.bodyScrollHeight).toBeLessThanOrEqual(layout.bodyHeight);
+    expect(layout.startersTop - layout.headerBottom).toBeLessThanOrEqual(12);
+    expect(layout.width).toBeGreaterThanOrEqual(359);
+    expect(Math.min(...layout.chipHeights)).toBeGreaterThanOrEqual(24);
+    await expect(host.getByText(ASK_COPY.firstScreen, { exact: true })).toBeVisible();
+    await expect(host.getByRole('group', { name: ASK_COPY.subjectBackground })).toBeVisible();
+    await expect(host.getByRole('group', { name: ASK_COPY.withEngine })).toHaveCount(0);
     expect(layout.composerBottom).toBeLessThan(viewport.height);
     await chips.first().focus();
     for (const starter of ASK_STARTERS) {
+      await expect(page.locator(':focus')).toHaveText(starter.label);
+      await page.keyboard.press('Tab');
+    }
+    for (const starter of ASK_SUBJECT_STARTERS) {
       await expect(page.locator(':focus')).toHaveText(starter.label);
       await page.keyboard.press('Tab');
     }
@@ -573,6 +589,31 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await expect(host.getByText(ASK_COPY.followUpHint, { exact: true })).toBeVisible();
     await attachCpEvidence(testInfo, 'enhance-draft.png', await page.screenshot(), 'image/png');
     await attachCpEvidence(testInfo, 'starting-points-layout.json', JSON.stringify({ viewport, layout, draftMilliseconds }), 'application/json');
+  });
+
+  test(`Ask introduces selected-area starting points at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await openFreshEditor(page);
+    await importAskRamp(page, false);
+    const host = await openPublicAsk(page);
+    const geometry = await page.evaluate(async () => {
+      const state = (await import('/src/state/editorStore.ts')).useEditorStore.getState();
+      const bounds = document.getElementById('canvas-workspace')!.getBoundingClientRect();
+      return { x: bounds.x + state.viewport.panX, y: bounds.y + state.viewport.panY,
+        width: state.document!.width * state.viewport.zoom, height: state.document!.height * state.viewport.zoom };
+    });
+    await page.getByRole('button', { name: 'Marquee tool, shortcut M', exact: true }).click();
+    await page.mouse.move(geometry.x + geometry.width / 3, geometry.y);
+    await page.mouse.down();
+    await page.mouse.move(geometry.x + geometry.width * 2 / 3, geometry.y + geometry.height, { steps: 8 });
+    await page.mouse.up();
+    await expect(host.getByText(ASK_COPY.areaStarters, { exact: true })).toBeVisible();
+    await expect(host.getByText(ASK_COPY.firstScreen, { exact: true })).toHaveCount(0);
+    await expect(host.getByRole('group', { name: ASK_COPY.subjectBackground })).toHaveCount(0);
+    await expect(host.getByRole('group', { name: ASK_COPY.withEngine })).toHaveCount(0);
+    const scroll = await host.locator('[data-ask-conversation-scroll]').evaluate(element => ({ height: element.clientHeight, scrollHeight: element.scrollHeight }));
+    expect(scroll.scrollHeight).toBeLessThanOrEqual(scroll.height);
+    await attachCpEvidence(testInfo, 'selected-area-starting-points.png', await page.screenshot(), 'image/png');
   });
 }
 
