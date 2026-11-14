@@ -29,9 +29,9 @@ describe('mcpToolCatalogV1', () => {
     const tools = mcpToolCatalogV1();
     const commandTools = tools.filter((tool) => tool.command !== null);
 
-    expect(visibleFallbackRows).toHaveLength(30);
+    expect(visibleFallbackRows).toHaveLength(31);
     expect(commandTools).toHaveLength(visibleFallbackRows.length);
-    expect(tools).toHaveLength(32);
+    expect(tools).toHaveLength(33);
     expect(tools.filter((tool) => tool.command === null).map((tool) => tool.name))
       .toEqual([...MCP_TRANSPORT_TOOL_NAMES]);
   });
@@ -66,9 +66,9 @@ describe('mcpToolCatalogV1', () => {
   it('covers the closed payload-binding union with a schema each', () => {
     const bindings = mcpPayloadSchemaBindingsV1();
 
-    // 23 members of AutomationCommandPayloadBinding. A new binding fails to
+    // 24 members of AutomationCommandPayloadBinding. A new binding fails to
     // compile in mcpToolCatalog.ts before it can reach this assertion.
-    expect(bindings).toHaveLength(23);
+    expect(bindings).toHaveLength(24);
     for (const row of manifest) {
       expect(bindings).toContain(row.payload);
     }

@@ -215,7 +215,7 @@ describe('JSON-RPC lifecycle', () => {
       { headers: withSession(session) },
     );
     const tools = (list.json().result as { tools: { name: string }[] }).tools;
-    expect(tools).toHaveLength(32);
+    expect(tools).toHaveLength(33);
     expect(tools.map((tool) => tool.name)).toContain('get-status');
 
     const call = await post(
