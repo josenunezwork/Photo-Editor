@@ -5,7 +5,7 @@ import { selectDemonstrationSuffixV1, classifyDemonstrationSpanV1, type Demonstr
 import { interpretDemonstrationV1, reconcileDemonstrationGraphV1 } from '@/lib/automation/agent/creativePartner/demonstration/demonstrationInterpretation';
 import { readHistoryRecipeMintTransitionV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
-import { issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
+import { combineSubjectBackgroundCapabilitiesV1, issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { regionMaskIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionAdmission';
 import type { SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
@@ -810,9 +810,17 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const region: CreativeAssignmentRegionV1 = Object.freeze({ regionId: createId('cp-region'), acceptanceId: createId('cp-acceptance'),
         source: Object.freeze({ ...source }), referenceBranchId: sourceBranchId, referenceFrameId: sourceFrameId, width: sourceDocument.width, height: sourceDocument.height,
         mapping: 'identity-v1', maskGeneration: 0, maskDigest: digest, provenance: 'local-match', polarity: 'edit-inside' });
-      const regions = [...subjectBackgroundRegions.filter(value => same(value.source, attempt.source) && masks.has(value.acceptanceId)), region];
-      const capability = issueSubjectBackgroundCapabilityV1(attempt, regions);
-      if (!capability) return refused('unsupported');
+      const prior = subjectBackgroundRegions.filter(value => masks.has(value.acceptanceId)
+        && (same(value.source, attempt.source) || committedDraft?.graph.regions.some(kept => same(kept, value))));
+      if (prior.length !== subjectBackgroundRegions.length) {
+        if (prior.length) return refused('stale-region');
+        subjectBackgroundCapability = undefined;
+      }
+      const freshCapability = issueSubjectBackgroundCapabilityV1(attempt, [region]);
+      const capability = freshCapability && subjectBackgroundCapability
+        ? combineSubjectBackgroundCapabilitiesV1([subjectBackgroundCapability, freshCapability]) : freshCapability;
+      if (!capability || prior.length >= 2) return refused('unsupported');
+      const regions = [...prior, region];
       masks.set(region.acceptanceId, Object.freeze({ region, alpha8: bytes }));
       subjectBackgroundRegions = regions; subjectBackgroundCapability = capability;
       return Object.freeze({ code: 'accepted', region, capability });
