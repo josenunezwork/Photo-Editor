@@ -332,7 +332,7 @@ export function main(argv = process.argv.slice(2)) {
   const selected = plan.filter(group => group.selected).map(group => group.id);
   const skipped = plan.filter(group => !group.selected).map(group => group.id);
   const scope = options.only ? `only:${options.only}` : skipped.length ? 'scoped' : 'full';
-  for (const group of plan) console.log(`${group.selected ? 'RUN ' : 'SKIP'} ${group.id}: ${group.selectionReason}. ${group.reason}`);
+  for (const group of plan) console.log(`${group.selected ? 'SELECT' : 'SKIP'} ${group.id}: ${group.selectionReason}. ${group.reason}`);
   console.log('Run the complete proof: npm run gate:full');
   if (options.plan) return;
   const processes = spawnSync('ps', ['-eo', 'pid=,ppid=,command='], { encoding: 'utf8' });
@@ -350,13 +350,19 @@ export function main(argv = process.argv.slice(2)) {
   ];
   const started = Date.now();
   let failed;
+  const startedGroups = new Set();
   for (const step of steps) {
     console.log(`\n=== ${step.name}: ${step.command} ${step.args.join(' ')} ===`);
+    for (const id of step.name.split('+')) if (selected.includes(id)) startedGroups.add(id);
     const start = Date.now();
     const child = spawnSync(step.command, step.args, { cwd: ROOT, stdio: 'inherit', env: { ...process.env, GATE_UNIT_GROUPS: '', ...step.env } });
     const code = child.status ?? 1;
     console.log(`=== ${step.name} exit=${code} wall=${((Date.now() - start) / 1000).toFixed(2)}s ===`);
     if (code !== 0) { failed = step.name; break; }
+  }
+  for (const id of selected) {
+    if (startedGroups.has(id)) console.log(`RAN ${id}`);
+    else if (failed) console.log(`NOT RUN ${id}: stopped at ${failed}`);
   }
   console.log(`Gate wall=${((Date.now() - started) / 1000).toFixed(2)}s`);
   console.log(`GATE_RESULT=${failed ? `RED:${failed}` : 'GREEN'} scope=${scope} skipped=${skipped.join(',') || 'none'}`);

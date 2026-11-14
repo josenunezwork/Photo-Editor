@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync 
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, LEGACY_AGENT_SPECS, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
@@ -103,6 +104,7 @@ describe('test inventory', () => {
   it('uses one unit invocation and the exact selected browser projects', () => {
     const full = testSteps(TEST_GROUPS.map(group => group.id));
     expect(full).toHaveLength(3);
+    expect(full.flatMap(step => step.name.split('+')).sort()).toEqual(TEST_GROUPS.map(group => group.id).sort());
     expect(full[0].env.GATE_UNIT_GROUPS).toBe('editor-unit,engine-worker,offline-pipelines');
     expect(full[2].args).toContain('--project=chromium-agent-run-legacy');
     const scoped = testSteps(['editor-unit', 'ask-engine']);
@@ -186,6 +188,8 @@ it('refuses competing jobs before executing a step and permits an explicit overr
   expect(override.status).toBe(0);
   expect(override.stdout).toContain('GATE_RESULT=GREEN scope=only:editor-unit');
   expect(override.stdout).toContain('unit-groups=editor-unit');
+  expect(override.stdout).toContain('RAN editor-unit');
+  expect(override.stdout).not.toContain('NOT RUN');
 });
 
 it('refuses unreadable process state and stops on the first failing step', () => {
@@ -193,13 +197,14 @@ it('refuses unreadable process state and stops on the first failing step', () =>
   const failed = gateCli(['--full'], 'exit 0', 'exit 2');
   expect(failed.status).toBe(1);
   expect(failed.stdout).toContain('GATE_RESULT=RED:verify scope=full');
+  expect(failed.stdout).toContain('NOT RUN editor-unit: stopped at verify');
   expect(failed.stdout).not.toContain('=== default-browser:');
 });
 
 it('prints a plan without launching test children and rejects unknown CLI options', () => {
   const plan = gateCli(['--full', '--plan']);
   expect(plan.status).toBe(0);
-  expect(plan.stdout).toContain('RUN  offline-pipelines: --full requested');
+  expect(plan.stdout).toContain('SELECT offline-pipelines: --full requested');
   expect(plan.stdout).not.toContain('unit-groups=');
   expect(gateCli(['--unknown']).status).toBe(1);
 });
@@ -222,11 +227,17 @@ it('defaults blank unit selectors to the full corpus and rejects unknown or empt
 });
 
 it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual parallel config preserves the selected file union for %j', value => {
-  const raw = execFileSync(process.execPath, [
+  const discover = () => execFileSync(process.execPath, [
     'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
     '--file-parallelism', '--filesOnly', '--json',
   ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env: { ...process.env, GATE_UNIT_GROUPS: value } });
-  const discovered = (JSON.parse(raw) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
+  // Unsupported platforms retain the runner's refusal instead of widening its admission.
+  if (!qualification.candidatePlatforms.includes(process.platform)
+    || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
+    expect(discover).toThrow('requires a qualified runtime');
+    return;
+  }
+  const discovered = (JSON.parse(discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
   const expected = [...listFiles(), ...listFiles(undefined, 'src'), 'tests/e2e/agent-run-live-score.test.ts']
     .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
   expect(discovered).toEqual(expected);
