@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applySubjectAlpha, cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput } from './sourceCutout';
 import { COPY } from './marketplaceBatchCopy';
 import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
@@ -13,6 +13,8 @@ vi.mock('@/lib/automation/spatial/localSegmentation', () => ({ readLocalSegmenta
 const pixels = () => ({ kind: 'pixels' as const, width: 2, height: 1, rgba: new Uint8Array([20, 30, 40, 255, 60, 70, 80, 255]) });
 const item = (input: LoadedInput = pixels()): MarketplaceInputItem => ({ id: 'a', name: 'Photo', path: 'Photo', origin: 'file', load: vi.fn(async () => input) });
 beforeEach(() => { vi.clearAllMocks(); runtime.initialize.mockResolvedValue({ backend: 'wasm' }); runtime.segmentSelection.mockResolvedValue({}); runtime.alpha = new Uint8Array([255, 0]); });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('private marketplace cutout', () => {
   it.each(['opaque', 'jpeg'])('offers cutout for %s', reason => {
@@ -81,6 +83,11 @@ describe('private marketplace cutout', () => {
     runtime.alpha = null;
     await expect(cutoutMarketplaceInput(item(), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutFailed);
   });
+  it('explains an inference failure without publishing a cutout', async () => {
+    runtime.segmentSelection.mockRejectedValueOnce(new Error('inference failed'));
+    await expect(cutoutMarketplaceInput(item(), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutFailed);
+    expect(runtime.dispose).toHaveBeenCalledTimes(1);
+  });
   it('refuses changed sources before inference', async () => {
     await expect(cutoutMarketplaceInput({ ...item(), identity: 'changed' }, new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutChanged);
     expect(runtime.segmentSelection).not.toHaveBeenCalled();
@@ -89,4 +96,26 @@ describe('private marketplace cutout', () => {
     await expect(cutoutMarketplaceInput(item({ ...pixels(), width: 16 * 1024 * 1024 + 1 }), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutTooLarge);
     expect(runtime.segmentSelection).not.toHaveBeenCalled();
   });
+});
+
+
+function jpegInput(width: number, height: number): LoadedInput {
+  return { kind: 'bytes', bytes: new Uint8Array([255, 216, 255, 192, 0, 11, 8, height >>> 8, height & 255, width >>> 8, width & 255, 1, 1, 17, 0]) };
+}
+it('refuses oversized JPEG headers before allocating decoded pixels', async () => {
+  const decode = vi.fn();
+  vi.stubGlobal('createImageBitmap', decode);
+  await expect(cutoutMarketplaceInput(item(jpegInput(8192, 4096)), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutTooLarge);
+  expect(decode).not.toHaveBeenCalled();
+});
+it.each([true, false])('decodes an admitted JPEG and closes its bitmap (context=%s)', async available => {
+  const close = vi.fn();
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 2, height: 1, close })));
+  vi.stubGlobal('OffscreenCanvas', class {
+    getContext() { return available ? { drawImage: vi.fn(), getImageData: () => ({ data: pixels().rgba }) } : null; }
+  });
+  const result = cutoutMarketplaceInput(item(jpegInput(2, 1)), new AbortController().signal, vi.fn());
+  if (available) await expect(result).resolves.toBeTruthy();
+  else await expect(result).rejects.toThrow(COPY.cutoutFailed);
+  expect(close).toHaveBeenCalledTimes(1);
 });

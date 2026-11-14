@@ -1,7 +1,7 @@
 import type { RuleId } from '@/lib/marketplace/checker';
 import type { ShadowPresetId } from '@/lib/marketplace/shadowPresets';
 import type { MarketplaceSkipReason } from './marketplaceRun';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const RULE_LABELS: Readonly<Record<RuleId, string>> = {
   background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centred', halo: 'Edge halo', fringe: 'Edge colour fringe', holes: 'Filled holes', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Enlargement', segmentation: 'Cutout confidence', specks: 'Specks', subjectContrast: 'Product/background contrast', backdropLeak: 'Backdrop showing through',
@@ -18,12 +18,13 @@ export const COPY = {
   cutoutWorking: (name: string) => `Cutting out “${name}”…`,
   cutoutReady: 'Inspect this cutout before running. You can cancel if it misses the subject.',
   cutoutPreview: (name: string) => `Cutout source for “${name}”`,
-  cutoutDetails: 'Uses the same on-device model as Select → Subject. First use downloads about 26 MB. It works best on people; other subjects may be missed.',
+  cutoutDetails: `Uses the same on-device model as ${arrowText('Select', 'Subject')}. First use downloads about 26 MB. It works best on people; other subjects may be missed.`,
   cutoutFailed: 'The cutout could not be prepared. Try again or cancel and use a manually cut-out image.',
   cutoutEmpty: 'The model could not separate a subject from the background. Try again or cancel and use a manually cut-out image.',
   cutoutChanged: 'This source changed after intake. Remove it and add it again before cutting it out.',
-  cutoutTooLarge: 'On-device cutout supports up to 16 megapixels. Use a smaller copy.',
+  cutoutTooLarge: `On-device cutout supports up to ${countNoun(16, 'megapixel')}. Use a smaller copy.`,
   cutoutRetry: 'Try Cutout Again',
+  cutoutFailures: (n: number) => `${countNoun(n, 'photo')} could not be cut out. Try again or remove them and use manually cut-out images.`,
   capturedSource: 'Uses the captured copy. The original stays unchanged.',
 
   resultLimit: 'Stopped at the local result memory limit. Download these results, then run a smaller batch.',

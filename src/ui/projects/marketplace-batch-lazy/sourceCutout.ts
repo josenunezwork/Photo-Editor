@@ -1,6 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { COPY } from './marketplaceBatchCopy';
 import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
 
@@ -25,7 +26,10 @@ async function decodeSource(input: LoadedInput) {
     const decoded = await decodePngPixels(input.bytes);
     return { width: decoded.width, height: decoded.height, rgba: new Uint8Array(decoded.data) };
   }
-  const bitmap = await createImageBitmap(new Blob([new Uint8Array(input.bytes)], { type: 'image/jpeg' }), { colorSpaceConversion: 'default', imageOrientation: 'from-image' });
+  const blob = new Blob([new Uint8Array(input.bytes)], { type: 'image/jpeg' });
+  const dimensions = await probeAiExampleEncodedDimensions(blob, 'image/jpeg');
+  checkSize(dimensions.width, dimensions.height);
+  const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'default', imageOrientation: 'from-image' });
   try {
     checkSize(bitmap.width, bitmap.height);
     // JPEG is opaque; this decoding readback cannot quantize transparent source colours.
@@ -73,7 +77,10 @@ export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal:
     const source = Object.freeze({});
     const binding = { source, document: source, documentId: item.id, revision: 0, generation: 0, sourceDigest: await sha256Bytes(pixels.rgba), width: pixels.width, height: pixels.height };
     progress(COPY.cutoutWorking(item.name));
-    const candidate = await runtime.segmentSelection({ binding, rgba: pixels.rgba, kind: 'subject', signal });
+    const candidate = await runtime.segmentSelection({ binding, rgba: pixels.rgba, kind: 'subject', signal }).catch(() => {
+      checkCancelled(signal);
+      throw new Error(COPY.cutoutFailed);
+    });
     checkCancelled(signal);
     const alpha = masks.readLocalSegmentationSelectionCandidateAlpha8(candidate);
     if (!alpha) throw new Error(COPY.cutoutFailed);
