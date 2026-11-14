@@ -146,7 +146,10 @@ const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>>
   exposure: { exposureMilliEv: 0 }, temperature: { temperaturePermille: 0, tintPermille: 0 },
   'brightness-contrast': { brightnessPermille: 0, contrastPermille: 0 }, vibrance: { vibrancePermille: 0, saturationPermille: 0 },
   clarity: { amountPermille: 0, radiusPixels: 8 }, 'gaussian-blur': { stdDevMilliPixels: 0 },
-  sharpen: { stdDevMilliPixels: 750, scalePermille: 0, thresholdPermille: 0 },
+  // MAGIC1 L2 item 6: Ask's sharpening radius. At 0.75 px the default "Sharper" was nearly invisible at
+  // fit-to-screen (mean |Laplacian| of the displayed canvas ×1.44); at 1.5 px it is plainly crisper
+  // (×1.71) with no visible halo on the 1600×1000 sample; 2 px at 150 % rings. Shape only, not amount.
+  sharpen: { stdDevMilliPixels: 1500, scalePermille: 0, thresholdPermille: 0 },
 });
 /** The fields that say how much an operation does; the others (radius, threshold) only shape it. */
 export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1: Readonly<Record<OperationKind, readonly string[]>> = Object.freeze({

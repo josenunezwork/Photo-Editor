@@ -192,7 +192,7 @@ describe('bounded local assignment interpretation', () => {
     ['Reduce saturation', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -150 }],
     ['Add clarity', { kind: 'clarity', amountPermille: 150, radiusPixels: 8 }],
     ['Blur the whole photo by 2 pixels', { kind: 'gaussian-blur', stdDevMilliPixels: 2000 }],
-    ['Make it sharper', { kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 900, thresholdPermille: 0 }],
+    ['Make it sharper', { kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 }],
   ])('applies qualified whole-photo wording: %s', (text, operation) => {
     const result = interpret(request(text as string));
     expect(result.brief.clauses[0]).toMatchObject({ operation, support: 'executable', assessment: 'unattempted' });
