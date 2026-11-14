@@ -1163,21 +1163,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           </div>
         </div>
         <SelectedEffectToolbar
-          filtering={effectBrowser.filtering}
-          hidden={Boolean(selectedNode && !effectBrowser.rows.some((row) => row.node.id === selectedNode.id))}
-          index={activeLayer.effects.findIndex((node) => node.id === selectedNode?.id)}
-          known={Boolean(selectedNode && hasOp(selectedNode.type))}
-          message={effectDrag.message || effectBrowser.message}
-          node={selectedNode}
-          onAction={(action) => { if (selectedNode) effectBrowser.mutate(selectedNode.id, action); }}
-          onBack={effectBrowser.backToStack}
-          onReveal={() => effectBrowser.changeQuery('')}
-          onUndo={effectBrowser.undoEffect}
-          total={effectCount}
-          undoLabel={effectBrowser.undo.offerLabel}
-        />
-        {selectedNode ? (
-          <>
+          management={selectedNode ? <>
             <SelectedEffectStateControls
               eligible={selectedEffectId === selectedNode.id && activeLayer.effects.filter((node) => node.id === selectedNode.id).length === 1}
               known={hasOp(selectedNode.type)}
@@ -1224,6 +1210,22 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
               sectionRef={effectSectionRef}
             /> : null}
+          </> : null}
+          filtering={effectBrowser.filtering}
+          hidden={Boolean(selectedNode && !effectBrowser.rows.some((row) => row.node.id === selectedNode.id))}
+          index={activeLayer.effects.findIndex((node) => node.id === selectedNode?.id)}
+          known={Boolean(selectedNode && hasOp(selectedNode.type))}
+          message={effectDrag.message || effectBrowser.message}
+          node={selectedNode}
+          onAction={(action) => { if (selectedNode) effectBrowser.mutate(selectedNode.id, action); }}
+          onBack={effectBrowser.backToStack}
+          onReveal={() => effectBrowser.changeQuery('')}
+          onUndo={effectBrowser.undoEffect}
+          total={effectCount}
+          undoLabel={effectBrowser.undo.offerLabel}
+        />
+        {selectedNode ? (
+          <>
             {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
             <div
               aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type)}

@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Inspector puts effect parameters first.** A compact Effect actions disclosure holds management and settings reuse, while available Undo stays beside the result and unavailable Undo and Reveal controls take no space.
+
 - **Grouping speaks in layer names.** Group Selection leads with the group name and included layers; structural identifiers and placement facts stay under Details, with relevant relationship changes shown before creation.
 - **Group creation confirms in view.** A confirmed group replaces the form with a compact success message and Close action; refused or uncertain outcomes remain available for review.
 
