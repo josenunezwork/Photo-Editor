@@ -140,3 +140,37 @@ describe('menu effect presets', () => {
     }
   });
 });
+
+
+it('prepares exact auto values without showing or changing the document, then reuses them', () => {
+  const capture = vi.fn(() => histogram);
+  useEditorStore.setState({ resourceBridge: { captureHistogram: capture } as unknown as NonNullable<ReturnType<typeof useEditorStore.getState>['resourceBridge']> });
+  const before = useEditorStore.getState();
+  const render = vi.fn(() => true);
+  const binding = menuEffectPreviewBinding({ auto: 'contrast' }, 'Auto Contrast', render, vi.fn());
+  expect(binding.preview.prepare()).toBe(true);
+  expect(binding.preview.prepare()).toBe(true);
+  expect(capture).toHaveBeenCalledOnce();
+  expect(render).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+  expect(binding.preview.show()).toBe(true);
+  expect(capture).toHaveBeenCalledOnce();
+  expect(render).toHaveBeenCalledOnce();
+});
+
+it('does not prepare without a document or while another draft owns the canvas', () => {
+  const capture = vi.fn(() => histogram);
+  useEditorStore.setState({ resourceBridge: { captureHistogram: capture } as unknown as NonNullable<ReturnType<typeof useEditorStore.getState>['resourceBridge']> });
+  const before = useEditorStore.getState();
+  const render = vi.fn(() => true);
+  const binding = menuEffectPreviewBinding({ auto: 'contrast' }, 'Auto Contrast', render, vi.fn());
+  useEditorStore.setState({ document: null });
+  expect(binding.preview.prepare()).toBe(false);
+  useEditorStore.setState({ document: before.document });
+  publishCanvasDraftPresence(true);
+  expect(binding.preview.prepare()).toBe(false);
+  expect(capture).not.toHaveBeenCalled();
+  expect(render).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().history).toBe(before.history);
+});

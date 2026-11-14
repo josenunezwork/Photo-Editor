@@ -65,7 +65,7 @@ export interface DropdownItem {
    * body of the menu, where returning focus to the trigger is correct.
    */
   managesFocusOnClose?: boolean;
-  preview?: { show: () => boolean; hide: () => void };
+  preview?: { prepare?: () => boolean; show: () => boolean; hide: () => void };
   onSelect?: () => unknown | Promise<unknown>;
 }
 
@@ -189,6 +189,18 @@ function PreviewableDropdownItem({ item, onManagedFocusSelect }: { item: Dropdow
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const idle = useRef<number>();
   const generation = useRef(0);
+  useEffect(() => {
+    if (!item.preview?.prepare || item.disabled || window.matchMedia?.('(pointer: coarse)').matches) return;
+    let cancelled = false;
+    const prepare = () => { if (!cancelled) item.preview?.prepare?.(); };
+    // Radix mounts items only while their menu is open; close cancels pending work.
+    if (window.requestIdleCallback) {
+      const task = window.requestIdleCallback(prepare);
+      return () => { cancelled = true; window.cancelIdleCallback?.(task); };
+    }
+    const task = window.setTimeout(prepare, 0);
+    return () => { cancelled = true; window.clearTimeout(task); };
+  }, [item.disabled, item.preview]);
   const end = useCallback(() => {
     generation.current += 1;
     clearTimeout(timer.current);
