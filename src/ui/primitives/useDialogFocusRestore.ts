@@ -63,11 +63,11 @@ export function rememberDialogOpener(element: Element | null): void {
  * declares `opensDialog`, so every lazy dialog opened from any menu restores to its
  * trigger rather than only the handful that happen to mount eagerly.
  */
-export function withRememberedDialogOpener<T extends () => unknown>(onSelect: T): () => unknown {
-  return () => {
+export function withRememberedDialogOpener<Args extends unknown[], Result>(onSelect: (...args: Args) => Result): (...args: Args) => Result {
+  return (...args) => {
     rememberDialogOpener(globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]'));
 
-    return onSelect();
+    return onSelect(...args);
   };
 }
 
