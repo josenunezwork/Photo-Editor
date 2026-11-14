@@ -2572,10 +2572,10 @@ export function MenuBar() {
       {
         label: 'Image',
         items: [
-          { label: 'Auto Levels', disabled: !canAddEffect, onSelect: applyAutoLevels },
-          { label: 'Auto Color', disabled: !canAddEffect, onSelect: applyAutoColor },
-          { label: 'Auto Contrast', disabled: !canAddEffect, onSelect: applyAutoContrast },
-          { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
+          { label: 'Auto Levels', disabled: !canAddEffect || activeLayer?.type !== 'raster', onSelect: applyAutoLevels },
+          { label: 'Auto Color', disabled: !canAddEffect || activeLayer?.type !== 'raster', onSelect: applyAutoColor },
+          { label: 'Auto Contrast', disabled: !canAddEffect || activeLayer?.type !== 'raster', onSelect: applyAutoContrast },
+          { label: 'Auto White Balance', disabled: !canAddEffect || activeLayer?.type !== 'raster', onSelect: applyAutoWhiteBalance },
           { label: '-' },
           ...opItemsForCategories(['Tone', 'Color']),
           { label: '-' },
