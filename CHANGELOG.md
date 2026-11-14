@@ -16,6 +16,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Drafts directly on the photo.** Ask's on-device starting points act on one click; the photo bar offers **Hold to See Before**, **Discard** and **Keep**, followed by **Kept.** and **Undo** after keeping.
+- **Relative directions in Ask.** Follow a draft with “less”, “more”, “half as much” or “undo that”; Ask resolves the last change or asks which change you mean.
+- **Wider on-device adjustments.** Ask can use the native warmth, brightness, contrast, colour and exposure ranges, and “black and white” removes colour without needing the engine.
+- **One engine send card.** Review the photo, model recipient and spending limit, then choose **Send, and Let It See the Photo** or **Send Without Showing It**; subsequent requests reuse your tab's choices.
+- **See the engine's work.** Reported object regions appear on the photo while a request runs; after **Keep**, the panel shows **Kept.** with **Undo** while that change remains newest.
+- **Steer an instant effect.** Eligible effect additions and multi-effect looks offer **Less**, **More** and **Undo** over the photo, with their name opening the Inspector.
+- **Requests in Search Commands.** Supported on-device requests offer a **Draft** row that opens the draft in Ask; immediate photo-changing commands are marked **Applies**.
+- **Marketplace images from the open photo.** **File → Make Marketplace-Ready Images…** captures the current pixels when run, and **Open Result** opens a rendered PNG in a new tab.
+
 - **Ask can use the image service (2026-11-12).** Ask can now place a product in a scene or remove something through
   the image service. Allow it once in the engine setup's **What Is Shared** (a $1.00 image limit by default), and
   Ask's box uses it for the rest of the tab, with **Place in a Scene…** and **Remove…** starters. The task panel shows
@@ -27,6 +36,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   unreliable, and text answers keep up to twelve detections, returning their union first when there are more than
   four. On eleven photos the three wrong box masks were repaired with no false alarm. Half precision and the
   1008-pixel working size were measured and kept. Spec: [.codex/gia-sam-cross-check.md](.codex/gia-sam-cross-check.md).
+
+### Changed
+
+- **Quieter recovery at startup.** A notice offers recovery without opening a dialog automatically; **Dismiss** leaves the checkpoints available for later review.
+- **Next follows your work.** Suggestions react to the newest edit, avoid repeating it, preview supported changes on hover or focus, and offer **Ask** when it is closed.
+- **Ask beside your panels.** From 1440 px, Ask and the panel dock share the row when at least 640 px remains for the canvas; narrower layouts retain the existing panel replacement.
+- **Simpler web export.** Essentials opens **Export for Web** with a compact form; **More export options** reveals the full settings without dropping active options.
+- **More room for Pro tools and layers.** The tool rail uses two columns when needed; Layers drops its repeated name row and places Lock and Clip alongside Layer Tools.
+- **Tool options fit in groups.** Controls that do not fit move together into **More**, then return to the bar when space is available.
+- **A clearer Start screen.** Open File leads, with New Canvas, Paste Image and Open Sample Document below; secondary workflows stay in **More starting options**.
+- **Quieter dialogs.** The close-button tooltip no longer covers the title on initial focus, and Pixel Provenance opens with its answer before the detailed stage tables.
+- **Project details leave room for photos.** Secondary actions share **Project options**, while the title row keeps **Continue This Project** and the document controls share a row.
+- **Smaller panels stay quiet.** **Find Layers** reveals search for short stacks, **Find in History** reveals search for short histories, and Essentials keeps advanced Color controls in **More**.
+- **Search more naturally.** Search Commands recognizes additional phrases for lighting, white balance, monochrome, crops and marketplace images.
 
 ### Fixed
 
@@ -96,13 +119,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   photo preview follows edits** (it showed the pre-Keep photo after a Keep); and `npm run engine` no longer trips
   over a saved CLI planner path when one run names an API planner.
 
-- **Ask no longer dead-ends a first request (2026-11-12).** The on-device edits serve one layer, and the bundled
-  sample has seven, so every request on it was refused with one vague line. Ask now says so before you type, with
-  **Flatten Image** (undoable) beside it, and **Try a Sample** opens the sample already flattened. A request the
-  quick edits cannot serve is answered with what they can change and five tappable starting points — **Warmer**,
-  **Brighter**, **More Contrast**, **More Vivid**, **Sharper** — each checked by a test to be fully served. The
-  product starting points (**White Background**, **Add a Shadow**, **Recolor…**) appear only while the image engine
-  is connected, and a refused request can then be sent to it with **Send to the Image Engine**.
+- **Ask explains source limits.** A request on an unsupported layered or transparent source keeps the words and explains how to prepare a supported photo; flattening remains an explicit, undoable action.
 
 ### Added
 
@@ -117,16 +134,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
-- **The engine's first-time setup is three short parts (ASK5, 2026-11-12).** **Connect the Engine**, **Your
-  Request** and **What Is Shared** are in the open, with one plain paragraph about what leaves the device, the
-  visual-evidence choice and the spending limit. References, masks, the selection choice, pace, image services and
-  the full disclosure are under **More Options**; sets, collections, intermediate tasks and methods under **More
-  Ways to Work**. Every control is the same control. Capturing the photo is still the person's own action. The
-  panel is titled **Image Engine**; **Check Paired Worker** is **Connect** and **Desired Result** is **What Should
-  Change**.
-- **Ask shows the photo and the limits.** Before a first request the panel shows a small on-device picture of the
-  open photo, and once the engine is connected it says how long a request may run and how much it may spend.
-  Development builds without the engine say how to start it (`npm run dev:engine`, `npm run engine`).
+- **Ask keeps setup one step away.** The first screen shows starting points and the request box; **More Options** holds secondary controls, and source or connection blockers answer the request instead of filling the initial panel.
 
 ### Removed
 
@@ -159,7 +167,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   over the photo. After **Keep**, **Do the Same to Other Photos** opens the same request for a set. The engine
   connection is kept for the browser tab, and the worker prints a link that opens the editor already pointed at it
   ([ADR 0097](docs/adr/0097-engine-connection-for-the-tab.md)); `npm run engine` starts the worker. Ask offers
-  **Try a Sample** when no photo is open, and the Agent Run exit is always inside **Advanced Details**. The Start
+  **Try a Sample** when no photo is open, and the Agent Run exit is inside **More Options**. The Start
   screen's drop area is its first and largest element; the Layers panel's selection launchers sit in one
   **Layer Tools** disclosure; a quiet **Jobs** launcher is icon-only in the editor. Spec:
   [.codex/ask4-engine-experience.md](.codex/ask4-engine-experience.md).
@@ -174,9 +182,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask's own box sends to the image engine (ASK2, 2026-11-12).** After one engine task has been set up by hand,
   Ask shows **Engine connected** and **Show Me** — and every starting point — starts an engine task directly: it
   reconnects to the same worker, captures the current photo and starts with the sharing, allowance and pace of that
-  first task, showing one status line instead of the setup form. The setup is held in memory for the page session
-  only; **Disconnect** or a reload forgets it, and a worker that has gone away brings back the ordinary form with the
-  request intact. The launch button is now **Set Up the Engine**. Spec:
+  first task, showing one status line instead of the setup form. The connection and kept choices last for the browser tab, including reloads;
+  **Disconnect** forgets them, and a worker that has gone away brings back the ordinary form with the
+  request intact. Full setup remains available through **Set Up the Engine** before configuration and **Engine Options** afterwards. Spec:
   [.codex/ask2-one-box.md](.codex/ask2-one-box.md).
 
 ### Changed
