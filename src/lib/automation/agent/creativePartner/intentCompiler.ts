@@ -188,11 +188,42 @@ export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraph
   return Object.freeze(changes.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)));
 }
 
+/**
+ * MAGIC1 L2 (item 1): conversational words at the EDGES of a clause, which never change what it
+ * asks. People type the way they talk — "and warmer", "ok, a bit less", "can you make it pop please".
+ * Stripped repeatedly from the start and the end of each clause, as whole words, before anything else
+ * reads it; never from the middle, so a content word that happens to be one of these keeps its place.
+ * "A bit" is deliberately absent: at either edge it asks for the small step, which is meaning.
+ */
+export const CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1 = Object.freeze({
+  leading: Object.freeze(['and', 'also', 'then', 'but', 'so', 'now', 'ok', 'okay', 'please', 'can you', 'could you', 'would you', 'will you',
+    'i want', 'i would like', "i'd like", "let's", 'lets', 'just']),
+  trailing: Object.freeze(['please', 'thanks', 'thank you', 'thx']),
+});
+const EDGE_LEADING = [...CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1.leading].sort((a, b) => b.length - a.length);
+const EDGE_TRAILING = [...CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1.trailing].sort((a, b) => b.length - a.length);
+/** Lower-cased text without its edge filler. Punctuation that separated the filler goes with it. */
+function stripClauseEdges(text: string): string {
+  let rest = text.replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/gu, '');
+  for (let changed = true; changed && rest.length > 0;) {
+    changed = false;
+    for (const word of EDGE_LEADING) {
+      if (rest === word) { rest = ''; changed = true; break; }
+      if (rest.startsWith(`${word} `) || rest.startsWith(`${word},`)) { rest = rest.slice(word.length).replace(/^[\s,]+/u, ''); changed = true; break; }
+    }
+    for (const word of EDGE_TRAILING) {
+      if (rest === word) { rest = ''; changed = true; break; }
+      if (rest.endsWith(` ${word}`) || rest.endsWith(`,${word}`)) { rest = rest.slice(0, -word.length).replace(/[\s,]+$/u, ''); changed = true; break; }
+    }
+  }
+  return rest;
+}
+
 /** Lower-cased, joined and tokenised wording. Numbers are lifted out; everything else is a token. */
 type Reading = Readonly<{ text: string; tokens: readonly string[]; numbers: readonly string[] }>;
 const NUMBER = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu;
 function read(wording: string): Reading {
-  let text = ` ${wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ').trim()} `;
+  let text = ` ${stripClauseEdges(wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim())} `;
   const joins = Object.entries(CREATIVE_ASSIGNMENT_VOCABULARY_V1.phrases).sort((a, b) => b[0].length - a[0].length);
   for (const [phrase, joined] of joins) text = text.split(` ${phrase} `).join(` ${joined} `);
   text = text.trim();
@@ -400,9 +431,14 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
 const HELD = '\u0000';
 const SPLIT = /\s+(?:and|but|then)\s+|[;,\n]+/iu;
 function splitSubmission(text: string): readonly string[] {
-  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|teal\s*(?:and|&)\s*orange)\b|^\s*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
+  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|teal\s*(?:and|&)\s*orange)\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
-  return held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean);
+  // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")
+  // is not a clause; it would otherwise stand as an unmet request of its own.
+  // A submission that is nothing but filler ("ok", "thanks") stays one clause: it is still unmet, and answered.
+  const pieces = held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean);
+  const meaningful = pieces.filter(piece => stripClauseEdges(piece.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ')).length > 0);
+  return meaningful.length > 0 ? meaningful : pieces;
 }
 
 /** Pure interpretation only; no renderer, provider, resource, publication, or mask authority. */
