@@ -1807,7 +1807,7 @@ export class OpExecutor {
       return cached;
     }
 
-    const program = new Program(this.gl, fullscreenVertexShader, fragmentShader);
+    const program = new Program(this.gl, fullscreenVertexShader, fragmentShader, key);
     this.programs.set(key, program);
     return program;
   }

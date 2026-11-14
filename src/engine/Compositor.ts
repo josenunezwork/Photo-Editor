@@ -1,6 +1,7 @@
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import type { Document } from '@/model/Document';
+import { recordFrameTiming } from './gl/programDiagnostics';
 import type { HistogramData } from '@/model/Histogram';
 import {
   blendIfChannelIndex,
@@ -914,6 +915,7 @@ export class Compositor {
     // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads
     // it via getPerfStats(). True end-to-end GPU time comes from runBenchmark().
     pushPerfSample(this.perf, performance.now() - start);
+    recordFrameTiming(start, document.revision);
   }
 
   /**
@@ -1398,6 +1400,7 @@ export class Compositor {
   }
 
   clear(canvasSize: CanvasSize): void {
+    const start = performance.now();
     this.creativeCaptures?.revokeAll();
     this.releaseComparisonSnapshot();
     // No document means no "before" for anything: the checkpoint's binding
@@ -1411,6 +1414,7 @@ export class Compositor {
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+    recordFrameTiming(start, null);
   }
 
   invalidate(): void {

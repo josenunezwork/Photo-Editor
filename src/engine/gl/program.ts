@@ -1,3 +1,5 @@
+import { startProgramTiming, type ProgramTiming } from './programDiagnostics';
+
 export type UniformValue =
   | number
   | readonly [number, number]
@@ -11,8 +13,10 @@ export class Program {
   private readonly gl: WebGL2RenderingContext;
   readonly handle: WebGLProgram;
   private readonly uniformLocations = new Map<string, WebGLUniformLocation | null>();
+  private readonly timing: ProgramTiming | undefined;
 
-  constructor(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string) {
+  constructor(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string, key = 'compositor') {
+    this.timing = startProgramTiming(key);
     this.gl = gl;
     const vertexShader = this.compile(gl.VERTEX_SHADER, vertexSource);
     const fragmentShader = this.compile(gl.FRAGMENT_SHADER, fragmentSource);
@@ -35,6 +39,11 @@ export class Program {
     }
 
     this.handle = program;
+    if (this.timing) this.timing.issueMs = performance.now() - this.timing.issuedAt;
+  }
+
+  noteDraw(): void {
+    if (this.timing && this.timing.firstDrawMs === null) this.timing.firstDrawMs = performance.now() - this.timing.issuedAt;
   }
 
   use(): void {

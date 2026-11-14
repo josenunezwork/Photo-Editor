@@ -34,9 +34,10 @@ export class FullscreenQuad {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
-  drawFullscreen(_program: Program): void {
+  drawFullscreen(program: Program): void {
     this.gl.bindVertexArray(this.vao);
     this.gl.drawArrays(this.gl.TRIANGLES, 0, 3);
+    program.noteDraw();
     this.gl.bindVertexArray(null);
   }
 
