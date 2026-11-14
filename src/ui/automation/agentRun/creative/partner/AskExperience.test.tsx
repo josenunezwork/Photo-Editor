@@ -822,6 +822,7 @@ describe('subject and background limitations', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
     const mounted = render(<AskExperience {...props({ view, subjectBackgroundFailure: SUBJECT_BACKGROUND_REFUSAL_COPY['too-large'] })} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    expect(document.querySelector('[data-ask-engine-entry]')?.hasAttribute('hidden')).toBe(true);
     mounted.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }) })} />);
     expect(screen.queryByText(SUBJECT_BACKGROUND_REFUSAL_COPY['too-large'])).toBeNull();
   });

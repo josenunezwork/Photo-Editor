@@ -405,7 +405,7 @@ export function AskExperience(props: AskExperienceProps) {
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
   const engineEntryShown = taskWorkspaceActive || optionsOpen
-    || !engineReply && ((sentOnce || !simplifiedEmpty) && onDeviceCannot || hasTools);
+    || !subjectBackgroundFailure && !engineReply && ((sentOnce || !simplifiedEmpty) && onDeviceCannot || hasTools);
   // A demonstration review is the pending decision, and Follow This Edit lives in More Options: keep that open for it.
   const demonstrationPending = !taskWorkspaceActive && view.decision?.kind === 'demonstration';
   useEffect(() => {
@@ -416,7 +416,7 @@ export function AskExperience(props: AskExperienceProps) {
   // in the accessibility tree because the composer may point at it.
   // MAGIC1 A2: a hint is Ask's line in the conversation; a refusal the view also carries still says its reason here
   // (R27: an attempt announces the reason it actually has).
-  const statusShown = subjectBackgroundFailure !== null || !hasTools && (currentFailure !== null || engineReply);
+  const statusShown = subjectBackgroundFailure === null && !hasTools && (currentFailure !== null || engineReply);
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
@@ -429,7 +429,7 @@ export function AskExperience(props: AskExperienceProps) {
       {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 pt-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}>
         {/* MAGIC1 A1: a routine stage (a draft showing, checking, checked, ready) is said by the photo and the bar, so the
             line leaves the view; it stays for assistive technology and for the composer's reason. */}
-        <p id={stageId} className={simplifiedEmpty || statusShown || quietStage ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
+        <p id={stageId} className={subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
         {showProgressive && !draftOnPhoto ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}

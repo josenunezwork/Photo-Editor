@@ -47,7 +47,8 @@ describe('local subject proposal host', () => {
     expect(await pending).toBeNull();
     expect(f.host.getFailure()).toBe(SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject']);
     expect(f.createReview).not.toHaveBeenCalled();
-    f.host.invalidate(); expect(f.host.getFailure()).toBeNull();
+    f.host.clearFailure(); expect(f.host.getFailure()).toBeNull();
+    expect(f.cutout).toHaveBeenCalledOnce();
   });
   it('prepares without a review and proposes the background visibly without accepting it', async () => {
     const f = fixture(), preparation = f.host.prepare();

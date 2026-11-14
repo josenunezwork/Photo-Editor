@@ -1,3 +1,4 @@
+import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { ReactElement } from 'react';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
@@ -1041,3 +1042,26 @@ it('drops a queued submit when its document changes during admission', async () 
 function render(element: ReactElement) {
   return renderTesting(element, { wrapper: EditorCommandRegistryProvider });
 }
+
+
+it.each(['offered', 'connected'] as const)('offers the engine for a subject limit only with a connection (%s)', async connection => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  const { session, dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'unsupported' }));
+  Object.defineProperty(session, 'subjectBackground', { value: { getFailure: () => SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject'] } });
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') });
+  try {
+    if (connection === 'offered') {
+      window.history.replaceState(null, '', `#engine=${'a'.repeat(64)}`);
+      expect(generalImageSessionSetup.consumeOfferFromLocation()).toBe(true);
+    } else generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000,
+      pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
+    fireEvent.change(composer, { target: { value: 'blur the background' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('engine-task')).toBeNull();
+    if (connection === 'offered') expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    else expect(screen.getByRole('button', { name: ASK_COPY.openInEngine })).toBeTruthy();
+  } finally { generalImageSessionSetup.clear(); }
+});

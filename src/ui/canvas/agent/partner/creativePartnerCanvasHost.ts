@@ -426,6 +426,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         ? { code: 'observed', source } : refused('stale-source');
     },
     async interpret(request, signal) {
+      subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
       const sample = autoCorrectionKind(request.text) ? await photoStatistics.get(signal) : null;
       if (signal.aborted) return refused('cancelled');

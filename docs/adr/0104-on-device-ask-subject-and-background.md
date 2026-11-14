@@ -75,3 +75,21 @@ may shift a background gradient near a large excluded region. Native proof keeps
 the sampling mask while bypassing only the final blend for its inside reference.
 Qualification must report gradient error and visual edge quality separately from
 preview/Keep equality and exact Undo.
+
+
+## Native qualification evidence — 2026-11-14
+
+`subjectBackground.parity.browser.test.ts` exercises exposure, brightness/contrast,
+temperature, vibrance and subject-safe Gaussian blur on a 2000 × 1500 source in
+RGBA8 and RGBA16F. The ten cases compare full native draft and kept digests,
+require one History command, and compare Undo with the source digest. The blur
+cases also add the other target after Keep and refuse model-origin use of the
+retained capability. These are native pipeline checks; detection quality and
+mouse interaction are separate measurements.
+
+The independent small gradient fixture in `maskedGaussianBlur.parity.browser.test.ts`
+measures at most 3/255 error from the pure-background blur at the sampled edge
+and feather positions. A full-coverage mask matches the existing blur within
+1/255, including varying source alpha. Opaque alpha is reconstructed from the
+blurred inverse alpha so two separately quantized mask buffers cannot make an
+opaque source translucent. No regional proof tolerance is changed.

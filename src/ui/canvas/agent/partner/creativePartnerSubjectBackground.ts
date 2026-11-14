@@ -53,5 +53,5 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     if (!review.controller.stageLocalMask(mask)) { ports.cancelReview(review); return refused('stale-source'); }
     return { code: 'proposed', review };
   };
-  return { prepare, propose, resolve, getFailure: () => failure, invalidate() { failure = null; cache.invalidate(); }, dispose() { disposed = true; cache.dispose(); } };
+  return { prepare, propose, resolve, clearFailure: () => { failure = null; }, getFailure: () => failure, invalidate() { failure = null; cache.invalidate(); }, dispose() { disposed = true; cache.dispose(); } };
 }
