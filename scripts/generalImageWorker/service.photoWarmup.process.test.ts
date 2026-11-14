@@ -47,16 +47,16 @@ describe('photo warmup HTTP boundary', () => {
   });
   it('cancels active photo preparation on worker shutdown', async () => {
     const f = await fixture();
-    let entered!: () => void;
+    let entered!: () => void, finish!: () => void;
     const started = new Promise<void>(resolve => { entered = resolve; });
     f.prewarmPhoto.mockImplementationOnce(async (_source, _caller, shutdown) => {
       entered();
-      await new Promise<void>((_resolve, reject) => shutdown!.addEventListener('abort', () => reject(new Error('shutdown')), { once: true }));
+      await new Promise<void>((_resolve, reject) => { finish = () => reject(new Error('shutdown')); shutdown!.addEventListener('abort', finish, { once: true }); });
     });
     const response = f.call().catch(() => null); await started;
-    await f.service.close(); services.splice(services.indexOf(f.service), 1);
-    await response;
-    expect(f.prewarmPhoto.mock.calls[0]![2]!.aborted).toBe(true);
+    const closing = f.service.close();
+    try { await vi.waitFor(() => expect(f.prewarmPhoto.mock.calls[0]![2]!.aborted).toBe(true)); }
+    finally { finish(); await closing; services.splice(services.indexOf(f.service), 1); await response; }
     expect(f.sam31.close).toHaveBeenCalledOnce();
   });
   it('serializes warmups under the single native permit', async () => {
@@ -67,9 +67,10 @@ describe('photo warmup HTTP boundary', () => {
     f.prewarmPhoto.mockImplementationOnce(async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); });
     const first = f.call(); await firstEntered;
     const second = f.call();
-    await vi.waitFor(() => expect(acquire).toHaveBeenCalledTimes(3));
-    expect(f.prewarmPhoto).toHaveBeenCalledTimes(1);
-    release();
+    try {
+      await vi.waitFor(() => expect(acquire).toHaveBeenCalledTimes(3));
+      expect(f.prewarmPhoto).toHaveBeenCalledTimes(1);
+    } finally { release(); }
     const responses = await Promise.all([first, second]);
     expect(responses.map(response => response.status)).toEqual([200, 200]);
     expect(f.prewarmPhoto).toHaveBeenCalledTimes(2);
