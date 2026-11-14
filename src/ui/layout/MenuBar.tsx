@@ -37,7 +37,7 @@ import {
   TOOL_SHORTCUTS,
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
-import { commandPaletteLauncherMeta, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { commandPaletteLauncherMeta, commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   contextualActionBarVisibilityMeta,
   runContextualActionBarSuggestion,
@@ -3560,7 +3560,7 @@ export function MenuBar() {
     for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
       paletteCommands.push({
         id: `tool:${toolId}`,
-        title: TOOL_LABELS[toolId],
+        title: commandPaletteToolTitle(toolId, TOOL_LABELS[toolId]),
         group: 'Tools',
         shortcut: TOOL_SHORTCUTS[toolId],
         keywords: joinCommandKeywords('tool select', commandAliasKeywords?.(TOOL_LABELS[toolId])),

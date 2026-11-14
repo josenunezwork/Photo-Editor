@@ -42,6 +42,11 @@ export function joinCommandKeywords(base?: string, aliases?: string): string | u
   return [...new Set(parts)].join(' ');
 }
 
+/** Search names distinguish a local brush from a whole-photo filter. */
+export function commandPaletteToolTitle(toolId: string, title: string): string {
+  return toolId === 'blurSharpen' ? 'Blur / Sharpen Brush' : title;
+}
+
 export type MatchRange = readonly [number, number];
 
 export interface FuzzyMatch {

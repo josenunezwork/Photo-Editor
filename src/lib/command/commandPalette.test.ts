@@ -130,6 +130,27 @@ describe('rankPaletteCommands', () => {
     command({ id: 'd', title: 'Gaussian Blur', group: 'Filter', keywords: 'soften smooth' }),
   ];
 
+  it.each(['Undo', 'Redo', 'Save Project'])('keeps unavailable exact %s first and active ahead of runnable aliases', (title) => {
+    const exact = command({ id: 'exact', title, group: 'Edit', enabled: false, disabledReason: 'Unavailable here' });
+    const alias = command({ id: 'alias', title: 'Copy Summary', group: 'Edit', keywords: title });
+    const matches = rankPaletteCommands([alias, exact], title.toLowerCase(), 60, ['alias']);
+    expect(matches[0]?.command).toBe(exact);
+    expect(firstActiveResultIndex(matches)).toBe(0);
+    expect(matches[firstActiveResultIndex(matches)]?.command.enabled).toBe(false);
+    expect(matches[0]?.command.disabledReason).toBe(exact.disabledReason);
+    expect(firstSelectableIndex(matches)).toBe(1);
+    expect(commandPaletteQueryInsight(matches, title)?.primaryTitle).toBe(title);
+  });
+
+  it('keeps runnable matches first when an unavailable title is only a partial request', () => {
+    const exact = command({ id: 'disabled', title: 'Undo Something', group: 'Edit', enabled: false });
+    const alias = command({ id: 'alias', title: 'Copy Summary', group: 'Edit', keywords: 'undo' });
+    const matches = rankPaletteCommands([exact, alias], 'undo');
+    expect(matches[0]?.command).toBe(alias);
+    expect(matches[firstActiveResultIndex(matches)]?.command.enabled).toBe(true);
+    expect(commandPaletteQueryInsight(matches, 'undo')?.primaryTitle).toBe(alias.title);
+  });
+
   it('returns every command in order for an empty query (enabled first)', () => {
     const result = rankPaletteCommands(commands, '');
     expect(result).toHaveLength(4);
@@ -175,6 +196,28 @@ describe('rankPaletteCommands', () => {
     expect(result.map((match) => match.command.id)).toEqual(['d']);
     expect(result[0]?.matchHint).toEqual({ kind: 'keyword', label: 'soften' });
     expect(result[0]?.ranges).toEqual([]);
+  });
+
+  it.each([['text', 'texture'], ['grid', 'gridiron'], ['tone', 'stone']])('keeps explicit %s words ahead of incidental %s aliases', (query, incidental) => {
+    const explicit = command({ id: 'explicit', title: 'Intended Command', group: 'Edit', keywords: query });
+    const fallback = command({ id: 'fallback', title: 'Other Command', group: 'Filter', keywords: incidental });
+    expect(rankPaletteCommands([fallback, explicit], query).map(match => match.command.id)).toEqual(['explicit']);
+    expect(rankPaletteCommands([fallback], query).map(match => match.command.id)).toEqual(['fallback']);
+  });
+
+  it('uses an explicit title to exclude partial alias words but keeps title-prefix search', () => {
+    const text = command({ id: 'text', title: 'Text', group: 'Tools' });
+    const texture = command({ id: 'texture', title: 'Other Command', group: 'Filter', keywords: 'texture' });
+    expect(rankPaletteCommands([texture, text], 'text').map(match => match.command.id)).toEqual(['text']);
+    expect(rankPaletteCommands([text], 'tex').map(match => match.command.id)).toEqual(['text']);
+  });
+
+  it('matches whole alias words across punctuation and preserves fuzzy fallback without explicit words', () => {
+    const words = command({ id: 'words', title: 'Typography', group: 'Tools', keywords: 'editable text-poster' });
+    expect(rankPaletteCommands([words], 'text').map(match => match.command.id)).toEqual(['words']);
+    expect(rankPaletteCommands([words], 'typogr').map(match => match.command.id)).toEqual(['words']);
+    const fuzzy = command({ id: 'fuzzy', title: 'Other Command', group: 'Filter', keywords: 'texture map-maker' });
+    expect(rankPaletteCommands([fuzzy], 'mm').map(match => match.command.id)).toEqual(['fuzzy']);
   });
 
   it('matches a displayed shortcut through its glyph and full modifier name', () => {
@@ -230,12 +273,12 @@ describe('rankPaletteCommands', () => {
 
   it('prefers direct title highlighting over keyword hints', () => {
     const result = rankPaletteCommands(
-      [command({ id: 'blur', title: 'Gaussian Blur', group: 'Filter', keywords: 'blur soften smooth' })],
+      [command({ id: 'blur', title: 'Box Blur', group: 'Filter', keywords: 'blur soften smooth' })],
       'blur',
     );
 
     expect(result[0]?.matchHint).toBeUndefined();
-    expect(result[0]?.ranges).toEqual([[9, 13]]);
+    expect(result[0]?.ranges).toEqual([[4, 8]]);
   });
 
   it('respects the result limit', () => {
@@ -1082,7 +1125,7 @@ describe('rankPaletteCommands over the registered catalog', () => {
   }));
 
   it.each([
-    ['blur', 'Blur / Sharpen'],
+    ['blur', 'Gaussian Blur'],
     ['crop', 'Crop'],
     ['exp', 'Exposure'],
     ['hue', 'Hue-Saturation'],

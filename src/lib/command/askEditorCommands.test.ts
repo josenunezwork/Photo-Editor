@@ -4,6 +4,7 @@ import { CROP_PRESETS } from '@/tools/cropPresets';
 import { TOOL_LABELS } from '@/model/toolRegistry';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { askEditorCommands } from './askEditorCommands';
+import { commandPaletteToolTitle } from './commandPaletteCore';
 import { commandAliasKeywords } from './commandAliases';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
@@ -22,7 +23,7 @@ function visit(items: Item[], group: string) {
 }
 for (const menu of surfaces.find(surface => surface.surface === 'pro-with-document')!.menus) visit(menu.items, menu.label);
 for (const [tool, title] of Object.entries(TOOL_LABELS)) {
-  commands.push({ id: 'tool.' + tool, title, group: 'Tools', keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
+  commands.push({ id: 'tool.' + tool, title: commandPaletteToolTitle(tool, title), group: 'Tools', keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
 }
 
 for (const preset of CROP_PRESETS.filter(preset => preset.value !== 'free')) {
@@ -97,6 +98,8 @@ const phrases: ReadonlyArray<readonly [string, string | null]> = [
   ['add text', 'Add Text Layer'], ['write on it', 'Add Text Layer'],
   ['add a border', 'Canvas Size'], ['frame it', 'Canvas Size'],
   ['make it smaller', 'Image Size'], ['shrink it', 'Image Size'], ['image size', 'Image Size'],
+  ['text', 'Text'], ['texture', 'Normal Map'], ['film grain', 'Film Grain'],
+  ['blur', 'Gaussian Blur'], ['blur brush', 'Blur / Sharpen Brush'], ['blur and sharpen', 'Blur / Sharpen Brush'],
   ['undo', 'Undo'], ['redo', 'Redo'], ['zoom in', 'Zoom In'], ['zoom out', 'Zoom Out'],
   ['fit to screen', 'Fit on Screen'], ['fit on screen', 'Fit on Screen'],
   ['compare', 'Show Before/After Effects'], ['before and after', 'Show Before/After Effects'],
@@ -147,4 +150,18 @@ it.each(cropPhrases)('%s offers the exact crop then plain Crop regardless of reg
   for (const catalog of [commands, [...commands].reverse()]) {
     expect(askEditorCommands(catalog, phrase).map(command => command.id)).toEqual(['tool-options:crop:' + preset, 'tool.crop']);
   }
+});
+
+it('never offers texture filters for text when the text tool names the request', () => {
+  const offered = askEditorCommands(commands, 'text');
+  expect(offered.map(command => command.title)).toEqual(['Text']);
+  expect(offered.some(command => command.title === 'Normal Map' || command.title === 'Film Grain')).toBe(false);
+  expect(askEditorCommands(commands, 'texture').some(command => command.title === 'Normal Map')).toBe(true);
+});
+
+it('keeps an unavailable exact Undo offer ahead of incidental runnable history commands', () => {
+  const undo = { ...commands.find(command => command.title === 'Undo')!, enabled: false, disabledReason: 'Nothing to undo' };
+  const summary = commands.find(command => command.title === 'Copy History Summary')!;
+  expect(askEditorCommands([summary, undo], 'undo')[0]).toBe(undo);
+  expect(askEditorCommands([summary, undo], 'undo')[0]?.enabled).toBe(false);
 });

@@ -29,6 +29,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Every Essentials tool at desktop height.** Zoom, Hand and More tools fit without rail scrolling at 1280 × 720, with the same 36 px mouse targets.
 
 - **Readable tool options.** Tool controls spell out Threshold, Opacity, Spacing, Feather, Subtract and Intersect, with extra controls available under More when space is tight.
+- Search Commands and Ask prefer explicit alias words before partial or fuzzy fallback, so “text” no longer brings in texture filters.
+
+- Searching “blur” prefers Gaussian Blur; the local tool is clearly named Blur / Sharpen Brush and remains first for explicit brush requests.
+
+- Search Commands keeps an unavailable exact request first with its reason; Enter on Undo with empty History leaves the document and clipboard alone.
 
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.
 

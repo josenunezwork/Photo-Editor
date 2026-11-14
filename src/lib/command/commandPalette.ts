@@ -33,6 +33,8 @@ export interface PaletteCommandMatch {
   command: PaletteCommand;
   /** True when this command appears in the user's command-palette MRU list. */
   recent: boolean;
+  /** An exact requested title stays active even when unavailable. */
+  exactTitle?: true;
   score: number;
   /** Highlight ranges within `command.title` (empty when matched via group/keywords). */
   ranges: MatchRange[];
@@ -275,7 +277,7 @@ const KEYWORD_CONNECTOR_TOKENS = new Set([
   'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with',
 ]);
 
-function bestKeywordMatch(query: string, keywords?: string): KeywordMatch | null {
+function bestKeywordMatch(query: string, keywords: string | undefined, allowFuzzy = false): KeywordMatch | null {
   const trimmedKeywords = keywords?.trim();
   const trimmedQuery = query.trim();
 
@@ -286,7 +288,11 @@ function bestKeywordMatch(query: string, keywords?: string): KeywordMatch | null
   const normalizedKeywords = trimmedKeywords.toLowerCase();
   const normalizedQuery = trimmedQuery.toLowerCase();
 
-  if (normalizedKeywords.includes(normalizedQuery)) {
+  const keywordWords = normalizedKeywords.split(/[^\p{L}\p{N}°:]+/u).filter(Boolean);
+  const queryWords = normalizedQuery.split(/[^\p{L}\p{N}°:]+/u).filter(Boolean);
+  const exactPhrase = queryWords.length > 0 && (` ${keywordWords.join(' ')} `).includes(` ${queryWords.join(' ')} `);
+
+  if (exactPhrase || allowFuzzy && normalizedKeywords.includes(normalizedQuery)) {
     const phraseMatch = fuzzyMatch(trimmedQuery, trimmedKeywords);
 
     if (phraseMatch) {
@@ -294,8 +300,8 @@ function bestKeywordMatch(query: string, keywords?: string): KeywordMatch | null
     }
   }
 
-  const keywordTokens = trimmedKeywords.split(/\s+/);
-  const queryTokens = trimmedQuery.split(/\s+/);
+  const keywordTokens = allowFuzzy ? trimmedKeywords.split(/\s+/) : keywordWords;
+  const queryTokens = allowFuzzy ? trimmedQuery.split(/\s+/) : queryWords;
   const matchedLabels: string[] = [];
   let totalScore = 0;
 
@@ -303,7 +309,7 @@ function bestKeywordMatch(query: string, keywords?: string): KeywordMatch | null
     let bestToken: KeywordMatch | null = null;
 
     for (const keywordToken of keywordTokens) {
-      const tokenMatch = fuzzyMatch(queryToken, keywordToken);
+      const tokenMatch = allowFuzzy || queryToken === keywordToken ? fuzzyMatch(queryToken, keywordToken) : null;
 
       if (tokenMatch && (!bestToken || tokenMatch.score > bestToken.match.score)) {
         bestToken = { label: keywordToken, match: tokenMatch };
@@ -359,7 +365,7 @@ function strongestCandidate(candidates: readonly MatchCandidate[]): MatchCandida
  * returned in declaration order (runnable commands first). Otherwise commands
  * are fuzzy-matched against the title, group and keywords; a complete modifier
  * chord also matches the shortcut displayed by the command. Runnable commands
- * and stronger matches surface first.
+ * and stronger matches surface first, after any exact title request.
  */
 export function rankPaletteCommands(
   commands: readonly PaletteCommand[],
@@ -385,6 +391,17 @@ export function rankPaletteCommands(
 
   const queryChord = shortcutChord(trimmed);
   const normalizedQuery = trimmed.toLowerCase().replace(/\s+/g, ' ');
+  const wordMatches = commands.map(command => bestKeywordMatch(trimmed, command.keywords));
+  // Intentional words and phrases exclude incidental alias substrings. Partial
+  // and fuzzy aliases remain available when the query has no explicit result.
+  const hasExplicitMatch = wordMatches.some(Boolean) || commands.some(command => {
+    const queryWords = normalizedQuery.split(/[^\p{L}\p{N}°:]+/u).filter(Boolean);
+    return commandPhraseRank(command.title, trimmed) !== null
+      || queryWords.length > 0 && [command.title, command.group].some(text => {
+        const words = text.toLowerCase().split(/[^\p{L}\p{N}°:]+/u);
+        return fuzzyMatch(trimmed, text) !== null && queryWords.every(word => words.includes(word));
+      });
+  });
   const matches: Array<{
     command: PaletteCommand;
     /** The query is this command's whole title: no alias, group or keyword hit may rank above it. */
@@ -398,7 +415,7 @@ export function rankPaletteCommands(
   commands.forEach((command, index) => {
     const titleMatch = fuzzyMatch(trimmed, command.title);
     const groupMatch = fuzzyMatch(trimmed, command.group);
-    const keywordMatch = bestKeywordMatch(trimmed, command.keywords);
+    const keywordMatch = wordMatches[index] ?? (hasExplicitMatch ? null : bestKeywordMatch(trimmed, command.keywords, true));
     const candidates: MatchCandidate[] = [];
 
     if (titleMatch) {
@@ -460,9 +477,10 @@ export function rankPaletteCommands(
   });
 
   return matches
-    .sort((a, b) => byEnabledThen(a, b, Number(b.exactTitle) - Number(a.exactTitle) || b.score - a.score))
+    .sort((a, b) => Number(b.exactTitle) - Number(a.exactTitle) || byEnabledThen(a, b, b.score - a.score))
     .slice(0, limit)
-    .map(({ command, hint, score, ranges }) => ({
+    .map(({ command, exactTitle, hint, score, ranges }) => ({
+      ...(exactTitle ? { exactTitle: true as const } : {}),
       command,
       recent: recentRanks.has(command.id),
       score,
@@ -500,10 +518,12 @@ export function firstSelectableIndex(matches: readonly PaletteCommandMatch[]): n
 }
 
 /**
- * First row that should be visually active. Prefer runnable commands, but keep a
- * disabled row active when every result is disabled so the footer can explain it.
+ * An exact request stays active with its reason. Otherwise prefer runnable
+ * commands, or the first disabled row when none can run.
  */
 export function firstActiveResultIndex(matches: readonly PaletteCommandMatch[]): number {
+  if (matches[0]?.exactTitle) return 0;
+
   const firstSelectable = firstSelectableIndex(matches);
 
   if (firstSelectable >= 0) {
@@ -692,7 +712,7 @@ export function commandPaletteQueryInsight(
     return null;
   }
 
-  const primary = matches.find((match) => match.command.enabled) ?? matches[0];
+  const primary = matches[firstActiveResultIndex(matches)];
 
   if (!primary) {
     return null;
