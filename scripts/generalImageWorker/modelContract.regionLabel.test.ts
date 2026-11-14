@@ -28,6 +28,17 @@ describe('a label on a segment box', () => {
     const { label: _label, ...unlabelled } = prompt(null);
     expect(ajv.validate(schema, { proposal: { ...segment(null), operation: { ...segment(null).operation, prompt: unlabelled } } })).toBe(false);
   });
+  it('cannot be written on a refinement or a zero-match fallback, so a stray name never costs a refused turn', () => {
+    const schema = prepareGeneralImageModelContract(planner).schema;
+    const ajv = new Ajv();
+    const text = { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'label', exemplarBox: null } };
+    const withFallback = (label: unknown) => ({ proposal: { kind: 'region', operation: text, explanation: 'Find the label.', zeroMatchFallback: { modelId: 'sam3.1-multiplex', prompt: prompt(label) }, requirementIds: null } });
+    expect(ajv.validate(schema, withFallback(null))).toBe(true);
+    expect(ajv.validate(schema, withFallback('label'))).toBe(false);
+    const refine = (label: unknown) => ({ proposal: { kind: 'region', operation: { kind: 'refine', regionId: 'region_1_1', prompt: prompt(label) }, explanation: 'Tighten it.', zeroMatchFallback: null, requirementIds: null } });
+    expect(ajv.validate(schema, refine(null))).toBe(true);
+    expect(ajv.validate(schema, refine('pot'))).toBe(false);
+  });
   it('reaches the operation when set and disappears when null, on proposals, plan initial actions and fallbacks', () => {
     expect(validateGeneralImageModelProposal({ proposal: segment('pressure cooker') }, planner)).toMatchObject({ kind: 'region', operation: { prompt: { label: 'pressure cooker' } } });
     expect(validateGeneralImageModelProposal({ proposal: segment(null) }, planner)).toEqual({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [], background: [], box } }, explanation: 'Locate the pot.', requirementIds: [] });

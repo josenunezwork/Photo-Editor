@@ -339,14 +339,18 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   // One shape for segment, refine and fallback; regionProtocol admits a label only on a segment box (gia-sam-cross-check), and null is no label.
   const geometric = { ...closedObject({ kind: { type: 'string', enum: ['geometric'] }, foreground: { type: 'array', maxItems: SAM31_MAX_PROMPTS, items: point }, background: { type: 'array', maxItems: SAM31_MAX_PROMPTS, items: point }, box: regionBox, label: { type: ['string', 'null'], minLength: 1, maxLength: GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS } }, ['kind', 'foreground', 'background', 'box', 'label']), description: `Foreground and background points combined at most ${SAM31_MAX_PROMPTS}. label: the boxed object's name on a segment box, else null.` };
   const geometricRef = { $ref: '#/$defs/geometricRegionPrompt' };
+  // Refine and fallback take no label (the wire refuses one there), so their shape says so: with the shared shape a model
+  // wrote "label":"label" on a zero-match fallback in two of two live recolours, and each cost a refused planner turn.
+  const geometricUnlabelled = { ...closedObject({ ...geometric.properties, label: { type: 'null' } }, geometric.required), description: `Foreground and background points combined at most ${SAM31_MAX_PROMPTS}. label is always null here.` };
+  const geometricUnlabelledRef = { $ref: '#/$defs/geometricUnlabelledRegionPrompt' };
   const textPrompt = closedObject({ kind: { type: 'string', enum: ['text'] }, text: { type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS }, exemplarBox: { type: 'null' } }, ['kind', 'text', 'exemplarBox']);
   const segmentSource = segmentationSourceIds.length ? { type: 'string', enum: segmentationSourceIds } : { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' };
   const regionOperation = { anyOf: [
     closedObject({ kind: { type: 'string', enum: ['segment'] }, sourceAssetId: segmentSource, modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: { anyOf: [geometricRef, textPrompt] } }, ['kind', 'sourceAssetId', 'modelId', 'prompt']),
-    closedObject({ kind: { type: 'string', enum: ['refine'] }, regionId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' }, prompt: geometricRef }, ['kind', 'regionId', 'prompt']),
+    closedObject({ kind: { type: 'string', enum: ['refine'] }, regionId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' }, prompt: geometricUnlabelledRef }, ['kind', 'regionId', 'prompt']),
     closedObject({ kind: { type: 'string', enum: ['derive'] }, operation: { type: 'string', enum: ['union', 'intersect', 'subtract', 'invert', 'dilate', 'erode'] }, regionIds: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } }, radiusPx: { type: ['integer', 'null'], minimum: 1, maximum: 256 } }, ['kind', 'operation', 'regionIds', 'radiusPx']),
   ] };
-  const fallback = closedObject({ modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: geometricRef }, ['modelId', 'prompt']);
+  const fallback = closedObject({ modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: geometricUnlabelledRef }, ['modelId', 'prompt']);
   const textSegment = closedObject({ kind: { type: 'string', enum: ['segment'] }, sourceAssetId: segmentSource, modelId: { type: 'string', pattern: '^[A-Za-z0-9_.-]{1,80}$' }, prompt: textPrompt }, ['kind', 'sourceAssetId', 'modelId', 'prompt']);
   const regionVariants = [
     closedObject({ kind: { type: 'string', enum: ['region'] }, operation: regionOperation, explanation: { type: 'string' }, zeroMatchFallback: { type: 'null' }, requirementIds: nullableRequirementIds }, ['kind', 'operation', 'explanation', 'zeroMatchFallback', 'requirementIds']),
@@ -393,7 +397,7 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   return {
     type: 'object',
     additionalProperties: false,
-    ...(role === 'planner' && regionsAllowed ? { $defs: { geometricRegionPrompt: geometric } } : {}),
+    ...(role === 'planner' && regionsAllowed ? { $defs: { geometricRegionPrompt: geometric, geometricUnlabelledRegionPrompt: geometricUnlabelled } } : {}),
     properties: { proposal: { anyOf: role === 'critic' ? [critique, ...(inspectableIds.length ? [inspect] : [])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, question, unsupported] : [...(planAllowed ? [plan] : []), ...(regionsAllowed ? regionVariants : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
     required: ['proposal'],
   };

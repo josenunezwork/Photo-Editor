@@ -434,8 +434,10 @@ describe('general image provider backend', () => {
     expect(prompt?.properties?.foreground?.maxItems).toBe(SAM31_MAX_PROMPTS);
     expect(prompt?.properties?.background?.maxItems).toBe(SAM31_MAX_PROMPTS);
     expect(JSON.stringify(prompt)).toContain(`combined at most ${SAM31_MAX_PROMPTS}`);
-    expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(1);
-    expect(region?.properties?.operation?.anyOf?.[1]?.properties?.prompt?.$ref).toBe('#/$defs/geometricRegionPrompt');
+    // Two shapes, not a branch per point count: the labelled one for a segment box, the unlabelled one for refine and fallback.
+    expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(2);
+    expect(region?.properties?.operation?.anyOf?.[1]?.properties?.prompt?.$ref).toBe('#/$defs/geometricUnlabelledRegionPrompt');
+    expect(schema.$defs?.geometricUnlabelledRegionPrompt?.properties?.label).toEqual({ type: 'null' });
     expect(JSON.stringify(schema)).toContain('"$ref":"#/$defs/geometricRegionPrompt"');
     expect(told(fetcher)).toContain('foreground and background together may contain at most 16 points');
     const textPrompt = segment?.properties?.prompt?.anyOf?.[1];
