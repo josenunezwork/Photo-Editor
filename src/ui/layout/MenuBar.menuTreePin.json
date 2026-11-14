@@ -532,6 +532,11 @@
                 "disabledReason": "Open or create a document first"
               },
               {
+                "label": "Shadows-Highlights",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
                 "label": "Exposure",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
@@ -2876,6 +2881,11 @@
                 "disabledReason": "Open or create a document first"
               },
               {
+                "label": "Shadows-Highlights",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
                 "label": "Exposure",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
@@ -5192,6 +5202,11 @@
               },
               {
                 "label": "Curves",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Shadows-Highlights",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },

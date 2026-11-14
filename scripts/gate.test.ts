@@ -2,13 +2,16 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, testSteps,
 } from './gate.mjs';
+
+// A landing gate started with a named base exports it to this process; the fixtures below test the default base.
+beforeEach(() => { delete process.env.GATE_BASE; });
 
 const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
 const temporary: string[] = [];

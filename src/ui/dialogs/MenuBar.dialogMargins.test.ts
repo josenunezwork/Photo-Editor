@@ -29,7 +29,7 @@ describe('MenuBar dialog margins', () => {
         `export { ${name} } from '@/ui/dialogs/${moduleName}';`,
       );
       expect(menuBarSource).toContain(
-        `const ${name} = lazy(async () => ({ default: (await importMenuBarDialogs()).${name} }));`,
+        `const ${name} = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).${name} }), '`,
       );
       expect(menuBarSource).not.toContain(`function ${name}(`);
       expect(menuBarSource).not.toContain(`from '@/ui/dialogs/${moduleName}'`);
@@ -48,11 +48,11 @@ describe('MenuBar dialog margins', () => {
     expect(shortcutsSource).toContain('KEYBOARD_SHORTCUT_SECTIONS');
   });
 
-  it('mounts the store-owned Color Range host with zero props', () => {
+  it('mounts the store-owned Color Range host with only its load-retry props', () => {
     expect(barrelSource).toContain(
       "export { ColorRangeDialogHost as ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialogHost';",
     );
-    expect(menuBarSource).toContain('<ColorRangeDialog />');
+    expect(menuBarSource).toContain('<ColorRangeDialog loadOpen={colorRangeDialogOpen} onLoadClose={() => useColorRangeDialogStore.getState().closeDialog()} />');
     expect(menuBarSource).not.toContain('const [colorRangeSettings');
     expect(menuBarSource).not.toContain('const colorRangePixelsRef');
     expect(colorRangeHostSource).toContain('useColorRangeDialogStore');
