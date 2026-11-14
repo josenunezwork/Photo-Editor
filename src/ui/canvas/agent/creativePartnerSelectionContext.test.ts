@@ -77,8 +77,8 @@ describe('MAGIC1 T selection-neutral compiler', () => {
   it('makes only the owned masked region layers self-contained under a selection', () => {
     const source = photo(true);
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 4, height: 3 });
-    const region = { ...createAdjustmentLayer({ id: 'cp-region', name: 'Area', width: 4, height: 3 }), hasMask: true };
-    const other = createAdjustmentLayer({ id: 'cp-global', name: 'Global', width: 4, height: 3 });
+    const region = { ...createAdjustmentLayer({ id: 'cp-region', name: 'Area', width: 4, height: 3, effects: [] }), hasMask: true };
+    const other = createAdjustmentLayer({ id: 'cp-global', name: 'Global', width: 4, height: 3, effects: [] });
     const compiled: CreativeAssignmentCompiledV1 = { code: 'compiled', strategy: 'masked-adjustment-v1', document: { ...source, selection: null, layers: [base, other, region] },
       resourcePlan: [{ kind: 'mask-only', targetLayerId: 'cp-region', regionId: 'r' }], proofStages: [{ regionId: 'r', adjustmentLayerId: 'cp-region' }],
       affectedLayerIds: ['cp-global', 'cp-region'], affectedEffectIds: [], nativeNodeCount: 0, proofRequirements: ['whole-photo-exact', 'preserve-complement'] };

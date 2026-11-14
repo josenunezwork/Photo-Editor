@@ -49,7 +49,7 @@ describe('MAGIC1 T the layered-document refusal names the photo, not the request
   it('reports a layered document with the editable layers a flatten would destroy', async () => {
     const base = createBlankDocument(9, 5);
     const text = { ...createRasterLayer({ id: 'headline', name: 'Headline', width: 9, height: 5 }), text: {} as NonNullable<Document['layers'][number]['text']> };
-    const grade = createAdjustmentLayer({ id: 'grade', name: 'Grade', width: 9, height: 5 });
+    const grade = createAdjustmentLayer({ id: 'grade', name: 'Grade', width: 9, height: 5, effects: [] });
     const layered = { ...base, layers: [...base.layers, text, grade] };
     const f = fixture(layered, false);
     expect(await f.session.admitSource(layered)).toEqual({ code: 'refused', reason: 'unsupported', source: 'layered', layers: 3, editableLayers: 2, layerReason: 'layer-count' });
@@ -57,7 +57,7 @@ describe('MAGIC1 T the layered-document refusal names the photo, not the request
 
   it('a two-layer document refused for its topology says which part', async () => {
     const base = createBlankDocument(9, 5);
-    const grade = createAdjustmentLayer({ id: 'grade', name: 'Grade', width: 9, height: 5 });
+    const grade = createAdjustmentLayer({ id: 'grade', name: 'Grade', width: 9, height: 5, effects: [] });
     const f = fixture({ ...base, layers: [...base.layers, grade] }, false);
     expect(await f.session.admitSource(f.document())).toMatchObject({ source: 'layered', layers: 2, editableLayers: 1, layerReason: 'layer-topology' });
   });
