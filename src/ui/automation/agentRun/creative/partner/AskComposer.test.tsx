@@ -121,6 +121,9 @@ describe('AskComposer input and composition', () => {
     expect(field.value).toBe('cooler');
     fireEvent.keyDown(field, { key: 'ArrowDown' });
     expect(field.value).toBe('cooler');
+    fireEvent.change(field, { target: { value: 'warmer' } });
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(field.value).toBe('warmer');
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(field.value).toBe('');
     expect(bubble).not.toHaveBeenCalled();

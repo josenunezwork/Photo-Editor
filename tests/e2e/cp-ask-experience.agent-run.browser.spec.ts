@@ -77,7 +77,7 @@ test('CP18 public Ask: no-photo words and the same composer survive editor panel
   const composer = host.locator('[data-ask-composer="true"]');
   const node = await composer.elementHandle();
   await composer.fill('Make it warmer');
-  await composer.press('Enter');
+  await composer.press('Shift+Enter');
   await expect(composer).toHaveValue('Make it warmer\n');
   await composer.press('ArrowLeft');
   const caret = await composer.evaluate((element: HTMLTextAreaElement) => ({ start: element.selectionStart, end: element.selectionEnd }));
