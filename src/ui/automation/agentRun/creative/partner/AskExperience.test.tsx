@@ -980,11 +980,13 @@ it('answers an unsupported follow-up once while preserving the older draft', asy
 it('keeps Undo beside the receipt after keeping a mixed result', async () => {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const onUndo = vi.fn();
-  render(<AskExperience {...props({ view: { ...checked, publication: 'committed', decision: null,
+  render(<AskExperience {...props({ view: { ...checked, publication: 'committed', decision: { decisionId: 'partial', kind: 'partial', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: [checked.currentDraft!.branchId], clauseIds: [], delegatedResolutionAllowed: false },
     reply: { kind: 'draft', text: 'Warmer', parts: [], skipped: ['Add a balloon'] } },
     messages: [{ id: 'one', role: 'user', text: 'Warmer and add a balloon' }],
     onConnectEngine: vi.fn(), keptUndo: { available: true, undone: false, onUndo } })} />);
   expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: ASK_COPY.keepPartial })).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe(ASK_ANNOUNCEMENT_COPY.committed);
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
   expect(onUndo).toHaveBeenCalledOnce();
 });

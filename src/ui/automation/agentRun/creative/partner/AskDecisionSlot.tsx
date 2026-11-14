@@ -41,7 +41,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
   // result partial, so the listed clauses may not be re-derived into a disposition here — that
   // would relabel a complete draft's control `Keep Supported Changes` and give it a reason
   // sentence about "your request" that belongs to an earlier one. The kept receipt reads the
-  // runtime's own settled disposition, because Keep clears the decision.
+  // runtime's own settled disposition, because a partial decision can remain after Keep.
   const partial = decision?.kind === 'partial';
   const keptPartial = askKeptPartial(view);
   // CP1 §7 "Progressive render": the real pixels are displayed and exact proof has not
@@ -53,7 +53,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
   // CP1 §11: a committed Keep leaves a receipt, not a Keep control that can only refuse.
   // It clears the moment the next draft starts (publication leaves `committed`) or the
   // person changes the photo themselves (`sourceStatus` stops being `current`).
-  const receipt = !recovery && !progressing && !decision && view.publication === 'committed' && view.sourceStatus === 'current';
+  const receipt = !recovery && !progressing && (!decision || decision.kind === 'partial') && view.publication === 'committed' && view.sourceStatus === 'current';
   const keepOffered = !recovery && !receipt && (!decision || decision.kind === 'keep-review' || decision.kind === 'partial')
     && (view.currentDraft !== null || view.publicationReview !== null || progressing);
   const hasContent = recovery || receipt || decision !== null || keepOffered || view.publication === 'committing';

@@ -336,7 +336,7 @@ export function AskExperience(props: AskExperienceProps) {
   const barName = view.reply?.kind === 'draft' ? view.reply.text
     : view.reply?.kind === 'hint' ? draftName.current ?? latestRequestWords : latestRequestWords;
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
-  const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && view.decision === null
+  const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && (view.decision === null || view.decision.kind === 'partial')
     && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
   const replySettled = view.successor === null && !['interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
@@ -454,7 +454,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {disconnectedEngineReply ? <span key={`engine-disconnected-${replyRequestKey}`}>{ASK_COPY.engineDisconnected}</span> : subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+          {kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : disconnectedEngineReply ? <span key={`engine-disconnected-${replyRequestKey}`}>{ASK_COPY.engineDisconnected}</span> : subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : requestReply ? <span key={`reply-${replyRequestKey}`}>{requestReply}</span>
