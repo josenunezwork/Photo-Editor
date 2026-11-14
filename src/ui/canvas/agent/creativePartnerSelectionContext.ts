@@ -1,0 +1,100 @@
+import type { CreativeAssignmentCompileInputV1, CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { Document } from '@/model/Document';
+import type { Selection } from '@/model/Selection';
+
+/**
+ * MAGIC1 T. An ordinary editor selection is context, not part of the photo (CP1 §2: "only available
+ * context until copied/reviewed into the assignment"; ADR 0082: "Ordinary editor selection is
+ * neither mutated nor silently cleared"). Ask's source admission, compiler and Keep were written for
+ * a document without one, and refused any selection outright. This module lets them run on the
+ * photo while the person's selection rides along untouched:
+ *
+ * - shape and topology are judged on the document without its selection;
+ * - the compiler compiles that selection-free document and the selection object the person made is
+ *   put back, by reference, on what it produces, so the draft, its proof and the one Keep command
+ *   carry exactly the selection that was live — never a copy, never a cleared one;
+ * - the document's identity model elides the selection's pixel plane (a full-resolution
+ *   `Float32Array`, ~18 MB of JSON at 1.6 MP) in favour of its identity, so currentness checks stay
+ *   cheap. With no selection the model is byte-identical to `JSON.stringify(document)`.
+ *
+ * Rendering is the editor's own: the compositor clips layer effects to the live selection (unless a
+ * layer says `adjustmentSelection: 'ignore'`), exactly as it does for the Inspector's adjustments.
+ * The exhaustive proof renders the compiled document with that same selection, so the frame it
+ * proves is the frame shown and the frame kept.
+ */
+
+const selectionTokens = new WeakMap<object, number>();
+let nextSelectionToken = 1;
+function identity(value: object): number {
+  let token = selectionTokens.get(value);
+  if (token === undefined) { token = nextSelectionToken++; selectionTokens.set(value, token); }
+  return token;
+}
+
+/** The selection's identity, not its pixels: object, plane and descriptive fields. */
+export function creativePartnerSelectionIdentityV1(selection: Selection | null): string | null {
+  if (selection === null) return null;
+  return JSON.stringify({ id: selection.id, width: selection.width, height: selection.height, feather: selection.feather,
+    bounds: selection.bounds, object: identity(selection), plane: identity(selection.data), length: selection.data.length });
+}
+
+/**
+ * The document model every Ask currentness check compares. Identical to `JSON.stringify(document)`
+ * when there is no selection; otherwise the selection is replaced by its identity record.
+ */
+export function creativePartnerDocumentModelV1(document: Document): string {
+  if (document.selection === null) return JSON.stringify(document);
+  return JSON.stringify({ ...document, selection: { creativePartnerSelectionIdentityV1: creativePartnerSelectionIdentityV1(document.selection) } });
+}
+
+const stripped = new WeakMap<Document, Document>();
+const strippedSelection = new WeakMap<Document, Selection>();
+/** The same document without its selection. Stable per input object, so identity checks still hold. */
+export function creativePartnerDocumentWithoutSelectionV1(document: Document): Document {
+  if (document.selection === null) return document;
+  const held = stripped.get(document);
+  if (held) return held;
+  const next = Object.freeze({ ...document, selection: null }) as Document;
+  stripped.set(document, next); strippedSelection.set(next, document.selection);
+  return next;
+}
+
+/** The selection a stripped document stood for, or the document's own selection. */
+function liveSelectionOf(document: Document): Selection | null {
+  return strippedSelection.get(document) ?? document.selection;
+}
+
+/**
+ * Wraps the owned-graph compiler so a document with a selection compiles as the same document
+ * without one, and the anchor's selection object is put back on the result. Compile inputs may be
+ * given either the live anchor or its stripped twin from `creativePartnerDocumentWithoutSelectionV1`;
+ * both mean the same selection. The prepared-graph match requires the two compiled documents to
+ * carry the very same selection object, then compares them as the plain compiler does.
+ */
+export function createCreativePartnerSelectionNeutralCompilerV1(compiler: CreativeAssignmentCompilerPortV1): CreativeAssignmentCompilerPortV1 {
+  return Object.freeze<CreativeAssignmentCompilerPortV1>({
+    compile(input: CreativeAssignmentCompileInputV1) {
+      const selection = liveSelectionOf(input.anchorDocument);
+      const compiled = compiler.compile({ ...input, sourceDocument: plain(input.sourceDocument), anchorDocument: plain(input.anchorDocument) });
+      if (compiled.code !== 'compiled' || selection === null) return compiled;
+      // The owned layers are self-contained under a selection: a region's own mask is the area,
+      // so the live selection must not clip it a second time now or after the person deselects.
+      const owned = new Set(compiled.proofStages.map(stage => stage.adjustmentLayerId));
+      const layers = owned.size === 0 ? compiled.document.layers
+        : compiled.document.layers.map(layer => owned.has(layer.id) ? { ...layer, adjustmentSelection: 'ignore' as const } : layer);
+      return Object.freeze({ ...compiled, document: { ...compiled.document, layers, selection } });
+    },
+    matchesPreparedGraph(preview, committed, remap) {
+      const selection = liveSelectionOf(preview.document);
+      if (selection !== liveSelectionOf(committed.document)) return false;
+      if (selection === null) return compiler.matchesPreparedGraph(preview, committed, remap);
+      return compiler.matchesPreparedGraph({ ...preview, document: plain(preview.document) },
+        { ...committed, document: plain(committed.document) }, remap);
+    },
+  });
+}
+
+/** A compile input document with no selection, mapping a stripped twin back to itself. */
+function plain(document: Document): Document {
+  return document.selection === null ? document : creativePartnerDocumentWithoutSelectionV1(document);
+}

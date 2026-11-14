@@ -28,6 +28,7 @@ import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateA
   type CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { createCreativePartnerContextHostV1 } from './creativePartnerContextHost';
+import { creativePartnerDocumentModelV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
 import { reviewedAreasMatchV1, type ReviewedAreaInspectionResultV1, type ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
@@ -154,7 +155,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const live = read();
     return !disposed && !recovering && !!bound && !!live && live.document === bound.document && live.history === bound.history
       && live.bridge === bound.bridge && live.renderer === bound.renderer && live.documentEpoch === bound.documentEpoch
-      && live.contextGeneration === bound.contextGeneration && JSON.stringify(live.document) === boundModel;
+      && live.contextGeneration === bound.contextGeneration && creativePartnerDocumentModelV1(live.document) === boundModel;
   };
   const clearRegion = () => {
     regionAbort?.abort(); regionAbort = null;
@@ -535,7 +536,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (disposed || recovering || publishing || !native || !live || live.document !== environment.document || live.history !== environment.history
         || live.bridge !== environment.bridge || live.renderer !== environment.renderer || live.documentEpoch !== environment.documentEpoch
         || live.contextGeneration !== environment.contextGeneration) return false;
-      bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
+      bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       nativeReview = null; reviewFrameId = null; frames.clear(); clearRegion(); clearTaste(); dropProtection();
       provider.bindSource(native.getSource());
       return true;
@@ -581,7 +582,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // Native frame and Keep checks still revalidate the full live environment.
     if (next.document !== previous.document || next.history !== previous.history
       || next.resourceBridge !== previous.resourceBridge || next.documentReplacementEpoch !== previous.documentReplacementEpoch
-      || (bound && JSON.stringify(next.document) !== boundModel)) { notifyInvalidation(); invalidate(); }
+      || (bound && (next.document === null || creativePartnerDocumentModelV1(next.document) !== boundModel))) { notifyInvalidation(); invalidate(); }
     if (next.document !== previous.document || next.history !== previous.history || next.resourceBridge !== previous.resourceBridge
       || next.documentReplacementEpoch !== previous.documentReplacementEpoch) schedulePreparation();
   });
@@ -671,7 +672,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     if (held && !held.claimed) void held.adapter.then(adapter => adapter?.dispose(), () => undefined);
   };
   const preparedMatches = (held: Prepared, live: Environment | null) => !!live && sameEnvironment(live, held.environment)
-    && JSON.stringify(live.document) === held.model;
+    && creativePartnerDocumentModelV1(live.document) === held.model;
   const claimPrepared = (expectedDocument: Document): Prepared | null => {
     const held = prepared, live = read();
     if (!held || held.environment.document !== expectedDocument || !preparedMatches(held, live)) { discardPrepared(); return null; }
@@ -688,7 +689,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     if (native && environmentCurrent()) { discardPrepared(); return; }
     if (prepared && preparedMatches(prepared, live)) return;
     discardPrepared();
-    const held: Prepared = { environment: live, model: JSON.stringify(live.document), adapter: Promise.resolve(null), claimed: false, bound: false, recovery: false };
+    const held: Prepared = { environment: live, model: creativePartnerDocumentModelV1(live.document), adapter: Promise.resolve(null), claimed: false, bound: false, recovery: false };
     const onRecovery = () => { if (held.bound) recovering = true; else held.recovery = true; };
     (held as { adapter: Prepared['adapter'] }).adapter = createCreativePartnerCandidateAdapterV1(adapterDependencies(live.document, onRecovery))
       .catch(() => null)
@@ -774,7 +775,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const prepared = await held.adapter;
         const live = read();
         if (prepared && !held.recovery && !prepared.recoveryRequired() && live && sameEnvironment(live, held.environment)
-          && JSON.stringify(live.document) === held.model && prepared.sourceIsCurrent()) next = prepared;
+          && creativePartnerDocumentModelV1(live.document) === held.model && prepared.sourceIsCurrent()) next = prepared;
         else prepared?.dispose();
       }
       if (!next && !disposed && sequence === admission) {
@@ -786,7 +787,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
       if (held) held.bound = true;
       notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
-      native = next; bound = live; boundModel = JSON.stringify(live.document); invalidationAvailable = null;
+      native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       const source = next.getSource();
       provider.bindSource(source);
       controller.host.notify({ type: 'source-changed', source });
@@ -863,7 +864,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           provider.recordCommitted(outcome.anchor.currentSource);
           const live = read();
           if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
-            bound = live; boundModel = JSON.stringify(live.document);
+            bound = live; boundModel = creativePartnerDocumentModelV1(live.document);
           }
         }
         controller.host.notify({ type: 'publication-settled', outcome });
