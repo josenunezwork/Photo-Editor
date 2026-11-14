@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Every Essentials tool at desktop height.** Zoom, Hand and More tools fit without rail scrolling at 1280 × 720, with the same 36 px mouse targets.
+
 - **Readable tool options.** Tool controls spell out Threshold, Opacity, Spacing, Feather, Subtract and Intersect, with extra controls available under More when space is tight.
 
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.

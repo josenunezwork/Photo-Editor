@@ -524,7 +524,8 @@ export function Toolbar() {
         aria-orientation="vertical"
         className={clsx(
           'flex-1 overflow-y-auto px-1',
-          columns === 2 ? 'grid grid-flow-col content-start justify-center gap-x-1 gap-y-0.5' : 'flex flex-col items-center gap-1',
+          columns === 2 ? 'grid grid-flow-col content-start justify-center gap-x-1 gap-y-0.5' : 'flex flex-col items-center',
+          columns === 1 && (experienceMode === 'essentials' ? 'gap-0.5' : 'gap-1'),
           // The cut edge fades, so a tool sliced by it reads as "more below" beside the chevron.
           // Pro only: Essentials pins its More trigger to that edge.
           experienceMode === 'pro' && overflow.present && !overflow.atEnd && '[mask-image:linear-gradient(to_bottom,#000_calc(100%-20px),transparent)]',
@@ -570,12 +571,9 @@ export function Toolbar() {
           );
         })}
         {/*
-          Pinned, not appended: at 1280x720 Essentials has 525px of rail in a
-          472px column, and the one thing below the fold was the route to the
-          other fourteen tools. The Dropdown stays the scroller's last DOM child
-          and the roving model reads the `stops` array, not DOM order, so
-          nothing in toolbarNav moves. The wash matches the aside so the tools
-          scrolling underneath do not show through.
+          More stays pinned when a shorter window or larger pointer targets need
+          scrolling. Its opaque block keeps underlying tools out of the hit area,
+          and toolbarNav retains the registry order for keyboard navigation.
         */}
         {experienceMode === 'essentials' ? (
           <div
