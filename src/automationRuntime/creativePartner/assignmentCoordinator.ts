@@ -586,7 +586,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const unmetReason = unmet ? unmet.support as 'needs-clarification' | 'needs-target' : 'unsupported';
       if (attempt.origin === 'local' && ownClauses.length > 0 && ownClauses.every(clause => clause.support === 'already-satisfied' && autoCorrectionKind(clause.wording) !== null)
         && canonicalStableJson(interpretedGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(startGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
-        answerWithoutChange(describeBalancedPhotoReplyV1(), null); return;
+        answerWithoutChange(describeBalancedPhotoReplyV1(autoCorrectionKind(input.text) ?? 'all'), null); return;
       }
       if (hint) { answerWithoutChange(hint, unmetReason); return; }
       // MAGIC1 L2 items 2 and 4: on the device, a typed request that leaves the graph exactly as it was

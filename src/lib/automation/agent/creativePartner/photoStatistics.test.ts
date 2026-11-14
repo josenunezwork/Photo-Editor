@@ -16,6 +16,7 @@ describe('local photo estimates and conservative correction', () => {
   it('brightens dark midtones within one stop but never brightens a balanced ramp', () => {
     expect(correction(ramp(15, 100))).toContainEqual({ kind: 'exposure', exposureMilliEv: 1000 });
     expect(correction(ramp(15, 235))).toEqual([]);
+    expect(correction(ramp(15, 100)).some(op => op.kind === 'brightness-contrast')).toBe(false);
   });
   it('darkens overexposure within one stop instead of clipping more highlights', () => {
     const changes = correction(ramp(180, 255));
@@ -66,7 +67,7 @@ describe('local photo estimates and conservative correction', () => {
     const coverage = new Uint8Array(mixed.length / 4); coverage.fill(255, 0, visible.length / 4);
     mixed.fill(255, visible.length);
     expect(analysePhotoStatistics(mixed, coverage)).toEqual(analysePhotoStatistics(visible));
-    for (const data of [new Uint8Array(0), new Uint8Array(8), new Uint8Array(3), new Uint8Array(256 * 257 * 4)]) expect(analysePhotoStatistics(data)).toBeNull();
+    for (const data of [new Uint8Array(0), new Uint8Array(8), new Uint8Array(3), new Uint8Array(256 * 257 * 4).fill(255)]) expect(analysePhotoStatistics(data)).toBeNull();
     expect(analysePhotoStatistics(visible, new Uint8Array(1))).toBeNull();
   });
   it('restricts lighting and colour requests to their own operations', () => {
@@ -82,4 +83,12 @@ describe('local photo estimates and conservative correction', () => {
     for (const words of ['fix the colors', 'fix the colours', 'fix the white balance', 'remove the color cast', 'balance the colors']) expect(autoCorrectionKind(words)).toBe('colour');
     for (const words of ['auto crop', 'enhance the sky', 'enhance and remove a person', 'do not enhance', 'enhance 30%']) expect(autoCorrectionKind(words)).toBeNull();
   });
+});
+
+
+it('requires enough neutral evidence and finite statistics for a colour correction', () => {
+  const sparse = analysePhotoStatistics(image(i => i < 100 ? [100, 115, 145, 255] : [0, 0, 0, 255]))!;
+  expect(autoCorrection(sparse, 'colour')).toEqual([]);
+  expect(autoCorrection({ ...sparse, medianLuminance: Number.NaN })).toEqual([]);
+  expect(autoCorrection({ ...sparse, sampleCount: 0 })).toEqual([]);
 });

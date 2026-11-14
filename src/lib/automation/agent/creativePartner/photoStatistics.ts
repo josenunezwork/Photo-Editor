@@ -79,7 +79,9 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const gain = 2 ** (appliedExposure / 1000);
     const low = srgb(stats.lowLuminance * gain), high = srgb(stats.highLuminance * gain);
     const range = high - low;
-    if (range > 0.04 && range < 0.6) {
+    // A contrast stretch around grey would swallow a lift while the midtones remain dark.
+    const correctedMidtone = srgb(mid * gain);
+    if (range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
       const head = srgb(linear(stats.highlightChannel) * gain);
       const safeSlope = head > 0.5 ? 0.5 / Math.max(0.001, head - 0.5) : 2;
       const slope = Math.min(0.7 / range, safeSlope);

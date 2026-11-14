@@ -189,7 +189,7 @@ describe('photo-aware corrections remain local and optional', () => {
     const data = new Uint8Array(Array.from({ length: 100 }, (_, i) => { const v = Math.round(15 + i * 220 / 99); return [v, v, v, 255]; }).flat());
     const result = interpretCreativeAssignmentLocallyV1({ ...request('enhance'), photoStatistics: analysePhotoStatistics(data)! });
     expect(result.code === 'interpreted' && result.graph).toEqual(EMPTY);
-    expect(result.code === 'interpreted' && result.brief.clauses).toMatchObject([{ operation: null, support: 'already-satisfied' }]);
+    expect(result.code === 'interpreted' && result.brief.clauses).toMatchObject([{ operation: null, support: 'already-satisfied', assessment: 'unattempted' }]);
   });
 });
 

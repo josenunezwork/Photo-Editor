@@ -643,7 +643,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     const clauseId = previous >= 0 && !duplicate ? clauses[previous]!.clauseId : `intent-${attempt.intentRevision}-${index}`;
     const acceptanceMethod = route === 'model' && (item.operation === null || !/[0-9]/u.test(item.wording)) ? 'semantic-advisory' as const : 'mechanical' as const;
     const clause: CreativeAssignmentClauseV1 = { clauseId, wording: item.wording, required: true, acceptanceMethod, operation: item.operation, scope: { ...item.scope }, support,
-      assessment: support === 'executable' ? 'unattempted' : 'unserved', dependsOn: [], conflictsWith: [] };
+      assessment: support === 'executable' || support === 'already-satisfied' ? 'unattempted' : 'unserved', dependsOn: [], conflictsWith: [] };
     if (previous >= 0 && !duplicate) clauses[previous] = clause; else clauses.push(clause);
     submittedIds.add(clauseId);
     if (route === 'model' || support !== 'executable' || !item.operation) continue;

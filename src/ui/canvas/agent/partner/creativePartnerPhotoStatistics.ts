@@ -16,9 +16,11 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
   let completedSource: Source | null = null;
   const regions = new WeakMap<Snapshot, Map<string, PhotoStatistics | null>>();
   const matches = (a: Source | null, b: Source | null) => !!a && !!b && a.document === b.document && a.renderer === b.renderer;
+  const invalidate = () => { generation++; completedSource = null; snapshot = null; pending = null; pendingSource = null; };
   function prepare() {
     const source = read();
-    if (!source || matches(source, completedSource) || matches(source, pendingSource)) return;
+    if (!source) { invalidate(); return; }
+    if (matches(source, completedSource) || matches(source, pendingSource)) return;
     const token = ++generation;
     snapshot = null; pendingSource = source;
     pending = new Promise(resolve => {
@@ -65,7 +67,7 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
       cached.set(key, result); regions.set(sample, cached);
       return result;
     },
-    invalidate() { generation++; completedSource = null; snapshot = null; pending = null; pendingSource = null; },
+    invalidate,
     async get(signal: AbortSignal): Promise<Snapshot | null> {
       if (signal.aborted) return null;
       prepare();

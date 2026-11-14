@@ -27,10 +27,12 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   look: (label: string) => `${label} look`,
   noChange: 'No change',
   balancedPhoto: 'This photo already looks balanced.',
+  balancedLight: 'The light already looks balanced.',
+  balancedColour: 'The colour already looks balanced.',
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
-  wholePhotoCorrection: 'Applied across the whole photo',
+  wholePhotoCorrection: 'Based on the whole photo',
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
   backToPhoto: 'Back to your photo.',
@@ -241,6 +243,7 @@ export function describeCreativeAssignmentBackToPhotoReplyV1(): CreativeAssignme
 }
 
 /** A measured no-op leaves the current preview and its Keep decision untouched. */
-export function describeBalancedPhotoReplyV1(): CreativeAssignmentReplyV1 {
-  return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto);
+export function describeBalancedPhotoReplyV1(kind: 'all' | 'light' | 'colour' = 'all'): CreativeAssignmentReplyV1 {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  return hintOf('already-there', kind === 'light' ? copy.balancedLight : kind === 'colour' ? copy.balancedColour : copy.balancedPhoto);
 }

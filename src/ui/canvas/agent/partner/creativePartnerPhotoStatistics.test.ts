@@ -62,3 +62,18 @@ describe('private photo statistics cache', () => {
     expect(f.capture).toHaveBeenCalledTimes(1);
   });
 });
+
+
+it('caches accepted-area statistics separately and discards a closed source', async () => {
+  const f = fixture(); f.cache.prepare(); await vi.runAllTimersAsync();
+  const sample = await f.cache.get(new AbortController().signal);
+  if (!sample) throw new Error('Missing prepared sample');
+  const mask = vi.fn(() => ({ width: 10, height: 10, alpha8: Uint8Array.from({ length: 100 }, (_, i) => i % 10 < 5 ? 255 : 0) }));
+  expect(f.cache.region(sample, 'area', mask)?.sampleCount).toBe(50);
+  expect(f.cache.region(sample, 'area', mask)?.medianLuminance).toBeLessThan(0.03);
+  expect(mask).toHaveBeenCalledTimes(1);
+  expect(f.cache.region(sample, 'unreadable', () => null)).toBeNull();
+  f.unavailable(); f.cache.prepare();
+  expect(await f.cache.get(new AbortController().signal)).toBeNull();
+  expect(f.capture).toHaveBeenCalledTimes(1);
+});

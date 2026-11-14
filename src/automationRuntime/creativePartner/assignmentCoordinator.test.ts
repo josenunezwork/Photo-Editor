@@ -1785,6 +1785,7 @@ describe('measured balanced-photo requests', () => {
     const view = f.controller.client.getView();
     expect(view.reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto);
     expect(view.currentDraft).toBeNull();
+    expect(view.brief?.clauses.every(clause => clause.assessment !== 'unserved')).toBe(true);
     expect(view.actions.keep.enabled).toBe(false);
     expect(f.stages.propose).not.toHaveBeenCalled();
     expect(f.stages.render).not.toHaveBeenCalled();
