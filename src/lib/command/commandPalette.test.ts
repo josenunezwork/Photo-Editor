@@ -139,6 +139,7 @@ describe('rankPaletteCommands', () => {
     expect(matches[firstActiveResultIndex(matches)]?.command.enabled).toBe(false);
     expect(matches[0]?.command.disabledReason).toBe(exact.disabledReason);
     expect(firstSelectableIndex(matches)).toBe(1);
+    expect(commandPaletteQueryInsight(matches, title)?.primaryTitle).toBe(title);
   });
 
   it('keeps runnable matches first when an unavailable title is only a partial request', () => {
@@ -147,6 +148,7 @@ describe('rankPaletteCommands', () => {
     const matches = rankPaletteCommands([exact, alias], 'undo');
     expect(matches[0]?.command).toBe(alias);
     expect(matches[firstActiveResultIndex(matches)]?.command.enabled).toBe(true);
+    expect(commandPaletteQueryInsight(matches, 'undo')?.primaryTitle).toBe(alias.title);
   });
 
   it('returns every command in order for an empty query (enabled first)', () => {
@@ -194,6 +196,28 @@ describe('rankPaletteCommands', () => {
     expect(result.map((match) => match.command.id)).toEqual(['d']);
     expect(result[0]?.matchHint).toEqual({ kind: 'keyword', label: 'soften' });
     expect(result[0]?.ranges).toEqual([]);
+  });
+
+  it.each([['text', 'texture'], ['grid', 'gridiron'], ['tone', 'stone']])('keeps explicit %s words ahead of incidental %s aliases', (query, incidental) => {
+    const explicit = command({ id: 'explicit', title: 'Intended Command', group: 'Edit', keywords: query });
+    const fallback = command({ id: 'fallback', title: 'Other Command', group: 'Filter', keywords: incidental });
+    expect(rankPaletteCommands([fallback, explicit], query).map(match => match.command.id)).toEqual(['explicit']);
+    expect(rankPaletteCommands([fallback], query).map(match => match.command.id)).toEqual(['fallback']);
+  });
+
+  it('uses an explicit title to exclude partial alias words but keeps title-prefix search', () => {
+    const text = command({ id: 'text', title: 'Text', group: 'Tools' });
+    const texture = command({ id: 'texture', title: 'Other Command', group: 'Filter', keywords: 'texture' });
+    expect(rankPaletteCommands([texture, text], 'text').map(match => match.command.id)).toEqual(['text']);
+    expect(rankPaletteCommands([text], 'tex').map(match => match.command.id)).toEqual(['text']);
+  });
+
+  it('matches whole alias words across punctuation and preserves fuzzy fallback without explicit words', () => {
+    const words = command({ id: 'words', title: 'Typography', group: 'Tools', keywords: 'editable text-poster' });
+    expect(rankPaletteCommands([words], 'text').map(match => match.command.id)).toEqual(['words']);
+    expect(rankPaletteCommands([words], 'typogr').map(match => match.command.id)).toEqual(['words']);
+    const fuzzy = command({ id: 'fuzzy', title: 'Other Command', group: 'Filter', keywords: 'texture map-maker' });
+    expect(rankPaletteCommands([fuzzy], 'mm').map(match => match.command.id)).toEqual(['fuzzy']);
   });
 
   it('matches a displayed shortcut through its glyph and full modifier name', () => {

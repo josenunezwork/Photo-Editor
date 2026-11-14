@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- Search Commands and Ask prefer explicit alias words before partial or fuzzy fallback, so “text” no longer brings in texture filters.
+
 - Searching “blur” prefers Gaussian Blur; the local tool is clearly named Blur / Sharpen Brush and remains first for explicit brush requests.
 
 - Search Commands keeps an unavailable exact request first with its reason; Enter on Undo with empty History leaves the document and clipboard alone.

@@ -402,7 +402,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Tool Options', id: 'editor.tool-options.picker.source-merged', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Color Picker: Source Merged' },
   { group: 'Tool Options', id: 'editor.tool-options.picker.target-background', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Color Picker: Sample Background' },
   { group: 'Tool Options', id: 'editor.tool-options.picker.target-foreground', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Color Picker: Sample Foreground' },
-  { group: 'Tools', id: 'editor.tool.blursharpen', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Blur / Sharpen' },
+  { group: 'Tools', id: 'editor.tool.blursharpen', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Blur / Sharpen Brush' },
   { group: 'Tools', id: 'editor.tool.brush', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Brush' },
   { group: 'Tools', id: 'editor.tool.bucket', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Bucket Fill' },
   { group: 'Tools', id: 'editor.tool.clone', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Clone' },

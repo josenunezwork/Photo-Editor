@@ -60,4 +60,29 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     expect((await getStatus(page)).history).toEqual(filtered.history);
     errors.assertClean();
   });
+
+  test(`text excludes texture aliases but texture remains searchable at ${width} × ${height}`, async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await page.setViewportSize({ width, height });
+    await openFreshEditor(page);
+    await page.locator('input[type="file"]').first().setInputFiles(resolve('samples/scene.png'));
+    await expect.poll(async () => (await getStatus(page)).document?.name).toBe('scene');
+    const before = await getStatus(page);
+    await page.getByRole('button', { name: /^Open Search Commands/ }).first().click();
+    const dialog = page.getByRole('dialog', { name: ASK_ENTRY_COPY.searchTitle, exact: true });
+    const input = dialog.getByRole('combobox');
+    await input.pressSequentially('text');
+    await expect(dialog.getByRole('option').first()).toHaveAccessibleName(/^Text, Tools/);
+    await expect(dialog.getByRole('option', { name: /^Add Text Layer,/ })).toBeVisible();
+    await expect(dialog.getByRole('option', { name: /^(Normal Map|Film Grain),/ })).toHaveCount(0);
+    await input.press('ControlOrMeta+A');
+    await input.pressSequentially('texture');
+    await expect(dialog.getByRole('option', { name: /^Normal Map,/ })).toBeVisible();
+    await expect(dialog.getByRole('option', { name: /^Film Grain,/ })).toBeVisible();
+    await input.press('Escape');
+    const after = await getStatus(page);
+    expect(after.document).toEqual(before.document);
+    expect(after.history).toEqual(before.history);
+    errors.assertClean();
+  });
 }

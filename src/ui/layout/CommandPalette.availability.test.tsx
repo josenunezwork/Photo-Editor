@@ -153,6 +153,21 @@ describe('CommandPalette exact requests', () => {
     expect(summary.run).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledTimes(enabled ? 1 : 0);
   });
+
+  it('runs an incidental command only after the person explicitly navigates to it', () => {
+    vi.useFakeTimers();
+    const undo = { enabled: false, disabledReason: 'Nothing to undo', group: 'Edit', id: 'undo', title: 'Undo', run: vi.fn() };
+    const summary = { enabled: true, group: 'Edit', id: 'summary', title: 'Copy History Summary', keywords: 'undo', run: vi.fn() };
+    const { onOpenChange } = renderPalette([summary, undo]);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'undo' } });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    act(() => vi.runAllTimers());
+    expect(summary.run).toHaveBeenCalledOnce();
+    expect(undo.run).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
 });
 
 describe('CommandPalette composition', () => {

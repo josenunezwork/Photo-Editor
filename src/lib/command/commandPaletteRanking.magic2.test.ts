@@ -102,7 +102,6 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
         ],
         "gaussian": [
           "Filter > Gaussian Blur",
-          "Image > Ink Sketch (XDoG)",
         ],
         "hue": [
           "Image > Hue-Saturation",
