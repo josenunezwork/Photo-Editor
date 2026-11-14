@@ -202,7 +202,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const segment = sam31.segment.bind(sam31);
     sam31.segment = async (request, signal) => {
       const startMs = ms(), value = await segment(request, signal);
-      timeline.push({ kind: 'sam', startMs, endMs: ms(), prompt: isRecord(request) ? Object.keys(request).filter(key => !['image', 'rgbaBase64', 'pixels'].includes(key)).join(',') : null, masks: isRecord(value) && Array.isArray(value.masks) ? value.masks.length : null });
+      timeline.push({ kind: 'sam', startMs, endMs: ms(), prompt: isRecord(request) ? Object.keys(request).filter(key => !['image', 'rgbaBase64', 'pixels'].includes(key)).join(',') : null, masks: isRecord(value) && Array.isArray(value.masks) ? value.masks.length : null, elapsedMs: isRecord(value) && isRecord(value.elapsedMs) ? value.elapsedMs : null });
       return value;
     };
   }
