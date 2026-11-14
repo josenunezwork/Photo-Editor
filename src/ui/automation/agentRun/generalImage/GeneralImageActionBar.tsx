@@ -22,7 +22,7 @@ export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarPr
 }
 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
-export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
+export function GeneralImageActionBar(props: GeneralImageActionBarProps & { readonly resultOnPhoto?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void }) {
   const [composing, setComposing] = useState(false);
   const view = props.view;
   const phase = view?.phase ?? 'idle';
@@ -47,7 +47,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
   const directionLabel = active && view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
   // One Stop control renders either among decisions or, while answering, beside the answer field.
-  const stopAction = showStop ? <button type="button" className={answering && !freshTaskRequired ? `${ASK_CONTROL_CLASS} shrink-0` : ASK_CONTROL_CLASS} onClick={props.onStop}>{COPY.stop}</button> : null;
+  const stopAction = showStop && !props.stopInProgress && !result ? <button type="button" className={answering && !freshTaskRequired ? `${ASK_CONTROL_CLASS} shrink-0` : ASK_CONTROL_CLASS} onClick={props.onStop}>{COPY.stop}</button> : null;
 
   const preventCompositionSubmit = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && composing) event.preventDefault();
@@ -74,11 +74,12 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
       {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}
       {active ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
-      {(held || result) && canKeep ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} className={result ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
+      {(held || result) && canKeep && !props.resultOnPhoto ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} className={result ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
       {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
       {continuation && view?.canContinue && view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined') ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view.imageVariantsPending || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
       {!answering || freshTaskRequired ? stopAction : null}
-      {newTaskAvailable ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
+      {result && !props.resultOnPhoto ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}>{COPY.discardResult}</button> : null}
+      {newTaskAvailable && !result ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
     </div> : null}
 
     {inputVisible ? <form className="flex flex-wrap gap-1" onSubmit={event => {

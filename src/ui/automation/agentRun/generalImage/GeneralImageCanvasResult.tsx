@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -17,6 +17,7 @@ export interface GeneralImageCanvasResultProps {
   readonly headline: string | null;
   /** The action bar's own Keep label, or null when its conditions do not allow keeping. */
   readonly keepLabel: string | null;
+  readonly keepDescriptionId?: string;
   readonly busy: boolean;
   readonly onKeep: () => void;
   readonly onTryAgain: (reason: string) => void;
@@ -49,7 +50,7 @@ function useResultUrl(pixels: GeneralImagePixels | null): string | null {
 function usePresentedReport<T>(value: T, idle: T, report: ((value: T) => void) | undefined): void {
   const latest = useRef(report);
   latest.current = report;
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current?.(value);
     return () => { latest.current?.(idle); };
   }, [idle, value]);
@@ -65,6 +66,7 @@ export type GeneralImageCanvasProgressStep = 'planning' | 'editing' | 'checking'
 
 export interface GeneralImageCanvasProgressProps {
   readonly step: GeneralImageCanvasProgressStep;
+  readonly showControls?: boolean;
   /** When the task's own time limit ends, or null when it has none. */
   readonly deadlineAt: number | null;
   /** The newest attempt, shown over the photo while work continues. */
@@ -98,7 +100,7 @@ export function generalImageRegionFrame(bounds: Readonly<{ x: number; y: number;
  * ASK4: the work shown where the person is looking. A status pill names the step in plain words with the time left,
  * and the newest attempt is drawn over the photo as it arrives. Like the result layer it is a view only.
  */
-export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentId, onStop, onPresentedChange, regions = [], sourceSize = null, activity = null, startedAt = null }: GeneralImageCanvasProgressProps) {
+export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentId, onStop, onPresentedChange, regions = [], sourceSize = null, activity = null, startedAt = null, showControls = true }: GeneralImageCanvasProgressProps) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const interval = window.setInterval(() => setNow(Date.now()), 1_000); return () => window.clearInterval(interval); }, []);
   const remainingMs = deadlineAt === null ? null : Math.max(0, deadlineAt - now);
@@ -134,7 +136,7 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
         <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[10px] font-medium leading-4 text-white">{String(region.number)}</span>
       </div>)}
     </div> : null}
-    <div className="pointer-events-auto absolute inset-x-8 top-8 mx-auto flex w-fit max-w-[calc(100%-4rem)] flex-wrap items-center gap-2 rounded-full border border-border bg-panel-raised px-3 py-1 shadow-xl">
+    {showControls ? <div className="pointer-events-auto absolute inset-x-8 top-8 mx-auto flex w-fit max-w-[calc(100%-4rem)] flex-wrap items-center gap-2 rounded-full border border-border bg-panel-raised px-3 py-1 shadow-xl">
       <ol className="flex flex-wrap items-center gap-2 text-[12px]" aria-label={COPY.steps}>
         {steps.map(item => <li key={item} aria-current={item === step ? 'step' : undefined} className={item === step ? 'font-semibold text-primary' : 'text-secondary'}>{COPY.step[item]}</li>)}
       </ol>
@@ -145,7 +147,7 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
       {remainingMs !== null && elapsedMs === null ? <span className="numeric text-[12px] text-secondary">{COPY.timeLeft(remainingMs)}</span> : null}
       {latest ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} aria-pressed={!showAttempt} onClick={() => setShowAttempt(value => !value)}>{showAttempt ? COPY.showPhoto : COPY.showAttempt}</button> : null}
       <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={onStop}>{COPY.stop}</button>
-    </div>
+    </div> : null}
   </section>, host);
 }
 
@@ -154,7 +156,7 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
  * underneath as "before", and the result image is clipped by the slider as "after". It writes nothing to the
  * document, the renderer or history; Keep is the panel's own Keep.
  */
-export function GeneralImageCanvasResult({ candidateId, pixels, documentId, headline, keepLabel, busy, onKeep, onTryAgain, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ candidateId, pixels, documentId, headline, keepLabel, keepDescriptionId, busy, onKeep, onTryAgain, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
@@ -192,7 +194,7 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, head
           onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setBefore(true); } }}
           onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setBefore(false); } }}>{COPY.before}</button>
         <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={comparing} onClick={() => { setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
-        {keepLabel ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={busy || before} onClick={onKeep}>{keepLabel}</button> : null}
+        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={ASK_PRIMARY_CLASS} disabled={busy || before} onClick={onKeep}>{keepLabel}</button> : null}
         <button type="button" className={ASK_CONTROL_CLASS} aria-expanded={choosingReason} disabled={busy} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>
       </div>

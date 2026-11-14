@@ -157,7 +157,7 @@ describe('GeneralImageActionBar', () => {
     render(<GeneralImageActionBar {...props({ onKeep, selected: { ...candidate, review: 'accepted', reviewRevision: 1 }, view: view('ready', { intentRevision: 2, candidates: [candidate], selectedCandidateId: candidate.id, transitionPending: true }) })} />);
     const keep = screen.getByRole('button', { name: COPY.keepAfterReview }) as HTMLButtonElement;
     expect(keep.disabled).toBe(true);
-    expect(screen.getByRole('button', { name: COPY.stop })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.discardResult })).toBeTruthy();
   });
 
   it('keeps Stop available while a cancellable publication is settling', () => {
@@ -187,7 +187,7 @@ describe('GeneralImageActionBar', () => {
     expect(direction.className).toContain('min-w-36');
     expect(direction.className).toContain('basis-36');
     expect(keep.getAttribute('aria-describedby')).toBe('candidate-label');
-    for (const control of [keep, screen.getByRole('button', { name: COPY.stop }), screen.getByRole('button', { name: COPY.newTask })]) {
+    for (const control of [keep, screen.getByRole('button', { name: COPY.discardResult })]) {
       expect(control.compareDocumentPosition(direction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
   });
@@ -297,4 +297,18 @@ describe('GeneralImageActionBar', () => {
     fireEvent.submit(input.closest('form')!);
     expect(onSendDirection).toHaveBeenCalledOnce();
   });
+});
+
+ it('leaves one Keep on the photo and Stop in progress while preserving the composer', () => {
+  const ready = props({ selected: candidate, view: view('ready', { candidates: [candidate], selectedCandidateId: candidate.id }) });
+  const rendered = render(<GeneralImageActionBar {...ready} resultOnPhoto />);
+  expect(screen.queryByRole('button', { name: COPY.keepAfterReview })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.discardResult })).toBeNull();
+  expect(screen.getByLabelText(ACTION_COPY.direction)).toBeTruthy();
+  rendered.rerender(<GeneralImageActionBar {...ready} resultOnPhoto={false} />);
+  expect(screen.getByRole('button', { name: COPY.keepAfterReview })).toBeTruthy();
+  rendered.rerender(<GeneralImageActionBar {...props({ view: view('planning') })} stopInProgress />);
+  expect(screen.queryByRole('button', { name: COPY.stop })).toBeNull();
+  rendered.rerender(<GeneralImageActionBar {...props({ view: view('planning') })} />);
+  expect(screen.getByRole('button', { name: COPY.stop })).toBeTruthy();
 });

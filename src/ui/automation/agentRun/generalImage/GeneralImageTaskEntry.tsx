@@ -1,3 +1,7 @@
+import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
+import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
+import { createPortal } from 'react-dom';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -16,6 +20,7 @@ interface HostProps {
   readonly projects: readonly Readonly<{ id: string; name: string }>[];
   readonly actions: CanvasActions | null;
   readonly onClose: () => void;
+  readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
 }
 
 type TaskHost = ComponentType<HostProps>;
@@ -25,7 +30,7 @@ const PhotoWarmup = retryableSurface(async () => ({ default: (await import('./Ge
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'express' | 'revealAddress' | 'confirmFromAsk'> & Readonly<{ onOpenChange?: (open: boolean) => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk'> & Readonly<{ onOpenChange?: (open: boolean) => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
@@ -42,17 +47,22 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const servedRequest = useRef<number | null>(null);
   const servedOpenRequest = useRef<number | null>(null);
   const [Host, setHost] = useState<TaskHost | null>(null);
+  const [hostVisible, setHostVisible] = useState(false);
   const [failed, setFailed] = useState(false);
   const opening = useRef(false);
   const launch = useRef<HTMLButtonElement>(null);
   const task = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
+  const [completion, setCompletion] = useState<GeneralImageTaskCompletion | null>(null);
+  const [conversation, setConversation] = useState<HTMLElement | null>(null);
+  const askRoot = useRef<HTMLElement | null>(null);
+  const keptUndo = useGeneralImageKeptUndo();
   useEffect(() => {
-    if (Host) firstStep(task.current, revealAddress)?.focus();
-    else if (restoreFocus.current) { launch.current?.focus(); restoreFocus.current = false; }
+    if (Host && hostVisible) firstStep(task.current, revealAddress)?.focus();
+    else if (restoreFocus.current) { (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus(); restoreFocus.current = false; }
   // Only a newly mounted host moves focus; `revealAddress` is set in the same gesture that mounts it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Host]);
+  }, [Host, hostVisible]);
   useEffect(() => {
     if (!expressRequest || servedRequest.current === expressRequest.id) return;
     servedRequest.current = expressRequest.id;
@@ -69,14 +79,32 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest]);
   function open(next: Readonly<{ key: string; goal: string; express: boolean; confirm?: boolean }> | null = null, address = false) {
-    if (opening.current || Host) return;
+    if (opening.current || Host && hostVisible) return;
+    if (Host && !next) { setHostVisible(true); onOpenChange?.(true); return; }
+    setCompletion(null);
+    keptUndo.retire();
     setRequest(next);
     setRevealAddress(address);
     opening.current = true;
-    void import('./GeneralImageTaskHost').then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
+    void import('./GeneralImageTaskHost').then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); setHostVisible(true); onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
   }
-  if (Host) return <div ref={task} className="flex h-full min-h-0 flex-1 flex-col"><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setRequest(null); }} /></div>;
-  return <><Suspense fallback={null}>{setup && actions?.generalImage ? <PhotoWarmup pairingAddress={setup.pairingAddress} enabled={!opening.current}
+  function complete(result: GeneralImageTaskCompletion) {
+    const root = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
+    askRoot.current = root;
+    setConversation(root?.querySelector<HTMLElement>('[data-ask-conversation-scroll]') ?? null);
+    if (result.outcome === 'kept') keptUndo.admit(result.before, result.layerId);
+    setCompletion(result);
+    restoreFocus.current = true;
+    onOpenChange?.(false);
+    setHostVisible(false);
+    if (result.outcome === 'discarded') { setHost(null); setRequest(null); }
+  }
+  const notice = completion ? <p role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
+    {completion.outcome === 'kept' ? RESULT_COPY.kept : RESULT_COPY.discarded}
+    {completion.outcome === 'kept' && keptUndo.available ? <button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button> : null}
+  </p> : null;
+  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} onComplete={complete} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
+  return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<Suspense fallback={null}>{setup && actions?.generalImage ? <PhotoWarmup pairingAddress={setup.pairingAddress} enabled={!opening.current}
     capture={signal => actions.generalImage!.capture(signal, { selection: 'ignore' })} /> : null}</Suspense><section className="grid gap-1 border-b border-border pb-3" aria-label={COPY.launch}>
     {setup || offered ? <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : 'offered'}>{setup ? COPY.engineReady : COPY.engineOffered}</p>
       // ADR 0097: without a kept connection or an offered link, one line says how to start the engine; its link opens Ask connected.
@@ -89,7 +117,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
         : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null, true)}>{SETUP_COPY.enterAddress}</button>}
       {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => generalImageSessionSetup.clear()}>{COPY.engineDisconnect}</button> : null}
     </div>
-  </section></>;
+  </section></> : null}</>;
 }
 
 /** Where focus lands in a newly opened task: the address when asked for, else the request box when shown, else the first control. */

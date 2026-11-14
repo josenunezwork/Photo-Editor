@@ -5,6 +5,14 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   before: 'Before',
   after: 'After',
   compare: 'Compare',
+  discarded: 'Discarded.',
+  kept: 'Kept.',
+  undo: 'Undo',
+  checkFailed: 'This result did not pass its checks. Try again or discard it.',
+  timeExpired: 'The time limit has been reached.',
+  unsupported: 'The engine could not make this change.',
+  uncertain: 'Check your photo and History before trying again; the last edit may already be there.',
+  resultReady: 'Your edit is ready.',
   slider: 'Drag to compare before and after',
   tryAgain: 'Try Again',
   discard: 'Discard',
@@ -31,3 +39,19 @@ export const GENERAL_IMAGE_TRY_AGAIN_REASONS: readonly Readonly<{ id: string; la
   Object.freeze({ id: 'subtle', label: 'Too Subtle', text: 'The change is too subtle. Make it clearly visible.' }),
   Object.freeze({ id: 'collateral', label: 'Changed Too Much', text: 'Something I did not ask to change was changed. Restore everything outside the requested change.' }),
 ]);
+
+/** The review stays verbatim in Details; the photo gets just its opening sentence. */
+export function generalImageResultHeadline(review: string, summary: string): string {
+  const text = (review.trim() || summary.trim() || GENERAL_IMAGE_CANVAS_RESULT_COPY.resultReady).replace(/\s+/g, ' ');
+  const sentence = text.match(/^.*?[.!?](?:\s|$)/)?.[0].trim() ?? text;
+  return sentence.length > 220 ? `${sentence.slice(0, 217).trimEnd()}…` : sentence;
+}
+
+export function generalImageQuietSpend(model: number, modelLimit: number, image: number, imageLimit: number | null): string | null {
+  if (model <= 0 && image <= 0) return null;
+  const money = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;
+  const parts = [];
+  if (model > 0) parts.push(`Up to ${money(model)} of your ${money(modelLimit)} limit`);
+  if (image > 0 && imageLimit !== null && imageLimit > 0) parts.push(`Up to ${money(image)} of your ${money(imageLimit)} image limit`);
+  return parts.join(' · ') || null;
+}
