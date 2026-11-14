@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
   useEditorStore,
@@ -129,11 +129,36 @@ const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tr
  * host makes it the containing block, so its own clipping applies and the
  * invisible sentence stops widening the page.
  */
-function StatusValue({ className, meta }: { className?: string; meta: StatusBarMeta }) {
+function StatusValue({ className, compactLabel, meta }: { className?: string; compactLabel?: string; meta: StatusBarMeta }) {
+  const hostRef = useRef<HTMLSpanElement>(null);
+  const fullLabelRef = useRef<HTMLSpanElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [fullWidth, setFullWidth] = useState<number>();
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    const fullLabel = fullLabelRef.current;
+    if (!compactLabel || !host || !fullLabel) return;
+    const measure = () => {
+      const width = fullLabel.scrollWidth;
+      setFullWidth(width);
+      setCompact(host.clientWidth > 0 && width > host.clientWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    observer.observe(fullLabel);
+    return () => observer.disconnect();
+  }, [compactLabel, meta.label]);
   return (
     <Tooltip content={meta.tooltip} side="top">
-      <span className={'relative ' + (className ?? 'truncate text-secondary')}>
-        <span aria-hidden="true">{meta.label}</span>
+      <span className={'relative ' + (className ?? 'truncate text-secondary')} ref={hostRef}
+        style={compactLabel ? { width: fullWidth, minWidth: 0 } : undefined} title={meta.tooltip}>
+        {compactLabel ? (
+          <span aria-hidden="true" className="invisible absolute h-0 w-0 overflow-hidden">
+            <span className="inline-block whitespace-nowrap" ref={fullLabelRef}>{meta.label}</span>
+          </span>
+        ) : null}
+        <span aria-hidden="true">{compact && compactLabel ? compactLabel : meta.label}</span>
         <span className="sr-only">{meta.ariaLabel}</span>
       </span>
     </Tooltip>
@@ -288,7 +313,7 @@ export function StatusBar() {
       <span className={statusBarFieldClass('memory')}>Mem: <StatusValue className="text-secondary" meta={memoryMeta} /></span>
       <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center gap-1'}>
         <span className="shrink-0">Layer:</span>
-        <StatusValue meta={layerMeta} />
+        <StatusValue compactLabel={activeLayer?.name} meta={layerMeta} />
       </span>
       {activeLayer || quickMaskActive ? (
         <span className={statusBarFieldClass('target')}>Target: <StatusValue className="text-secondary" meta={targetMeta} /></span>
