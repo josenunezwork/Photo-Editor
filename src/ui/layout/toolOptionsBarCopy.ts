@@ -6,6 +6,7 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
 
 export const toolOptionsBarCopy = {
+  symmetrySegments: 'Segments',
   controlsLabel: (toolLabel: string) => `${toolLabel} tool options`,
   /** The More button's name; it starts with the visible word (WCAG 2.5.3). */
   more: 'More tool options',

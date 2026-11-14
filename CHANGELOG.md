@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Readable tool options.** Tool controls spell out Threshold, Opacity, Spacing, Feather, Subtract and Intersect, with extra controls available under More when space is tight.
+
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.
 
 - **Ask opens with photos.** Imported photos show Ask beside the dock on eligible desktop layouts, reserving space before the first fit. Automatic opening preserves focus and defers photo preparation until interaction. Close Ask remembers the closed choice and retains drafts; manual reopening enables the preference again. Offline chunk failures stay quiet.
