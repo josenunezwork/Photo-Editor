@@ -1,4 +1,5 @@
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { revealProPanelDockTarget } from './proPanelDockReveal';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import * as Tabs from '@radix-ui/react-tabs';
@@ -158,6 +159,8 @@ export function PanelDock({
   // primitive: a fresh object or array fails Zustand's Object.is on every store publish
   // and makes the waste worse than the whole-object subscription it replaced.
   const hasDocument = useEditorStore((state) => state.document !== null);
+  const activeLayerId = useEditorStore((state) => state.activeLayerId);
+  const selectedEffectId = useEditorStore((state) => state.selectedEffectId);
   const layerCount = useEditorStore((state) => state.document?.layers.length ?? 0);
   const visibleLayerCount = useEditorStore((state) =>
     state.document
@@ -250,7 +253,7 @@ export function PanelDock({
         + viewport.scrollTop + footer.getBoundingClientRect().height
         + parseFloat(getComputedStyle(panel).rowGap) + 1;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
-      const height = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, row.getBoundingClientRect().height);
+      const height = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, row.getBoundingClientRect().height, layerCount);
       setDefaultStackHeight(height);
       setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
     };
@@ -260,7 +263,13 @@ export function PanelDock({
     const panel = dock.querySelector<HTMLElement>('[data-layer-search-query]');
     if (panel) observer.observe(panel);
     return () => observer.disconnect();
-  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument]);
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount]);
+  useLayoutEffect(() => {
+    if (customProSplit || collapsedPanels.properties) return;
+    const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
+    const editor = viewport?.querySelector<HTMLElement>('[data-effect-editor]');
+    if (viewport && editor) revealProPanelDockTarget(viewport, editor);
+  }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
   const essentialPanelTabRefs = useRef<Partial<Record<EssentialPanelDockPanelId, HTMLButtonElement | null>>>({});
   const proSplitDragRef = useRef<{
@@ -761,6 +770,25 @@ function ProDockGroup({
   name: 'stack' | 'inspector';
 }) {
   const detailId = useId();
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const expandedRef = useRef(new Set<string>());
+  const mountedRef = useRef(false);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const headers = [...viewport.querySelectorAll<HTMLButtonElement>(':scope > div > section > header button[aria-expanded="true"]')];
+    const expanded = new Set(headers.map(header => header.getAttribute('aria-controls')!));
+    const opened = headers.find(header => !expandedRef.current.has(header.getAttribute('aria-controls')!));
+    const mounted = mountedRef.current;
+    mountedRef.current = true;
+    expandedRef.current = expanded;
+    const section = opened?.closest('section');
+    // History reveals its exact current row; other disclosures reveal their first controls.
+    if (mounted && section && !section.querySelector('[aria-label="History timeline"]')) {
+      const body = section.querySelector<HTMLElement>(':scope > div');
+      if (body) revealProPanelDockTarget(viewport, body);
+    }
+  }, [children]);
   return (
     <section
       aria-describedby={detailId}
@@ -798,6 +826,7 @@ function ProDockGroup({
         <ScrollArea.Viewport
           className="h-full min-w-0 w-full scroll-pt-9 [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
           data-pro-dock-scroll={name}
+          ref={viewportRef}
         >
           {children}
         </ScrollArea.Viewport>

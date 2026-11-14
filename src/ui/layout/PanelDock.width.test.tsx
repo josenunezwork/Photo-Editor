@@ -63,15 +63,8 @@ describe('Pro panel dock responsive controls', () => {
 });
 
 describe('Pro panel dock stack floor', () => {
-  // jsdom has no layout, so the measured behaviour these assertions stand in for
-  // was taken in Chromium against the shipped dock (layered seven-layer sample,
-  // 2026-11-13, UX13 lane A). The old six-row floor (542px, held against a fixed
-  // 240px Inspector reserve) outweighed the split at every percentage below
-  // ~70% on a 792px dock, so dragging the divider did nothing and the Inspector
-  // group stayed 240px at 1440x900 and 1280x720. The floor is now two layer rows
-  // (208px of chrome, 270px before + 2 x 53px), and it never takes the Inspector group below
-  // 40% of the dock: measured 445/323px at 1440x900 and 343/245px at 1280x720 at
-  // the then-default 58/42 split (the default is now 63/37; see panelDock.ts).
+  // Saved divider positions retain a two-row floor, capped to leave Inspector space.
+  // Unsaved defaults use measured content and a smaller stack allocation instead.
   const stackTrack = () => {
     const dock = document.querySelector('[data-pro-panel-dock="split"]');
     return dock?.getAttribute('style') ?? '';

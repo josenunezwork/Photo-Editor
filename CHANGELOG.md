@@ -86,6 +86,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- Pro gives the Inspector more editing space by default and reveals effect parameters and newly expanded dock panels; saved divider positions stay intact.
 - Opening History reveals the marked current state, including edits made while its tab was hidden, without moving keyboard focus or overriding deliberate timeline scrolling.
 
 - **Discard in Ask drops the whole unkept draft.** The next request no longer builds on values that were discarded.
