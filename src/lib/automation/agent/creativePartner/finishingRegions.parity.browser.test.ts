@@ -5,6 +5,11 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 /** Regional finishing effects preserve every channel outside the reviewed mask. */
 type Case = Readonly<{ label: string; operation: CreativeAssignmentOperationValueV1; grey?: true; unchanged?: true }>;
 const CASES: readonly Case[] = [
+  { label: 'tone neutral', operation: { kind: 'shadows-highlights', shadowsPermille: 0, highlightsPermille: 0 }, unchanged: true },
+  { label: 'shadows lifted', operation: { kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: 0 } },
+  { label: 'highlights recovered', operation: { kind: 'shadows-highlights', shadowsPermille: 0, highlightsPermille: -350 } },
+  { label: 'hdr', operation: { kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: -350 } },
+  { label: 'tone extremes', operation: { kind: 'shadows-highlights', shadowsPermille: -1000, highlightsPermille: 1000 } },
   { label: 'invert off', operation: { kind: 'invert', enabled: false }, unchanged: true },
   { label: 'invert', operation: { kind: 'invert' } },
   { label: 'grain', operation: { kind: 'film-grain', grainPermille: 200 } },
@@ -47,6 +52,8 @@ describe('ADR 0102: native regional finishing effects', () => {
         const read = () => { renderer.invalidate(); return [...renderer.readCompositePixelsSrgb(store.useEditorStore.getState().document!).data]; };
         const out: Array<Record<string, unknown>> = [];
         for (const item of cases) {
+          const tonePixels = Uint8Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 3 ? 255 : Math.floor(i / (width * 4)) < height / 2 ? 245 - i % 4 * 4 : 20 + i % 4 * 3);
+          renderer.uploadPixelsToLayer('base', width, height, item.operation.kind === 'shadows-highlights' ? tonePixels : pixels);
           store.useEditorStore.getState().setDocument(source);
           const historyBefore = store.useEditorStore.getState().history.undoStack.length;
           let preview: import('@/model/Document').Document | null = null;
@@ -111,6 +118,7 @@ describe('ADR 0102: native regional finishing effects', () => {
           const prepared = await adapter.native.prepare(attempt, draft, new AbortController().signal);
           if (prepared.code !== 'draft-ready') { out.push({ label: item.label, prepared: prepared.reason }); adapter.dispose(); continue; }
           const draftPixels = preview ? (renderer.invalidate(), [...renderer.readCompositePixelsSrgb(preview).data]) : null;
+          const draftHistoryUnchanged = store.useEditorStore.getState().history.undoStack.length === historyBefore;
           const review = adapter.preparePublicationReview(attempt, prepared.draft.branchId);
           if ('code' in review) { out.push({ label: item.label, prepared: 'draft-ready', review: review.reason }); adapter.dispose(); continue; }
           const kept = await adapter.keep(review);
@@ -132,6 +140,7 @@ describe('ADR 0102: native regional finishing effects', () => {
             proven: prepared.evidence.length > 0 && prepared.evidence.every(evidence => evidence.channel === 'mechanical' && evidence.status === 'proven' && evidence.binding.frameId === prepared.frame.frameId),
             complementExact, alphaExact, kept: kept.code, commands: historyAfterKeep - historyBefore,
             effects, expected: expected ? { type: expected.type, params: expected.params, enabled: expected.enabled, opacity: 1 } : null,
+            draftHistoryUnchanged,
             keptEqualsDraft: draftPixels !== null && draftPixels.every((value, index) => value === keptPixels[index]),
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),
             undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneEffects, greyError });
@@ -142,7 +151,7 @@ describe('ADR 0102: native regional finishing effects', () => {
       expect(results.map(item => item.label)).toEqual(CASES.map(item => item.label));
       for (const [index, result] of results.entries()) {
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
-          complementExact: true, alphaExact: true, keptEqualsDraft: true, changed: !CASES[index]!.unchanged, undoneExact: true, undoneEffects: 0 });
+          complementExact: true, alphaExact: true, draftHistoryUnchanged: true, keptEqualsDraft: true, changed: !CASES[index]!.unchanged, undoneExact: true, undoneEffects: 0 });
         expect(result.effects, result.label as string).toEqual([result.expected]);
         if (CASES[index]!.grey) expect(result.greyError, result.label as string).toBeLessThanOrEqual(1);
       }

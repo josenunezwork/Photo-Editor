@@ -1600,6 +1600,7 @@ describe('ADR 0099: Ask’s numeric bounds split by origin', () => {
     });
 
   const finishing = [
+    { kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: -350 },
     { kind: 'vignette', vignettePermille: -350 }, { kind: 'film-grain', grainPermille: 200 },
     { kind: 'sepia', sepiaPermille: 700 }, { kind: 'glow', glowPermille: 500 }, { kind: 'invert' },
   ] as const;

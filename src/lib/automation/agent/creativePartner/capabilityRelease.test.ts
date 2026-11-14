@@ -21,10 +21,10 @@ describe('W1 capability release', () => {
   // R91 removed `CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1`, a standalone W1 descriptor no production
   // code read; the registry row `w1-local-v1` carries the same declaration and is the one the support
   // gate actually asks. What that descriptor asserted about the release is asserted on the row here.
-  it('declares six compiled operations, one area and independent native proof on the W1 row', () => {
+  it('declares seven compiled operations, one area and independent native proof on the W1 row', () => {
     const row = creativeAssignmentReleaseProfileV1('w1-local-v1');
-    expect(row.wholePhotoOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert']);
-    expect(row.localOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert']);
+    expect(row.wholePhotoOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights']);
+    expect(row.localOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights']);
     expect(row.sourceTiers).toEqual(['S0']);
     expect(row.maximumPolicyPixels).toBe(3_000_000);
     expect(row.maximumRegionBindings).toBe(1);
@@ -56,7 +56,7 @@ describe('W1 capability release', () => {
    */
   it('keeps native fixture evidence separate from resource qualification and runtime authority', () => {
     const whole = creativeAssignmentReleaseProfileV1('whole-photo-seven-v1'), masked = creativeAssignmentReleaseProfileV1('masked-pointwise-v1');
-    expect(whole.wholePhotoOperations).toHaveLength(12); expect(whole.nativeEvidence).toMatchObject({ width: 2000, height: 1500, boundary: 'factory', caseCount: 6 });
+    expect(whole.wholePhotoOperations).toHaveLength(13); expect(whole.nativeEvidence).toMatchObject({ width: 2000, height: 1500, boundary: 'factory', caseCount: 6 });
     expect(whole.resourceQualifiedPixels).toBe(3_000_000); expect(whole.hostEnabled).toBe(true);
     expect(masked.nativeEvidence).toMatchObject({ boundary: 'compositor-core', caseCount: 24 });
     expect(masked.maximumRegionBindings).toBe(3); expect(masked.maximumProtectedAppearances).toBe(1);
@@ -104,7 +104,8 @@ describe('W1 capability release', () => {
     // the spatial three are never in the tier's family at any size above the unchanged 3 MP bound.
     expect(creativeAssignmentGraphSupportV1({ graph, source: { ...s1, height: s1.height + 1 } }).support).toBe('guided');
     expect(creativeAssignmentGraphSupportV1({ graph, source: { ...s1, width: s1.width + 1, height: 1000 } }).support).toBe('guided');
-    for (const operation of [{ kind: 'clarity' as const, amountPermille: 100, radiusPixels: 8 },
+    for (const operation of [{ kind: 'shadows-highlights' as const, shadowsPermille: 350, highlightsPermille: -350 },
+      { kind: 'clarity' as const, amountPermille: 100, radiusPixels: 8 },
       { kind: 'gaussian-blur' as const, stdDevMilliPixels: 1500 },
       { kind: 'sharpen' as const, stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0 }]) {
       expect(creativeAssignmentOperationSupportV1({ ...current, graph, source: s1, operation })).toBe('guided');
@@ -160,7 +161,8 @@ describe('W1 capability release', () => {
     // The tier carries only the pointwise family; the spatial three keep their unchanged 3 MP
     // qualification and are still executable there, so this narrows S1 rather than removing anything.
     for (const kind of ['clarity', 'gaussian-blur', 'sharpen']) expect(live.operations).not.toContain(kind);
-    for (const operation of [{ kind: 'clarity' as const, amountPermille: 100, radiusPixels: 8 },
+    for (const operation of [{ kind: 'shadows-highlights' as const, shadowsPermille: 350, highlightsPermille: -350 },
+      { kind: 'clarity' as const, amountPermille: 100, radiusPixels: 8 },
       { kind: 'sharpen' as const, stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 0 }]) {
       expect(creativeAssignmentOperationSupportV1({ ...current, graph: { ...current.graph, operations: [], regions: [] }, operation,
         source: { ...current.source, sourceTier: 'S2', width: 2000, height: 1500 } })).toBe('executable');

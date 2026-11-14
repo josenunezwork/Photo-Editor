@@ -18,6 +18,34 @@ describe('local photo estimates and conservative correction', () => {
     expect(correction(ramp(15, 235))).toEqual([]);
     expect(correction(ramp(15, 100)).some(op => op.kind === 'brightness-contrast')).toBe(false);
   });
+  it('lifts crushed shadows with healthy midtones without global exposure or contrast', () => {
+    const data = image(i => i < 50 ? [5, 5, 5, 255] : [125, 125, 125, 255]);
+    expect(correction(data)).toEqual([{ kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: 0 }]);
+    for (const data of [ramp(15, 100), ramp(15, 235), image(() => [125, 125, 125, 255])]) {
+      expect(correction(data).some(op => op.kind === 'shadows-highlights')).toBe(false);
+    }
+  });
+  it('recovers clipped-looking highlights with dark midtones while retaining the shadow cap', () => {
+    const data = image(i => i < 50 ? [255, 255, 255, 255] : [45, 45, 45, 255]);
+    expect(correction(data)).toEqual([{ kind: 'shadows-highlights', shadowsPermille: 250, highlightsPermille: -350 }]);
+    expect(autoCorrection(analysePhotoStatistics(data)!, 'colour')).toEqual([]);
+    for (const data of [ramp(180, 255), ramp(15, 235), image(() => [0, 0, 0, 255])]) {
+      expect(correction(data).some(op => op.kind === 'shadows-highlights')).toBe(false);
+    }
+  });
+  it('holds both tone rules at their conservative statistical boundaries', () => {
+    const stats = analysePhotoStatistics(image(() => [125, 125, 125, 255]))!;
+    const shadow = { ...stats, lowLuminance: 0.003, medianLuminance: 0.12 };
+    expect(autoCorrection(shadow, 'light')).toEqual([{ kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: 0 }]);
+    for (const changed of [{ lowLuminance: 0.0031 }, { medianLuminance: 0.119 }, { medianLuminance: 0.321 }]) {
+      expect(autoCorrection({ ...shadow, ...changed }, 'light').some(op => op.kind === 'shadows-highlights')).toBe(false);
+    }
+    const highlight = { ...stats, highLuminance: 0.9, medianLuminance: 0.119, lowLuminance: 0.04 };
+    expect(autoCorrection(highlight, 'light')).toEqual([{ kind: 'shadows-highlights', shadowsPermille: 0, highlightsPermille: -350 }]);
+    for (const changed of [{ highLuminance: 0.899 }, { medianLuminance: 0.12 }, { medianLuminance: 0 }]) {
+      expect(autoCorrection({ ...highlight, ...changed }, 'light').some(op => op.kind === 'shadows-highlights')).toBe(false);
+    }
+  });
   it('darkens overexposure within one stop instead of clipping more highlights', () => {
     const changes = correction(ramp(180, 255));
     expect(changes).toContainEqual({ kind: 'exposure', exposureMilliEv: -1000 });
