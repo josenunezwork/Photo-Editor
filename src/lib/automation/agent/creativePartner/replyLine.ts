@@ -1,3 +1,4 @@
+import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
@@ -35,6 +36,10 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
   wholePhotoCorrection: 'Based on the whole photo',
+  splitToneQuality: 'split toning',
+  absentColor: (range: string) => `I couldn’t find much ${range} in this photo.`,
+  colorRange: (range: string, change: string, amount: string, regional = false) => `${range.charAt(0).toUpperCase() + range.slice(1)} ${change}, ${amount} (all ${range} in ${regional ? 'this area' : 'the photo'})`,
+  splitTone: (reverse: boolean, amount: string) => `${reverse ? 'Cool highlights and warm shadows' : 'Warm highlights and cool shadows'}, ${amount}`,
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
   backToPhoto: 'Back to your photo.',
@@ -87,6 +92,7 @@ const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slic
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
 /** Rough amount in the slider's own terms: per-cent of its range, EV, or pixels. */
 function amount(change: CreativeAssignmentFieldChangeV1): string {
+  if (change.kind === 'color-range' && change.field.includes('Hue')) return `${signed(change.to * 180 / 1000, 1)}°`;
   if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights')) return `${Math.round(Math.abs(change.to) / 10)} %`;
   if (change.field === 'exposureMilliEv') return `${signed(change.to / 1000, 2).replace(/(\.\d)0$/u, '$1')} EV`;
   if (change.kind === 'gaussian-blur') return `${(change.to / 1000).toFixed(1).replace(/\.0$/u, '')} px`;
@@ -164,6 +170,23 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   }
   const toggle = changes.find(change => change.kind === 'invert');
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
+  const colours = changes.filter(change => change.kind === 'color-range');
+  const split = changes.find(change => change.kind === 'split-tone');
+  if (colours.length > 0 || split) {
+    const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
+    for (const range of COLOR_RANGES) {
+      const fields = colours.filter(change => change.field.startsWith(range));
+      if (fields.length === 0) continue;
+      const details = fields.map(change => {
+        const label = change.field.includes('Hue') ? (change.to < 0 ? 'hue shifted cooler' : 'hue shifted warmer')
+          : change.field.includes('Lightness') ? (change.to > 0 ? 'brighter' : 'darker') : change.to > 0 ? 'richer' : 'less saturated';
+        return copy.colorRange(range, label, amount(change), change.scope.kind === 'region');
+      });
+      descriptions.push(...details);
+    }
+    if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`));
+    return reply(descriptions.join('; '));
+  }
   const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
   // A recipe is named only when the draft made it: "warmer and a vintage film look" drafts the warmth alone, and
@@ -198,6 +221,11 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const hint = (reason: Extract<CreativeAssignmentReplyV1, { kind: 'hint' }>['reason'], text: string): CreativeAssignmentReplyV1 => Object.freeze({ kind: 'hint', reason, text });
   for (const clause of input.unserved) {
+    if (clause.support === 'unsupported' && clause.operation?.kind === 'color-range') {
+      const requested = readColorTreatment(clause.wording);
+      const range = COLOR_RANGES.find(name => Object.keys(requested?.deltas ?? {}).some(field => field.startsWith(name)));
+      if (range) return hint('not-understood', copy.absentColor(range === 'yellows' ? 'yellow or orange' : range.slice(0, -1)));
+    }
     if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
     const follow = creativeAssignmentFollowUpV1(clause.wording);
     const changesOf = (change: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null | undefined) => {
@@ -252,7 +280,7 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
       const range = CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1[operation.kind]?.find(([name]) => name === field);
       const value = values[field];
-      const quality = FIELD_WORDS[field]?.quality;
+      const quality = FIELD_WORDS[field]?.quality ?? (operation.kind === 'color-range' ? COLOR_RANGES.find(range => field.startsWith(range)) : operation.kind === 'split-tone' ? copy.splitToneQuality : undefined);
       if (range && quality && value !== 0 && (value === range[1] || value === range[2]) && !qualities.includes(quality)) qualities.push(quality);
     }
   }

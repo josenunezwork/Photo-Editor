@@ -1,3 +1,4 @@
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -136,7 +137,7 @@ describe('MAGIC1 L2 item 2: a request Ask cannot do never costs the draft', () =
   });
 
   it.each([
-    ['make the sky bluer', 'needs-area', 'needs-target'],
+    ['make the face brighter', 'needs-area', 'needs-target'],
     ['warmer or cooler', 'unclear', 'needs-clarification'],
     ['crop it', 'not-understood', 'unsupported'],
     ['ok', 'not-understood', 'unsupported'],
@@ -149,6 +150,17 @@ describe('MAGIC1 L2 item 2: a request Ask cannot do never costs the draft', () =
     expect(after.refusal).toBe(refusal);
     expect(after.actions.keep.enabled).toBe(true);
     expect(f.warmth()).toBe(480);
+  });
+
+  it('adds a named colour range to the existing draft without a target prompt', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    await f.say('make the sky bluer');
+    expect(f.warmth()).toBe(480);
+    expect(f.value('color-range', 'bluesSaturationPermille')).toBe(250);
+    expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.colorRange('blues', 'richer', '+25 %'));
+    expect(f.view().refusal).toBeNull();
+    expect(f.stages.render).toHaveBeenCalledTimes(2);
   });
 
   it('answers with a hint before any draft exists, and shows nothing', async () => {

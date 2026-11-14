@@ -3,6 +3,7 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 /** Local composite estimates, never provider input or preservation evidence (ADR 0103). */
 export interface PhotoStatistics {
   readonly sampleCount: number;
+  readonly colorRangeFractions?: readonly number[];
   readonly medianLuminance: number;
   readonly lowLuminance: number;
   readonly highLuminance: number;
@@ -41,6 +42,7 @@ export function analysePhotoStatistics(rgba: Uint8Array | Uint8ClampedArray, cov
   const pixels = rgba.length / 4;
   if (!Number.isInteger(pixels) || pixels < 1 || pixels > 256 * 256 || coverage && coverage.length !== pixels) return null;
   const luminance = new Uint32Array(4096), maximum = new Uint32Array(256), saturation = new Uint32Array(256);
+  const colorCounts = [0, 0, 0, 0, 0, 0];
   let sampleCount = 0, colourful = 0, neutralCount = 0, red = 0, green = 0, blue = 0;
   for (let i = 0; i < pixels; i++) {
     const offset = i * 4;
@@ -52,12 +54,17 @@ export function analysePhotoStatistics(rgba: Uint8Array | Uint8ClampedArray, cov
     luminance[Math.round(light * 4095)]!++;
     maximum[max]!++; saturation[Math.round(sat * 255)]!++; sampleCount++;
     if (sat > 0.6) colourful++;
+    if (sat >= 0.08 && max - min >= 8) {
+      const delta = max - min;
+      const sextant = max === r ? ((g - b) / delta + 6) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+      colorCounts[Math.floor(sextant + 0.5) % 6]!++;
+    }
     if (sat <= 0.4 && light >= 0.03 && max < 250) {
       neutralCount++; red += r / 255; green += g / 255; blue += b / 255;
     }
   }
   if (sampleCount === 0) return null;
-  return Object.freeze({ sampleCount, medianLuminance: percentile(luminance, sampleCount, 0.5),
+  return Object.freeze({ sampleCount, colorRangeFractions: Object.freeze(colorCounts.map(count => count / sampleCount)), medianLuminance: percentile(luminance, sampleCount, 0.5),
     lowLuminance: percentile(luminance, sampleCount, 0.01), highLuminance: percentile(luminance, sampleCount, 0.99),
     highlightChannel: percentile(maximum, sampleCount, 0.995), medianSaturation: percentile(saturation, sampleCount, 0.5),
     colourfulFraction: colourful / sampleCount, neutralCount,
@@ -67,7 +74,8 @@ export function analysePhotoStatistics(rgba: Uint8Array | Uint8ClampedArray, cov
 /** Conservative native values; estimates choose amounts, never new execution authority. */
 export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind = 'all'): readonly CreativeAssignmentOperationValueV1[] {
   const operations: CreativeAssignmentOperationValueV1[] = [];
-  if (stats.sampleCount < 1 || !Object.values(stats).flat().every(Number.isFinite)) return operations;
+  const { colorRangeFractions: _colors, ...correctionStatistics } = stats;
+  if (stats.sampleCount < 1 || !Object.values(correctionStatistics).flat().every(Number.isFinite)) return operations;
   if (kind !== 'colour') {
     const mid = stats.medianLuminance;
     const wanted = mid > 0 && mid < 0.12 ? Math.log2(0.18 / mid) : mid > 0.32 ? Math.log2(0.25 / mid) : 0;

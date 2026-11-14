@@ -1,9 +1,12 @@
+import { COLOR_NEUTRAL } from './colorTreatments';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Native S4 proof binds every baseline resource, the exact frame and the one Keep command. */
 const CASES: readonly { label: string; operation: CreativeAssignmentOperationValueV1 }[] = [
+  { label: 'blues richer', operation: { kind: 'color-range', ...COLOR_NEUTRAL, bluesSaturationPermille: 250 } },
+  { label: 'teal orange', operation: { kind: 'split-tone', splitTonePermille: 400 } },
   { label: 'tone', operation: { kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: -350 } },
   { label: 'invert', operation: { kind: 'invert' } },
   { label: 'glow', operation: { kind: 'glow', glowPermille: 500 } },

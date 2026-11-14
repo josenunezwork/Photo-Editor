@@ -1,3 +1,4 @@
+import { COLOR_FIELDS, COLOR_NEUTRAL, COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { autoCorrection, autoCorrectionKind, type PhotoStatistics } from './photoStatistics';
@@ -38,7 +39,7 @@ export function creativeAssignmentSubmittedClauseIdsV1(value: unknown): readonly
 }
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
-const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights'];
+const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights', 'color-range', 'split-tone'];
 
 /**
  * MAGIC1 L1: what the conversation has done so far, as the coordinator records it, carried on the
@@ -217,6 +218,7 @@ export const CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1 = Object.freeze({ more: 0.5,
 export type CreativeAssignmentFollowUpKindV1 = 'undo' | 'half' | 'double' | 'more' | 'less';
 /** Neutral values for a kind: an operation present at these values changes nothing it amounts to. */
 const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>> = Object.freeze({
+  'color-range': COLOR_NEUTRAL, 'split-tone': { splitTonePermille: 0 },
   'shadows-highlights': { shadowsPermille: 0, highlightsPermille: 0 },
   vignette: { vignettePermille: 0 }, 'film-grain': { grainPermille: 0 }, sepia: { sepiaPermille: 0 }, glow: { glowPermille: 0 }, invert: {},
   exposure: { exposureMilliEv: 0 }, temperature: { temperaturePermille: 0, tintPermille: 0 },
@@ -229,6 +231,7 @@ const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>>
 });
 /** The fields that say how much an operation does; the others (radius, threshold) only shape it. */
 export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1: Readonly<Record<OperationKind, readonly string[]>> = Object.freeze({
+  'color-range': COLOR_FIELDS, 'split-tone': ['splitTonePermille'],
   'shadows-highlights': ['shadowsPermille', 'highlightsPermille'],
   vignette: ['vignettePermille'], 'film-grain': ['grainPermille'], sepia: ['sepiaPermille'], glow: ['glowPermille'], invert: [],
   exposure: ['exposureMilliEv'], temperature: ['temperaturePermille', 'tintPermille'], 'brightness-contrast': ['brightnessPermille', 'contrastPermille'],
@@ -457,6 +460,19 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
+  const color = readColorTreatment(wording);
+  if (color) {
+    if (request.attempt.origin !== 'local') return failure('unsupported');
+    const current = valuesOf(findOperation(request.graph, color.kind, scope)) ?? NEUTRAL[color.kind];
+    const values = { ...current };
+    for (const [field, delta] of Object.entries(color.deltas)) values[field] = clampField('local', color.kind, field, (current[field] ?? 0) + delta);
+    const operation = operationOf('local', color.kind, values);
+    if (!operation) return failure('unsupported');
+    const fractions = (scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics)?.colorRangeFractions;
+    const absent = color.kind === 'color-range' && fractions?.length === 6 && Object.values(fractions).every(value => Number.isFinite(value) && value >= 0 && value <= 1)
+      && COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005);
+    return one({ operation, scope, support: absent ? 'unsupported' : creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+  }
   const correctionKind = autoCorrectionKind(wording);
   if (correctionKind) {
     if (request.attempt.origin !== 'local' || !request.photoStatistics) return failure('unsupported');
@@ -646,7 +662,7 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
 const HELD = '\u0000';
 const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 function splitSubmission(text: string): readonly string[] {
-  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|teal\s*(?:and|&)\s*orange)\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
+  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
   // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")
   // is not a clause; it would otherwise stand as an unmet request of its own.

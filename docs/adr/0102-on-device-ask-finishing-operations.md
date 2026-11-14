@@ -74,3 +74,36 @@ luminance is at most 0.003 with a healthy median of 0.12…0.32, or when the
 0.12. Automatic tone amounts stay at or below 0.35; existing exposure, contrast
 and colour caps remain. Drafts write no History; only explicit Keep publishes
 one command, and Undo restores the source.
+
+
+## Amendment — Named Colour Ranges and Split Toning, 2026-11-14
+
+Accepted 2026-11-14, decided by the planning session under the owner's delegation.
+Typed on-device requests may use `color-range`, mapped to the native
+`hue-saturation` effect, with all six R/Y/G/C/B/M ranges in one owned operation.
+Each range has signed integer hue, saturation and lightness fields in
+−1000…1000, mapped to the native −1…1 arrays; the master stays zero and overlap
+stays zero. One slot preserves independent ranges across requests and reuses the
+existing More/Less/Strength field algebra without extending graph identity.
+Orange shares the native yellow range. Bare saturation steps are 0.25, small
+steps 0.08; deeper colours also darken by 0.08. “Turn the blues teal” shifts hue
+by −0.17 (−30.6 degrees). Replies name the whole colour range, including when
+words name sky, grass, water or leaves: these words never create a semantic mask.
+Other object requests remain unserved; plain “less orange” and “less yellow”
+retain temperature correction.
+
+`split-tone` maps to native `split-toning` with balance zero, teal `#208c99`
+and orange `#f0a050`. One signed amount in −1000…1000 selects warm highlights
+and cool shadows when positive, the reverse when negative; its magnitude maps
+to the native 0…1 amount. Bare requests use 0.4 and small requests use 0.12.
+This is split toning, not a claim to reproduce chemical cross processing,
+duotone or neon; those requests remain unserved. Both kinds retain CP2 model
+exclusion and unchanged carry, native editable effects, exact Keep and Undo,
+and the existing 3 MP envelope. Reviewed regions require native complement and
+alpha parity before release; semantic subject/background matching is unchanged.
+
+Optional ADR 0103 sample statistics count chromatic pixels in the same six hue
+sectors. A requested range below 0.5 percent of visible sampled pixels produces
+an honest absence reply and no new draft. Missing or invalid statistics do not
+block a typed colour request. These estimates remain local and do not enter
+persisted graphs or model input.
