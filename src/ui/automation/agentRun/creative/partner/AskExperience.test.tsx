@@ -8,7 +8,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 
@@ -171,7 +171,7 @@ describe('Ask controlled continuity and admission', () => {
     const view = render(<AskExperience {...props({ view: refused, draft: { text: 'Remove the background', context: refused.inputContext }, onSendToEngine })} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.sendToEngine }));
     expect(onSendToEngine).toHaveBeenCalledExactlyOnceWith('Remove the background');
-    view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine })} />);
+    view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine, onOpenEngineStarter: vi.fn() })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
     expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent)).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
@@ -179,13 +179,15 @@ describe('Ask controlled continuity and admission', () => {
 
   it('adds Place in a Scene and Remove only while the engine is connected and the image service is allowed (GIA-ASK)', () => {
     const onDraftChange = vi.fn();
+    const onOpenEngineStarter = vi.fn();
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
     const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent);
-    const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), engineImageServiceAllowed: true, onDraftChange })} />);
+    const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, engineImageServiceAllowed: true, onDraftChange })} />);
     expect(labels()).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
-    fireEvent.click(screen.getByRole('button', { name: 'Place in a Scene…' }));
-    expect(onDraftChange).toHaveBeenCalledWith({ text: 'Place the product in ', context: empty.inputContext });
-    view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), engineImageServiceAllowed: false, onDraftChange })} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label }));
+    expect(onOpenEngineStarter).toHaveBeenCalledExactlyOnceWith(ASK_IMAGE_STARTERS[0]!.text);
+    expect(onDraftChange).not.toHaveBeenCalled();
+    view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), engineImageServiceAllowed: false, onDraftChange })} />);
     expect(labels()).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
     // Not connected: the allowance alone offers nothing.
     view.rerender(<AskExperience {...props({ view: empty, engineImageServiceAllowed: true, onDraftChange })} />);
@@ -1004,4 +1006,57 @@ it('does not retain the old reply while a successor is queued or still rendering
   mounted.rerender(<AskExperience {...input} view={{ ...input.view, successor: null, execution: 'idle',
     reply: { kind: 'draft', text: 'New reply', parts: [] } }} />);
   expect(onReply).toHaveBeenCalledExactlyOnceWith('New reply', true);
+});
+
+it('puts the first-screen invitation and chips in the body and preserves the composer after a request', () => {
+  const empty = creativeAssignmentViewFixtureV1({ brief: null });
+  const mounted = render(<AskExperience {...props({ view: empty })} />);
+  const composer = screen.getByRole('textbox');
+  const starters = screen.getByRole('group', { name: ASK_COPY.starters });
+  expect(starters.closest('[data-ask-conversation-scroll]')).toBeTruthy();
+  expect(starters.closest('[data-ask-composer-band]')).toBeNull();
+  expect(screen.getByText(ASK_COPY.firstScreen)).toBeTruthy();
+  mounted.rerender(<AskExperience {...props()} />);
+  expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
+  expect(screen.getByRole('textbox')).toBe(composer);
+});
+
+it('drafts subject requests on click but never auditions or prepares them on hover', async () => {
+  const onInput = vi.fn();
+  const audition = vi.fn();
+  const onKeep = vi.fn();
+  render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), subjectBackgroundEligible: true,
+    onInput, onKeep, photo: { audition, endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn() } })} />);
+  vi.useFakeTimers();
+  try {
+    for (const starter of ASK_SUBJECT_STARTERS) {
+      const button = screen.getByRole('button', { name: starter.label });
+      fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(audition).not.toHaveBeenCalled();
+      expect(onInput).not.toHaveBeenCalled();
+      fireEvent.click(button);
+      expect(onInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'submit', text: starter.text }));
+      onInput.mockClear();
+    }
+    expect(onKeep).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
+
+it('opens every engine starter for review without sending or keeping, and removes the row when disconnected', () => {
+  const onOpenEngineStarter = vi.fn(), onSendToEngine = vi.fn(), onInput = vi.fn(), onKeep = vi.fn();
+  const input = props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onOpenEngineStarter, onSendToEngine, onInput, onKeep });
+  const mounted = render(<AskExperience {...input} />);
+  expect(screen.getByRole('group', { name: ASK_COPY.withEngine })).toBeTruthy();
+  for (const starter of ASK_ENGINE_STARTERS) {
+    fireEvent.click(screen.getByRole('button', { name: starter.label }));
+    expect(onOpenEngineStarter).toHaveBeenLastCalledWith(starter.text);
+  }
+  expect(onSendToEngine).not.toHaveBeenCalled();
+  expect(onInput).not.toHaveBeenCalled();
+  expect(onKeep).not.toHaveBeenCalled();
+  mounted.rerender(<AskExperience {...input} onSendToEngine={undefined} />);
+  expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
+  mounted.rerender(<AskExperience {...input} onOpenEngineStarter={undefined} />);
+  expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
 });

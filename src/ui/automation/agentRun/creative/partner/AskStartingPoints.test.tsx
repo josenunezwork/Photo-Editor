@@ -1,10 +1,11 @@
+import { createBlankDocument } from '@/model/Document';
 import { askOnDeviceGraphV1 } from './askOnDevice';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AskStartingPoints, askStarterAvailableInArea } from './AskStartingPoints';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, type AskStarter } from './askCopy';
+import { AskStartingPoints, askStarterAvailableInArea, askSubjectStartersEligible } from './AskStartingPoints';
+import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from './askCopy';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 
@@ -51,4 +52,28 @@ it('offers Enhance for a measured regional correction, and hides unsupported or 
   expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label })).toBeNull();
   mounted.rerender(<AskStartingPoints area engineStarters={[]} renderStarter={button} />);
   expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label })).toBeNull();
+});
+
+it('offers subject starters only for an eligible whole photo, with no engine teaser', () => {
+  const mounted = render(<AskStartingPoints area={false} subjectBackground engineStarters={[]} renderStarter={button} />);
+  expect(screen.getByText(ASK_COPY.firstScreen)).toBeTruthy();
+  for (const starter of ASK_SUBJECT_STARTERS) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
+  expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
+  mounted.rerender(<AskStartingPoints area subjectBackground engineStarters={ASK_ENGINE_STARTERS} renderStarter={button} />);
+  expect(screen.getByText(ASK_COPY.areaStarters)).toBeTruthy();
+  expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
+  expect(screen.queryByRole('group', { name: ASK_COPY.subjectBackground })).toBeNull();
+  expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
+  mounted.rerender(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} />);
+  expect(screen.queryByRole('group', { name: ASK_COPY.subjectBackground })).toBeNull();
+});
+
+it('checks only the photo shape and the inclusive three-megapixel boundary', () => {
+  const photo = { ...createBlankDocument(1, 1), width: 2000, height: 1500 };
+  expect(askSubjectStartersEligible(photo)).toBe(true);
+  expect(askSubjectStartersEligible({ ...photo, height: 1501 })).toBe(false);
+  expect(askSubjectStartersEligible(null)).toBe(false);
+  expect(askSubjectStartersEligible({ ...photo, layers: [] })).toBe(false);
+  expect(askSubjectStartersEligible({ ...photo, layers: [...photo.layers, ...photo.layers] })).toBe(false);
+  expect(askSubjectStartersEligible({ ...photo, layers: [{ ...photo.layers[0]!, type: 'group' }] })).toBe(false);
 });

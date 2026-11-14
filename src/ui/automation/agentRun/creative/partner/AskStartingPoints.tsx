@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import type { Document } from '@/model/Document';
+import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, creativeAssignmentLookV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS, type AskStarter } from './askCopy';
+import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from './askCopy';
 
 /** A measured correction is offered only when every operation is admitted for an area. */
 export function askStarterAvailableInArea(starter: AskStarter, measured: CreativeAssignmentGraphV1 | null = null): boolean {
@@ -12,14 +14,21 @@ export function askStarterAvailableInArea(starter: AskStarter, measured: Creativ
   return !!kinds?.length && kinds.every(kind => admitted.includes(kind));
 }
 
-export function AskStartingPoints({ area, engineStarters, renderStarter, measuredEnhance = null }: Readonly<{
+/** Metadata only: finding a subject waits for an explicit request. */
+export function askSubjectStartersEligible(document: Document | null): boolean {
+  return !!document && document.layers.length === 1 && document.layers[0]?.type === 'raster'
+    && regionGridIsAdmittedV1(document.width, document.height);
+}
+
+export function AskStartingPoints({ area, engineStarters, renderStarter, measuredEnhance = null, subjectBackground = false }: Readonly<{
+  subjectBackground?: boolean;
   measuredEnhance?: CreativeAssignmentGraphV1 | null;
   area: boolean; engineStarters: readonly AskStarter[]; renderStarter: (starter: AskStarter) => ReactNode;
 }>) {
   const available = (starter: AskStarter) => !area || askStarterAvailableInArea(starter, measuredEnhance);
   const extraMoods = ASK_MORE_MOODS.filter(available);
-  return <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="grid gap-2 border-t border-border px-3 pt-3">
-    {area ? <p className="text-[12px] leading-4 text-secondary">{ASK_COPY.areaStarters}</p> : null}
+  return <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="grid gap-2">
+    <p data-ask-intro="true" className="text-[12px] leading-4 text-secondary">{area ? ASK_COPY.areaStarters : ASK_COPY.firstScreen}</p>
     {(['fixes', 'moods', 'finishing'] as const).map(group => {
       const starters = ASK_STARTERS.filter(starter => starter.group === group && available(starter));
       if (starters.length === 0) return null;
@@ -28,10 +37,17 @@ export function AskStartingPoints({ area, engineStarters, renderStarter, measure
         <div className="flex flex-wrap gap-1">{starters.map(renderStarter)}</div>
       </div>;
     })}
+    {!area && subjectBackground ? <div role="group" aria-label={ASK_COPY.subjectBackground} className="grid gap-1">
+      <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.subjectBackground}</p>
+      <div className="flex flex-wrap gap-1">{ASK_SUBJECT_STARTERS.map(renderStarter)}</div>
+    </div> : null}
     {extraMoods.length > 0 ? <details className="text-[12px] text-secondary">
       <summary className="focus-ring w-fit cursor-pointer rounded py-1 hover:text-primary">{ASK_COPY.moreMoods}</summary>
       <div className="mt-1 flex flex-wrap gap-1">{extraMoods.map(renderStarter)}</div>
     </details> : null}
-    {!area && engineStarters.length > 0 ? <div className="flex flex-wrap gap-1">{engineStarters.map(renderStarter)}</div> : null}
+    {!area && engineStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.withEngine} className="grid gap-1">
+      <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.withEngine}</p>
+      <div className="flex flex-wrap gap-1">{engineStarters.map(renderStarter)}</div>
+    </div> : null}
   </div>;
 }
