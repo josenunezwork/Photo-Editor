@@ -89,7 +89,7 @@ describe('offline preload admission', () => {
       const urls = [`https://editor.test/${state}.js`];
       let finish = () => {};
       const result = state === 'pending' ? new Promise<string>((resolve) => { finish = () => resolve('module'); })
-        : state === 'failed' ? Promise.resolve(undefined) : Promise.resolve(undefined);
+        : Promise.resolve(undefined);
       const attempt = loadWithCachedPreload(() => state === 'failed' ? Promise.reject(new Error('load failed')) : result, urls, unavailable).catch(() => undefined);
       if (state !== 'pending') await attempt;
       environment(false, false, false);

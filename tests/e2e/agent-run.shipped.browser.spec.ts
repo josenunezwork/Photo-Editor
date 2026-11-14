@@ -571,7 +571,8 @@ test('works offline after first Agent Run open and reports the honest first-open
   let refuseAsk = true;
   let failedRequests = 0;
   await networkPage.route('**/agent-lazy/*.js', (route) => {
-    if (!refuseAsk) return route.continue();
+    // A failed preflight fetch never reaches the browser's module map. Fail the native request.
+    if (!refuseAsk || route.request().resourceType() !== 'script') return route.continue();
     failedRequests += 1;
     return route.abort('failed');
   });

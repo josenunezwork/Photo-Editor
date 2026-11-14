@@ -116,3 +116,56 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   await attachCpEvidence(testInfo, 'cp-host-load-boundary.json',
     JSON.stringify({ blocked, consoleErrors, layerName: 'Evening balance pass', undo: 1 }, null, 2), 'application/json');
 });
+
+test('preflight retry preserves native module, React, and editor-store identity', async ({ page }) => {
+  await openFreshEditor(page);
+  const reactUrl = await page.evaluate(() => performance.getEntriesByType('resource')
+    .map(entry => entry.name).find(url => /\/react\.js\?/u.test(url)));
+  if (!reactUrl) throw new Error('The editor React module was not observed.');
+  let refused = 0;
+  await page.route('**/preload-test/*.js', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/leaf.js') && refused++ === 0) return route.abort('failed');
+    const sources: Record<string, string> = {
+      '/preload-test/shared.js': 'globalThis.__cpSharedEvaluations = (globalThis.__cpSharedEvaluations || 0) + 1; export const shared = {};',
+      '/preload-test/leaf.js': 'globalThis.__cpLeafEvaluations = (globalThis.__cpLeafEvaluations || 0) + 1; export const leaf = {};',
+      '/preload-test/root.js': `import { shared } from './shared.js'; import { leaf } from './leaf.js'; import { useEditorStore } from '/src/state/editorStore.ts'; import React from ${JSON.stringify(reactUrl)}; const { createElement } = React; globalThis.__cpRootEvaluations = (globalThis.__cpRootEvaluations || 0) + 1; export { shared, leaf, useEditorStore, createElement };`,
+    };
+    return route.fulfill({ status: 200, contentType: 'text/javascript', body: sources[path] });
+  });
+  const result = await page.evaluate(async (reactUrl) => {
+    const { loadWithCachedPreload } = await import('/src/lib/platform/swPreload.ts');
+    const sharedUrl = '/preload-test/shared.js';
+    const rootUrl = '/preload-test/root.js';
+    const shared = await import(sharedUrl);
+    const store = await import('/src/state/editorStore.ts');
+    const react = await import(reactUrl);
+    const counters = window as Window & {
+      __cpSharedEvaluations?: number;
+      __cpLeafEvaluations?: number;
+      __cpRootEvaluations?: number;
+    };
+    let imports = 0;
+    const urls = ['root', 'leaf', 'shared'].map(name => new URL(`/preload-test/${name}.js`, location.href).href);
+    const load = () => { imports++; return import(rootUrl); };
+    const unavailable = (error: unknown): Promise<never> => Promise.reject(error);
+    const failed = await loadWithCachedPreload(load, urls, unavailable).then(() => false, () => true);
+    const beforeRetry = { failed, imports, shared: counters.__cpSharedEvaluations, root: counters.__cpRootEvaluations ?? 0 };
+    const one = await loadWithCachedPreload(load, urls, unavailable);
+    const two = await loadWithCachedPreload(load, urls, unavailable);
+    return {
+      beforeRetry,
+      namespaceSame: one === two,
+      sharedSame: one.shared === shared.shared,
+      storeSame: one.useEditorStore === store.useEditorStore,
+      reactSame: one.createElement === react.default.createElement,
+      evaluations: { shared: counters.__cpSharedEvaluations, root: counters.__cpRootEvaluations, leaf: counters.__cpLeafEvaluations },
+    };
+  }, reactUrl);
+  expect(refused).toBeGreaterThan(0);
+  expect(result).toEqual({
+    beforeRetry: { failed: true, imports: 0, shared: 1, root: 0 },
+    namespaceSame: true, sharedSame: true, storeSame: true, reactSame: true,
+    evaluations: { shared: 1, root: 1, leaf: 1 },
+  });
+});
