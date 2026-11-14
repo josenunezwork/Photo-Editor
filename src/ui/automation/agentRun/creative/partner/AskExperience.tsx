@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePartner/assignmentLifecycle';
 import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/assignmentInterruption';
@@ -7,9 +7,8 @@ import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { AskComposer } from './AskComposer';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
-import { AskBeforeLayer, AskDraftBar, askReducedMotion, useAskBeforeImage } from './AskPhotoDraft';
+import { AskDraftBar } from './AskPhotoDraft';
 import { useAskKeep } from './useAskKeep';
-import { useAskStrength } from './AskStrength';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -17,6 +16,9 @@ import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_ENGINE_STARTERS
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
+
+const AskDraftStrength = lazy(() => import('./AskStrength').then(module => ({ default: module.AskDraftStrength })));
+const AskBeforePreview = lazy(() => import('./AskBeforePreview').then(module => ({ default: module.AskBeforePreview })));
 
 export type { AskExperienceProps } from './askPresentationTypes';
 
@@ -290,8 +292,8 @@ export function AskExperience(props: AskExperienceProps) {
   const [holding, setHolding] = useState(false);
   // MAGIC1 A2 item 1: strength of the newest unkept request, through the coordinator's own `set-strength`. A value the
   // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
-  const strength = useAskStrength(view, input => onInput(input));
-  const keepControl = useAskKeep({ view, onKeep, progressing: showProgressive || (strength?.pending ?? false), comparing: holding || (photo?.auditioning ?? false) });
+  const [strengthPending, setStrengthPending] = useState(false);
+  const keepControl = useAskKeep({ view, onKeep, progressing: showProgressive || strengthPending, comparing: holding || (photo?.auditioning ?? false) });
   const barDecision = view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial';
   const draftOnPhoto = !taskWorkspaceActive && photo !== undefined && presentation === 'column' && view.sourceStatus === 'current'
     && barDecision && view.publication !== 'committed' && view.publication !== 'uncertain'
@@ -300,16 +302,10 @@ export function AskExperience(props: AskExperienceProps) {
     : view.displayedFrame ? `${view.displayedFrame.branchId}:${view.displayedFrame.graphDigest}` : view.currentDraft ? `${view.currentDraft.branchId}:${view.currentDraft.graphDigest}` : null;
   const photoQuiet = view.execution === 'idle' && !showProgressive && !keepControl.checking && !keepControl.pending
     && view.publication !== 'committing' && !(photo?.auditioning ?? false);
-  const before = useAskBeforeImage(photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null, photoQuiet);
-  const [wipeKey, setWipeKey] = useState<string | null>(null);
-  const wipedKey = useRef<string | null>(null);
-  // Once per draft, at the commit that shows it: the photo before the draft wipes away so the change is seen.
-  useLayoutEffect(() => {
-    if (draftKey === null || draftKey === wipedKey.current) return;
-    wipedKey.current = draftKey;
-    if (!askReducedMotion() && before?.isCurrent()) setWipeKey(draftKey);
-  }, [before, draftKey]);
-  useEffect(() => { if (!draftOnPhoto) { setHolding(false); setWipeKey(null); } }, [draftOnPhoto]);
+  const [beforeAvailable, setBeforeAvailable] = useState(false);
+  const hadDraft = useRef(false);
+  if (draftOnPhoto) hadDraft.current = true;
+  useEffect(() => { if (!draftOnPhoto) setHolding(false); }, [draftOnPhoto]);
   const latestRequestWords = [...messages].reverse().find(message => message.role === 'user')?.text.trim() ?? view.brief?.originalText.trim() ?? '';
   // MAGIC1 A2 item 2: the bar is named by Ask's description of the draft; the person's words until it lands. A hint
   // leaves the draft as it was, so the bar keeps the description of the draft it shows.
@@ -555,12 +551,13 @@ export function AskExperience(props: AskExperienceProps) {
         </div>
         </AskOptionsCloseContext.Provider>
       </details>
-      {draftOnPhoto ? <AskDraftBar name={barName || ASK_COPY.draftBar} keep={keepControl} strength={strength}
+      {draftOnPhoto ? <AskDraftBar name={barName || ASK_COPY.draftBar} keep={keepControl} strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense> : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
         discardDisabled={!view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending}
         onDiscard={() => { setHolding(false); emit({ type: 'dismiss-preview' }); }}
-        holding={holding} onHoldChange={setHolding} beforeAvailable={before !== null && before.isCurrent()} /> : null}
-      {draftOnPhoto && before && (holding || wipeKey === draftKey && wipeKey !== null) ? <AskBeforeLayer key={holding ? 'hold' : `wipe-${wipeKey ?? ''}`}
-        before={before} mode={holding ? 'hold' : 'wipe'} onWipeDone={() => setWipeKey(null)} /> : null}
+        holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} /> : null}
+      {hadDraft.current ? <Suspense fallback={null}><AskBeforePreview
+        capture={photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null}
+        quiet={photoQuiet} draftKey={draftKey} holding={holding} onAvailable={setBeforeAvailable} /></Suspense> : null}
     </>} />;
 }
