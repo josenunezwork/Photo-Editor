@@ -67,8 +67,10 @@ qualify the real HTTP/OCI chain. Mock programs never establish model intelligenc
    review/correction controls cannot offer an action after authority ends. One explicit
    publication transaction only.
 8. UI discloses previews, requested close-ups and program findings together. Show local
-   diagnostics/findings and review basis. Human action is explicitly labeled Keep After
-   My Review. Never represent human selection as model verification.
+   diagnostics/findings and review basis. Under [ADR 0107](../docs/adr/0107-engine-result-is-keepable-on-arrival.md),
+   **Keep This Result** is the one label for both human and model-reviewed results and is offered during review.
+   Human Keep cancels ongoing work before checked publication; model review remains advice.
+   Never represent human selection as model verification.
 
 ## Ownership and integration
 

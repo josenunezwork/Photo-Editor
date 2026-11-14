@@ -83,13 +83,13 @@ describe('native composition review settlement', () => {
     expect(controller.getSnapshot().journal.some(entry => entry.event === 'observation')).toBe(true);
   });
 
-  it('repairs a revised native candidate and releases the rejected stage', async () => {
+  it('repairs a revised native candidate and retains the earlier valid stage until cleanup', async () => {
     const { controller, worker, canvas } = fixture();
     vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, { ...compose(0.1), requirementIds: ['req-1'] } as GeneralImageProposal)).mockImplementationOnce(async request => generalImageTestTurn(request, review('revise'))).mockImplementationOnce(async request => generalImageTestTurn(request, { ...compose(0.2), requirementIds: ['req-1'] } as GeneralImageProposal)).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1'])));
     await controller.start(input);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', activeRequirementIds: [], selectedCandidateId: 'candidate-2', incumbentCandidateId: 'candidate-2' });
-    expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1');
-    expect(controller.getSnapshot().candidates.find(candidate => candidate.id === 'candidate-1')?.stagedCompositionId).toBeUndefined();
+    expect(canvas.releaseComposition).not.toHaveBeenCalledWith('stage-1');
+    expect(controller.getSnapshot().candidates.find(candidate => candidate.id === 'candidate-1')?.stagedCompositionId).toBe('stage-1');
     expect(canvas.releaseComposition).not.toHaveBeenCalledWith('stage-2');
     expect(vi.mocked(worker.propose).mock.calls[3]![0].feedback).toContain('Repair the mask edge.');
     const critic = vi.mocked(worker.propose).mock.calls[2]![0];
@@ -100,6 +100,9 @@ describe('native composition review settlement', () => {
     expect(critic.browserCompositionEvidence).toEqual({ kind: 'masked-adjustment', sourceSha256: await sha256Bytes(decodeGeneralImagePixels(source)!), candidateSha256: await sha256Bytes(decodeGeneralImagePixels(pixel(20))!), editable: true });
     expect(JSON.stringify(critic.browserCompositionEvidence)).not.toContain('stage-1');
     expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'planner').every(([request]) => request.browserCompositionEvidence === undefined)).toBe(true);
+    controller.stop();
+    await vi.waitFor(() => expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1'));
+    expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-2');
   });
   it.each(['stop', 'deadline'] as const)('keeps %s terminal when the pending critic settles late', async mode => {
     if (mode === 'deadline') vi.useFakeTimers();
@@ -133,14 +136,18 @@ describe('native composition review settlement', () => {
     expect(vi.mocked(worker.propose).mock.calls[0]![0].planAllowed).toBe(true);
     expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'planner').slice(1).every(([request]) => request.planAllowed === false)).toBe(true);
   });
-  it('does not review repeated rejected native candidates and releases every rejected stage', async () => {
+  it('releases a redundant native stage while retaining the original valid result until cleanup', async () => {
     const { controller, worker, canvas } = fixture();
     vi.mocked(canvas.stageComposition!).mockImplementation(async ({ plan }) => ({ stagedId: `stage-${vi.mocked(canvas.stageComposition!).mock.calls.length}`, pixels: pixel(30), plan }));
     vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, review('reject'))).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No further improvement.', unmet: ['Light'] }));
     await controller.start(input);
     expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic')).toHaveLength(1);
     expect(controller.getSnapshot().attempts.map(attempt => attempt.outcome)).toContain('repeat');
-    expect(canvas.releaseComposition).toHaveBeenCalledTimes(2);
+    expect(canvas.releaseComposition).toHaveBeenCalledExactlyOnceWith('stage-2');
+    expect(controller.getSnapshot().candidates[0]?.stagedCompositionId).toBe('stage-1');
+    controller.stop();
+    await vi.waitFor(() => expect(canvas.releaseComposition).toHaveBeenCalledTimes(2));
+    expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1');
   });
   it('holds each native candidate before critic and resumes its review once', async () => {
     const { controller, worker } = fixture();

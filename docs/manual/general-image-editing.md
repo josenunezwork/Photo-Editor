@@ -39,13 +39,14 @@ longer running, setup appears with your words intact.
 ### While it runs
 
 The panel and photo show the current stage: **Planning the edit**, **Making the edit** or
-**Checking the result**, with elapsed time and **Stop**. Amounts reserved against the limits
+**Checking it — you can keep it now**, with elapsed time and **Stop**. Amounts reserved against the limits
 appear when there is spending to report; they are upper bounds, not the final charge.
 **Details** stays closed until you open it.
 
-Each new attempt appears over the photo while work continues. **Checking this draft…** means
-it is still being reviewed. **Hold to Review** requests a pause at the next safe point so you
-can inspect it; it does not keep the draft or bypass the browser’s checks.
+Each new result appears over the photo with **Keep This Result** enabled as soon as the browser
+has checked its integrity. **Checking it — you can keep it now** means the model is still reviewing.
+Keep stops that review and any further work for this result, without waiting for its reply.
+If review finishes first, a **Checked:** line gives its advice, including any concern; Keep stays available.
 Detected regions appear as labelled outlines over the captured photo.
 These are the engine's reported regions, so inspect whether they identify the intended objects.
 Each model call reserves its ceiling before it runs; your provider determines the final charge.
@@ -67,8 +68,9 @@ you can also write your own and choose **Try This Correction**. **Discard** stop
 the request and takes the result off the photo. Where the result cannot show over the photo (another document is
 open), the panel shows it with **Side by Side**, **Swipe**, **Toggle**, **Changes** and **Protected Area**.
 
-Choose **Keep** on the photo when satisfied (**Keep This Result** in the panel fallback). If model review is absent or does not accept the result, **Keep — I’ve
-Checked It** asks for your own review. A result that fails the browser's checks cannot be kept. Nothing is added to
+Choose **Keep This Result** on the photo or in the panel fallback when satisfied. Model review
+is advice, including when it raises a concern or no previews were shared. A result that fails the browser's
+integrity, mask, source-currentness or checked publication checks cannot be kept; its reason is shown. Nothing is added to
 your document until you keep it; Undo reverses a kept result. Inspect kept layers in the editor's
 Layers panel and undo history in History.
 After **Keep** or **Discard** the panel returns to Ask with the composer ready and says **Kept.** (with **Undo**

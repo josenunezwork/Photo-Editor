@@ -220,6 +220,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     ...(state.worker?.regionCapabilities ? { supportsRegions: state.worker.regionCapabilities.length > 0 } : {}) }), [goal, assets, state.worker]);
   const selected = selectedCandidate(state.view);
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
+  const resultAdvice = selected ? selected.review === 'pending' ? RESULT_COPY.checkingDraft : selected.review === 'unreviewed' && selected.reviewRevision === null ? RESULT_COPY.notReviewed : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary)) : null;
   useEffect(() => { setRetryOpen(false); }, [selected?.id]);
   const stageSource = state.view?.taskId ? state.view.source : source;
   const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
@@ -848,6 +849,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 </section>
               ) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary)}</p> : null}
+              {resultAdvice && !resultOnPhoto && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
@@ -933,14 +935,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       {view && sourceCapture && ACTIVE.has(view.phase) ? <GeneralImageCanvasProgress
         onPresentedChange={setProgressLayerShown}
         step={generalImageWorkStep(view.phase)}
-        onHold={() => state.controller?.hold()} holdRequested={view.holdRequested || view.transitionPending}
-        latest={view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
+        latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId}
         regions={view.regions ?? []} sourceSize={view.source} /> : null}
-      {view && selected && sourceCapture && (view.phase === 'ready' || view.phase === 'partial') ? <GeneralImageCanvasResult
+      {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing'].includes(view.phase)) ? <GeneralImageCanvasResult
         candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
         keepDescriptionId={`${id}-selected-candidate`}
-        keepLabel={canKeepGeneralImageSelection({ selected, view }) ? selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? COPY.keep : COPY.keepAfterReview : null}
+        keepLabel={COPY.keep}
+        keepBlockedReason={canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed}
+        advice={resultAdvice ?? undefined}
         busy={loadingAsset || pairing || starting || view.transitionPending}
         onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
         onRequestRetry={() => setRetryOpen(true)}

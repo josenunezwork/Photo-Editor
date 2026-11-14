@@ -35,6 +35,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Search Commands keeps an unavailable exact request first with its reason; Enter on Undo with empty History leaves the document and clipboard alone.
 - **Ask drafts large photos.** On-device native edits preview at display resolution; Keep applies the same editable operations at full size in one reversible change. Subject masks refine against the full photo while Keep works.
+- **Keep an engine result as soon as it appears.** **Keep This Result** works while the model checks it; keeping stops that review. Completed checks appear as advice, while browser integrity and publication checks still protect the document. One Undo removes the kept edit.
 
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.
 

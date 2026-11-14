@@ -1771,13 +1771,12 @@ export function createGeneralImageTaskController(
     settleCycle();
     if (verdict.verdict === 'uncertain') {
       if (repairCandidateId === candidate.id) selectRepairCandidate(null);
-      const unreviewed = updateCandidate(candidate, 'unreviewed', verdict.summary, []);
+      const unreviewed = updateCandidate({ ...candidate, reviewRevision: revision }, 'unreviewed', verdict.summary, []);
       if (view.pace === 'until-complete' && pendingDirection === null && pendingMethod === null && !uncertainRepairUsed && hasWorkCapacity() && view.modelCalls < modelCallCap && !generalImageWithinDeadlineReserve(deadline, now())) {
         uncertainRepairUsed = true; plannerCritiqueInspections = 0;
         updateAttempt(unreviewed);
         setBrief(`${verdict.summary} ${verdict.issues.join(' ')}`.trim(), 'result', revision);
         routingReason = 'candidate-revision';
-        if (native) releaseCandidateComposition(candidate.id);
         restoreIncumbent();
         return 'repair';
       }
@@ -1832,7 +1831,7 @@ export function createGeneralImageTaskController(
     if (verdict.verdict !== 'accept') {
       warmGate(view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned);
       routingReason = 'candidate-revision';
-      if (native) releaseCandidateComposition(candidate.id);
+      // Model concerns do not retire a browser-valid editable draft; the person can still keep it.
       restoreIncumbent();
       return 'repair';
     }
@@ -2483,7 +2482,7 @@ export function createGeneralImageTaskController(
           for (const entry of pending) pendingCompositionReleases.delete(entry);
           if (!isCurrent()) { if (!live(runEpoch)) return; feedback = NATIVE_COPY.stale; continue; }
           if (compositionCleanupUncertain || released.some(result => !result)) { fail(runEpoch, 'internal', NATIVE_COPY.cleanup); return; }
-          const previous = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId);
+          const previous = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId && id !== view.selectedCandidateId);
           clearStageAvailability(new Set(previous.map(([id]) => id)));
           for (const [id] of previous) candidateCompositions.delete(id);
           if ((await Promise.all(previous.map(([, entry]) => queueCompositionRelease(entry.stagedId)))).some(result => !result)) { fail(runEpoch, 'internal', NATIVE_COPY.cleanup); return; }
@@ -2538,7 +2537,7 @@ export function createGeneralImageTaskController(
           if (!live(runEpoch)) return;
           if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
           if (compositionCleanupUncertain || priorResults.some(result => !result)) { fail(runEpoch, 'internal', 'The previous editable composition could not be released.'); return; }
-          const previousStages = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId);
+          const previousStages = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId && id !== view.selectedCandidateId);
           if (previousStages.length > 0) {
             const retiredIds = new Set(previousStages.map(([id]) => id));
             for (const [id] of previousStages) candidateCompositions.delete(id);
@@ -3123,18 +3122,28 @@ export function createGeneralImageTaskController(
     async keep(review): Promise<GeneralImagePublication> {
       // The result the deadline-delivery path handed over stays keepable after the deadline; Keep spends no paid call.
       const delivered = deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor' || view.delivery?.candidateId === deadlineDelivery.candidateId);
-      if (stopTeardown || variantBatch.active || view.imageVariantsPending || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || (running && view.phase !== 'held') || input === null || !['ready', 'partial', 'unsupported', 'held'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
+      if (stopTeardown || variantBatch.active || view.imageVariantsPending || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || input === null || !['ready', 'partial', 'unsupported', 'held', 'reviewing', 'planning', 'experimenting'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
-      if (candidate === undefined || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
+      if (candidate === undefined || candidate.hardChecks !== 'passed' || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
       if ((candidate.composition !== undefined || candidate.nativeAdjustmentStep !== undefined) && !candidateCompositions.has(candidate.id)) return { status: 'invalid' };
       const changedPixels = countGeneralImageChangedPixels(input.assets.find(asset => asset.role === 'source')!, candidate.pixels);
       const structuralCutout = candidate.composition?.kind === 'source-cutout';
       if (changedPixels === null || (changedPixels === 0 && !structuralCutout)) { set({ summary: 'This candidate has no changes to keep.' }); return { status: 'invalid' }; }
+      // Keep freezes the shown result before cancelling its review; late model replies cannot change publication.
+      const stopReview = running;
+      if (stopReview) {
+        epoch += 1;
+        abort.abort();
+        abort = new AbortController();
+        running = false;
+        releaseHeld();
+      }
       const preview = Promise.resolve().then(() => makePreview(candidate.pixels, candidate.id, 'candidate')).then(result => result.dataUrl, () => null);
       if (delivered && abort.signal.aborted) abort = new AbortController();
-      keeping = true; const keepEpoch = epoch; const signal = abort.signal; const publicationTaskId = view.taskId!; const publicationStep = view.step; transition = { epoch: keepEpoch, abort, kind: 'publish' }; set({ phase: 'publishing', transitionPending: true });
+      keeping = true; const keepEpoch = epoch; const signal = abort.signal; const publicationTaskId = view.taskId!; const publicationStep = view.step; transition = { epoch: keepEpoch, abort, kind: 'publish' }; set({ phase: 'publishing', transitionPending: true, holdRequested: false, activeRequest: null });
+      if (stopReview) abortWorker();
       let digest: string; let humanScope: string | undefined;
       try {
         digest = await sha256Bytes(decodeGeneralImagePixels(candidate.pixels)!);

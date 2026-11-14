@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-11-14, decided by the planning session under the owner's delegation. Not yet implemented. It **amends**
+Accepted 2026-11-14, decided by the planning session under the owner's delegation. Implemented with the existing task cancellation and checked native publication paths. It **amends**
 [0091](0091-general-image-native-candidates.md) where a result is keepable only after the model's review accepts it or
 through an explicit held human review.
 
@@ -19,7 +19,7 @@ advice to them, not a gate they need.
 2. The model's review continues in the background. If it finishes while the result is showing, its verdict appears as
    one line of advice beside the result (and as a quiet note after a Keep it would have questioned, with Undo). A
    check the **browser** performs on the result's integrity still blocks Keep; a model's opinion does not.
-3. A person may stop the review to save its cost; the request's spending limit is unchanged and still enforced by the
+3. Keeping stops the in-flight review through task cancellation to save further cost; a late reply cannot change the kept result. A person may also stop the request; the request's spending limit is unchanged and still enforced by the
    worker.
 4. Consent, recipients, spending defaults and the connection token are unchanged.
 

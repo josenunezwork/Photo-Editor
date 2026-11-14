@@ -10,6 +10,22 @@ import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 
+const draftPresenters = new Set<object>();
+
+// Progress and the result overlap while checking; either one keeps ordinary canvas suggestions out of the way.
+function useDraftPresence(presented: boolean): void {
+  useLayoutEffect(() => {
+    if (!presented) return undefined;
+    const owner = {};
+    draftPresenters.add(owner);
+    publishCanvasDraftPresence(true);
+    return () => {
+      draftPresenters.delete(owner);
+      publishCanvasDraftPresence(draftPresenters.size > 0);
+    };
+  }, [presented]);
+}
+
 export interface GeneralImageCanvasResultProps {
   readonly candidateId: string;
   readonly pixels: GeneralImagePixels;
@@ -19,6 +35,8 @@ export interface GeneralImageCanvasResultProps {
   readonly keepLabel: string | null;
   readonly keepDescriptionId?: string;
   readonly busy: boolean;
+  readonly advice?: string;
+  readonly keepBlockedReason?: string | null;
   readonly onKeep: () => void;
   readonly onTryAgain: (reason: string) => void;
   readonly onRequestRetry?: () => void;
@@ -67,8 +85,6 @@ export type GeneralImageCanvasProgressStep = 'planning' | 'editing' | 'checking'
 
 export interface GeneralImageCanvasProgressProps {
   readonly step: GeneralImageCanvasProgressStep;
-  readonly onHold?: () => void;
-  readonly holdRequested?: boolean;
   /** The newest attempt, shown over the photo while work continues. */
   readonly latest: Readonly<{ id: string; number: number; pixels: GeneralImagePixels }> | null;
   readonly documentId: string;
@@ -96,7 +112,7 @@ export function generalImageRegionFrame(bounds: Readonly<{ x: number; y: number;
  * The latest draft and reported regions stay over the source photo while the panel owns the working controls.
  * This layer changes no document pixels or History.
  */
-export function GeneralImageCanvasProgress({ step, latest, documentId, onPresentedChange, regions = [], sourceSize = null, onHold, holdRequested }: GeneralImageCanvasProgressProps) {
+export function GeneralImageCanvasProgress({ step, latest, documentId, onPresentedChange, regions = [], sourceSize = null }: GeneralImageCanvasProgressProps) {
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -104,10 +120,7 @@ export function GeneralImageCanvasProgress({ step, latest, documentId, onPresent
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
   const presented = host !== null && openDocument !== null && openDocument.id === documentId;
-  useLayoutEffect(() => {
-    publishCanvasDraftPresence(presented);
-    return () => publishCanvasDraftPresence(false);
-  }, [presented]);
+  useDraftPresence(presented);
   if (!host || openDocument === null || openDocument.id !== documentId) return null;
   const drawn = latest !== null && url !== null && resultMatchesDocument(openDocument, documentId, latest.pixels);
   // Regions are placed by proportion of the source they were found in, so they need a source of the photo's shape.
@@ -120,8 +133,6 @@ export function GeneralImageCanvasProgress({ step, latest, documentId, onPresent
       <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none checkerboard" />
       <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{step === 'checking' ? COPY.checkingDraft : COPY.attemptLabel(latest.number)}</span>
     </div> : null}
-    {drawn && step === 'checking' && onHold ? <button type="button" className={`${ASK_CONTROL_CLASS} pointer-events-auto absolute left-8 top-8 bg-panel-raised`} disabled={holdRequested}
-      onPointerDown={event => event.stopPropagation()} onClick={onHold}>{COPY.reviewDraft}</button> : null}
     {/* Above the attempt, so what was found stays in view while an edit is shown. */}
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={generalImageCanvasResultFrame(viewport, openDocument)}>
       {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute rounded-sm border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.65)] animate-fade-in motion-reduce:animate-none" style={region.frame}>
@@ -140,7 +151,7 @@ function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keepLabel, keepDescriptionId, busy, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keepLabel, keepDescriptionId, busy, advice, keepBlockedReason, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
@@ -162,10 +173,7 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keep
   useEffect(() => { setSplit(0); setComparing(false); setBefore(false); setChoosingReason(false); }, [candidateId]);
   const presented = host !== null && url !== null && resultMatchesDocument(openDocument, documentId, pixels);
   usePresentedReport(presented && controlsOnPhoto ? candidateId : null, null, onPresentedChange);
-  useLayoutEffect(() => {
-    publishCanvasDraftPresence(presented);
-    return () => publishCanvasDraftPresence(false);
-  }, [presented]);
+  useDraftPresence(presented);
   if (!presented) return null;
   const frame = generalImageCanvasResultFrame(viewport, openDocument!);
   // The photo stays in view: the actions are one compact bar at the top of the canvas area and the slider sits on the
@@ -185,10 +193,12 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keep
           onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); setBefore(true); } }}
           onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); setBefore(false); } }}>{COPY.before}</button>
         <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={comparing} onClick={() => { setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
-        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={ASK_PRIMARY_CLASS} disabled={busy || before} onClick={onKeep}>{keepLabel}</button> : null}
+        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={ASK_PRIMARY_CLASS} disabled={busy || before || !!keepBlockedReason} onClick={onKeep}>{busy ? COPY.keeping : keepLabel}</button> : null}
         <button type="button" className={ASK_CONTROL_CLASS} aria-expanded={onRequestRetry ? undefined : choosingReason} disabled={busy} onClick={() => onRequestRetry ? onRequestRetry() : setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>
       </div>
+      {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}
+      {keepBlockedReason ? <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> : null}
       {choosingReason ? <GeneralImageRetry busy={busy} onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} /> : null}
     </div> : null}
   </section>, host);

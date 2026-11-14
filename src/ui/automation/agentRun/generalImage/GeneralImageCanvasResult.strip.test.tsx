@@ -23,7 +23,10 @@ it('steps the Next strip aside for work and a result, restoring it after either 
   expect(host.children).toHaveLength(0);
   work.unmount();
   expect(host.children.length).toBeGreaterThan(0);
+  const checking = render(<GeneralImageCanvasProgress documentId={doc.id} step="checking" latest={null} />);
   const result = render(<GeneralImageCanvasResult documentId={doc.id} candidateId="result" pixels={{ width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' }} keepLabel={null} busy={false} onKeep={vi.fn()} onTryAgain={vi.fn()} onDiscard={vi.fn()} />);
+  expect(host.children).toHaveLength(0);
+  checking.unmount();
   expect(host.children).toHaveLength(0);
   result.unmount();
   expect(host.children.length).toBeGreaterThan(0);

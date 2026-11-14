@@ -12,6 +12,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
   reviewStatus: 'Selected Result Status',
   revisionNeeded: 'The selected result needs revision. Its critique does not approve this result; inspect the review findings before deciding what to change.',
   reviewRejected: 'The reviewer rejected the selected result. Inspect the review findings before deciding what to change.',
+  reviewConcern: 'The model checked this result without confirming it. Its advice does not prevent you from keeping it.',
   reviewMissing: 'The selected result has no completed model review. Its preview and measurements do not establish that the request was fulfilled.',
   reviewNotCurrent: 'The selected result has no review for the current direction. Earlier feedback does not approve the revised request.',
   hardChecksFailed: 'The selected result failed its hard checks. It is not a verified result.',

@@ -459,7 +459,7 @@ test('Stop rejects a late computation without changing native history', async ({
   await expect(panel.getByLabel(PROGRESS_COPY.timeLeft, { exact: true })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: COPY.newTask, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: COPY.keepAfterReview, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
 });
 
@@ -640,7 +640,7 @@ test('withheld visual evidence requires explicit human review before native publ
   const panel = await start(page);
   await panel.getByText(COPY.reviewBasis, { exact: true }).click();
   await expect(panel.getByText(COPY.notReviewed, { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   await panel.getByRole('button', { name: REVIEW_COPY.open, exact: true }).click();
   const inspection = page.getByRole('dialog', { name: REVIEW_COPY.title, exact: true });
   await expect(inspection).toBeVisible();
@@ -678,7 +678,7 @@ test('withheld visual evidence requires explicit human review before native publ
   await inspection.screenshot({ path: testInfo.outputPath('native-review-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 800 });
   await inspection.getByRole('button', { name: REVIEW_COPY.close, exact: true }).click();
-  const keep = page.getByRole('button', { name: COPY.keepAfterReview, exact: true });
+  const keep = page.getByRole('button', { name: COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
   expect(turns.map(turn => turn.role)).toEqual(['planner']);
   expect(turns[0]!.previews).toEqual([]);
@@ -1172,7 +1172,7 @@ test('zero-change and repeated rejected candidates skip critic calls while the p
   expect(plannerTurns[3]!.feedback).toContain('experiment/repeat/revise attempted req-1:');
   expect(turns.filter(turn => turn.role === 'critic')).toHaveLength(1);
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
-  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
 });
 
 test('a clarification keeps the question current, sends exact option and freeform directions, and preserves native history', async ({ page }, testInfo) => {
@@ -1543,11 +1543,10 @@ test('each-candidate pace permits human Keep from held and preserves native Undo
   const panel = await start(page, true);
   await selectTaskPace(panel, 'each-candidate');
   planner.resolve();
-  const actionBar = panel.locator('[data-general-image-action-bar]');
   await expect(panel).toHaveAttribute('data-general-image-phase', 'held');
   await expect(panel).toHaveAttribute('data-general-image-hold', 'held');
   expect(critics).toBe(0);
-  await actionBar.getByRole('button', { name: COPY.keepAfterReview, exact: true }).click();
+  await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
   await page.locator('[data-agent-run-topbar-shortcut]').focus();
   await page.keyboard.press('ControlOrMeta+z');
@@ -1607,9 +1606,8 @@ test('engine result wording, draft review and same-request corrections at deskto
   const before = await nativeStatus(page);
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(viewport);
-    await expect(page.getByText(CANVAS_RESULT_COPY.checkingDraft, { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: CANVAS_RESULT_COPY.reviewDraft, exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: COPY.keepAfterReview, exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-general-image-canvas-result-bar]').getByText(CANVAS_RESULT_COPY.checkingDraft, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath(`working-${viewport.width}x${viewport.height}.png`), animations: 'disabled' });
   }
   review.resolve();
@@ -1641,3 +1639,68 @@ test('engine result wording, draft review and same-request corrections at deskto
   await page.getByRole('button', { name: CANVAS_RESULT_COPY.stop, exact: true }).click();
   corrected.resolve();
 });
+
+for (const reviewTiming of ['keep-first', 'accept-first', 'concern-first'] as const) {
+  test(`engine Keep on arrival: ${reviewTiming}`, async ({ page }, testInfo) => {
+    const review = deferred<void>();
+    let criticEntered = false;
+    let cancelled = 0;
+    const turns: GeneralImageModelRequest[] = [];
+    const concern = 'The edge near the hair looks rough.';
+    const advice = reviewTiming === 'concern-first' ? concern : 'Looks right.';
+    await page.route(`${worker}/v1/**`, async route => {
+      const path = new URL(route.request().url()).pathname;
+      let response: unknown = { ok: true };
+      if (path === '/v1/status') response = status;
+      if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
+      if (path === '/v1/cancel') cancelled += 1;
+      if (path.endsWith('/turn')) {
+        const request = route.request().postDataJSON() as GeneralImageModelRequest;
+        turns.push(request);
+        if (request.role === 'critic') {
+          criticEntered = true;
+          await review.promise;
+          response = { kind: 'critique', verdict: reviewTiming === 'concern-first' ? 'uncertain' : 'accept', ...(reviewTiming === 'concern-first' ? { uncertainReason: 'insufficient-evidence' } : {}), summary: advice, issues: [], metRequirementIds: reviewTiming === 'concern-first' ? [] : ['req-1'], unmetRequirementIds: [] };
+        } else response = { kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Make the edit.', requirementIds: ['req-1'] };
+        response = withModelReceipt(request, response);
+      }
+      if (path.endsWith('/experiment')) {
+        const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+        response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'Made the edit.', measurements: {} } };
+      }
+      await route.fulfill({ json: response }).catch(() => undefined);
+    });
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await prepare(page, 640, 420);
+      const panel = await start(page, true);
+      await expect.poll(() => criticEntered).toBe(true);
+      const before = await nativeStatus(page);
+      const bar = page.locator('[data-general-image-canvas-result-bar]');
+      const keep = bar.getByRole('button', { name: COPY.keep, exact: true });
+      await expect(keep).toBeEnabled();
+      await expect(bar).toContainText(CANVAS_RESULT_COPY.checkingDraft);
+      expect(before.undo).toBe(0);
+      await page.screenshot({ path: testInfo.outputPath(`${reviewTiming}-checking-1440x900.png`), animations: 'disabled' });
+      if (reviewTiming !== 'keep-first') {
+        review.resolve();
+        await expect(bar.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checked(advice));
+        await expect(keep).toBeEnabled();
+        await expect(page.locator('[data-contextual-action-bar="true"]')).toHaveCount(0);
+        expect(await nativeStatus(page)).toEqual(before);
+        await page.screenshot({ path: testInfo.outputPath(`${reviewTiming}-advice-1440x900.png`), animations: 'disabled' });
+      }
+      await keep.click();
+      await expect.poll(() => nativeStatus(page)).toEqual({ layers: before.layers + 1, visible: before.visible + 1, hidden: 0, undo: before.undo + 1, redo: 0 });
+      if (reviewTiming === 'keep-first') await expect.poll(() => cancelled).toBe(1);
+      await page.screenshot({ path: testInfo.outputPath(`${reviewTiming}-kept-1440x900.png`), animations: 'disabled' });
+      await page.locator('[data-agent-run-topbar-shortcut]').focus();
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect.poll(() => nativeStatus(page)).toEqual({ ...before, redo: 1 });
+      expect(turns).toHaveLength(2);
+      expect(turns[1]!.maxModelCostMicros).toBe(turns[0]!.maxModelCostMicros);
+      expect(turns[1]!.maxImageCostMicros).toBe(turns[0]!.maxImageCostMicros);
+      await expect(panel).toHaveAttribute('data-general-image-phase', 'published');
+    } finally { review.resolve(); }
+  });
+}
