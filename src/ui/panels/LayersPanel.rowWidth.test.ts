@@ -201,7 +201,7 @@ describe('the rename affordance does not spend name width', () => {
   });
 
   it('keeps the row a hover group, which the reveal depends on', () => {
-    expect(SOURCE).toContain("'group focus-ring relative grid min-h-[48px]");
+    expect(SOURCE).toContain("'group focus-ring relative grid min-h-[53px]");
   });
 
   it('leaves the group expand/collapse chevron always visible', () => {

@@ -279,7 +279,8 @@ describe('LayersPanel document and row presentation', () => {
     renderPanel();
     canvasFocus.focus();
 
-    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollIntoView.mock.instances.at(-1)).toBe(row('Hero Glow'));
+    scrollIntoView.mockClear();
     act(() => useEditorStore.getState().setActiveLayer(base.id));
 
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
@@ -301,11 +302,24 @@ describe('LayersPanel document and row presentation', () => {
     canvasFocus.remove();
   });
 
+  it('leaves keyboard row navigation to its own focus scrolling', () => {
+    installStandardDocument();
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    renderPanel();
+    const current = row('Hero Glow');
+    current.focus();
+    scrollIntoView.mockClear();
+    fireEvent.keyDown(current, { key: 'ArrowDown' });
+    expect(useEditorStore.getState().activeLayerId).not.toBe('layer-hero');
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
   it('does not reveal an externally selected row while search owns focus or its group is collapsed', async () => {
     const { base, child, group, hero } = installStandardDocument({ collapsed: true });
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
     const user = userEvent.setup();
     renderPanel();
+    scrollIntoView.mockClear();
     revealFindLayers();
 
     act(() => useEditorStore.getState().setActiveLayer(child.id));

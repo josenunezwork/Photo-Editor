@@ -1046,7 +1046,8 @@ export function LayersPanel() {
     const panel = panelRef.current;
     return () => { if (panel) retireLayerMaskReviewFromPanel(panel); };
   }, [layerFilterKey]);
-  const observedActiveLayerRef = useRef({ documentId: document?.id ?? null, layerId: activeLayerId });
+  const observedActiveLayerRef = useRef<{ documentId: string | null; layerId: string | null } | null>(null);
+  const keyboardSelectionRef = useRef<string | null>(null);
   const filterDisclosureRef = useRef<HTMLButtonElement | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const blendTargetLayers = useMemo(() => {
@@ -1182,11 +1183,14 @@ export function LayersPanel() {
     const documentId = document?.id ?? null;
     const previous = observedActiveLayerRef.current;
 
-    if (previous.documentId === documentId && previous.layerId === activeLayerId) {
+    if (previous?.documentId === documentId && previous.layerId === activeLayerId) {
       return;
     }
 
     observedActiveLayerRef.current = { documentId, layerId: activeLayerId };
+    const keyboardSelection = keyboardSelectionRef.current === activeLayerId;
+    keyboardSelectionRef.current = null;
+    if (keyboardSelection) return;
 
     // The Move tool prevents pointerdown's default focus change, so a canvas
     // selection can leave an old row focused. Only an editable field owns its
@@ -1485,6 +1489,7 @@ export function LayersPanel() {
       return;
     }
 
+    keyboardSelectionRef.current = nextLayerId;
     if (event.shiftKey && (
       event.key === 'ArrowUp'
       || event.key === 'ArrowDown'
@@ -2907,7 +2912,7 @@ function LayerRow({
             // zero width and hands it to the name, which is the row's actual content.
             //
             // `group` is load-bearing for the rename button below — do not remove it.
-            'group focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left ',
+            'group focus-ring relative grid min-h-[53px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left ',
             'transition-colors duration-150 ease-pro hover:bg-hover',
             // The active row is what every command acts on, so it takes the loud
             // accent fill and the wider inset; the rest of a multi-selection takes
