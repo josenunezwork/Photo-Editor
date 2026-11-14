@@ -36,24 +36,35 @@ export function createSubjectPortrait(width: number, height: number): SubjectPor
     const colorPatch = noise(x + width * 2, y - height, width / 8);
     const bg = bright ? [240, 211, 62] : [25 + 97 * foliage + 75 * colorPatch + 18 * fleck, 42 + 131 * foliage - 23 * colorPatch + 12 * fleck, 30 + 78 * (1 - foliage) + 45 * colorPatch + 20 * fleck];
     const angle = Math.atan2((v - 0.326) / 0.235, (u - 0.5) / 0.15);
-    const fringe = 0.006 * Math.sin(angle * 37) + 0.003 * Math.sin(angle * 113) + 0.0015 * Math.sin(angle * 251);
+    const fringe = 0.0018 * Math.sin(angle * 41 + Math.sin(angle * 9)) + 0.0012 * Math.sin(angle * 127 + Math.sin(angle * 17)) + 0.0008 * Math.sin(angle * 251);
     const hairDistance = 1 - Math.hypot((u - 0.5) / (0.15 + fringe), (v - 0.326) / (0.235 + fringe));
     const shoulderDistance = 1 - Math.hypot((u - 0.5) / 0.265, (v - 0.92) / 0.41);
     const silhouette = Math.max(hairDistance * 0.15, shoulderDistance * 0.265);
     const coverage = smooth(silhouette / (3 * pixel) + 0.5);
-    const face = Math.hypot((u - 0.5) / 0.105, (v - 0.355) / 0.157) < 1 && v > 0.245;
-    const neck = Math.abs(u - 0.5) < 0.055 && v > 0.46 && v < 0.65;
-    const skin = face || neck;
+    const faceDistance = 1 - Math.hypot((u - 0.5 + 0.008 * (v - 0.35)) / 0.105, (v - 0.355) / 0.157);
+    const face = smooth(faceDistance * 45) * smooth((v - 0.238) * 100);
+    const neck = smooth((0.052 - Math.abs(u - 0.5)) * 90) * smooth((v - 0.46) * 50) * smooth((0.64 - v) * 40);
+    const skin = Math.max(face, neck);
     const light = clamp(1 - Math.hypot((u - 0.46) / 0.27, (v - 0.30) / 0.38));
-    const texture = (hash(x, y) - 0.5) * (skin ? 8 : 13);
-    const hairTexture = 9 * Math.sin(u * 790 + v * 38) + 8 * noise(x, y, width / 90);
-    const eye = (Math.hypot((Math.abs(u - 0.5) - 0.041) / 0.017, (v - 0.337) / 0.006) < 1);
-    const brow = Math.hypot((Math.abs(u - 0.5) - 0.041) / 0.022, (v - 0.316) / 0.004) < 1;
-    const mouth = Math.hypot((u - 0.5) / 0.025, (v - 0.412) / 0.005) < 1;
+    const texture = (hash(x, y) - 0.5) * 8;
+    const hairTexture = 5 * Math.sin(u * 790 + v * 38) + 8 * noise(x, y, width / 90);
+    const clothFold = 8 * Math.sin(u * 50 + 4 * Math.sin(v * 8));
+    const hairCloth = v < 0.56 ? [34 + 27 * light + hairTexture, 23 + 19 * light + hairTexture * 0.6, 20 + 13 * light + hairTexture * 0.4]
+      : [35 + 24 * light + texture + clothFold, 53 + 29 * light + texture + clothFold, 82 + 35 * light + texture + clothFold];
+    const eyeDistance = Math.hypot((Math.abs(u - 0.5) - 0.041) / 0.017, (v - 0.337) / 0.006);
+    const eye = smooth((1 - eyeDistance) * 8) * face;
+    const iris = smooth((1 - Math.hypot((Math.abs(u - 0.5) - 0.041) / 0.004, (v - 0.337) / 0.005)) * 8) * eye;
+    const brow = smooth((1 - Math.hypot((Math.abs(u - 0.5) - 0.041) / 0.022, (v - 0.316) / 0.004)) * 8) * face;
+    const mouth = smooth((1 - Math.hypot((u - 0.5) / 0.025, (v - 0.412) / 0.005)) * 8) * face;
     const nose = Math.exp(-(((u - 0.514) / 0.012) ** 2 + ((v - 0.38) / 0.027) ** 2));
-    const subject = skin && (eye || brow) ? [46, 31, 29] : skin && mouth ? [112, 49, 44] : skin ? [149 + 76 * light + texture - 18 * nose, 88 + 66 * light + texture - 17 * nose, 70 + 52 * light + texture - 13 * nose]
-      : v < 0.56 ? [34 + 27 * light + hairTexture, 23 + 19 * light + hairTexture * 0.6, 20 + 13 * light + hairTexture * 0.4]
-        : [35 + 24 * light + texture, 53 + 29 * light + texture, 82 + 35 * light + texture];
+    const skinColor = [149 + 76 * light + texture - 18 * nose, 88 + 66 * light + texture - 17 * nose, 70 + 52 * light + texture - 13 * nose];
+    const subject = skinColor.map((value, channel) => {
+      let color = hairCloth[channel]! * (1 - skin) + value * skin;
+      color = color * (1 - eye) + [202, 188, 174][channel]! * eye;
+      color = color * (1 - iris) + [52, 49, 39][channel]! * iris;
+      color = color * (1 - brow) + [51, 35, 30][channel]! * brow;
+      return color * (1 - mouth) + [130, 64, 57][channel]! * mouth;
+    });
     const index = y * width + x, offset = index * 4;
     alpha[index] = Math.round(coverage * 255);
     for (let c = 0; c < 3; c += 1) {
