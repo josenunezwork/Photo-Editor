@@ -46,7 +46,19 @@ describe('portrait grid refinement', () => {
     if (fault === 'grid') f.grid.width = 0;
     expect(() => refineSubjectCutout(f.source, f.coarse, f.grid)).toThrow('Invalid subject refinement input');
   });
-  it('scales feathering with the image while leaving constant masks constant', () => {
+  it('widens the feather for large images without moving the half-coverage edge', () => {
+    const transition = (size: number) => {
+      const alpha = Uint8Array.from({ length: size * size }, (_, i) => i % size < size / 2 ? 255 : 0);
+      const result = featherSubjectCutout(alpha, size, size), center = Math.floor(size / 2) * size + size / 2;
+      return [result[center - 2]!, result[center - 1]!, result[center]!, result[center + 1]!];
+    };
+    const small = transition(32), large = transition(2800);
+    expect(small[0]).toBe(255);
+    expect(large[0]).toBeLessThan(small[0]!);
+    expect(large[3]).toBeGreaterThan(small[3]!);
+    expect(large[1]! + large[2]!).toBe(255);
+  });
+  it('leaves constant masks constant and rejects an inconsistent feather grid', () => {
     for (const width of [40, 2800]) {
       const alpha = new Uint8Array(width * 4).fill(255);
       expect(featherSubjectCutout(alpha, width, 4)).toEqual(alpha);

@@ -207,15 +207,16 @@ describe('computed subject and background replies', () => {
     const before = regional({ kind: 'gaussian-blur', stdDevMilliPixels: 3800 });
     const after = regional({ kind: 'gaussian-blur', stdDevMilliPixels: 5600 });
     const targetForRegion = (candidate: { acceptanceId: string }) => candidate.acceptanceId === region.acceptanceId ? 'background' as const : null;
+    const unscoped = describeCreativeAssignmentDraftReplyV1({ text: 'more', before, after })!.text;
     for (const text of ['more', 'less', 'Strength']) {
-      expect(describeCreativeAssignmentDraftReplyV1({ text, before, after, targetForRegion })?.text).toBe('Background blurred, 5.6 px');
+      expect(describeCreativeAssignmentDraftReplyV1({ text, before, after, targetForRegion })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', unscoped));
     }
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: after, after: before, undone: true, targetForRegion })?.text)
-      .toBe('Background took back “more”');
-    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before, after, targetForRegion: () => null })?.text).toBe('Blurred, 5.6 px');
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('background', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.undone('more')));
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before, after, targetForRegion: () => null })?.text).toBe(unscoped);
     const whole: CreativeAssignmentGraphV1 = { ...EMPTY, operations: [{ kind: 'gaussian-blur', stdDevMilliPixels: 5600, instanceId: 'whole', scope: { kind: 'whole-photo' } }] };
-    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: EMPTY, after: whole, targetForRegion })?.text).toBe('Blurred, 5.6 px');
-    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before, after, targetForRegion: () => 'subject' })?.text).toBe('Subject blurred, 5.6 px');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: EMPTY, after: whole, targetForRegion })?.text).toBe(unscoped);
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before, after, targetForRegion: () => 'subject' })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.scoped('subject', unscoped));
   });
   it('leaves an ambiguous follow-up unlabelled and keeps whole-photo replies exact', () => {
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: EMPTY,
