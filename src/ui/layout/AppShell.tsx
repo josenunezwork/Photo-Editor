@@ -24,7 +24,7 @@ import type {
   AgentWorkspaceSheetModeRequest,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
-import { AskWorkspaceLoadBoundary } from '@/ui/layout/AskWorkspaceLoadBoundary';
+import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
@@ -172,7 +172,7 @@ const PanelDock = lazy(async () => ({
 // `@/lib/shell/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
 // AppShell can know whether the workspace is open without reaching the graph.
 const AgentWorkspaceShell = __AGENT_RUNS__
-  ? lazy(async () => ({
+  ? retryableLazy(async () => ({
       default: (
         await import('@/ui/automation/agentRun/workspace/AgentWorkspaceShell')
       ).AgentWorkspaceShell,
@@ -1227,15 +1227,16 @@ export function AppShell() {
                         width={agentWorkspaceWidth}
                       />
                     ) : null}
-                    {/* CP17 — Ask is an optional chunk. A cold offline failure must leave the
+                    {/* Ask is an optional chunk. A cold offline failure must leave the
                         editor and its unsaved work usable, so the boundary sits inside this
-                        preserved host and outside nothing else. Module-scope `React.lazy` caches
-                        its rejection: there is no honest Retry and no forced reload here. */}
+                        preserved host and outside nothing else. Retry resets only the optional
+                        workspace loader, preserving the editor and its document. */}
                     <AgentWorkspaceModalFrame
                       frameRef={agentWorkspaceModalFrameRef}
                       modalActive={agentWorkspaceModalActive}
                       returnFocusRef={agentWorkspaceReturnFocusRef}
                     ><AskWorkspaceLoadBoundary
+                      onRetry={AgentWorkspaceShell.retry}
                       onReturnToEditor={closeAgentWorkspace}
                       presentation={agentWorkspacePresentation}
                       returnFocusRef={agentWorkspaceReturnFocusRef}

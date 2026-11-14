@@ -1347,9 +1347,7 @@ describe('AppShell optional Ask workspace load failure', () => {
 
     const recovery = await screen.findByRole('dialog', { name: ASK_WORKSPACE_LOAD_COPY.title });
     expect(within(recovery).getByRole('alert').textContent).toContain(ASK_WORKSPACE_LOAD_COPY.message);
-    // A module-scope React.lazy caches its rejection, so there is no honest retry
-    // and no forced reload of the unsaved editor behind this surface.
-    expect(within(recovery).queryByRole('button', { name: /reload|retry/iu })).toBeNull();
+    expect(within(recovery).getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry })).toBeTruthy();
     expect(screen.queryByTestId('mock-agent-workspace-shell')).toBeNull();
     // The editor is outside the boundary and stays mounted throughout.
     expect(document.querySelector('#canvas-workspace')).not.toBeNull();

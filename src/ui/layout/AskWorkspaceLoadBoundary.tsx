@@ -1,9 +1,12 @@
-import { Component, useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { Component, createContext, createElement, lazy, useContext, useEffect, useRef, useState, type Attributes, type ComponentType, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
-import { ASK_WORKSPACE_LOAD_COPY as COPY } from './askWorkspaceLoadCopy';
+import { ASK_WORKSPACE_LOAD_COPY } from './askWorkspaceLoadCopy';
+
+const COPY = ASK_WORKSPACE_LOAD_COPY;
 
 export interface AskWorkspaceLoadBoundaryProps {
   readonly children: ReactNode;
+  readonly onRetry?: () => void;
   readonly onReturnToEditor: () => void;
   readonly onOpenHub?: () => void;
   /** The sheet presentation paints over an isolated editor; the dock one sits in the grid. */
@@ -11,23 +14,69 @@ export interface AskWorkspaceLoadBoundaryProps {
   readonly returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
-/** The editor stays outside this boundary. A cached React.lazy rejection is not retryable here. */
-export class AskWorkspaceLoadBoundary extends Component<AskWorkspaceLoadBoundaryProps, { error: Error | null }> {
-  state: { error: Error | null } = { error: null };
+const LoadComplete = createContext<() => void>(() => undefined);
+
+/** Reset only the lazy identity; the editor and its history remain mounted. */
+export function retryableLazy<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>) {
+  const makeLazy = () => lazy(async () => {
+    const module = await load();
+    if (!module?.default) throw new TypeError('Failed to fetch dynamically imported module: empty preload result');
+    return module;
+  });
+  let Current = makeLazy();
+  function Retryable(props: Props) {
+    const complete = useContext(LoadComplete);
+    useEffect(complete, [complete]);
+    return createElement(Current, props as Attributes & ComponentProps<typeof Current>);
+  }
+  Retryable.retry = () => { Current = makeLazy(); };
+  return Retryable;
+}
+
+/** Module failures stay local so recovery never replaces the open editor. */
+export class AskWorkspaceLoadBoundary extends Component<AskWorkspaceLoadBoundaryProps, { error: Error | null; reconnecting: boolean }> {
+  state = { error: null as Error | null, reconnecting: false };
+  private retriedOnline = false;
 
   static getDerivedStateFromError(error: Error): { error: Error } { return { error }; }
 
+  private retry = (automatic = false): void => {
+    if (!this.props.onRetry || (automatic && this.retriedOnline)) return;
+    if (automatic) this.retriedOnline = true;
+    this.props.onRetry();
+    this.setState({ error: null, reconnecting: automatic });
+  };
+
+  private loaded = (): void => {
+    if (this.state.reconnecting) this.setState({ reconnecting: false });
+  };
+
   render(): ReactNode {
-    if (!this.state.error) return this.props.children;
+    if (!this.state.error) return <LoadComplete.Provider value={this.loaded}>
+      {this.state.reconnecting ? <p role="status" className="px-4 py-2 text-[12px] text-secondary">{COPY.reconnecting}</p> : null}
+      {this.props.children}
+    </LoadComplete.Provider>;
     if (!isModulePreloadError(this.state.error)) throw this.state.error;
     return <AskWorkspaceLoadFailure onReturnToEditor={this.props.onReturnToEditor}
+      onRetry={this.props.onRetry ? this.retry : undefined} onReconnect={() => this.retry(true)}
       onOpenHub={this.props.onOpenHub} presentation={this.props.presentation} returnFocusRef={this.props.returnFocusRef} />;
   }
 }
 
-function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, returnFocusRef }: Omit<AskWorkspaceLoadBoundaryProps, 'children'>) {
-  const returnButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => { returnButton.current?.focus({ preventScroll: true }); }, []);
+function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, returnFocusRef, onRetry, onReconnect }: Omit<AskWorkspaceLoadBoundaryProps, 'children'> & { onReconnect: () => void }) {
+  const primaryButton = useRef<HTMLButtonElement>(null);
+  const [offline, setOffline] = useState(navigator.onLine === false);
+  useEffect(() => { primaryButton.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const online = () => { setOffline(false); onReconnect(); };
+    const offline = () => setOffline(true);
+    window.addEventListener('online', online);
+    window.addEventListener('offline', offline);
+    return () => {
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', offline);
+    };
+  }, [onReconnect]);
   function returnToEditor() {
     onReturnToEditor();
     requestAnimationFrame(() => {
@@ -40,7 +89,7 @@ function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, re
   // recovery: it is a second failure on top of the first.
   return <section className={presentation === 'sheet'
     ? 'grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-4 text-[12px] text-primary'
-    : 'grid min-h-0 gap-3 overflow-y-auto border border-border bg-panel p-4 text-[12px] text-primary'}
+    : 'grid min-h-0 content-start gap-3 overflow-y-auto border border-border bg-panel p-4 text-[12px] text-primary'}
     aria-label={presentation === 'sheet' ? undefined : COPY.title}
     onKeyDown={(event) => {
       if (presentation !== 'sheet' || event.key !== 'Escape') return;
@@ -48,9 +97,10 @@ function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, re
       returnToEditor();
     }}>
     <div role="alert"><h2 className="text-[13px] font-medium" id="agent-workspace-modal-title">{COPY.title}</h2>
-      <p className="mt-2 leading-5 text-secondary">{COPY.message}</p></div>
+      <p className="mt-2 leading-5 text-secondary">{offline ? COPY.offline : COPY.message}</p></div>
     <div className="flex flex-wrap gap-2">
-      <button type="button" ref={returnButton} className="focus-ring min-h-11 rounded border border-border px-3 py-2 hover:bg-hover" onClick={returnToEditor}>{COPY.returnToEditor}</button>
+      {onRetry ? <button type="button" ref={primaryButton} className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 py-2 text-white hover:bg-action-hover" onClick={() => onRetry()}>{COPY.retry}</button> : null}
+      <button type="button" ref={onRetry ? undefined : primaryButton} className="focus-ring min-h-11 rounded border border-border px-3 py-2 hover:bg-hover" onClick={returnToEditor}>{COPY.returnToEditor}</button>
       {onOpenHub ? <button type="button" className="focus-ring min-h-11 rounded border border-border px-3 py-2 hover:bg-hover" onClick={onOpenHub}>{COPY.openHub}</button> : null}
     </div>
   </section>;

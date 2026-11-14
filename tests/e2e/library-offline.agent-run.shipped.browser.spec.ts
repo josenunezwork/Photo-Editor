@@ -647,7 +647,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await page.locator('[data-agent-run-topbar-shortcut]').click();
     await expect(page.getByText(ASK_WORKSPACE_LOAD_COPY.title, { exact: true })).toBeVisible();
     const back = page.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor, exact: true });
-    await expect(back).toBeFocused();
+    await expect(page.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry, exact: true })).toBeFocused();
     await back.click();
     await expect(page.getByText(ASK_WORKSPACE_LOAD_COPY.title, { exact: true })).toHaveCount(0);
     await expect(page.locator('#canvas-workspace')).toBeVisible();

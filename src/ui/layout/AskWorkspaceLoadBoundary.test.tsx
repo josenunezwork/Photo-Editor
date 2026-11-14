@@ -1,37 +1,130 @@
 // @vitest-environment jsdom
-import { Component, lazy, Suspense, useRef, useState, type ReactNode } from 'react';
+import { Component, Suspense, useRef, useState, type ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AskWorkspaceLoadBoundary } from './AskWorkspaceLoadBoundary';
+import { AskWorkspaceLoadBoundary, retryableLazy } from './AskWorkspaceLoadBoundary';
 import { ASK_WORKSPACE_LOAD_COPY as COPY } from './askWorkspaceLoadCopy';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Ask optional workspace load recovery', () => {
   it('preserves an existing editor and unsaved words after a real lazy rejection, then restores focus', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const FailedWorkspace = lazy(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /agent-lazy/missing.js')));
+    const FailedWorkspace = retryableLazy<object>(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /agent-lazy/missing.js')));
     function Harness() {
       const [open, setOpen] = useState(true);
       const returnFocusRef = useRef<HTMLButtonElement>(null);
       return <><button ref={returnFocusRef} onClick={() => setOpen(true)}>Editor launcher</button>
         <textarea aria-label="Unsaved editor notes" defaultValue="Keep these words" />
-        {open && <AskWorkspaceLoadBoundary onReturnToEditor={() => setOpen(false)} returnFocusRef={returnFocusRef}>
+        {open && <AskWorkspaceLoadBoundary onRetry={FailedWorkspace.retry} onReturnToEditor={() => setOpen(false)} returnFocusRef={returnFocusRef}>
           <Suspense fallback={<p>Loading test workspace</p>}><FailedWorkspace /></Suspense>
         </AskWorkspaceLoadBoundary>}</>;
     }
     render(<Harness />);
     const editor = screen.getByRole('textbox');
     const back = await screen.findByRole('button', { name: COPY.returnToEditor });
-    await waitFor(() => expect(document.activeElement).toBe(back));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.retry })));
     expect(screen.getByRole('alert').textContent).toContain(COPY.message);
-    expect(screen.queryByRole('button', { name: /reload|retry/i })).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.retry })).toBeTruthy();
     fireEvent.click(back);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Editor launcher' })));
     expect(screen.getByRole('textbox')).toBe(editor);
     expect((editor as HTMLTextAreaElement).value).toBe('Keep these words');
     fireEvent.click(screen.getByRole('button', { name: 'Editor launcher' }));
     expect(await screen.findByRole('button', { name: COPY.returnToEditor })).toBeTruthy();
+  });
+
+  it('retries a failed import in place and keeps a fulfilled module on rerender', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const load = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module: ask'))
+      .mockResolvedValue({ default: () => <p>Workspace ready</p> });
+    const Workspace = retryableLazy(load);
+    const view = () => <><textarea aria-label="Document" defaultValue="Unsaved" /><AskWorkspaceLoadBoundary onRetry={Workspace.retry} onReturnToEditor={vi.fn()}>
+      <Suspense fallback={<p>Loading</p>}><Workspace /></Suspense>
+    </AskWorkspaceLoadBoundary></>;
+    const rendered = render(view());
+    const document = screen.getByRole('textbox');
+    fireEvent.click(await screen.findByRole('button', { name: COPY.retry }));
+    expect(await screen.findByText('Workspace ready')).toBeTruthy();
+    expect(screen.getByRole('textbox')).toBe(document);
+    expect(load).toHaveBeenCalledTimes(2);
+    rendered.rerender(view());
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('explains offline failure and retries once on reconnect without looping after another failure', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let rejectRetry: (error: Error) => void = () => undefined;
+    const load = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module: ask'))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRetry = reject; }))
+      .mockResolvedValue({ default: () => <p>Workspace ready</p> });
+    const Workspace = retryableLazy(load);
+    render(<AskWorkspaceLoadBoundary onRetry={Workspace.retry} onReturnToEditor={vi.fn()}>
+      <Suspense fallback={<p>Loading</p>}><Workspace /></Suspense>
+    </AskWorkspaceLoadBoundary>);
+    expect((await screen.findByRole('alert')).textContent).toContain(COPY.offline);
+    expect(load).toHaveBeenCalledTimes(1);
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    expect(await screen.findByRole('status')).toHaveProperty('textContent', COPY.reconnecting);
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    rejectRetry(new TypeError('Failed to fetch dynamically imported module: ask'));
+    expect((await screen.findByRole('alert')).textContent).toContain(COPY.message);
+    fireEvent(window, new Event('online'));
+    expect(load).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    expect(await screen.findByText('Workspace ready')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('does not subscribe to reconnect before failure or after returning to the editor', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const load = vi.fn().mockRejectedValue(new TypeError('Failed to fetch dynamically imported module: ask'));
+    const Workspace = retryableLazy(load);
+    const onRetry = vi.fn(Workspace.retry);
+    const rendered = render(<AskWorkspaceLoadBoundary onRetry={onRetry} onReturnToEditor={vi.fn()}>
+      <Suspense fallback={<p>Loading</p>}><Workspace /></Suspense>
+    </AskWorkspaceLoadBoundary>);
+    await screen.findByRole('alert');
+    rendered.unmount();
+    fireEvent(window, new Event('online'));
+    expect(onRetry).not.toHaveBeenCalled();
+    render(<AskWorkspaceLoadBoundary onRetry={onRetry} onReturnToEditor={vi.fn()}><p>Already loaded</p></AskWorkspaceLoadBoundary>);
+    fireEvent(window, new Event('online'));
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it('treats a canceled preload as failure and permits a successful retry', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const load = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue({ default: () => <p>Workspace ready</p> });
+    const Workspace = retryableLazy(load);
+    render(<AskWorkspaceLoadBoundary onRetry={Workspace.retry} onReturnToEditor={vi.fn()}>
+      <Suspense fallback={<p>Loading</p>}><Workspace /></Suspense>
+    </AskWorkspaceLoadBoundary>);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.retry }));
+    expect(await screen.findByText('Workspace ready')).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('announces a reconnect retry only until the workspace loads', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let resolve: (value: { default: () => ReactNode }) => void = () => undefined;
+    const load = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module: unavailable offline'))
+      .mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    const Workspace = retryableLazy(load);
+    render(<AskWorkspaceLoadBoundary onRetry={Workspace.retry} onReturnToEditor={vi.fn()}>
+      <Suspense fallback={<p>Loading</p>}><Workspace /></Suspense>
+    </AskWorkspaceLoadBoundary>);
+    await screen.findByRole('alert');
+    fireEvent(window, new Event('online'));
+    expect(await screen.findByRole('status')).toHaveProperty('textContent', COPY.reconnecting);
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    resolve({ default: () => <p>Loaded after reconnect</p> });
+    await screen.findByText('Loaded after reconnect');
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
   });
 
   it('offers only the supplied project navigation and never navigates automatically', async () => {

@@ -86,9 +86,8 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   )).toBe(true);
   await expect(recovery).toContainText(ASK_WORKSPACE_LOAD_COPY.message);
   expect(blocked.length).toBeGreaterThan(0);
-  // A module-scope React.lazy caches its rejection: a Retry that cannot retry, or a
-  // reload that discards the rename above, would both be lies.
-  await expect(recovery.getByRole('button', { name: /reload|retry|try again/iu })).toHaveCount(0);
+  const retry = recovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry, exact: true });
+  await expect(retry).toBeFocused();
   await expect(page.locator('[data-creative-partner-host="true"]')).toHaveCount(0);
 
   // The editor is outside the boundary: still mounted, still holding the words. The sheet
@@ -99,30 +98,13 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   expect((await readCcDocument(page))?.undo).toBe(1);
 
   const back = recovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor, exact: true });
+  await retry.press('Tab');
   await expect(back).toBeFocused();
-
-  // The production boundary accepts a second recovery action when its caller
-  // supplies one. This AppShell route intentionally supplies only Back to
-  // Editor, so add a test-only second action to the real stable frame and
-  // exercise the same two-control browser Tab order without widening product
-  // navigation or introducing a retry that cannot work.
-  await recovery.evaluate((element) => {
-    const actions = element.querySelector('section > div:last-child');
-    if (!actions) throw new Error('Ask recovery action row unavailable.');
-    const alternate = document.createElement('button');
-    alternate.dataset.askRecoveryTestAlternate = 'true';
-    alternate.textContent = 'Alternate recovery action';
-    alternate.type = 'button';
-    actions.append(alternate);
-  });
-  const alternate = recovery.locator('[data-ask-recovery-test-alternate="true"]');
   await back.press('Tab');
-  await expect(alternate).toBeFocused();
-  await alternate.press('Tab');
+  await expect(retry).toBeFocused();
+  await retry.press('Shift+Tab');
   await expect(back).toBeFocused();
-  await back.press('Shift+Tab');
-  await expect(alternate).toBeFocused();
-  await alternate.press('Escape');
+  await back.press('Escape');
 
   await expect(recovery).toHaveCount(0);
   await expect(opener).toBeFocused();
@@ -133,4 +115,57 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
 
   await attachCpEvidence(testInfo, 'cp-host-load-boundary.json',
     JSON.stringify({ blocked, consoleErrors, layerName: 'Evening balance pass', undo: 1 }, null, 2), 'application/json');
+});
+
+test('preflight retry preserves native module, React, and editor-store identity', async ({ page }) => {
+  await openFreshEditor(page);
+  const reactUrl = await page.evaluate(() => performance.getEntriesByType('resource')
+    .map(entry => entry.name).find(url => /\/react\.js\?/u.test(url)));
+  if (!reactUrl) throw new Error('The editor React module was not observed.');
+  let refused = 0;
+  await page.route('**/preload-test/*.js', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/leaf.js') && refused++ === 0) return route.abort('failed');
+    const sources: Record<string, string> = {
+      '/preload-test/shared.js': 'globalThis.__cpSharedEvaluations = (globalThis.__cpSharedEvaluations || 0) + 1; export const shared = {};',
+      '/preload-test/leaf.js': 'globalThis.__cpLeafEvaluations = (globalThis.__cpLeafEvaluations || 0) + 1; export const leaf = {};',
+      '/preload-test/root.js': `import { shared } from './shared.js'; import { leaf } from './leaf.js'; import { useEditorStore } from '/src/state/editorStore.ts'; import React from ${JSON.stringify(reactUrl)}; const { createElement } = React; globalThis.__cpRootEvaluations = (globalThis.__cpRootEvaluations || 0) + 1; export { shared, leaf, useEditorStore, createElement };`,
+    };
+    return route.fulfill({ status: 200, contentType: 'text/javascript', body: sources[path] });
+  });
+  const result = await page.evaluate(async (reactUrl) => {
+    const { loadWithCachedPreload } = await import('/src/lib/platform/swPreload.ts');
+    const sharedUrl = '/preload-test/shared.js';
+    const rootUrl = '/preload-test/root.js';
+    const shared = await import(sharedUrl);
+    const store = await import('/src/state/editorStore.ts');
+    const react = await import(reactUrl);
+    const counters = window as Window & {
+      __cpSharedEvaluations?: number;
+      __cpLeafEvaluations?: number;
+      __cpRootEvaluations?: number;
+    };
+    let imports = 0;
+    const urls = ['root', 'leaf', 'shared'].map(name => new URL(`/preload-test/${name}.js`, location.href).href);
+    const load = () => { imports++; return import(rootUrl); };
+    const unavailable = (error: unknown): Promise<never> => Promise.reject(error);
+    const failed = await loadWithCachedPreload(load, urls, unavailable).then(() => false, () => true);
+    const beforeRetry = { failed, imports, shared: counters.__cpSharedEvaluations, root: counters.__cpRootEvaluations ?? 0 };
+    const one = await loadWithCachedPreload(load, urls, unavailable);
+    const two = await loadWithCachedPreload(load, urls, unavailable);
+    return {
+      beforeRetry,
+      namespaceSame: one === two,
+      sharedSame: one.shared === shared.shared,
+      storeSame: one.useEditorStore === store.useEditorStore,
+      reactSame: one.createElement === react.default.createElement,
+      evaluations: { shared: counters.__cpSharedEvaluations, root: counters.__cpRootEvaluations, leaf: counters.__cpLeafEvaluations },
+    };
+  }, reactUrl);
+  expect(refused).toBeGreaterThan(0);
+  expect(result).toEqual({
+    beforeRetry: { failed: true, imports: 0, shared: 1, root: 0 },
+    namespaceSame: true, sharedSame: true, storeSame: true, reactSame: true,
+    evaluations: { shared: 1, root: 1, leaf: 1 },
+  });
 });
