@@ -157,14 +157,14 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
 /** Presentation owns unsent words; the Canvas session owns all native work. */
 export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: CreativePartnerWorkspaceHostProps) {
   const automatic = useAgentWorkspaceStore(state => state.automatic);
-  const [interacted, setInteracted] = useState(false);
-  const preparationEnabled = !automatic || interacted;
+  const [interactedPhoto, setInteractedPhoto] = useState<string | null>(null);
   const commandCatalog = useAskCommandCatalog();
   const actions = useCanvasActions();
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const currentDocumentName = useEditorStore(state => state.document?.name ?? null);
   const currentDocumentId = useEditorStore(state => state.document?.id ?? null);
+  const preparationEnabled = !automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId;
   // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal.
   const currentDocumentRevision = useEditorStore(state => state.document);
   const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
@@ -745,9 +745,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
   }, [body, consumedProjectId, libraryProjects, retry]);
 
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
-    onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')) setInteracted(true); }}
-    onPointerOver={event => { if (event.target instanceof Element && event.target.closest('[data-ask-starter]')) setInteracted(true); }}
-    onClickCapture={() => setInteracted(true)}>
+    onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')) setInteractedPhoto(currentDocumentId); }}
+    onPointerOver={event => { if (event.target instanceof Element && event.target.closest('[data-ask-starter]')) setInteractedPhoto(currentDocumentId); }}
+    onClickCapture={() => setInteractedPhoto(currentDocumentId)}>
     {draftReplacement.state.review ? <AskDraftReplacementReview review={draftReplacement.state.review}
       onCancel={draftReplacement.cancel} onConfirm={draftReplacement.confirm} onRestoreFocus={draftReplacement.restoreFocus} /> : null}
     {!view ? <div className="grid gap-3 p-4">

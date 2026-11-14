@@ -1171,3 +1171,22 @@ it.each(['focus', 'hover', 'click'] as const)('defers automatic thumbnail and pr
   expect(session.prepareSource).toHaveBeenCalledOnce();
   vi.useRealTimers();
 });
+
+it('requires a fresh interaction for a later automatically opened photo', async () => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn(); session.pausePreparation = vi.fn();
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'First photo') });
+  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.focus(composer);
+  expect(session.prepareSource).toHaveBeenCalledOnce();
+  rendered.rerender(<CreativePartnerWorkspaceHost active={false} presentation="column" />);
+  expect(session.pausePreparation).toHaveBeenCalled();
+  vi.mocked(session.prepareSource).mockClear();
+  act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Next photo') }));
+  rendered.rerender(<CreativePartnerWorkspaceHost active presentation="column" />);
+  expect(session.prepareSource).not.toHaveBeenCalled();
+  fireEvent.click(composer);
+  expect(session.prepareSource).toHaveBeenCalledOnce();
+});
