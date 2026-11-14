@@ -1,6 +1,6 @@
 import type { CreativeAssignmentNativeStrategyV1 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
-import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 } from './treatmentMapping';
+import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 } from './treatmentMapping';
 import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentSourceV1, CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from './assignmentValidation';
 
 export type CreativeAssignmentReleaseProfileIdV1 = 'w1-local-v1' | 'whole-photo-seven-v1' | 'masked-pointwise-v1';
@@ -130,7 +130,7 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
    */
   'w1-local-v1': Object.freeze({
     profileId: 'w1-local-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0'] as const),
-    wholePhotoOperations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1,
+    wholePhotoOperations: CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1,
     maximumRegionBindings: 1, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: null,
     streamedTierQualification: null, admission: 'existing-bounded-release',
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 9, height: 5, precisionModes, evidenceCommit: '1d81bac5', caseCount: 2 }),
@@ -167,7 +167,7 @@ export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAs
    */
   'masked-pointwise-v1': Object.freeze({
     profileId: 'masked-pointwise-v1', hostEnabled: true, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
-    wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1,
+    wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1,
     maximumRegionBindings: 3, maximumProtectedAppearances: 1, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: 3_000_000,
     streamedTierQualification: null, admission: 'native-and-resource-qualified',
     nativeEvidence: Object.freeze({ boundary: 'compositor-core', width: 9, height: 5, precisionModes, evidenceCommit: 'f0763c32', caseCount: 24 }),

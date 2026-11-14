@@ -23,8 +23,8 @@ describe('W1 capability release', () => {
   // gate actually asks. What that descriptor asserted about the release is asserted on the row here.
   it('declares two compiled operations, one area and independent native proof on the W1 row', () => {
     const row = creativeAssignmentReleaseProfileV1('w1-local-v1');
-    expect(row.wholePhotoOperations).toEqual(['exposure', 'temperature']);
-    expect(row.localOperations).toEqual(['exposure', 'temperature']);
+    expect(row.wholePhotoOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow']);
+    expect(row.localOperations).toEqual(['exposure', 'temperature', 'film-grain', 'sepia', 'glow']);
     expect(row.sourceTiers).toEqual(['S0']);
     expect(row.maximumPolicyPixels).toBe(3_000_000);
     expect(row.maximumRegionBindings).toBe(1);

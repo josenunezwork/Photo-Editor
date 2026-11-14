@@ -7,7 +7,7 @@ import { requestCreativePartnerProviderV1, type CreativePartnerProviderTransport
 import { prepareCreativePartnerProviderRequestV1, type CreativePartnerPreparedRequestV1 } from './providerRequest';
 import { canonicalCreativePartnerProviderV1 } from './providerValidation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from './assignmentValidation';
 import { creativeAssignmentSubmittedClauseIdsV1 } from './intentCompiler';
 import type { CreativePartnerContextDispatchV1, CreativePartnerProviderCaptureV1, CreativePartnerProviderFailureV1, CreativePartnerProviderImageV1, CreativePartnerProviderRequestV1, CreativePartnerProviderV1, CreativePartnerSharingScopeV1 } from './providerTypes';
 
@@ -100,7 +100,7 @@ const derivedSubmittedClauseIds = (before: readonly CreativeAssignmentClauseV1[]
  */
 const sharingSelection = (request: CreativeAssignmentStageRequestV1): CreativePartnerCoverageSelectionV1 => Object.freeze({
   selectedText: Object.freeze([...new Set([creativePartnerSubmittedTextV1(request), ...request.brief.clauses.map(clause => clause.wording)])]),
-  operations: Object.freeze([...new Set(request.brief.clauses.flatMap(clause => clause.operation ? [clause.operation.kind] : []))]),
+  operations: Object.freeze([...new Set(request.brief.clauses.flatMap(clause => clause.operation && Object.hasOwn(CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1, clause.operation.kind) ? [clause.operation.kind] : []))]),
 });
 const workKey = (attempt: CreativeAssignmentAttemptV1): string => { const { attemptId: _attemptId, ...work } = attempt; return canonicalCreativePartnerProviderV1(work); };
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => Object.freeze({ code: 'refused', reason });

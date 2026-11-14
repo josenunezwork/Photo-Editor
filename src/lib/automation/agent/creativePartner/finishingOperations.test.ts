@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getOpDefinition } from '@/engine/ops/registry';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { creativeAssignmentGraphWithinCp2BoundsV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentCp2OperationValueV1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 } from './assignmentValidation';
 import { interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
@@ -17,6 +17,16 @@ function draft(text: string, graph = empty) {
   return result;
 }
 describe('on-device finishing operations', () => {
+  it.each(['grain', 'sepia', 'glow'])('admits %s in an explicitly reviewed region', text => {
+    const region = creativeAssignmentRegionFixtureV1();
+    const graph = { ...empty, regions: [region] };
+    const result = interpretCreativeAssignmentLocallyV1({ ...input(text, graph), scope: { kind: 'region', regionId: region.regionId } });
+    expect(result).toMatchObject({ code: 'interpreted', graph: { operations: [{ scope: { kind: 'region', regionId: region.regionId } }] } });
+    if (result.code === 'interpreted') expect(result.brief.clauses[0]?.support).toBe('executable');
+    const refused = interpretCreativeAssignmentLocallyV1({ ...input('vignette', graph), scope: { kind: 'region', regionId: region.regionId } });
+    expect(refused).toMatchObject({ code: 'interpreted', graph: { operations: [] } });
+  });
+
   it.each(['add glow', 'glow', 'dreamy'])('drafts %s with fixed native glow shape', text => {
     const result = draft(text);
     const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
