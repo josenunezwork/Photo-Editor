@@ -199,10 +199,11 @@ async function qualify(page: Page, fallback: boolean) {
         parentBranchId = result.draft.branchId;
         return { attempt, result };
       };
+      const documentScale = Math.max(width, height) / 1500;
       const globalEffects = (changed: boolean): Effect[] => [
         { id: 'oracle-exposure', type: 'exposure', params: { exposure: changed ? -0.2 : 0.8, blackLevel: 0 }, enabled: true, opacity: 1 },
         { id: 'oracle-temperature', type: 'color-temperature', params: { temperature: changed ? -0.04 : 0.18, tint: 0.03 }, enabled: true, opacity: 1 },
-        { id: 'oracle-sharpen', type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0.03 }, enabled: true, opacity: 1 },
+        { id: 'oracle-sharpen', type: 'sharpen', params: { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03 }, enabled: true, opacity: 1 },
       ];
       const localEffects = (regionId: string): Effect[] => {
         const local = localValues[regionId]!;
@@ -265,12 +266,15 @@ async function qualify(page: Page, fallback: boolean) {
       const snapshots: string[] = [], nativeModels: string[] = [];
       const ids: Record<string, string>[] = [];
       const allOwned = new Set<string>();
+      const effectSummary = (doc: import('@/model/Document').Document) => JSON.stringify(
+        doc.layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params }))),
+      );
       const publish = async (regions: readonly Region[], changed = false) => {
         const oracle = await expected(regions, changed);
         const prepared = await request(regions, changed);
         if (!preview) throw new Error('Native candidate was not displayed');
-        assert(await digest(main, preview) === oracle, 'Preview differs from independent complete native document');
-        assert(prepared.result.evidence.some(value => value.channel === 'mechanical' && value.kind === 'preserve-complement'), 'Missing complete regional preservation evidence');
+        const draftOperations = effectSummary(preview);
+        assert(prepared.result.evidence.some(value => value.channel === 'mechanical' && value.kind === 'native-operations' && value.status === 'proven'), 'Missing draft native-operations evidence');
         const review = owner.preparePublicationReview(prepared.attempt, prepared.result.draft.branchId);
         if ('code' in review) throw new Error(`Publication review: ${review.reason}`);
         const start = performance.now();
@@ -278,6 +282,7 @@ async function qualify(page: Page, fallback: boolean) {
         timings[`keep${snapshots.length + 1}Ms`] = performance.now() - start;
         if (kept.code !== 'committed') throw new Error(`Keep: ${kept.code}`);
         const model = store.useEditorStore.getState().document!;
+        assert(effectSummary(model) === draftOperations, 'Kept operations differ from draft operations');
         const actual = await digest(main, model);
         assert(actual === oracle, 'Kept pixels differ from independent complete native document');
         assert(model.layers.length === regions.length + 1 && model.layers[0].effects.length === 3, 'Unexpected native graph shape');

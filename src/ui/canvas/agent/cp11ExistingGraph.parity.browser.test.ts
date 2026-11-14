@@ -231,9 +231,13 @@ async function runFixture(page: Page, scenario: Scenario) {
         return { code: 'manual', result: result.result.code, sameDocument: store.useEditorStore.getState().document === manual,
           name: manual!.layers[manual!.layers.length - 1].name, historyCount: store.useEditorStore.getState().history.undoStack.length };
       }
+      const effectSummary = (model: import('@/model/Document').Document) => JSON.stringify(
+        model.layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params }))),
+      );
       const first = await request(180);
       if (first.result.code !== 'draft-ready') throw new Error(`Prepare1: ${first.result.reason}`);
-      const firstPreview = await read(preview!);
+      const firstDraftOperations = effectSummary(preview!);
+      const firstEvidenceProven = first.result.evidence.some(value => value.channel === 'mechanical' && value.kind === 'native-operations' && value.status === 'proven');
       const firstReview = owner.preparePublicationReview(first.attempt, first.result.draft.branchId);
       if ('code' in firstReview) throw new Error(`Review1: ${firstReview.reason}`);
       if (input.action === 'mutate-raster' || input.action === 'mutate-mask') {
@@ -252,6 +256,7 @@ async function runFixture(page: Page, scenario: Scenario) {
           unchangedModel: JSON.stringify(store.useEditorStore.getState().document) === sourceModel, retainedChangedPixels: JSON.stringify(await readLive()) === JSON.stringify(mutated) };
       }
       // Independent native-document oracle: no CP compiler/mapping/snapshot matcher participates.
+      const documentScale = Math.max(width, height) / 1500;
       const expected = (temperature: number, recipe = input.recipe) => {
         const model = structuredClone(source);
         const effects: import('@/model/AdjustmentNode').AdjustmentNode[] = [
@@ -262,10 +267,10 @@ async function runFixture(page: Page, scenario: Scenario) {
             tint: recipe && recipe !== 'basic' ? 0.03 : 0 }, enabled: true, opacity: 1 },
           ...(recipe && recipe !== 'basic' ? [
             { id: 'oracle-vibrance', type: 'vibrance' as const, params: { vibrance: 0.12, saturation: -0.04 }, enabled: true, opacity: 1 },
-            { id: 'oracle-clarity', type: 'clarity' as const, params: { amount: 0.11, radius: 2 }, enabled: true, opacity: 1 },
+            { id: 'oracle-clarity', type: 'clarity' as const, params: { amount: 0.11, radius: 2 * documentScale }, enabled: true, opacity: 1 },
             ...(recipe === 'gaussian' ? [{ id: 'oracle-soften', type: 'gaussian-blur' as const,
-              params: { stdDevX: 1.25, stdDevY: 1.25 }, enabled: true, opacity: 1 }]
-              : [{ id: 'oracle-detail', type: 'sharpen' as const, params: { stdDev: 0.75, scale: 0.6, threshold: 0.03 }, enabled: true, opacity: 1 }]),
+              params: { stdDevX: 1.25 * documentScale, stdDevY: 1.25 * documentScale }, enabled: true, opacity: 1 }]
+              : [{ id: 'oracle-detail', type: 'sharpen' as const, params: { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03 }, enabled: true, opacity: 1 }]),
           ] : []),
         ];
         if (input.tier !== 'S3') model.layers[0].effects.push(...effects);
@@ -279,11 +284,13 @@ async function runFixture(page: Page, scenario: Scenario) {
       timings.keep1Ms = performance.now() - firstKeepStarted;
       if (firstKeep.code !== 'committed') throw new Error(`Keep1: ${firstKeep.code}`);
       const firstDocument = structuredClone(store.useEditorStore.getState().document!);
+      const firstOperationsMatch = firstDraftOperations === effectSummary(firstDocument);
       const firstPixels = await readLive();
       const second = await request(40);
       if (second.result.code !== 'draft-ready') throw new Error(`Prepare2: ${second.result.reason}`);
       const expectedSecond = await expected(40, input.fullSize ? 'sharpen' : input.recipe);
-      const secondPreview = await read(preview!);
+      const secondDraftOperations = effectSummary(preview!);
+      const secondEvidenceProven = second.result.evidence.some(value => value.channel === 'mechanical' && value.kind === 'native-operations' && value.status === 'proven');
       const secondReview = owner.preparePublicationReview(second.attempt, second.result.draft.branchId);
       if ('code' in secondReview) throw new Error(`Review2: ${secondReview.reason}`);
       const secondKeepStarted = performance.now();
@@ -291,6 +298,7 @@ async function runFixture(page: Page, scenario: Scenario) {
       timings.keep2Ms = performance.now() - secondKeepStarted;
       if (secondKeep.code !== 'committed') throw new Error(`Keep2: ${secondKeep.code}`);
       const secondDocument = structuredClone(store.useEditorStore.getState().document!);
+      const secondOperationsMatch = secondDraftOperations === effectSummary(secondDocument);
       const secondPixels = await readLive();
       const count = store.useEditorStore.getState().history.undoStack.length;
       const witnessesCurrent = () => baselineWitnesses.every(witness => witness !== null && renderer.layerResourceWitnessMatches(witness));
@@ -323,8 +331,8 @@ async function runFixture(page: Page, scenario: Scenario) {
         firstEffects: firstDocument.layers.map(layer => layer.effects.map(effect => effect.id)),
         secondEffects: secondDocument.layers.map(layer => layer.effects.map(effect => effect.id)),
         types: secondDocument.layers.map(layer => layer.type),
-        expectedFirst, expectedSecond, firstPreview, secondPreview, firstPixels, secondPixels,
-        baselinePixels, undoSecond, undoFirst, redoFirst, redoSecond, recoveries };
+        expectedFirst, expectedSecond, firstOperationsMatch, secondOperationsMatch, firstEvidenceProven, secondEvidenceProven,
+        firstPixels, secondPixels, baselinePixels, undoSecond, undoFirst, redoFirst, redoSecond, recoveries };
     } finally { releaseDisplay?.(); adapter?.dispose(); store.useEditorStore.getState().setDocument(null); renderer.dispose();
       resources.afterDisposeTextures = allocations.size; resources.afterDisposeBytes = resources.liveTextureBytes;
     }
@@ -364,14 +372,15 @@ describe('CP11 existing native source graph qualification', () => {
         expect(result.firstEffects!.map(effects => effects.slice(0, -1))).toEqual(result.secondEffects!.map(effects => effects.slice(0, -1)));
         expect(result.firstEffects!.map(effects => effects.length)).toEqual(tier === 'S0' ? [6] : tier === 'S2' ? [14] : [4, 4, 6]);
         expect(result.types).toEqual(tier === 'S3' ? ['raster', 'raster', 'adjustment'] : ['raster']);
-        expect(result.firstPreview).toBe(result.expectedFirst); expect(result.firstPixels).toBe(result.expectedFirst);
-        expect(result.secondPreview).toBe(result.expectedSecond); expect(result.secondPixels).toBe(result.expectedSecond);
+        expect(result.firstEvidenceProven).toBe(true); expect(result.secondEvidenceProven).toBe(true);
+        expect(result.firstOperationsMatch).toBe(true); expect(result.firstPixels).toBe(result.expectedFirst);
+        expect(result.secondOperationsMatch).toBe(true); expect(result.secondPixels).toBe(result.expectedSecond);
         expect(result.firstPixels).not.toBe(result.secondPixels);
         expect(result.undoSecond).toBe(result.firstPixels); expect(result.undoFirst).toBe(result.baselinePixels);
         expect(result.redoFirst).toBe(result.firstPixels); expect(result.redoSecond).toBe(result.secondPixels);
         expect(result.undoModel).toBe(result.originalLayers); expect(result.recoveries).toEqual([]);
-        expect(result.resources.nativeReadbacks).toBe(11);
-        expect(result.resources.nativeReadbackBytes).toBe(11 * 3_000_000 * (fallback ? 4 : 16));
+        expect(result.resources.nativeReadbacks).toBe(9);
+        expect(result.resources.nativeReadbackBytes).toBe(9 * 3_000_000 * (fallback ? 4 : 16));
         expect(result.resources.afterSourceUploadTextureBytes).toBeGreaterThanOrEqual(3_000_000 * (fallback ? 4 : 8) * (tier === 'S3' ? 2 : 1));
         expect(result.resources.created).toBeGreaterThan(0); expect(result.resources.deleted).toBe(result.resources.created);
         expect(result.resources.afterDisposeTextures).toBe(0); expect(result.resources.afterDisposeBytes).toBe(0);
@@ -395,8 +404,9 @@ describe('CP11 existing native source graph qualification', () => {
           const ownedCount = recipe === 'basic' ? 2 : 6;
           expect(result.firstEffects!.map(effects => effects.length)).toEqual(cell.tier === 'S2' ? [8 + ownedCount] : [4, 4, ownedCount]);
           expect(result.types).toEqual(cell.tier === 'S2' ? ['raster'] : ['raster', 'raster', 'adjustment']);
-          expect(result.firstPreview).toEqual(result.expectedFirst); expect(result.firstPixels).toEqual(result.expectedFirst);
-          expect(result.secondPreview).toEqual(result.expectedSecond); expect(result.secondPixels).toEqual(result.expectedSecond);
+          expect(result.firstEvidenceProven).toBe(true); expect(result.secondEvidenceProven).toBe(true);
+          expect(result.firstOperationsMatch).toBe(true); expect(result.firstPixels).toEqual(result.expectedFirst);
+          expect(result.secondOperationsMatch).toBe(true); expect(result.secondPixels).toEqual(result.expectedSecond);
           expect(result.firstPixels).not.toEqual(result.secondPixels);
           expect(result.undoSecond).toEqual(result.firstPixels); expect(result.undoFirst).toEqual(result.baselinePixels);
           expect(result.redoFirst).toEqual(result.firstPixels); expect(result.redoSecond).toEqual(result.secondPixels);

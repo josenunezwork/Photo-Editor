@@ -6,7 +6,7 @@ Accepted 2026-11-14, decided by the planning session under the owner's delegatio
 project's rules to be rewritten where they stand in the way of the best AI photo-editing experience. Implemented for on-device native drafts in the accompanying change. Model-origin release qualifications retain
 their existing envelopes; native source identity, kept-result alpha and regional complement checks remain exhaustive. It **amends** [0082](0082-creative-partner-operations-and-regions.md), [0099](0099-on-device-ask-uses-native-ranges.md)
 and [0102](0102-on-device-ask-finishing-operations.md) where they keep "explicit Keep on the exact frame shown" and its
-megapixel qualification, and the CP specifications under `.codex/` that state the same.
+megapixel qualification, and the CP specifications under `.codex/` that state the same. Existing-graph and masked-region native qualifications (`cp11ExistingGraph`, `cp11MaskedRegions`) verify draft-to-kept operation correspondence and full-size kept/Undo pixel parity rather than preview-versus-kept byte equality.
 
 ## Context
 
