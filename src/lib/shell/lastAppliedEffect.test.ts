@@ -7,6 +7,7 @@ import type { LayerResourceBridge } from '@/state/editorStore';
 import {
   appliedEffectStatus,
   markInspectorEffectCommand,
+  currentAppliedEffect,
   appliedEffectBaseline,
   appliedEffectFromChange,
   stepAppliedEffect,
@@ -241,5 +242,38 @@ describe('Inspector command ownership', () => {
     const menuOffer = await offerFrom(() => store().addEffectToActiveLayer('exposure'));
     expect(menuOffer?.label).toBe('Exposure');
     expect(appliedEffectStatus(menuOffer!, store())).not.toBeNull();
+  });
+});
+
+describe('current applied effect', () => {
+  it('keeps the originating History label through Less and More', async () => {
+    let offer = (await offerFrom(() => store().applyPresetDefinition({
+      id: 'two', label: 'Two', nodes: [{ type: 'vibrance' }, { type: 'exposure' }],
+    })))!;
+    expect(currentAppliedEffect(store())?.originatingCommandLabel).toBe('Apply Two');
+    for (const direction of ['less', 'more'] as const) {
+      offer = stepAppliedEffect(offer, direction)!;
+      expect(store().history.undoStack.at(-1)?.label).toBe('Change effect opacity');
+      expect(currentAppliedEffect(store())).toBe(offer);
+      expect(currentAppliedEffect(store())?.originatingCommandLabel).toBe('Apply Two');
+    }
+  });
+
+  it('retires after unrelated edits, undo, redo, or unrecorded changes without reviving', async () => {
+    await offerFrom(() => store().addEffectToActiveLayer('exposure'));
+    store().addLayer();
+    expect(currentAppliedEffect(store())).toBeNull();
+    store().undo();
+    expect(currentAppliedEffect(store())).toBeNull();
+    const offer = (await offerFrom(() => store().addEffectToActiveLayer('exposure')))!;
+    store().undo();
+    store().redo();
+    expect(currentAppliedEffect(store())).toBeNull();
+    expect(offer).not.toBeNull();
+    await offerFrom(() => store().addEffectToActiveLayer('exposure'));
+    const document = store().document!;
+    useEditorStore.setState({ document: { ...document } });
+    useEditorStore.setState({ document });
+    expect(currentAppliedEffect(store())).toBeNull();
   });
 });
