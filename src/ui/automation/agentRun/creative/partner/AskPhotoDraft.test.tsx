@@ -158,6 +158,19 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     render(<AskExperience {...props(checked, { onInput })} />);
     fireEvent.click(within(bar()!).getByRole('button', { name: ASK_COPY.discard }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'dismiss-preview' });
+    expect(document.activeElement).toBe(document.querySelector('[data-ask-composer="true"]'));
+  });
+
+  it('leaves an unkept draft intact on Escape or an editor-panel handoff', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onInput = vi.fn(), onShowEditorPanels = vi.fn();
+    render(<AskExperience {...props(checked, { onInput, onShowEditorPanels })} />);
+    fireEvent.keyDown(document.querySelector('[data-ask-composer="true"]')!, { key: 'Escape' });
+    expect(onInput).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }));
+    expect(onShowEditorPanels).toHaveBeenCalledOnce();
+    expect(onInput).not.toHaveBeenCalled();
+    expect(barKeep().disabled).toBe(false);
   });
 
   it('stands only beside the canvas, only with a draft, and never while the engine owns the panel', async () => {

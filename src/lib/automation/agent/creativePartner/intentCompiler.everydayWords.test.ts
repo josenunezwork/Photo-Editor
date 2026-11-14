@@ -160,7 +160,8 @@ describe('combined requests', () => {
   it.each(combinations)('drafts both sides of %s', (text, kinds, reply) => {
     const input = request(text);
     const before = structuredClone(input);
-    const result = run(text);
+    const result = interpretCreativeAssignmentLocallyV1(input);
+    if (result.code !== 'interpreted') throw new Error(result.reason);
     expect(input).toEqual(before);
     expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
     expect(result.graph.operations.map(operation => operation.kind)).toEqual(kinds);
