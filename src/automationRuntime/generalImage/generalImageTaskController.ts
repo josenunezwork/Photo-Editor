@@ -2482,7 +2482,7 @@ export function createGeneralImageTaskController(
           for (const entry of pending) pendingCompositionReleases.delete(entry);
           if (!isCurrent()) { if (!live(runEpoch)) return; feedback = NATIVE_COPY.stale; continue; }
           if (compositionCleanupUncertain || released.some(result => !result)) { fail(runEpoch, 'internal', NATIVE_COPY.cleanup); return; }
-          const previous = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId);
+          const previous = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId && id !== view.selectedCandidateId);
           clearStageAvailability(new Set(previous.map(([id]) => id)));
           for (const [id] of previous) candidateCompositions.delete(id);
           if ((await Promise.all(previous.map(([, entry]) => queueCompositionRelease(entry.stagedId)))).some(result => !result)) { fail(runEpoch, 'internal', NATIVE_COPY.cleanup); return; }
@@ -2537,7 +2537,7 @@ export function createGeneralImageTaskController(
           if (!live(runEpoch)) return;
           if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
           if (compositionCleanupUncertain || priorResults.some(result => !result)) { fail(runEpoch, 'internal', 'The previous editable composition could not be released.'); return; }
-          const previousStages = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId);
+          const previousStages = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId && id !== view.selectedCandidateId);
           if (previousStages.length > 0) {
             const retiredIds = new Set(previousStages.map(([id]) => id));
             for (const [id] of previousStages) candidateCompositions.delete(id);

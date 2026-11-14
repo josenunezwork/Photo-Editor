@@ -3,7 +3,7 @@ import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, 
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES } from '@/lib/automation/generalImage/errors';
-import { currentGeneralImageWorkingResult, generalImageFailureCause, generalImageNothingDelivered, generalImagePresentedPhase, generalImageRecoveryGuidance, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { currentGeneralImageWorkingResult, generalImageRecoveryReview, generalImageFailureCause, generalImageNothingDelivered, generalImagePresentedPhase, generalImageRecoveryGuidance, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_ROUTING_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
 
 // These helpers read only the candidate evidence and current intent fields below.
@@ -160,4 +160,10 @@ describe('Try Again and starting over', () => {
     expect(generalImageStartOverLoses({ ...failed, notice: { kind: 'publication-uncertain', text: '' } })).toBe(true);
     expect(generalImageStartOverLoses({ ...failed, notice: { kind: 'worker-unavailable', text: '' } })).toBe(false);
   });
+});
+
+it('distinguishes completed uncertain advice from a result with no model review', () => {
+  const current = { ...view, phase: 'partial' as const };
+  expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed' }, current)).toBe(COPY.reviewConcern);
+  expect(generalImageRecoveryReview({ ...candidate, review: 'unreviewed', reviewRevision: null }, current)).toBe(COPY.reviewMissing);
 });

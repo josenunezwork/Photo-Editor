@@ -97,3 +97,24 @@ it('retains an editable stage when the review raises a concern so human Keep rem
   expect(canvas.publish).not.toHaveBeenCalled();
   controller.dispose();
 });
+
+it('keeps the shown editable draft while a replacement is still being prepared', async () => {
+  const { controller, worker, canvas } = fixture();
+  let release!: (value: Awaited<ReturnType<NonNullable<GeneralImageCanvasPort['stageNativeAdjustmentStep']>>>) => void;
+  const nextStage = new Promise<Awaited<ReturnType<NonNullable<GeneralImageCanvasPort['stageNativeAdjustmentStep']>>>>(resolve => { release = resolve; });
+  vi.mocked(canvas.stageNativeAdjustmentStep!).mockImplementationOnce(async ({ step }) => ({ stagedId: 'shown', pixels: pixel(20), step })).mockImplementationOnce(() => nextStage);
+  vi.mocked(worker.propose).mockImplementation(turns([segment, step, { kind: 'critique', verdict: 'reject', summary: 'The edge looks rough.', issues: [] }, step, finish]));
+  vi.mocked(canvas.publishComposition!).mockResolvedValue({ status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'overlay', binding: input.binding, sourceKey: 'kept' });
+  const started = controller.start(input);
+  await vi.waitFor(() => expect(canvas.stageNativeAdjustmentStep).toHaveBeenCalledTimes(2));
+  expect(controller.getSnapshot().candidates[0]?.stagedCompositionId).toBe('shown');
+  expect(canvas.releaseComposition).not.toHaveBeenCalledWith('shown');
+  await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+  expect(canvas.publishComposition).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ stagedId: 'shown' }));
+  if (step.kind !== 'native-adjustment-step') throw new Error('Expected native step.');
+  release({ stagedId: 'late', pixels: pixel(30), step: { base: 'ORIGINAL', operations: step.operations } });
+  await started;
+  expect(controller.getSnapshot().phase).toBe('published');
+  expect(canvas.releaseComposition).toHaveBeenCalledWith('late');
+  controller.dispose();
+});

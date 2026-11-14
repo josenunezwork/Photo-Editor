@@ -102,6 +102,7 @@ export function generalImageRecoveryReview(candidate: GeneralImageCandidate | nu
   if (candidate.hardChecks === 'failed') return COPY.hardChecksFailed;
   if (candidate.review === 'revise') return COPY.revisionNeeded;
   if (candidate.review === 'rejected') return COPY.reviewRejected;
+  if (candidate.review === 'unreviewed' && candidate.reviewRevision !== null) return COPY.reviewConcern;
   if (candidate.review === 'pending' || candidate.review === 'unreviewed') return COPY.reviewMissing;
   return null;
 }
