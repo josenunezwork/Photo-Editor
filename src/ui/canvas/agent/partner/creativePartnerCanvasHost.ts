@@ -827,7 +827,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     subjectBackground = createCreativePartnerSubjectBackground({
       isLocal: () => !disposed && provider.controls.getView().route === 'local',
       read: () => {
-        if (!native || !bound || !environmentCurrent()) return null;
+        if (!native || !bound || !environmentCurrent() || !native.sourceIsCurrent()) return null;
         const source = native.getSource();
         return { identity: bound.document, width: source.width, height: source.height, revision: source.revision, sourceTier: source.sourceTier };
       },

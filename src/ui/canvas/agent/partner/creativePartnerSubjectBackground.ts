@@ -31,7 +31,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     }
     const review = ports.createReview();
     if (!review) return refused('needs-draft');
-    if (!review.controller.stageMask(mask)) { ports.cancelReview(review); return refused('stale-source'); }
+    if (!review.controller.stageLocalMask(mask)) { ports.cancelReview(review); return refused('stale-source'); }
     return { code: 'proposed', review };
   };
   return { prepare, propose, invalidate: cache.invalidate, dispose() { disposed = true; cache.dispose(); } };

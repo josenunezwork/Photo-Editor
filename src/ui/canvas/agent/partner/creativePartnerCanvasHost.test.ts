@@ -110,6 +110,12 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(await f.session.subjectBackground!.propose('subject')).toEqual({ code: 'refused', reason: 'unsupported', message: SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported });
     expect(subjectCutout.compute).not.toHaveBeenCalled();
   });
+  it('does not reuse native pixels after their resource witness becomes stale', async () => {
+    const f = fixture(); await f.ready();
+    vi.spyOn(f.adapter, 'sourceIsCurrent').mockReturnValue(false);
+    expect(await f.session.subjectBackground!.prepare()).toBe('idle');
+    expect(subjectCutout.compute).not.toHaveBeenCalled();
+  });
 });
 
 describe('private Creative Partner host boundaries (mock native adapter)', () => {

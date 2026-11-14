@@ -11,7 +11,7 @@ function fixture() {
   let local = true;
   const alpha = Uint8Array.from({ length: 600 }, (_, i) => i % 30 >= 10 && i % 30 < 20 && i >= 150 && i < 450 ? 255 : 0);
   const stageMask = vi.fn(() => true), accept = vi.fn();
-  const review = { controller: { stageMask, accept } } as unknown as CreativePartnerRegionReviewV1;
+  const review = { controller: { stageLocalMask: stageMask, accept } } as unknown as CreativePartnerRegionReviewV1;
   const createReview = vi.fn((): CreativePartnerRegionReviewV1 | null => review), cancelReview = vi.fn();
   const capture = vi.fn(() => new Uint8Array(2400).fill(255)), cutout = vi.fn(async () => alpha);
   const host = createCreativePartnerSubjectBackground({ read: () => source, capture, cutout, isLocal: () => local, createReview, cancelReview });

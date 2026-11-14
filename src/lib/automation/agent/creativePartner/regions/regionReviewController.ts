@@ -130,7 +130,7 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
       chosenCandidate: previous.chosenCandidate, matchStatus: previous.matchStatus });
     return !disposed && mask === previous.mask && recovery === null && view.canAccept;
   };
-  const stage = (candidate: Uint8Array | null): boolean => {
+  const stage = (candidate: Uint8Array | null, origin: CreativeAssignmentRegionV1['provenance'] = 'drawn'): boolean => {
     if (disposed || !['marking', 'reviewing'].includes(view.phase)) return false;
     if (!current()) { stop('stale'); return false; }
     retainBoundary(); replacementOwner = null;
@@ -141,7 +141,7 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
         canRestoreBoundary: Boolean(recovery), candidates: [], chosenCandidate: 'ring', matchStatus: 'idle' }); return false;
     }
     const stagedMask = candidate.slice(); mask = stagedMask;
-    ring = candidate.slice(); provenance = 'drawn'; candidates.clear(); recovery = null;
+    ring = candidate.slice(); provenance = origin; candidates.clear(); recovery = null;
     emit({ phase: 'reviewing', maskGeneration: view.maskGeneration + 1, canAccept: true,
       invalidGeometry: false, canRestoreBoundary: false, support: regionMaskSupportV1(mask), candidates: [], chosenCandidate: 'ring', matchStatus: 'idle' });
     return !disposed && mask === stagedMask && view.phase === 'reviewing' && view.canAccept;
@@ -169,6 +169,8 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
     stageRectangle: (rect: RectShape): boolean => stage(regionRectangleMaskV1(rect, source.width, source.height)),
     /** MAGIC1 T. Stages a detached copy of an existing mask (the person's selection); acceptance is still `accept()`. */
     stageMask: (mask: Uint8Array): boolean => stage(mask instanceof Uint8Array && mask.length === source.width * source.height ? mask.slice() : null),
+    /** Computed coverage retains its local origin when explicitly accepted. */
+    stageLocalMask: (mask: Uint8Array): boolean => stage(mask instanceof Uint8Array && mask.length === source.width * source.height ? mask.slice() : null, 'local-match'),
     async findLocalMatch(): Promise<void> {
       if (disposed || view.phase !== 'reviewing' || !ring || !options.localMatcher) return;
       if (!current()) { stop('stale'); return; }
