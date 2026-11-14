@@ -6,7 +6,8 @@ import { expect, test, type Page, type Request } from '@playwright/test';
 
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { contextualActionBarMoreActionsMeta } from '@/lib/shell/contextualActionBar';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { ASK_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
 import { canonicalScreenshotNames, type CanonicalScreenshotName } from '../../scripts/docs-screenshot-manifest';
 
@@ -17,7 +18,7 @@ const moreActionsLabelPattern = new RegExp(
   '^' + contextualActionBarMoreActionsMeta(0, '').ariaLabel.split(',')[0] + ',',
   'u',
 );
-async function capture(page: Page, directory: string, name: CanonicalScreenshotName): Promise<void> {
+async function capture(page: Page, directory: string, name: CanonicalScreenshotName, ready: () => Promise<boolean> = async () => true): Promise<void> {
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
   await settleRender(page);
   const screenshotOptions = {
@@ -29,7 +30,7 @@ async function capture(page: Page, directory: string, name: CanonicalScreenshotN
   };
   const hash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
   const deadline = Date.now() + 10_000;
-  let previous = await page.screenshot(screenshotOptions);
+  let previous: Buffer | null = null;
   let identicalRuns = 0;
 
   // DOM/fonts/animation quiet does not prove that the newest WebGL frame has
@@ -44,12 +45,17 @@ async function capture(page: Page, directory: string, name: CanonicalScreenshotN
     await page.evaluate(() => new Promise<void>((done) => {
       requestAnimationFrame(() => requestAnimationFrame(() => done()));
     }));
+    await expect.poll(ready).toBe(true);
     const current = await page.screenshot(screenshotOptions);
-    identicalRuns = hash(current) === hash(previous) ? identicalRuns + 1 : 0;
+    // An encoder can restart after the earlier ready assertion. A stable busy
+    // frame is still unfinished, so both sides of each capture must be ready.
+    if (!await ready()) { previous = null; identicalRuns = 0; continue; }
+    identicalRuns = previous && hash(current) === hash(previous) ? identicalRuns + 1 : 0;
     previous = current;
   }
 
   await mkdir(directory, { recursive: true });
+  if (!previous) throw new Error(`No ready frame was captured for ${name}.`);
   await writeFile(resolve(directory, name), previous);
 }
 
@@ -329,11 +335,23 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(dialog.getByRole('radio', { name: 'Grid', exact: true })).toBeChecked();
   await expect(dialog).toContainText('474 × 152');
   await expect(dialog).toContainText('Output is cropped to the selected layer bounds on transparency.');
-  await expect(dialog).not.toContainText('Rendering preview…');
+  const exportPreview = dialog.locator('[data-export-preview]');
+  await expect(exportPreview).toHaveAttribute('data-export-preview', 'ready');
+  await expect(exportPreview.locator('[data-export-preview-source]')).toHaveAttribute('data-export-preview-source', 'encoded');
+  await expect.poll(() => exportPreview.getByRole('img').evaluate((element) =>
+    element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0)).toBe(true);
+  const exportTitle = dialog.getByRole('heading', { name: 'Export for Web', exact: true });
+  await exportTitle.scrollIntoViewIfNeeded();
+  await expect(exportTitle).toBeInViewport();
   await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
   await assertNoViewportOverflow(page);
-  await capture(page, stagedScreenshotDirectory, 'export-for-web.jpg');
+  await page.mouse.move(2, 450);
+  await capture(page, stagedScreenshotDirectory, 'export-for-web.jpg', async () =>
+    await exportPreview.getAttribute('data-export-preview') === 'ready'
+    && await exportPreview.getByRole('img').count() === 1
+    && await exportPreview.getByRole('img').evaluate(element =>
+      element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0));
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toBeHidden();
 
@@ -496,21 +514,17 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(thirdTile).toHaveAttribute('data-project-doc-flag', 'reject');
   const notes = projectDetail.getByRole('textbox', { name: 'Project notes', exact: true });
   await expect(notes).toHaveValue('Review contrast, color balance, and overlay options before delivery.');
-  // `4595648b` added the Continue This Project band between the header and the
-  // documents grid, and the panel is now taller than this capture viewport: the
-  // Notes textarea sits below the fold, and the unchanged `toBeInViewport()` on it
-  // stopped the whole atlas from refreshing. Two scroll positions were measured in
-  // this lane's evidence and neither holds both ends, so the chapter's own claim
-  // decides the frame — this view reads top to bottom with the documents leading.
-  // Anchor it there explicitly (rating and flag clicks scroll the panel on their
-  // own), and keep the notes proven by their open disclosure and saved value
-  // rather than by pixels.
-  const blueTag = projectDetail.getByRole('button', { name: 'Set project color blue', exact: true });
-  await blueTag.scrollIntoViewIfNeeded();
+  // Colour lives in the options menu; inspect its saved state, then close the
+  // menu so the capture keeps the project title and photos unobstructed.
+  const projectOptions = projectDetail.getByRole('button', { name: 'Project options', exact: true });
+  await projectOptions.click();
+  await page.getByRole('menuitem', { name: PROJECT_CARD_COPY.colorLabel, exact: true }).hover();
+  await expect(page.getByRole('menuitemradio', { name: 'Set project color blue', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await projectOptions.click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await projectDetail.locator('[data-project-detail-title="true"]').scrollIntoViewIfNeeded();
   await expect(projectDetail.locator('[data-project-notes-toggle="true"]'))
     .toHaveAttribute('aria-expanded', 'true');
-  await expect(blueTag).toHaveAttribute('aria-pressed', 'true');
-  await expect(blueTag).toBeInViewport();
   for (const tile of [firstTile, secondTile, thirdTile]) {
     await expect(tile).toBeInViewport();
   }
@@ -519,12 +533,8 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'project-detail.jpg');
 
-  // The Ask chapter's own state, taken through Ask's public entry and its real
-  // composer. Ask binds to a bundled sample photo opened through the ordinary
-  // Open input rather than to the layered sample project: the assignment
-  // compiler admits a one- or two-layer identity raster stack
-  // (`classifyCreativePartnerExistingGraphV1`), so the sample project's seven
-  // layers and editable text layer are refused by contract, not by accident.
+  // A plain sample photo keeps the local Ask example independent of the
+  // layered sample's editable text and effect-stack demonstration above.
   const askExternalRequests: string[] = [];
   const observeAskRequest = (request: Request): void => {
     const requestUrl = new URL(request.url());
@@ -556,17 +566,28 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   const askHost = page.locator('[data-creative-partner-host="true"]');
   const askComposer = askHost.locator('[data-ask-composer="true"]');
   await expect(askComposer).toBeVisible();
+  for (const starter of ASK_STARTERS) {
+    await expect(askHost.getByRole('button', { name: starter.label, exact: true })).toBeVisible();
+  }
+  await expect(page.locator('[data-ask-draft-bar="true"]')).toHaveCount(0);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  await settleRender(page);
+  await page.screenshot({ path: testInfo.outputPath('ask-first-screen.jpg'), type: 'jpeg', quality: 90, animations: 'disabled', caret: 'hide' });
   await askComposer.fill('Make it warmer');
   const askSubmit = askHost.locator('form button[type="submit"]');
   await expect(askSubmit).toBeEnabled();
   await askSubmit.click();
   // Interpreting, drafting and checking are one uninterrupted stretch of GPU and
   // main-thread work; the suite's shared expect timeout is scoped to a settled UI.
-  const askKeep = askHost.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  const draftBar = page.locator('[data-ask-draft-bar="true"]');
+  const askKeep = draftBar.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(askKeep).toBeEnabled({ timeout: 45_000 });
-  // MAGIC1 A1: the draft is named by Ask's line and by the bar over the photo; the interpretation is in More Options.
+  // The photo bar owns the review controls; the panel keeps the reply and composer.
   await expect(askHost.locator('[data-ask-reply="true"]')).toBeVisible();
-  await expect(page.locator('[data-ask-draft-bar="true"]')).toBeVisible();
+  await expect(draftBar).toBeVisible();
+  await expect(draftBar.getByRole('slider', { name: ASK_COPY.strength, exact: true })).toBeVisible();
+  await expect(draftBar.getByRole('button', { name: ASK_COPY.holdBefore, exact: true })).toBeEnabled();
+  await expect(draftBar.getByRole('button', { name: ASK_COPY.discard, exact: true })).toBeEnabled();
   // The draft is displayed, not applied: nothing is kept in this state.
   await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(askBaselineRevision);
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
