@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
@@ -425,7 +425,10 @@ test('Ask uses the middle-third selection only after the explicit area decision'
   await page.mouse.move(geometry.x + geometry.width * 2 / 3, geometry.y + geometry.height, { steps: 8 });
   await page.mouse.up();
   await expect.poll(async () => (await readCcDocument(page))?.selection).toBe(true);
-  await host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true }).click();
+  await expect(host.getByText(ASK_COPY.areaStarters, { exact: true })).toBeVisible();
+  await expect(host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true })).toHaveCount(0);
+  const brighter = ASK_STARTERS.find(starter => starter.id === 'brighter')!;
+  await host.getByRole('button', { name: brighter.label, exact: true }).click();
   const area = host.getByRole('button', { name: ASK_COPY.keepToSelectedArea, exact: true });
   await expect(area).toBeVisible();
   const before = await readCcDocument(page);
@@ -512,4 +515,91 @@ test('Ask drafts a named recipe or a look together with its finishing operation'
     await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
     expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(source));
   }
+});
+
+
+async function importAskRamp(page: Page, balanced: boolean) {
+  const { PNG } = await import('pngjs');
+  const image = new PNG({ width: 800, height: 500 });
+  for (let y = 0; y < image.height; y += 1) for (let x = 0; x < image.width; x += 1) {
+    const level = Math.round(15 + (balanced ? 220 : 85) * x / (image.width - 1));
+    image.data.set([level, level, level, 255], (y * image.width + x) * 4);
+  }
+  const transfer = await page.evaluateHandle(bytes => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(bytes)], 'ask-ramp.png', { type: 'image/png' }));
+    return data;
+  }, Array.from(PNG.sync.write(image)));
+  try { await page.locator('#canvas-workspace').dispatchEvent('drop', { dataTransfer: transfer }); }
+  finally { await transfer.dispose(); }
+  await expect.poll(async () => (await readCcDocument(page))?.width).toBe(image.width);
+}
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+  test(`Ask starting points fit and Enhance drafts on one click at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await openFreshEditor(page);
+    await importAskRamp(page, false);
+    const source = await readCcDocument(page);
+    const host = await openPublicAsk(page);
+    const starters = host.locator('[data-ask-starters]');
+    const chips = starters.locator('[data-ask-starter]');
+    await expect(chips.first()).toHaveText(ASK_STARTERS[0]!.label);
+    const layout = await host.locator('[data-ask-experience]').evaluate(element => ({
+      height: element.clientHeight, scrollHeight: element.scrollHeight, width: element.getBoundingClientRect().width,
+      composerBottom: element.querySelector('textarea')!.getBoundingClientRect().bottom,
+    }));
+    expect(layout.scrollHeight).toBeLessThanOrEqual(layout.height);
+    expect(layout.composerBottom).toBeLessThan(viewport.height);
+    await chips.first().focus();
+    for (const starter of ASK_STARTERS) {
+      await expect(page.locator(':focus')).toHaveText(starter.label);
+      await page.keyboard.press('Tab');
+    }
+    await expect(page.locator(':focus')).toHaveText(ASK_COPY.moreMoods);
+    await attachCpEvidence(testInfo, 'starting-points.png', await page.screenshot(), 'image/png');
+    const started = Date.now();
+    await chips.first().click();
+    await expect(page.locator('[data-ask-draft-bar]')).toBeVisible();
+    const draftMilliseconds = Date.now() - started;
+    await expect(host.locator('[data-ask-reply]')).not.toBeEmpty();
+    expect(await readCcDocument(page)).toEqual(source);
+    await expect(starters).toHaveCount(0);
+    await expect(page.locator('[data-ask-keep="bar"]')).toBeEnabled();
+    await expect(host.getByText(ASK_COPY.followUpHint, { exact: true })).toBeVisible();
+    await attachCpEvidence(testInfo, 'enhance-draft.png', await page.screenshot(), 'image/png');
+    await attachCpEvidence(testInfo, 'starting-points-layout.json', JSON.stringify({ viewport, layout, draftMilliseconds }), 'application/json');
+  });
+}
+
+test('Ask keeps starting points after a balanced reply without creating History', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openFreshEditor(page);
+  await importAskRamp(page, true);
+  const source = await readCcDocument(page);
+  const host = await openPublicAsk(page);
+  await host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true }).click();
+  await expect(host.locator('[data-ask-reply]')).toHaveText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto);
+  await expect(host.locator('[data-ask-starters]')).toBeVisible();
+  await expect(page.locator('[data-ask-draft-bar]')).toHaveCount(0);
+  expect(await readCcDocument(page)).toEqual(source);
+  await attachCpEvidence(testInfo, 'balanced-with-starting-points.png', await page.screenshot(), 'image/png');
+});
+
+test('Ask auditions a starter and restores the photo without a request or History', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFreshEditor(page);
+  await importAskRamp(page, false);
+  const source = await readCcDocument(page);
+  const host = await openPublicAsk(page);
+  const original = await canvasArtifact(page, testInfo, 'starter-original');
+  const warmer = ASK_STARTERS.find(starter => starter.id === 'warmer')!;
+  await host.getByRole('button', { name: warmer.label, exact: true }).hover();
+  await expect.poll(async () => (await canvasArtifact(page, testInfo, 'starter-audition')).hash).not.toBe(original.hash);
+  expect(await readCcDocument(page)).toEqual(source);
+  await expect(host.locator('[data-ask-reply]')).toHaveCount(0);
+  await expect(page.locator('[data-ask-draft-bar]')).toHaveCount(0);
+  await page.mouse.move(10, 10);
+  await expect.poll(async () => (await canvasArtifact(page, testInfo, 'starter-restored')).hash).toBe(original.hash);
+  expect(await readCcDocument(page)).toEqual(source);
 });

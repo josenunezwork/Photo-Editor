@@ -258,7 +258,9 @@ export function AskExperience(props: AskExperienceProps) {
     onOpenEngine?.(engineWords);
   }, [hasTools, engineReply, engineWords, onOpenEngine, sendCount]);
   const engineStarters = onSendToEngine ? [...ASK_ENGINE_STARTERS, ...(engineImageServiceAllowed ? ASK_IMAGE_STARTERS : [])] : [];
-  const areaStarters = selectedArea?.getView().target === 'selected-area' || view.scope.kind === 'region';
+  const selectedAreaView = selectedArea?.getView();
+  const areaStarters = view.scope.kind === 'region' || selectedAreaView !== undefined
+    && (selectedAreaView.target === 'selected-area' || selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything');
   const showHelp = !hasTools && !taskWorkspaceActive && !engineReply && view.brief === null && refusedUnsupported;
   // Mark Area is the answer when the runtime asks for an area; otherwise it is an option. Unavailable, it is not shown.
   const markAnswers = view.refusal === 'needs-target';

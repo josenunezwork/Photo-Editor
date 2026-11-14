@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, creativeAssignmentLookV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS, type AskStarter } from './askCopy';
 
-/** Regional suggestions follow the planner's operation table; photo-aware correction filters its own operations. */
+/** Only fixed, qualified regional treatments are offered; photo-aware correction can retarget the whole photo. */
 export function askStarterAvailableInArea(starter: AskStarter): boolean {
-  if (autoCorrectionKind(starter.text) !== null) return true;
   const kinds = starter.property ? CREATIVE_ASSIGNMENT_STEPS_V1[starter.property].steps.map(([kind]) => kind)
     : starter.look ? creativeAssignmentLookV1(starter.look)?.operations?.map(operation => operation.kind) : null;
   const admitted: readonly CreativeAssignmentOperationValueV1['kind'][] = CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1;

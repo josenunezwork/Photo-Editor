@@ -25,7 +25,7 @@ describe('Ask starting point groups', () => {
     const mounted = render(<AskStartingPoints area engineStarters={ASK_ENGINE_STARTERS} renderStarter={button} />);
     expect(screen.getByText(ASK_COPY.areaStarters)).toBeTruthy();
     for (const starter of [...ASK_STARTERS, ...ASK_MORE_MOODS]) {
-      const expected = starter.id === 'enhance' || !!starter.property && CREATIVE_ASSIGNMENT_STEPS_V1[starter.property].steps.every(([kind]) =>
+      const expected = !!starter.property && CREATIVE_ASSIGNMENT_STEPS_V1[starter.property].steps.every(([kind]) =>
         (CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 as readonly string[]).includes(kind));
       expect(askStarterAvailableInArea(starter), starter.id).toBe(expected);
       expect(screen.queryByRole('button', { name: starter.label, hidden: true }) !== null, starter.id).toBe(expected);

@@ -123,6 +123,26 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
   });
 
+  it('shows only regional starters for an editor selection or an accepted region', () => {
+    const empty = creativeAssignmentViewFixtureV1({ brief: null });
+    const selectedArea = { getView: () => ({ status: 'needs-draft' as const, clipsDraft: false, regionId: null, target: null }), accept: vi.fn() };
+    const mounted = render(<AskExperience {...props({ view: empty, selectedArea })} />);
+    const checkArea = () => {
+      expect(screen.getByText(ASK_COPY.areaStarters)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Enhance' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Vignette' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Brighter' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Grain' })).toBeTruthy();
+    };
+    checkArea();
+    mounted.rerender(<AskExperience {...props({ view: { ...empty, scope: { kind: 'region', regionId: 'area' } } })} />);
+    checkArea();
+    mounted.rerender(<AskExperience {...props({ view: empty, selectedArea: { ...selectedArea, getView: () => ({ ...selectedArea.getView(), status: 'covers-everything' }) } })} />);
+    expect(screen.queryByText(ASK_COPY.areaStarters)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Enhance' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Vignette' })).toBeTruthy();
+  });
+
   it('teaches next words for only the first two draft requests in a session', async () => {
     const base = await creativeAssignmentCheckedViewFixtureV1();
     const first = { ...base, reply: { kind: 'draft' as const, text: 'Warmer', parts: [] } };
