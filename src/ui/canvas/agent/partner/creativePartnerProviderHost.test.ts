@@ -126,14 +126,14 @@ describe('private provider host model interpretation', () => {
     expect(result.graph.operations).toEqual([]);
     expect(result.brief.clauses).toHaveLength(1);
     expect(result.brief.clauses[0]).toMatchObject({ wording: f.request.text, acceptanceMethod: 'semantic-advisory', support: 'executable',
-      operation: { kind: 'temperature', temperaturePermille: 180, tintPermille: 0 }, scope: { kind: 'whole-photo' } });
+      operation: { kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }, scope: { kind: 'whole-photo' } });
     expect(transport).not.toHaveBeenCalled(); f.host.dispose();
   });
   it('leaves the local route on mechanical acceptance with its own owned operation', async () => {
     const f = interpretationFixture({ origin: 'local', withContext: false });
     const result = await f.interpret();
     expect(result.brief.clauses[0]).toMatchObject({ acceptanceMethod: 'mechanical' });
-    expect(result.graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 180, tintPermille: 0, scope: { kind: 'whole-photo' } }]);
+    expect(result.graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0, scope: { kind: 'whole-photo' } }]);
     expect(result.graph.operations[0]!.instanceId.startsWith('context-')).toBe(false);
     expect(transport).not.toHaveBeenCalled(); f.host.dispose();
   });
