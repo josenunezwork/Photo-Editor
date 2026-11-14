@@ -18,6 +18,7 @@ describe('closed shop presentation', () => {
     expect(() => parseSpec({ ...exampleSpec, background: '#000000' })).toThrow('background');
     expect(() => parseSpec({ ...exampleSpec, quality: 101 })).toThrow('quality');
     expect(() => parseSpec({ ...exampleSpec, blockingQc: ['made-up'] })).toThrow('blockingQc');
+    expect(QC_RULES).toContain('debris');
     expect(parseSpec({ ...exampleSpec, blockingQc: [...QC_RULES] }).blockingQc).toEqual(QC_RULES);
     expect(() => parseSpec({ ...exampleSpec, sizes: [{ name: 'shop', width: 4000, height: 4000 }] })).toThrow('8 MP');
     expect(() => parseSpec({ ...exampleSpec, sizes: [{ name: 'shop', width: 4096, height: 1024 }] })).toThrow('intermediate square');

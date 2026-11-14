@@ -1,4 +1,5 @@
 import { isRecord } from '@/lib/guards';
+import type { RuleId } from '@/lib/marketplace';
 import type { Anchor } from '../studioAssets/contract';
 
 export class CatalogueUsageError extends Error {}
@@ -16,7 +17,9 @@ export interface PresentationSpec {
   stages: { separation: string; tone: string };
 }
 
-export const QC_RULES = ['background', 'fill', 'size', 'aspect', 'centre', 'halo', 'fringe', 'holes', 'components', 'shadow', 'drift', 'subjectArea', 'subjectVisible', 'sourceFrame', 'enlargement', 'segmentation', 'specks', 'subjectContrast', 'backdropLeak'] as const;
+export const QC_RULES = ['background', 'fill', 'size', 'aspect', 'centre', 'halo', 'fringe', 'holes', 'components', 'shadow', 'drift', 'subjectArea', 'subjectVisible', 'sourceFrame', 'enlargement', 'segmentation', 'specks', 'subjectContrast', 'backdropLeak', 'debris'] as const satisfies readonly RuleId[];
+const _exhaustiveQcRules: Exclude<RuleId, (typeof QC_RULES)[number]> extends never ? true : never = true;
+void _exhaustiveQcRules;
 export const FILENAME_FIELDS = ['sku', 'listingId', 'imageId', 'n', 'slug', 'size', 'ext'] as const;
 
 function object(value: unknown, path: string, keys: string[], optional: string[] = []): Record<string, unknown> {

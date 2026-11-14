@@ -26,7 +26,13 @@ it('conducts six survey listings through actual shipped stages, with corruption,
   expect(a.rows).toHaveLength(8);
   expect(a.listingSnapshots[a.rows[0]!.listingSnapshotSha256]?.attributes).toBeTruthy();
   expect(a.rows.filter(row => row.outputs.length)).toHaveLength(7);
-  expect(a.rows.find(row => row.listingId === 'SKU-002')).toMatchObject({ status: 'held', exceptions: expect.arrayContaining([expect.objectContaining({ stage: 'qc', blocking: true, reason: 'holes:warn' })]) });
+  expect(a.rows.find(row => row.listingId === 'SKU-002')).toMatchObject({
+    status: 'held',
+    exceptions: expect.arrayContaining([
+      expect.objectContaining({ stage: 'qc', blocking: true, reason: 'segmentation:fail', evidence: expect.anything() }),
+      expect.objectContaining({ stage: 'qc', reason: 'debris:fail', evidence: expect.anything() }),
+    ]),
+  });
   const corrupt = a.rows.find(row => row.sourceImage.endsWith('SKU-020__03.png'))!;
   expect(corrupt.status).toBe('error');
   expect(corrupt.exceptions[0]?.stage).toBe('marketplace');
