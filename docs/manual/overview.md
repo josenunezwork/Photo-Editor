@@ -245,8 +245,8 @@ from 20% to their original strength. Clicking the effect name opens it in the In
 removes that addition and its pill adjustments while they remain the newest edits. Navigation
 keeps the pill available; another edit, a draft, Escape or an editing gesture retires it.
 
-At 1440 px and wider, Ask can sit between the canvas and panel dock when the canvas can keep
-at least 640 px of width. Its shared-row width starts at 360 px and is separately resizable.
+At 1280 px and wider, Ask can sit between the canvas and panel dock when the canvas can keep
+at least 560 px of width. Its shared-row width starts at 360 px and is separately resizable.
 At smaller widths or after widening a column too far, Ask uses its existing replacement layout.
 
 Two accessibility affordances worth knowing: a **Skip to canvas** link is the first focus stop on

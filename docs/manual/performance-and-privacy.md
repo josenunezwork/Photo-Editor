@@ -514,6 +514,19 @@ sync — last write wins. Cloud deletion removes the row and the objects; accoun
 The control is disabled with a **Cloud backup unavailable** tooltip when the backend is not
 configured, and the whole section renders nothing in standalone builds.
 
+### When a panel or dialog fails to load
+
+If a panel, dialog or Ask cannot load, **Try Again** retries just that surface and retains the
+open documents. Check the connection if the surface has not been downloaded before. An app
+update can require a reload instead of a retry.
+
+Before offering **Reload the Editor**, the app checks that every open tab has a current recovery
+checkpoint, then checks again when you click. Recovery brings back 8-bit pixels without Undo
+history; save each project as `.gimpshop` first to preserve the full document and precision.
+If a checkpoint cannot be guaranteed, the dialog names the failed documents and offers the
+explicit **Reload and Risk Unsaved Work** choice. Save your work or close the notice instead if
+you do not accept that risk. Retrying a surface does not require accepting that reload.
+
 ### Ask provider routes
 
 Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. See [Ask](ask.md).

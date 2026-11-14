@@ -473,7 +473,7 @@ caveats around `public/_headers`.
 
 ### Ask
 
-Open **Ask** to describe a photo edit and review its checked draft. Nothing changes the document until **Keep**; native **Undo** reverses the kept change. The default on-device route requires no provider. The optional image engine and the separately built `agentic` artifact have their own explicit sharing and consent controls. See [Ask](./docs/manual/ask.md) and the [Capability Matrix](./docs/CAPABILITY_MATRIX.md). The earlier reviewed-run workspace and Autopilot are retired ([ADR 0101](./docs/adr/0101-ask-only-ai-surface.md)).
+Open **Ask** and try “too dark”, “noir with vignette” or “fix the colours”. **Enhance** reads the photo’s light and colour on the device; supported subject/background requests can isolate a clear subject. Press Enter to send, Shift+Enter for a new line, and Up arrow in an empty composer to recall a request. Steer the draft with Strength or more/less, hold Before to compare, and Discard to drop the whole draft. Nothing changes the document until **Keep**; native **Undo** reverses the kept change. On-device drafts upload nothing. Most drafts support photos up to 3 MP; the manual describes the restricted 24 MP path. The optional image engine and the separately built `agentic` artifact have their own explicit sharing and consent controls. See [Ask](./docs/manual/ask.md) and the [Capability Matrix](./docs/CAPABILITY_MATRIX.md). The earlier reviewed-run workspace and Autopilot are retired ([ADR 0101](./docs/adr/0101-ask-only-ai-surface.md)).
 
 For local image batches, **File → Prepare Image Sizes…** and the Project Hub
 open the same workflow for supported JPEG and PNG sources, named dimensions and

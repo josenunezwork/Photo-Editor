@@ -116,6 +116,21 @@ Outcome phrasing works too. Searches such as `brighten photo`, `remove selected 
 their current enabled or unavailable state; a remove-object search also surfaces **Lasso** when a
 selection has to be made first.
 
+### Everyday words, drafts and tool commands
+
+Try “too dark”, “less yellow”, “pink tint”, “richer colours”, “lift the shadows” or “noir with
+vignette”. A supported on-device request offers a **Draft** row: choose it to open the draft in
+Ask, then decide with **Keep**. An exact command match can appear before that draft. Some
+requests instead offer **Continue in Ask…**, marked **Draft only**; that route fills Ask's
+composer for you to send. Existing unsent words or pending work are preserved.
+
+For a direct tool, try “rotate left”, “crop to square”, “crop 16:9”, “remove the background” or
+“marketplace images”. Ask and Search Commands share these everyday tool aliases. Crop presets
+open a centred frame for review and **Apply crop**; they do not crop immediately. Commands that
+change the photo immediately carry **Applies**. Check that distinction before choosing a row.
+Use [Ask](ask.md) for the supported phrases and [Crop presets](transform-and-crop.md#crop-presets-from-ask-or-search-commands)
+for all ratios.
+
 Results are sorted **runnable commands first**, then by score. Recently used commands get a small
 ranking bonus that decays with age. The visible list holds **60** rows per page, but the complete
 filtered corpus is retained: **Next** and **Previous** make results beyond the first page reachable.

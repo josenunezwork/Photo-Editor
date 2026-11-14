@@ -193,7 +193,8 @@ edit. **What I Understood** in **More Options** shows the interpretation and che
 confirms the claimed edit; it does not decide whether the photo looks better.
 
 If an image engine is connected, Ask can offer it for changes such as object removal, recolouring
-or placing a product in a scene. An offer does not upload or start work. The first engine send
+or placing a product in a scene. For other unsupported edits, a connection offer can open the
+engine setup before it is connected. Opening that setup does not upload or start work. The first engine send
 card shows your words, the source, the service and the spending limit. Choose **Send, and Let It
 See the Photo** or **Send Without Showing It** deliberately. Later requests can reuse your tab's
 choices. Inspect **More Options** to review setup and sharing. [The engine workflow](automation-recipes.md)

@@ -159,8 +159,8 @@ From left to right:
   sends nothing; with a selection active it reads **Ask About This Area…**. It is absent while Ask is
   already open and in builds without Ask; when the canvas is
   narrow, suggestions drop before it does.
-- **More** — opens the command center (the same surface as **Cmd/Ctrl+K**). Its tooltip counts the
-  catalog it is about to open — `Search <n> commands in the command center (Cmd+K)`.
+- **More** — opens Search Commands (the same surface as **Cmd/Ctrl+K**). Its tooltip counts the
+  catalog it is about to open — the current command count and the `Cmd/Ctrl+K` shortcut.
 - **Hide** — collapses the whole strip.
 
 Collapsed, the strip becomes a single pill reading **3 next actions** (or *1 next action*). Click it
@@ -193,6 +193,10 @@ and stops reserving the dock's space at narrow widths where the
 dock becomes a drawer.
 
 ### How the suggestions are chosen
+
+The latest completed edit helps choose what comes next. The strip avoids offering that same
+edit again; **Ask** stays available when it is closed. A draft or reply over the photo makes
+the strip step aside. Previewing a suggestion on hover or focus changes no History.
 
 Suggestions are resolved from the live command list by stable command id, and a command that is
 currently unavailable is skipped rather than offered greyed-out. The shape of the list depends on

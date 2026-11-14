@@ -283,7 +283,7 @@ yet present here appear in a separate **In cloud** group of dimmed, dashed cards
 
 [![Scene Study project with three local sample documents, a blue tag, and rating, pick, and reject metadata](../screenshots/project-detail.jpg)](../screenshots/project-detail.jpg)
 
-<sub>Three bundled local samples added by dropping them on the project · the import result above the project and the reject's saved result above the grid · blue project tag · one four-star image, one pick, and one reject · the notes and the Standing Project Brief sit below the fold · click for full resolution</sub>
+<sub>Three bundled local samples added by dropping them on the project · the import result above the project and the reject's saved result above the grid · saved blue colour checked under Project options → Color Label · one four-star image, one pick, and one reject · the notes and the Standing Project Brief sit below the fold · click for full resolution</sub>
 
 Click a card to open the detail view. **Esc**, or the **All projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid
