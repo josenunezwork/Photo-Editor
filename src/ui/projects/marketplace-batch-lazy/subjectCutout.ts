@@ -40,5 +40,7 @@ export async function computeSubjectCutout(
   signal.throwIfAborted();
   const chosen = chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, alpha);
   if (!chosen && unavailable) throw new Error('subject-cutout-unavailable');
-  return chosen?.method === 'portrait' ? { ...chosen, alpha: refineSubjectCutout(pixels, chosen.alpha) } : chosen;
+  return chosen?.method === 'portrait'
+    ? chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, refineSubjectCutout(pixels, chosen.alpha))
+    : chosen;
 }
