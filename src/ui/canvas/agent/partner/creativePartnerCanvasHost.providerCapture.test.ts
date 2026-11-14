@@ -36,6 +36,7 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
   before?: (request: CreativePartnerProviderRequestV1) => Promise<void>;
   /** Refuses the immutable before/after reference, so a review costs no request to be unavailable. */
   refuseReference?: boolean;
+  beforeReference?: () => Promise<void>;
 }>) {
   const before = extra?.before;
   const png = encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([130, 120, 110, 255]) });
@@ -76,6 +77,7 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
     captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async input => {
       const partId = `cp-image-${++captureSerial}`;
       if (input.role === 'derived' && !input.frame) return { code: 'refused', reason: 'invalid-input' };
+      if (input.role === 'reference') await extra?.beforeReference?.();
       if (input.role === 'reference' && extra?.refuseReference) return { code: 'refused', reason: 'proof-unavailable' };
       return { code: 'captured', capture: { partId, dataUrl }, isCurrent: () => true,
         part: { partId, role: input.role, source: { ...source }, digest, width: 1, height: 1, bytes: png.length,
@@ -374,12 +376,22 @@ describe('mounted model route capture and evidence seams', () => {
   it('refuses a correction the attempt ceiling cannot fund, naming the allowance and raising no review', async () => {
     // The before/after reference cannot be captured, so each review is unavailable without ever
     // reaching the wire. That leaves requests plentiful while the draft attempts are spent.
-    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request), { refuseReference: true });
+    let releaseReference!: () => void;
+    let referenceGate = Promise.resolve();
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request), {
+      refuseReference: true, beforeReference: () => referenceGate,
+    });
     const words = ['Make it warmer', 'Make it a little less warm', 'Warmer again'];
     for (const [index, text] of words.entries()) {
+      referenceGate = new Promise<void>(resolve => { releaseReference = resolve; });
       await f.submit(text);
       await f.approveSharing(index);
       await vi.waitFor(() => expect(f.allowance()).toMatchObject({ requestsSpent: index + 1, modelAttemptsSpent: index + 1 }));
+      expect(f.session.client.getView().execution).toBe('evaluating');
+      releaseReference();
+      // Charging an attempt precedes reference capture and evaluation; only the terminal decision permits the next submit.
+      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('awaiting-choice'));
+      expect(f.session.client.getView().decision?.kind).toBe('partial');
     }
     expect(f.purposes()).toBe('proposal,proposal,proposal');
     expect(f.allowance()).toMatchObject({ requestsSpent: 3, requestsLimit: 6, modelAttemptsSpent: 3, modelAttemptsLimit: 3 });
