@@ -220,8 +220,7 @@ describe('AskComposer input and composition', () => {
     expect((clear as HTMLButtonElement).disabled).toBe(true);
     fireEvent.compositionEnd(screen.getByRole('textbox'));
     mounted.rerender(<AskComposer {...input} text="" composing={false} />);
-    expect((clear as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(clear);
+    expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     expect(input.onClear).toHaveBeenCalledOnce();
   });
 
@@ -247,7 +246,7 @@ describe('AskComposer compact presentation', () => {
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     expect(field.rows).toBe(1);
     expect(field.className).toContain('resize-none');
-    expect(field.className).toContain('min-h-[42px]');
+    expect(field.className).toContain('min-h-[54px]');
     Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 82 });
     mounted.rerender(<AskComposer {...props({ text: 'one\ntwo\nthree' })} />);
     expect(field.style.height).toBe('82px');
@@ -257,6 +256,26 @@ describe('AskComposer compact presentation', () => {
     Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 42 });
     mounted.rerender(<AskComposer {...props({ text: '' })} />);
     expect(field.style.height).toBe('42px');
+  });
+
+  it('keeps send inside the text row and reserves the tools row with and without words', () => {
+    const mounted = render(<AskComposer {...props()} />);
+    const field = screen.getByRole('textbox');
+    const send = screen.getByRole('button', { name: ASK_COPY.submit });
+    expect(send.parentElement).toBe(field.parentElement);
+    expect(send.getAttribute('title')).toBe(ASK_COPY.submit);
+    expect(send.className).toContain('absolute');
+    expect(send.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    const tools = field.parentElement!.nextElementSibling!;
+    expect(tools.className).toContain('h-8');
+    expect(tools.childElementCount).toBe(1);
+    mounted.rerender(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
+    expect(screen.getByRole('button', { name: ASK_COPY.submit })).toBe(send);
+    expect(tools.className).toContain('h-8');
+    expect(screen.getByRole('button', { name: ASK_COPY.clearUnsentWords }).parentElement?.parentElement).toBe(tools);
+    mounted.rerender(<AskComposer {...props()} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
+    expect(tools.className).toContain('h-8');
   });
 
   it('shows the count only for the last 200 characters', () => {

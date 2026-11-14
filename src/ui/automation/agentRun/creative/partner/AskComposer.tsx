@@ -1,3 +1,4 @@
+import { ArrowUp } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -64,8 +65,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         textarea is honoured by browsers but not by every name resolver that reads
         this surface, and the field may never be the anonymous control. */}
     <label className={`text-[13px] font-medium text-primary ${ASK_SHORT_CHROME.hideLine}`} htmlFor={id}>{askComposerLabel(continuation)}</label>
+    <div className="relative" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
-      className={`focus-ring min-h-[42px] max-h-[122px] w-full resize-none overflow-y-auto rounded border border-control bg-input px-3 py-2.5 text-[13px] leading-5 text-primary placeholder:text-muted`}
+      className={`focus-ring min-h-[54px] max-h-[122px] w-full resize-none overflow-y-auto rounded border border-control bg-input pl-3 pr-16 py-4 text-[13px] leading-5 text-primary placeholder:text-muted`}
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
       placeholder={ASK_COPY.composerExamples[example]}
@@ -104,14 +106,18 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           submit();
         }
       }} />
+    <button className={`${primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} absolute bottom-1.5 right-1.5 h-11 w-11 !p-0`}
+      type="submit" aria-label={submitLabel} title={submitLabel} disabled={!sendable || compositionActive}>
+      <ArrowUp size={18} aria-hidden="true" />
+    </button>
+    </div>
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex h-8 items-center justify-between gap-2">
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
-      <div className="ml-auto flex flex-wrap gap-2">
+      <div className="ml-auto flex gap-2">
         {/* Offered only while there are words to clear; an empty box has nothing to undo. */}
-        {text.length > 0 ? <button className={ASK_CONTROL_CLASS} type="button" disabled={compositionActive}
+        {text.length > 0 ? <button className="focus-ring inline-flex h-8 items-center rounded px-2 text-[12px] text-secondary hover:bg-hover disabled:opacity-50" type="button" disabled={compositionActive}
           onClick={event => { if (!composing.current) onClear(event.currentTarget); }}>{ASK_COPY.clearUnsentWords}</button> : null}
-        <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!sendable || compositionActive}>{submitLabel}</button>
       </div>
     </div>
     <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
