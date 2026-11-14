@@ -15,7 +15,6 @@ import {
   PROJECT_AUTOMATION_LAUNCH_LABEL,
   PROJECT_AUTOMATION_LAUNCH_TOOLTIP,
   PROJECT_BRIEF_CONSENT_COPY,
-  PROJECT_BRIEF_LOAD_FAILURE_COPY,
   rememberHubSnapshotOpenLink,
 } from './ProjectDetail';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
@@ -61,9 +60,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_BRIEF_CONSENT_COPY).toBe(
       PROJECT_DETAIL_COPY.projectBriefStorage,
     );
-    expect(PROJECT_BRIEF_LOAD_FAILURE_COPY).toBe(
-      'The standing brief editor is not available offline. Reconnect and reload GIMPshop Web to edit it.',
-    );
   });
 
   it('keeps the capital-A editor behind the measured two-stage Agent lazy boundary', () => {
@@ -75,13 +71,14 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       "import('@/ui/projects/agentProjectBriefEditorLazyEntry')",
     );
     expect(PROJECT_DETAIL_SOURCE).toContain(
-      'module.loadAgentProjectBriefEditorV1()',
+      ').loadAgentProjectBriefEditorV1()',
     );
     expect(PROJECT_DETAIL_SOURCE).toContain('<AgentProjectBriefEditor');
     expect(PROJECT_DETAIL_SOURCE).toContain('{briefOpen ? (');
     expect(PROJECT_DETAIL_SOURCE).toContain('setBriefOpen(false);');
     expect(PROJECT_DETAIL_SOURCE).toContain('<Suspense');
-    expect(PROJECT_DETAIL_SOURCE).toContain('.catch(() => ({ default: AgentProjectBriefLoadFailure }))');
+    expect(PROJECT_DETAIL_SOURCE).toContain('const AgentProjectBriefEditor = retryableSurface(');
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('AgentProjectBriefLoadFailure');
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(
       /import\s+AgentProjectBriefEditor\s+from/u,
     );
@@ -94,7 +91,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // GR1: same move as the brief editor above — the two-stage boundary is unchanged, the loader
     // that performs it is now UI-owned, and the shell contract module no longer loads presentation.
     expect(PROJECT_DETAIL_SOURCE).toContain("import('@/ui/projects/projectContextReturnMountLazyEntry')");
-    expect(PROJECT_DETAIL_SOURCE).toContain('module.loadProjectContextReturnMountV1()');
+    expect(PROJECT_DETAIL_SOURCE).toContain(').loadProjectContextReturnMountV1()');
     expect(PROJECT_CONTEXT_LAZY_ENTRY_SOURCE).toContain(
       "return import('@/ui/automation/agentRun/creative/partner/context/ProjectContextReturnAdapter')",
     );

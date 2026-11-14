@@ -1,5 +1,6 @@
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
@@ -73,7 +74,7 @@ interface PanelState {
   readonly view: GeneralImageTaskView | null;
   readonly error: string | null;
 }
-const GeneralImageMethods = lazy(() => import('./GeneralImageMethods').then(module => ({ default: module.GeneralImageMethods })));
+const GeneralImageMethods = retryableSurface(async () => ({ default: (await import('./GeneralImageMethods')).GeneralImageMethods }), 'Image Methods', 'inline');
 const MAX_ASSETS = 7;
 const DEFAULT_MODEL_ALLOWANCE_MICROS = 1_500_000;
 /** The image limit a person sees the first time they let the image service edit a photo (GIA-ASK decision 1). */

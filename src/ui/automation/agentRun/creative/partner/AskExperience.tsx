@@ -1,6 +1,7 @@
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { AskEditorTools } from './AskEditorTools';
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePartner/assignmentLifecycle';
 import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/assignmentInterruption';
@@ -19,8 +20,8 @@ import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 
-const AskDraftStrength = lazy(() => import('./AskStrength').then(module => ({ default: module.AskDraftStrength })));
-const AskBeforePreview = lazy(() => import('./AskBeforePreview').then(module => ({ default: module.AskBeforePreview })));
+const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
+const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 
 export type { AskExperienceProps } from './askPresentationTypes';
 

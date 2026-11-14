@@ -1,4 +1,5 @@
-import { Component, lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { retryableLazy } from '@/lib/platform/retryableLazy';
+import { Component, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { decodeBlobToImageData, downloadBlob } from '@/lib/export/encode';
 import {
@@ -581,9 +582,9 @@ export function LocalRegionCleanupWorkspace({
     // The attempt is a behavior-bearing invalidation token: a rejected lazy
     // import caches its rejection, so Try Again must mint a fresh lazy payload.
     void segmentationPanelAttempt;
-    return lazy(() => import('./LocalSegmentationMaskPanel').then((module) => ({
-      default: module.LocalSegmentationMaskPanel,
-    })));
+    return retryableLazy(async () => ({
+      default: (await import('./LocalSegmentationMaskPanel')).LocalSegmentationMaskPanel,
+    }));
   }, [segmentationPanelAttempt]);
   const stagedMaskRef = useRef<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);

@@ -1,5 +1,5 @@
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -136,15 +136,15 @@ import {
 } from './automationJobsHealth';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-const ProjectSeriesReview = lazy(async () => {
+const ProjectSeriesReview = retryableSurface(async () => {
   const module = await import('@/ui/automation/agentRun/project/ProjectSeriesReview');
   return { default: module.ProjectSeriesReview };
-});
+}, 'Series Review', 'inline');
 
-const ProjectSeriesContinuationPanel = lazy(async () => {
+const ProjectSeriesContinuationPanel = retryableSurface(async () => {
   const module = await import('@/ui/automation/agentRun/project/ProjectSeriesContinuationPanel');
   return { default: module.ProjectSeriesContinuationPanel };
-});
+}, 'Series Continuation', 'inline');
 
 async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> {
   const [library, tabs, links, editor] = await Promise.all([

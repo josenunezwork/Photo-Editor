@@ -1,4 +1,5 @@
-import { Suspense, lazy, useMemo, type ReactNode } from 'react';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Suspense, useMemo, type ReactNode } from 'react';
 
 import { hostedAccessConfig } from '@/lib/hosted/config';
 
@@ -14,7 +15,7 @@ export { HostedAccountButton } from './HostedAccountButton';
 // the admission boundary.
 const hostedBuild = import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true';
 const HostedAccessGateImpl = hostedBuild
-  ? lazy(() => import('./HostedAccessGateImpl'))
+  ? retryableSurface(() => import('./HostedAccessGateImpl'), 'Access', 'inline')
   : null;
 
 // The wrapper holds nothing but the live region, so it must NOT be aria-hidden:

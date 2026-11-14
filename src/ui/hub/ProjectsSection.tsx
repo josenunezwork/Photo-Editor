@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 
 import { Cloud, FolderKanban, FolderPlus } from 'lucide-react';
 
@@ -122,9 +123,9 @@ function dataTransferHasFiles(event: DragEvent<HTMLElement>): boolean {
  * `lazy()` boundary so the eager hub entry chunk carries only the grid + cards
  * (brief: ProjectsSection + ProjectCard eager, ProjectDetail lazy on card-open).
  */
-const ProjectDetailLazy = lazy(() =>
-  import('@/ui/projects/ProjectDetail').then((module) => ({ default: module.ProjectDetail })),
-);
+const ProjectDetailLazy = retryableSurface(async () =>
+  ({ default: (await import('@/ui/projects/ProjectDetail')).ProjectDetail }),
+  'Project Details', 'inline');
 
 /**
  * `ProjectsSection` — the Projects pane of the IMP8 Project Hub. It is the IMP7
