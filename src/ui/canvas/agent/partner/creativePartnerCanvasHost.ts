@@ -77,6 +77,7 @@ export interface CreativePartnerCanvasSessionWithProgressiveV1 extends CreativeP
 export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
   'readEnvironment' | 'previewTransientDocument' | 'previewTransientResources' | 'awaitDisplayedTransientFrame' | 'liveFrame' | 'markDirty'> {
   readonly reviewRegion?: (controller: RegionReviewControllerV1 | null) => void;
+  readonly deferPreparation?: boolean;
   readonly requestRegion: (signal: AbortSignal) => Promise<readonly PointShape[] | null>;
   readonly previewRegion: (selection: Selection | null) => void;
   readonly subscribeRuntimeInvalidation: (listener: () => void) => () => void;
@@ -728,6 +729,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
    */
   type Prepared = { readonly environment: Environment; readonly model: string; readonly adapter: Promise<CreativePartnerCandidateAdapterV1 | null>;
     claimed: boolean; bound: boolean; recovery: boolean };
+  let preparationEnabled = !ports.deferPreparation;
   let prepared: Prepared | null = null;
   let preparationTimer: ReturnType<typeof setTimeout> | null = null;
   const adapterDependencies = (expectedDocument: Document, onRecovery: () => void): CreativePartnerCandidateAdapterDependenciesV1 => ({
@@ -774,7 +776,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     prepared = held;
   };
   const schedulePreparation = () => {
-    if (disposed || recovering) return;
+    if (!preparationEnabled || disposed || recovering) return;
     photoStatistics.prepare();
     if (prepared && !preparedMatches(prepared, read())) discardPrepared();
     if (preparationTimer !== null) clearTimeout(preparationTimer);
@@ -879,6 +881,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return subjectBackground;
   });
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
+    prepareSource: () => { preparationEnabled = true; schedulePreparation(); },
     subjectBackground: {
       getFailure: () => subjectBackground?.getFailure() ?? null,
       hasDraft: () => controller.client.getView().currentDraft?.graph.regions.some(region =>

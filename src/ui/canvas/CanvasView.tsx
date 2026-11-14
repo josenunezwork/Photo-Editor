@@ -8906,12 +8906,13 @@ export function CanvasView() {
     return controller;
   }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
 
-  const createCreativePartnerSession: NonNullable<AgentCanvasGatewayCommands['createCreativePartnerSession']> = useCallback(async () => {
+  const createCreativePartnerSession: NonNullable<AgentCanvasGatewayCommands['createCreativePartnerSession']> = useCallback(async (options) => {
     const [module, overlay] = await Promise.all([import('./agent/partner/creativePartnerCanvasHost'),
       import('@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay')]);
     const token = {}; creativePartnerSessionTokenRef.current = token;
     setCreativePartnerRegionOverlay(() => overlay.RegionMaskOverlay);
     const session = module.createCreativePartnerCanvasSessionV1({
+      deferPreparation: options?.deferPreparation,
       readEnvironment: () => {
         const live = readCreativeStudioEnvironment();
         return live ? { document: live.document, history: live.history, bridge: live.resourceBridge,

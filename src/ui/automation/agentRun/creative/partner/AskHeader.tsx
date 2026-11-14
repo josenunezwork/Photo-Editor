@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import type { Ref } from 'react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { PanelsLeftRight } from 'lucide-react';
@@ -73,7 +74,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
   const escapes = <>
     {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
     <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} />
-    {onClose ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{ASK_COPY.close}</button> : null}
+    {onClose ? <button type="button" className={ASK_CONTROL_CLASS} aria-label={ASK_COPY.close} title={ASK_COPY.close} onClick={onClose}><X size={16} aria-hidden="true" /></button> : null}
   </>;
 
   if (taskWorkspaceActive) {

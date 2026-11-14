@@ -1,3 +1,5 @@
+import { flushSync } from 'react-dom';
+import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
@@ -506,6 +508,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         try {
           await options.beforeRepairPublication?.();
           if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error('The document tab could not be opened.');
+          flushSync(() => announceAskPhotoOpened(nextDocument.id));
           setLoadedDocument(nextDocument, {
             dirty: false,
             savedProjectName: null,

@@ -214,6 +214,7 @@ export type CreativePartnerSourceRefusalDetailV1 =
  * source witness, execution grant or general document mutation function.
  */
 export interface CreativePartnerCanvasSessionV1 {
+  prepareSource?: () => void;
   readonly subjectBackground?: CreativePartnerSubjectBackgroundControls;
   readonly reviewedAreas: ReviewedAreasControlsV1;
   readonly client: CreativeAssignmentClientV1;

@@ -252,7 +252,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Human-only Creative Session controller; never exposed to provider or automation tools. */
   createCreativeSession?: (input: Readonly<{ expectedDocument: Document; initialText: string }>) => Promise<CreativeWorkspaceSessionControllerV1 | null>;
   /** Opens an unbound, on-device Ask session. Source admission requires a later explicit action. */
-  createCreativePartnerSession?: () => Promise<CreativePartnerCanvasSessionV1 | null>;
+  createCreativePartnerSession?: (options?: { deferPreparation?: boolean }) => Promise<CreativePartnerCanvasSessionV1 | null>;
   /** Human-only, local read-only Creative Studio review; absent from AutomationCanvasActions. */
   createCreativeStudioReview: (input: CreateCreativeStudioArtifactReviewInputV1) => Promise<CreateCreativeStudioReviewResultV1>;
   markCreativeStudioPreviewPresented: (

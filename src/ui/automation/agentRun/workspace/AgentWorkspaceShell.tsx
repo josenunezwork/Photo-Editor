@@ -184,12 +184,14 @@ export function AgentWorkspaceShell({
   active = true,
   editorPanelsVisible = false,
   onRequestSheetMode,
+  onClose,
   presentation,
   returnFocusRef: _returnFocusRef,
   modalFrameRef,
   sheetMode = 'review',
 }: AgentWorkspaceShellProps) {
   const focusRequest = useAgentWorkspaceStore((state) => state.focusRequest);
+  const automatic = useAgentWorkspaceStore((state) => state.automatic);
   const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);
   const bodyRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -315,7 +317,7 @@ export function AgentWorkspaceShell({
   useAgentWorkspaceOpeningFocus(
     bodyRef,
     rootRef,
-    active && !editorPanelsVisible && !peekActive,
+    active && !automatic && !editorPanelsVisible && !peekActive,
     focusRequest,
     modalActive ? AGENT_RUN_SHEET_FOCUS_SELECTOR : AGENT_RUN_FOCUS_SELECTOR,
   );
@@ -372,7 +374,7 @@ export function AgentWorkspaceShell({
       role="region"
     >
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden" data-agent-workspace-body="true" ref={bodyRef}>
-        <CreativePartnerWorkspaceHost active={active}
+        <CreativePartnerWorkspaceHost active={active} onClose={onClose}
           presentation={manualPresentation ? 'editor-panels' : presentation === 'column' ? 'column' : peekActive ? 'sheet-peek' : 'sheet-review'} />
       </div>
     </div>

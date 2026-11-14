@@ -22,7 +22,7 @@ vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({ computeSu
 const sessions: CreativePartnerCanvasSessionV1[] = [];
 afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); vi.clearAllMocks(); });
 
-function fixture(width = 9, height = 5) {
+function fixture(width = 9, height = 5, deferPreparation = false) {
   const document = createBlankDocument(width, height);
   const source = { ...creativeAssignmentSourceFixtureV1(), documentId: document.id, revision: document.revision, width, height };
   let candidateDeps: CreativePartnerCandidateAdapterDependenciesV1 | null = null;
@@ -75,7 +75,7 @@ function fixture(width = 9, height = 5) {
   const environment = { document, history: createHistoryState(), bridge: {} as LayerResourceBridge, renderer: {} as Compositor, documentEpoch: 0, contextGeneration: 1 };
   let admissionAvailable = true;
   useEditorStore.setState({ document });
-  const ports: CreativePartnerCanvasDependenciesV1 = { readEnvironment: () => admissionAvailable ? environment : null,
+  const ports: CreativePartnerCanvasDependenciesV1 = { deferPreparation, readEnvironment: () => admissionAvailable ? environment : null,
     previewTransientDocument: vi.fn(() => ({ code: 'stale' as const })), previewTransientResources: vi.fn(() => ({ code: 'unavailable' as const })), awaitDisplayedTransientFrame: vi.fn(async () => null),
     liveFrame: () => null, markDirty: vi.fn(), requestRegion: vi.fn(async () => null), previewRegion: vi.fn(), subscribeRuntimeInvalidation: () => () => undefined };
   const session = createCreativePartnerCanvasSessionV1(ports); sessions.push(session);
@@ -511,4 +511,21 @@ describe('CP02 displayed progressive preview (R6)', () => {
     f.setAdmissionAvailable(false);
     expect(f.session.progressive.get()).toBeNull();
   });
+});
+
+it.each([true, false])('automatic preparation deferral is %s', async deferred => {
+  vi.useFakeTimers();
+  const f = fixture(9, 5, deferred);
+  const capture = vi.fn(() => ({ width: 9, height: 5, data: new Uint8Array(180).fill(255) }));
+  f.environment.renderer = { captureCompositeSample: capture } as unknown as Compositor;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(capture.mock.calls.length > 0).toBe(!deferred);
+  expect(mocked.create.mock.calls.length > 0).toBe(!deferred);
+  if (deferred) {
+    f.session.prepareSource?.();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(capture).toHaveBeenCalledOnce();
+    expect(mocked.create).toHaveBeenCalledOnce();
+  }
+  vi.useRealTimers();
 });

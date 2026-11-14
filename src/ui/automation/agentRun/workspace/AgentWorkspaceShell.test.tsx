@@ -129,6 +129,7 @@ afterEach(() => {
   lookMarksOwnerActive.value = false;
   settleLookMarksOwner.current = null;
   useAgentWorkspaceStore.setState({
+    automatic: false,
     focusRequest: 0,
     ledgerHost: null,
     ledgerOpen: false,
@@ -858,4 +859,19 @@ describe('AgentWorkspaceShell — the post-edit marks seat (CR6c, north-star §1
     expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
     expect(document.querySelector('[data-agent-workspace-column]')!.hasAttribute('inert')).toBe(false);
   });
+});
+
+it('leaves focus untouched for an automatic opening, then honors a manual opening', async () => {
+  useAgentWorkspaceStore.setState({ automatic: true, surface: 'ask' });
+  const opener = document.createElement('button');
+  document.body.append(opener); opener.focus();
+  const frames = controlAnimationFrames();
+  try {
+    renderShell();
+    frames.flush(1);
+    expect(document.activeElement).toBe(opener);
+    act(() => useAgentWorkspaceStore.getState().openWorkspace());
+    frames.flush(1);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mock Ask composer' }));
+  } finally { frames.restore(); opener.remove(); }
 });

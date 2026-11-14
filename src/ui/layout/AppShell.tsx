@@ -1,3 +1,4 @@
+import { loadAskAtIdle } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
 import {
   Suspense,
@@ -171,10 +172,11 @@ const PanelDock = retryableSurface(async () => ({
 // into every cold boot. The layout *state* it reads lives in
 // `@/lib/shell/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
 // AppShell can know whether the workspace is open without reaching the graph.
+const importAskWorkspace = () => import('@/ui/automation/agentRun/workspace/AgentWorkspaceShell');
 const AgentWorkspaceShell = __AGENT_RUNS__
   ? retryableLazy(async () => ({
       default: (
-        await import('@/ui/automation/agentRun/workspace/AgentWorkspaceShell')
+        await importAskWorkspace()
       ).AgentWorkspaceShell,
     }))
   : null;
@@ -498,6 +500,9 @@ export function AppShell() {
   const narrowWorkspace = useNarrowPanelDockWorkspace();
   // The agent's own home, independent of Essentials/Pro.
   const agentWorkspaceOpen = useAgentWorkspaceStore((state) => state.open);
+  const agentWorkspaceRetained = useAgentWorkspaceStore((state) => state.retained);
+  const pendingPhotoId = useAgentWorkspaceStore((state) => state.pendingPhotoId);
+  const photoDocumentId = useEditorStore((state) => state.document?.id);
   const agentEditorPanelsVisible = useAgentWorkspaceStore((state) => state.editorPanelsVisible);
   const creativeStudioOpen = useCreativeStudioLayoutStore((state) => state.open);
   const creativeStudioFocusRequest = useCreativeStudioLayoutStore((state) => state.focusRequest);
@@ -524,9 +529,32 @@ export function AppShell() {
     }) : null);
   const agentSheetViewport = useAgentSheetViewport();
   const agentWorkspaceMounted =
-    AgentWorkspaceShell !== null && agentWorkspaceOpen;
+    AgentWorkspaceShell !== null && (agentWorkspaceOpen || agentWorkspaceRetained);
+  const photoEligible = __AGENT_RUNS__ && !zenMode && showPanels && agentDockBesideAsk
+    && !agentSheetViewport && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
+      toolbarWidth: experienceMode === 'pro' ? 88 : 52, dockWidth: panelWidth }) !== null;
+  const photoReserved = pendingPhotoId !== null && photoEligible;
+  useEffect(() => {
+    if (!pendingPhotoId) return;
+    const state = useAgentWorkspaceStore.getState();
+    if (!photoEligible || creativeStudioOpen) {
+      state.reservePhoto(null); return;
+    }
+    if (photoDocumentId !== pendingPhotoId || hubOpen) {
+      queueMicrotask(() => {
+        if (useAgentWorkspaceStore.getState().pendingPhotoId === pendingPhotoId
+          && useEditorStore.getState().document?.id !== pendingPhotoId) state.reservePhoto(null);
+      });
+      return;
+    }
+    return loadAskAtIdle(importAskWorkspace, available => {
+      if (available) useAgentWorkspaceStore.getState().revealPhoto(pendingPhotoId);
+      else useAgentWorkspaceStore.getState().reservePhoto(null);
+    });
+  }, [pendingPhotoId, photoEligible, photoDocumentId, hubOpen, creativeStudioOpen]);
+  const AgentWorkspaceMountedVisible = agentWorkspaceOpen || photoReserved;
   const agentWorkspaceActive =
-    agentWorkspaceMounted && !zenMode && !hubOpen;
+    AgentWorkspaceMountedVisible && !zenMode && !hubOpen;
   const agentManualPanelsActive = agentWorkspaceActive && agentEditorPanelsVisible;
   // MAGIC2 W — from 1440 px Ask and the dock share the row while the canvas keeps 640 px. The
   // rail is counted at Pro's two-column 88 px (UX12 E1), the widest it gets, so the canvas
@@ -1205,6 +1233,7 @@ export function AppShell() {
                     data-agent-workspace-modal-layer="backdrop"
                   />
                 ) : null}
+                {photoReserved && !agentWorkspaceOpen ? <div aria-hidden="true" style={{ gridColumn: 4 }} /> : null}
                 {agentWorkspaceMounted && AgentWorkspaceShell ? (
                   // Keep the run component mounted while Hub or Zen temporarily
                   // owns the stage. Unmounting would discard the in-memory run,
@@ -1212,7 +1241,7 @@ export function AppShell() {
                   // guarded Close action. `hidden` preserves state while making
                   // the inactive workspace absent from layout and accessibility.
                   <div
-                    className={agentWorkspaceActive ? 'contents' : 'hidden'}
+                    className={agentWorkspaceOpen && agentWorkspaceActive ? 'contents' : 'hidden'}
                     data-agent-workspace-preserved={
                       agentWorkspaceActive ? 'visible' : 'hidden'
                     }
@@ -1252,7 +1281,7 @@ export function AppShell() {
                         }
                       >
                         <AgentWorkspaceShell
-                          active={agentWorkspaceActive}
+                          active={agentWorkspaceOpen && agentWorkspaceActive}
                           editorPanelsVisible={agentManualPanelsActive}
                           onClose={closeAgentWorkspace}
                           onRequestSheetMode={requestAgentSheetMode}

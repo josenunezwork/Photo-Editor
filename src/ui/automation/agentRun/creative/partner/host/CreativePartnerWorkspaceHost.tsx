@@ -137,6 +137,7 @@ CreativePartnerCanvasSessionWithProgressiveV1['progressive'] | null {
 
 export interface CreativePartnerWorkspaceHostProps {
   readonly active: boolean;
+  readonly onClose?: () => void;
   readonly presentation: AskPresentation;
 }
 
@@ -154,7 +155,10 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
 }
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
-export function CreativePartnerWorkspaceHost({ active, presentation }: CreativePartnerWorkspaceHostProps) {
+export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: CreativePartnerWorkspaceHostProps) {
+  const automatic = useAgentWorkspaceStore(state => state.automatic);
+  const [interacted, setInteracted] = useState(false);
+  const preparationEnabled = !automatic || interacted;
   const commandCatalog = useAskCommandCatalog();
   const actions = useCanvasActions();
   const actionsRef = useRef(actions);
@@ -168,12 +172,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
   // A picture of the open photo for the empty panel: read once when Ask opens or the document changes, on this device only.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (!active || currentDocumentId === null) { setPhotoPreviewUrl(null); return undefined; }
+    if (!active || !preparationEnabled || currentDocumentId === null) { setPhotoPreviewUrl(null); return undefined; }
     // After paint and after edits settle, so neither opening Ask nor a Keep is held up by the readback, and the
     // picture is of the photo as it is now (a live run showed the pre-Keep photo after a Keep).
     const timer = window.setTimeout(() => { setPhotoPreviewUrl(createAskPhotoPreviewUrl(actionsRef.current?.sampleMergedPixels?.() ?? null)); }, 300);
     return () => window.clearTimeout(timer);
-  }, [active, currentDocumentId, currentDocumentRevision]);
+  }, [active, preparationEnabled, currentDocumentId, currentDocumentRevision]);
   const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);
   const returnToWorkspace = useAgentWorkspaceStore(state => state.returnToWorkspace);
   const peek = useAgentWorkspacePeek();
@@ -406,7 +410,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     if (!create) { setFailure(COPY.unavailable); return; }
     const sequence = ++startSequence.current;
     setFailure(null);
-    void create().then(next => {
+    void create({ deferPreparation: automatic }).then(next => {
       if (!mounted.current || sequence !== startSequence.current) { next?.dispose(); return; }
       if (!next) { setFailure(COPY.unavailable); return; }
       sessionRef.current = next;
@@ -414,7 +418,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
       setView(next.client.getView());
     }).catch(() => { if (mounted.current && sequence === startSequence.current) setFailure(COPY.unavailable); });
     return () => { if (startSequence.current === sequence) startSequence.current += 1; };
-  }, [active, factoryAvailable, retry]);
+  }, [active, automatic, factoryAvailable, retry]);
+
+  useEffect(() => {
+    if (active && preparationEnabled) session?.prepareSource?.();
+  }, [active, preparationEnabled, session]);
 
   useEffect(() => {
     if (!session) return;
@@ -735,7 +743,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     return () => { cancelled = true; };
   }, [body, consumedProjectId, libraryProjects, retry]);
 
-  return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true">
+  return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
+    onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')) setInteracted(true); }}
+    onPointerOver={event => { if (event.target instanceof Element && event.target.closest('[data-ask-starter]')) setInteracted(true); }}
+    onClickCapture={() => setInteracted(true)}>
     {draftReplacement.state.review ? <AskDraftReplacementReview review={draftReplacement.state.review}
       onCancel={draftReplacement.cancel} onConfirm={draftReplacement.confirm} onRestoreFocus={draftReplacement.restoreFocus} /> : null}
     {!view ? <div className="grid gap-3 p-4">
@@ -805,13 +816,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
            control is not offered there rather than offered and inert. The shell stays
            the single source of truth: this reads the presentation it reports. */
         onRequestPeek={presentation === 'column' ? undefined : () => changePeek(true)}
-        /* F6-1 — this host supplies no `onClose`, deliberately. Its only exit from the
-           assignment chrome is `onShowEditorPanels`, which hands the right column back to
-           the manual Layers/Properties dock and leaves the assignment live. Binding
-           `onClose` to that same function put a SECOND copy of that escape in the header
-           under the name "Close Ask" — a control that closed nothing, in the band R94
-           measured as already over-subscribed. The prop stays optional on
-           `AskExperienceProps` for a host that really does close. */
+        onClose={onClose}
         onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
         onCreateDocument={actions?.openNewDocumentSetup ? () => {
           if (!useAgentWorkspaceStore.getState().sharedRowAvailable) showEditorPanels();
