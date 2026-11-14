@@ -9,6 +9,8 @@ dimensions, alt text, and file budgets with `npm run docs:check`.
 ## Capture Contract
 
 - Chromium, dark color scheme, animations disabled, and a clean browser profile.
+- Set **Show Ask when a photo opens** explicitly off for this atlas, so opening fixture photos
+  preserves each state's intended layout. The Ask state opens Ask with the top-bar button.
 - 1600 × 900 CSS-pixel layout at device scale 0.8, producing 1280 × 720 JPEG files.
 - Editor-state captures use the bundled **Layered sample project** at canvas zoom 47%. Most select
   **Editable headline text**; the non-destructive-adjustment state deliberately selects **Base
