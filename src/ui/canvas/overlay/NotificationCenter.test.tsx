@@ -37,7 +37,8 @@ describe('NotificationCenter top-of-canvas band', () => {
     // it moves the other way: `items-center` lets every card size to its own
     // sentence, and a card that is only as wide as its words clears the HUD's
     // left column at `top-3` without covering the photograph at all.
-    expect(source).toContain('absolute left-1/2 top-3 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2');
+    expect(source).toContain('absolute left-1/2 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2');
+    expect(source).toContain("style={{ top: 'var(--canvas-toast-top, 12px)' }}");
     expect(source).not.toContain('top-14');
     expect(source).not.toContain('top-24');
   });
