@@ -35,5 +35,5 @@ export const UNIT_GUARDS: string[][];
 export const MAX_CHANGED_FILES: number;
 export function unitFallback(options: { full?: boolean }, changed: string[] | null): string | null;
 export function selectUnitFiles(related: string[], all: string[]): string[];
-export function discoverUnitFiles(groups: string[], related?: string[]): string[];
+export function discoverUnitFiles(groups: string[], base?: string): string[];
 export function scopeLine(scope: string, units: {related: boolean; selected: number; total: number; proven?: boolean}, ran: string[]): string;

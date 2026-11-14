@@ -348,12 +348,11 @@ export function selectUnitFiles(related, all) {
 }
 
 /** Vitest owns dependency discovery, including dynamic imports and uncommitted/untracked sources.
- * @param {string[]} groups @param {string[] | undefined} [related]
+ * @param {string[]} groups @param {string | undefined} [base]
  */
-export function discoverUnitFiles(groups, related) {
-  if (related?.length === 0) return [];
+export function discoverUnitFiles(groups, base) {
   const args = ['vitest', 'list', '--config', 'vitest.parallel.config.ts', '--file-parallelism', '--filesOnly', '--json'];
-  if (related) for (const file of related) args.push('--related', resolve(ROOT, file));
+  if (base) args.push('--changed', base);
   const child = spawnSync(NPX, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, GATE_UNIT_FILES: '', GATE_UNIT_GROUPS: groups.join(',') } });
   if (child.status !== 0) throw new Error(`Vitest discovery failed: ${child.stderr || child.stdout}`);
@@ -482,7 +481,7 @@ export async function main(argv = process.argv.slice(2)) {
   try {
     if (unitGroupsSelected.length) allUnits = discoverUnitFiles(unitGroupsSelected);
     const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit');
-    selectedUnits = related ? selectUnitFiles([...discoverUnitFiles(['editor-unit'], changed ?? []), ...nonEditor], allUnits) : allUnits;
+    selectedUnits = related ? selectUnitFiles([...(changed?.length ? discoverUnitFiles(['editor-unit'], process.env.GATE_BASE || 'origin/main') : []), ...nonEditor], allUnits) : allUnits;
   } catch (error) {
     related = false;
     selectedUnits = allUnits;

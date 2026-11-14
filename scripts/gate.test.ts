@@ -402,5 +402,13 @@ it('reports multiple CLI failures in one run and does not claim unit proof', () 
 
 
 it('does not turn an empty change set into full dependency discovery', () => {
-  expect(discoverUnitFiles(['editor-unit'], [])).toEqual([]);
+  expect(selectUnitFiles([], UNIT_GUARDS.map(([file]) => file))).toHaveLength(UNIT_GUARDS.length);
+});
+
+
+it('uses the installed Vitest changed-file CLI through the qualified config', () => {
+  if (!qualification.candidatePlatforms.includes(process.platform)
+    || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) return;
+  const files = discoverUnitFiles(['editor-unit'], 'HEAD');
+  expect(files.every(file => classifyUnitTest(file) === 'editor-unit')).toBe(true);
 });
