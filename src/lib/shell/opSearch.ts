@@ -29,6 +29,10 @@ const OP_SEARCH_METADATA = {
     description: 'Shape tonal response with editable points per value, RGB, or alpha channel.',
     keywords: ['tone curve', 'rgb curve', 's curve', 'contrast', 'channel'],
   },
+  'shadows-highlights': {
+    description: 'Lift dark areas or recover bright areas with a local luminance mask.',
+    keywords: ['shadow', 'highlight', 'recover', 'lift', 'sky', 'backlit', 'local tone'],
+  },
   exposure: {
     description: 'Adjust scene exposure in stops while keeping black-level control close at hand.',
     keywords: ['stops', 'light', 'ev', 'black level', 'brightness'],

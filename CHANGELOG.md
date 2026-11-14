@@ -20,6 +20,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Native Shadows-Highlights.** Lift shadows and recover highlights with an editable local tone effect, an image-relative radius, exact neutral output, and the standard preview, strength and Undo controls.
+
 - **Everyday words in Ask.** "Too dark", "less yellow", "pink tint", "richer colours" and named moods (Golden hour, Winter tones, Autumn tones, Pastel, Night look, High key, Low key, Noir) draft on the device.
 - **Ask offers the editor's tools.** A request Ask cannot draft but the editor has a tool for ("rotate left", "crop", "remove the background") shows that tool as a button; Search Commands and Ask share the same everyday-word table.
 - **Try Again for surfaces that failed to load.** Dialogs and panels recover without a full reload; a reload is offered only after the recovery checkpoint for every open tab is confirmed.

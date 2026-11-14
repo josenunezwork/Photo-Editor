@@ -156,7 +156,7 @@ operation. It re-processes whatever is composited beneath it.
 
 - **Layer > New Adjustment Layer** offers **New Curves Adjustment Layer** and **New Levels
   Adjustment Layer** directly.
-- Any of the 60 operations in the searchable list can become an adjustment layer from the Inspector's
+- Any of the 61 operations in the searchable list can become an adjustment layer from the Inspector's
   Add popover — press the layer-stack icon at the right of a row (tooltip *"Add {Operation} as
   adjustment layer"*), or press **Shift+Enter** with the row active. The 61st registry node, **3D
   LUT**, is imported onto the selected non-group layer through a separate button and has no search

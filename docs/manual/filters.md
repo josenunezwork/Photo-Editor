@@ -31,9 +31,9 @@ assets; that backup is separate from running the filter.
 | Surface | What it contains |
 | --- | --- |
 | **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (36 operations), one submenu per category. The Pixel category holds a single operation, so **Pixelize** sits inline between the Noise and Stylize submenus. |
-| **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (24 operations), then the geometry commands, then the 23 Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus. **Match Color to Layer Below** is third in **Repair & Detail**, between **Dehaze** and **Surface Blur**. **Canny Edges…** and **Normal Map…** close the menu as top-level rows: they produce a map rather than a treatment. |
+| **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the 23 Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus. **Match Color to Layer Below** is third in **Repair & Detail**, between **Dehaze** and **Surface Blur**. **Canny Edges…** and **Normal Map…** close the menu as top-level rows: they produce a map rather than a treatment. |
 | **Edit** menu | **Content-Aware Fill** and **Smooth Fill (Poisson)** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
-| Inspector → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 60 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
+| Inspector → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 61 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
 | Color panel → saved colors → **Extract palette from image** | The palette-extraction photo action. |
 | Command palette (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
 
@@ -56,7 +56,7 @@ Any of these work:
   it is not a group.
 - **Inspector ▸ Add** opens a popover whose first control, **Import 3D LUT…**, opens a local file
   picker for a user-selected `.cube` LUT. Beneath it, a search field labelled *Search filters &
-  adjustments…* covers the other 60 operations. A counter to the right of the field shows
+  adjustments…* covers the other 61 operations. A counter to the right of the field shows
   `visible/total`. Type to filter by operation name, category, description text, parameter label, or
   curated keyword; `ArrowUp` / `ArrowDown` move the highlight and `Enter` adds the highlighted
   operation. Each search row also has a layers icon on its right: that adds the same operation as a
@@ -111,7 +111,7 @@ when you add the node. If you add a Gaussian Blur while a circle is selected and
 **Select ▸ None**, the blur immediately applies to the whole layer. To make a filter permanently
 local to a region, use a layer mask instead of a selection.
 
-### The 61-operation catalog
+### The 62-operation catalog
 
 For the 60 searchable operations, descriptions below are the text the app itself shows under each
 entry in the **Add** popover. The 3D LUT sentence is its `opSearch.ts` metadata; the popover exposes
@@ -381,7 +381,7 @@ Several names appear in both halves of the catalog. They are different implement
 
 ## Looks and one-click corrections
 
-Two adjacent surfaces append ordinary nodes from the 60-operation searchable set:
+Two adjacent surfaces append ordinary nodes from the 61-operation searchable set:
 
 - The Inspector's look presets append configured stacks of editable effect nodes as a single
   undoable command. Hover or keyboard-focus a preset to audition it on the canvas first; `Escape`

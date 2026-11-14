@@ -24,7 +24,7 @@ function padOf(type: AdjustmentOpType, params: Record<string, number> = {}): num
 
 describe('OP_SPATIAL_CLASS exhaustiveness', () => {
   it('classifies every registered op', () => {
-    expect(OP_DEFINITIONS.length).toBe(61);
+    expect(OP_DEFINITIONS.length).toBe(62);
 
     for (const definition of OP_DEFINITIONS) {
       const spatialClass = OP_SPATIAL_CLASS[definition.type];
@@ -85,7 +85,7 @@ describe('spatial pads are finite, positive, and param-derived', () => {
     'gaussian-blur', 'unsharp-mask', 'sharpen', 'spread', 'pixelize', 'box-blur',
     'motion-blur', 'emboss', 'edge-detect', 'glow', 'ripple', 'waves',
     'chromatic-aberration', 'oil-paint', 'tilt-shift', 'scanlines', 'high-pass',
-    'comic', 'sketch', 'clarity',
+    'comic', 'sketch', 'clarity', 'shadows-highlights',
   ];
 
   it('covers exactly the spatial class members', () => {

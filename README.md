@@ -48,7 +48,7 @@ color operations, spatial filters, selections, and color management all follow d
 
 | | |
 |---|---|
-| **61** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
+| **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | Text Type Styles + Text/HTML/CSS/SVG handoff preview |
 | **24** live-preview look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
 | Default static build: client-side, installable PWA, and offline after installation | Native `.gimpshop` + layered OpenRaster/PSD interchange |
@@ -261,7 +261,7 @@ estimated working-set size, so regressions are visible while you edit.
   direct task-pack run commands, creative-brief planning, deterministic browser AI-edit mocks, a direct `gimpshop_apply_photo_action` tool for single-step edits like denoise/dehaze/equalize, and live `list` / `preview` / guarded `run` editor-command tools that expose menus, tools, tool options, and presets through stable semantic ids. Promise-returning edits are awaited and explicit no-op receipts stop a run before later exports. The toolkit also includes a local task-pack CLI for config-file customization, queue-level job sheets, portable agent handoff bundles, local agent-kit exports, a machine-readable agent capability map, API-safe function tool definitions, local LLM tool-call conversion, ready Agent Command JSON emission, and a schema-backed Agent Command inbox with machine-readable results for sandboxes that can only type into the page.
   `npm run automation:validate` gives LLM/operator loops an offline preflight for generated recipes, commands, job sheets, creative briefs, and the shipped manifest contract.
   Paste `automation-agent-kit/examples/openai-mock-edit-agent-command.json` into the Agent Command inbox for no-key deterministic browser proof. This recipe/command-inbox path accepts no browser provider credential and sends no image context to a provider. Ask has its own documented provider boundaries.
-- **61 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone/tritone/sepia…),
+- **62 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone/tritone/sepia…),
   blur, sharpen/clarity/high-pass, noise, stylize (emboss, edge-detect, halftone, oil paint, comic,
   glitch, lens flare…), and distort (twirl, ripple, pinch, polar, kaleidoscope, lens correction…).
 - **Live Before/After effects comparison** — drag a GPU-backed split directly over the document, nudge its accessible
@@ -560,7 +560,7 @@ registries the app ships, and `npm run docs:check` (a CI step) fails the build i
 
 ```bash
 $ npm run stats
-Non-destructive operations     61
+Non-destructive operations     62
 Operation categories           8
 Blend modes                    61 (40 default, 21 legacy)
 One-click look presets         24

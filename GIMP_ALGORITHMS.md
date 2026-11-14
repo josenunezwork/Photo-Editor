@@ -787,6 +787,63 @@ Reachable output set is `{0, 1/levels, …, levels/levels}`. `rint` is round-hal
 
 ---
 
+## 2. Shadows–Highlights (`shadows-highlights`)
+
+**Sources:** GEGL [`shadows-highlights.c`](https://github.com/GNOME/gegl/blob/master/operations/common-gpl3%2B/shadows-highlights.c)
+and [`shadows-highlights-correction.c`](https://github.com/GNOME/gegl/blob/master/operations/common-gpl3%2B/shadows-highlights-correction.c),
+with babl [`extensions/CIE.c`](https://github.com/GNOME/babl/blob/master/extensions/CIE.c)
+for the D50 Lab conversion. This is the GEGL operation used by GIMP's Shadows-Highlights filter.
+
+**Domain:** linear sRGB input/output; correction in CIE Lab, normalized as
+`a = (L/100, A/128, B/128)`. Convert linear RGB through the D50-adapted sRGB matrix
+(rows `(.43603515625,.38511657715,.14305114746)`,
+`(.22248840332,.71690368652,.06060791016)`,
+`(.013916015625,.097061157227,.713928222656)`) and D50 white
+`(.964202880,1,.824905400)`. Lab uses epsilon `216/24389`, kappa `24389/27`,
+`f(t)=cbrt(t)` above epsilon, `(kappa*t+16)/116` otherwise; its inverse uses the same threshold.
+The output uses the inverse matrix without clipping out-of-gamut float RGB.
+
+**Mask:** Gaussian-blur linear RGB with alpha-weighted samples and clamp-to-edge boundaries,
+then convert the blurred linear luminance to Lab lightness. This is algebraically equivalent
+to GEGL's premultiplied `YaA` blur followed by conversion to `CIE L` (up to native texture
+quantization). Put `b = 1 - blurredL/100`. Do not blur Lab lightness or sRGB values.
+Transparent RGB contributes no luminance; output alpha always comes from the original pixel.
+
+**Correction:** UI shadows/highlights `s,h` are in `[-1,1]`, corresponding to GEGL percentages
+`100*s,100*h`. Retain GEGL defaults: compression `c=.5`, white point adjustment `0`,
+shadow color correction `1`, highlight color correction `.5`. These are fixed, not extra sliders.
+Highlight correction precedes shadow correction. For each active region, let
+`w=min(1,1-b/(1-c))` when `b<1-c` (highlights), or
+`w=min(1,(b-c)/(1-c))` when `b>c` (shadows).
+Process squared strength `(2*h)^2` or `(2*s)^2` in at most four chunks `q=min(remaining,1)`.
+For each chunk, with current `l=a.x`, `t=q*w`, define:
+
+```
+sgn(x) = x < 0 ? -1 : 1
+r = sgn(l) / max(abs(l), .01)
+u = sgn(1-l) / max(abs(1-l), .01)
+v = (b-.5) * direction * sgn(1-l) + .5
+blend = l > .5 ? 1-(1-2*(l-.5))*(1-v) : 2*l*v
+lNew = l*(1-t) + blend*t
+```
+
+For highlights, `direction=sgn(-h)` and chroma multiplier is
+`1-t + (lNew*r*.5 + (1-lNew)*u*.5)*t`.
+For shadows, `direction=sgn(s)`, `cc=sgn(s)*.5+.5`, and multiplier is
+`1-t + (lNew*r*cc + (1-lNew)*u*(1-cc))*t`.
+Multiply both Lab chroma channels by that factor and replace `a.x` with `lNew` each chunk.
+This preserves Lab hue as in GEGL; gamut clipping on RGBA8 can still affect the displayed hue.
+
+**Native contract:** `s=h=0` bypasses conversion and blur with an exact copy; a pixel outside
+both active masks also copies its original RGBA. Radius is Gaussian sigma in pixels, `.1..1500`;
+the stored value `0` selects an image-relative default `clamp(min(width,height)*.05,.1,1500)`.
+The registry exposes `0..1500`, default `0`, and explains the auto setting beside the slider.
+The existing Gaussian FIR/pyramid implementation supplies the neighborhood pass. RGBA8 stores
+quantized intermediate RGB; RGBA16F stores half floats. These native quantization differences
+are expected, and neither changes the original alpha.
+
+---
+
 # 3. Hue-Saturation, Color Balance & Color-Model Conversions
 
 These three operations all operate on **non-linear (sRGB-encoded / perceptual) RGB**, on **straight alpha**, alpha
