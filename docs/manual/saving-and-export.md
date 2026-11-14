@@ -29,12 +29,31 @@ reached disk, so the app names the destination in its success message.
 Every one of those File-menu items is available in both the **Essentials** and **Pro** workspaces.
 Nothing in this chapter is Pro-only except where explicitly labelled — that means the docked
 **Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Agent Run** is
-not Pro-only: **Window ▸ Panels ▸ Ask…** opens Ask, and Ask's **Advanced Details ▸ End Ask & Open
+not Pro-only: **Window ▸ Panels ▸ Ask…** opens Ask, and Ask's **More Options ▸ End Ask & Open
 Agent Run** opens its own full-height workspace; both leave your workspace mode alone.
 
 While the **Project Hub** is open, the File menu is trimmed to its four library-relevant items
 (New…, Open…, Open Recent…, Open Folder…). Save, Quick Export, and Export for Web are not offered
 there — open a document first.
+
+## Make marketplace-ready images from the open photo
+
+1. Choose **File → Make Marketplace-Ready Images…**, or find it in **Search Commands**.
+2. The dialog lists **This photo** and its dimensions. Choose the marketplace profiles and
+   shadow setting, then **Make Marketplace-Ready**. The current pixels are captured when you run;
+   the source document stays unchanged. You can also add files, a folder or project sources.
+3. Inspect the results and their checks. **Open Result** opens the current photo's rendered PNG
+   in a new document tab; when several profiles produced files, each button names its profile.
+   This is a flattened image for further editing, not a layered copy of the source.
+4. Use **Download** for passing images and **Download report (JSON)** for the report. **Include
+   warnings** includes warned outputs in the download choice. Opening a result does not certify
+   that a marketplace will accept it.
+
+Already cut-out, untagged sRGB PNGs can run offline with **No shadow**. This browser path says
+photos with a background and rendered shadows need the local image worker; it does not itself
+cut out opaque photos. Unsupported inputs show a reason. If the source is no longer available,
+reopen the dialog from the intended photo. If the tab limit is reached, close a tab before
+opening the result.
 
 ## Saving a project (`.gimpshop`)
 
@@ -763,7 +782,7 @@ stay local.
 
 **Agent Run itself ships** — since [ADR 0024](../adr/0024-keyless-agent-run-ships.md) the keyless
 local planner is in the normal build, reached from **Window ▸ Panels ▸ Ask…** and then Ask's
-**Advanced Details ▸ End Ask & Open Agent Run** into its own full-height
+**More Options ▸ End Ask & Open Agent Run** into its own full-height
 workspace — but **no export path in it is autonomous**, and an agent-requested export is still
 provider-only. The shipped keyless planner cannot ask for one at all: *export*, *save*, and
 *download* are refused terms in its lexicon, and its only tools change adjustments and layer

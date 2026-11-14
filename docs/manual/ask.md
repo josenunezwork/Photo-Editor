@@ -26,7 +26,7 @@ dial, the Ledger drawer or Reviewed Procedures, that is the chapter you want.
 - Non-destructive and reversible. One Keep is one editable change with one entry in History.
   Drafts you never keep add nothing to History, and nothing is flattened.
 - Honest about what it could not do. Parts of a request Ask cannot make stay listed as
-  **Still to Address** rather than being silently dropped, and each one carries a **Withdraw**
+  **Still to Address** rather than being silently dropped, and each one carries a **Remove**
   control, which is the only way one leaves.
 
 **It is not:**
@@ -63,14 +63,15 @@ Ask**.
 
 ### Drafting a request from the command palette
 
-Type a sentence rather than a command name into `Cmd/Ctrl+K` and the palette offers
-**Continue in Ask…**, marked **Draft only**, with the keyboard hint *Enter to draft in Ask*. Taking
-it opens Ask with your words already in the composer and **nothing sent**. The offer refuses rather
-than overwriting anything:
+Type a request into **Search Commands** (`Cmd/Ctrl+K`). If the on-device planner can serve it,
+the results include a **Draft** row titled with the planned change. Choose it to open Ask and
+show the draft on the photo; nothing enters the document until **Keep**. It usually appears
+first, but an exact command match takes precedence and a paged result list keeps the offer last.
 
-- **Shorten this request to 2,000 characters before bringing it into Ask.**
-- **Your current Ask draft is still there. Send or clear it before bringing in another request.**
-- **Another request is waiting in Ask. Review it before bringing in this request.**
+Other request sentences can offer **Continue in Ask…**, marked **Draft only**, with the hint
+*Enter to draft in Ask*. That route fills the composer without sending. Both routes preserve an
+existing unsent draft or pending request and explain what needs attention instead of replacing it.
+Requests longer than 2,000 characters must be shortened first.
 
 ### You do not need a photo open first
 
@@ -84,8 +85,10 @@ first. Your typed words — and your caret position in them — survive all of t
 
 ## The Ask workspace at a glance
 
-Ask uses the Agent workspace's own frame: a resizable column beside the canvas on a wide viewport,
-and a full-height sheet over the canvas on a narrow one. It always has the same four bands:
+Ask uses a resizable column beside the canvas, or a full-height sheet on a narrow or short
+window. At 1440 px and wider, Ask and the editor panels can share the row when at least 640 px
+remains for the canvas. Ask starts at 360 px in that layout; widening either column can return
+to the layout where Ask replaces the panels. It always has the same four bands:
 
 1. **The header.** The title **Ask**, the scope — **This Photo**, **Reviewed Area** or
    **No Photo Yet** — and the name of the photo this request is bound to (labelled *Photo*). Beside
@@ -102,8 +105,9 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
    match what is available: **Warmer**, **Brighter**, **More Contrast**, **More Vivid** and **Sharper**
    for Ask's own quick edits, or **White Background**, **Add a Shadow** and **Recolor…** while the
    engine is connected — plus **Place in a Scene…** and **Remove…** when your engine setup lets the
-   image service edit the photo. Each writes a request into the composer for you to edit and send;
-   choosing one sends nothing. Everything else is in the one closed **More Options** disclosure below
+   image service edit the photo. An on-device starting point immediately prepares its draft;
+   you do not need to press **Show Me** as a second step. An engine request still needs your first
+   explicit sharing choice. Everything else is in the one closed **More Options** disclosure below
    the composer: the view switcher, **How Ask Works With You**, a short description of what Ask does
    (nothing changes your document until you choose **Keep**), the model controls where the build has
    them, and **End Ask & Open Agent Run**. A picture of the photo appears only where Ask covers the
@@ -126,9 +130,10 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
    **More Options** for you.
 
    When a request is one Ask's quick edits cannot make and the image engine is offered or connected,
-   the reply is one sentence and one **Open in the Engine** button. It opens the engine's panel with
-   your words in its request box; it starts nothing, and the engine's first request still needs your
-   own **Start**.
+   Ask carries your words into the engine view; **Open in the Engine** returns to it when
+   offered. A layered-source notice can also offer **Send to the Engine**. The first connected
+   engine request shows one card with your words, the source photo, the named service and spending
+   limit. Choose **Send, and Let It See the Photo** or **Send Without Showing It** to start; **More Options** opens the full setup.
 
 3. **The decision band.** The one thing being asked of you right now, or the **Keep** control, or
    the receipt for the edit you just kept. It keeps its place — the body above it is what scrolls.
@@ -138,8 +143,7 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
 ### Getting back to the editor without losing anything
 
 **Show Editor Panels** (the panels icon beside the title) returns you to the editor panels, and only that.
-It does not discard or
-keeps a draft, ends the assignment, or changes your document. Your draft, exchange, unsent words,
+It does not discard or keep a draft, end the assignment, or change your document. Your draft, exchange, unsent words,
 and caret position remain available when you reopen Ask. While the editor panels are showing, a
 short strip stays over the canvas with the current stage text, an **Open Ask** button to come back,
 and **Stop** when stopping is available.
@@ -172,41 +176,30 @@ menu.
 
 ## The loop: request, checked draft, Keep
 
-[![Ask beside the canvas on a settled checked draft: the Ask Draft Preview label over the photo, the Checked Draft stage line, and an enabled Keep](../screenshots/ask-checked-draft.jpg)](../screenshots/ask-checked-draft.jpg)
+[![Earlier Ask layout with the checked draft in the side panel](../screenshots/ask-checked-draft.jpg)](../screenshots/ask-checked-draft.jpg)
 
-<sub>Keyless on-device route on a bundled sample photo · the canvas carries the **Ask Draft Preview** label, so the draft is shown and not applied · stage line settled on **Checked Draft** · **Keep** enabled with its one-editable-change reason · nothing kept yet, so the status bar still reads *No unsaved changes* and History is unchanged · the request sits above with **What I Understood** closed · click for full resolution</sub>
+This earlier screenshot shows the previous panel arrangement. With Ask beside the canvas, the
+current review controls sit on the photo as described below. A sheet over the canvas retains its panel review controls.
 
-1. **Write the request.** The field is labelled **What would you like to change?** the first time
-   and **What would you change next?** afterwards, with matching placeholders *Describe the change
-   you want* and *Continue shaping this photo*. It holds up to 2,000 characters, shown as a running
-   count. `Cmd/Ctrl+Enter` sends; plain `Enter` starts a new line.
-
-2. **Send it** with **Show Me**. Once there is a request to build on, the button becomes
-   **Change Direction**; when Ask has asked you something, it becomes **Reply**.
-
-3. **Watch the stage line.** It moves through **Understanding Your Request…**,
-   **Preparing a Direction…**, **Preparing Your Draft…** and **Checking Draft…**, and settles on
-   **Checked Draft** or **Ready for your next direction.**
-
-4. **Read the draft on the canvas, not in the panel.** On a large photo the real full-resolution
-   pixels are shown before the check finishes. While that is true the stage line reads
-   **Checking Draft…**, a **Draft Preview** chip appears, and screen readers hear *A draft preview
-   is showing while this draft is checked.* **Keep is deliberately disabled during this window**,
-   with the reason *The exact draft has not finished checking. Keep is unavailable.* When the exact
-   frame settles, the chip goes and Keep becomes available.
-
-5. **Keep it.** The decision band reads **Review This Draft** and offers **Keep**, explained as
-   *Keep applies this checked draft as one editable change. You can undo it in History.* While it
-   commits the label is **Keeping This Draft…**; if you had already typed the next direction, the
-   band says *Keeping this edit. Your next direction is ready.*
-
-6. **Read the receipt.** After a Keep the band shows **Kept**, the sentence *Kept. You can continue
-   from this version.*, and a **What Changed** list built from your own wording. The receipt clears
-   as soon as the next draft starts, or if you change the photo yourself.
-
-7. **Undo is ordinary.** `Cmd/Ctrl+Z` reverses a kept Ask edit exactly like any other command, and
-   `Cmd/Ctrl+Shift+Z` puts it back. Undo after a Keep also withdraws that draft's authority — Ask
-   will not re-keep something you have undone.
+1. **Write a request or choose a starting point.** The field is labelled **What would you like to
+   change?** first and **What would you change next?** afterwards. `Cmd/Ctrl+Enter` sends; plain
+   `Enter` starts a new line. The limit is 2,000 characters.
+2. **Send typed words with Show Me.** The button becomes **Change Direction** when there is a
+   request to build on, or **Reply** when Ask needs an answer. On-device starting points act on
+   their first click.
+3. **Inspect the draft on the photo.** The bar says **Draft on your photo** and offers **Hold to
+   See Before**, **Discard** and **Keep**. Hold the comparison button with a pointer, Space or
+   Enter to see the photo before the draft; release to return. A draft can appear before its
+   checks finish; the bar says **Checking…** and keeps **Keep** disabled until keeping is allowed.
+4. **Steer with another request.** “Less”, “more”, “a bit less”, “half as much” and “twice as
+   much” refer to the last change. “Undo that” or “go back” steps back the last unkept change;
+   use editor **Undo** for a change already kept. Ask requests clarification when the reference
+   is ambiguous. A correction that cannot change the draft leaves the existing draft available.
+5. **Choose Keep.** It applies the exact checked draft as one editable History change. **Discard**
+   removes the preview without changing the document.
+6. **Continue or undo.** The panel says **Kept.** and offers **Undo** while the kept change remains
+   the latest undoable command. After undoing, Ask continues from the restored photo.
+   `Cmd/Ctrl+Z` and `Cmd/Ctrl+Shift+Z` remain ordinary editor Undo and Redo.
 
 ### Revisit and revise a request
 
@@ -277,12 +270,12 @@ conversation, and a result that really was partial keeps that label after you ke
 
 A part left over from an earlier request stays listed there too, but it does not make your next
 request partial: that request is reviewed and kept under **Review This Draft** and **Keep**.
-Each listed part Ask could not make carries **Withdraw**, which removes only that part, announces
+Each listed part Ask could not make carries **Remove**, which removes only that part, announces
 *That part of your request was withdrawn. Everything else is unchanged.*, changes no pixels and
-keeps nothing. Parts Ask did make have no Withdraw; those are undone in History. Carried parts
+keeps nothing. Parts Ask did make have no Remove; those are undone in History. Carried parts
 never count against a new request's eight-clause limit.
 
-If nothing should change, Ask says so instead of inventing an edit: **No Change Recommended**,
+When an initial request needs no edit, Ask can say so instead of inventing one: **No Change Recommended**,
 *No change is recommended for this request. The current photo remains unchanged.*, with
 **Use Current Photo** to dismiss the preview.
 

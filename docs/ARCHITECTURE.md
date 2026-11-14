@@ -429,7 +429,8 @@ separate from live tab switching and its full session state.
 The startup inventory read never opens the review: `useRecoveryReview` presents a non-modal notice
 (the Hub's line above Start, or the editor's toast when the Hub is not on screen). Its Restore opens
 the review, or restores a single offer directly through the same restore path; a failed or
-unconfirmed read is stated in the notice.
+unconfirmed read is stated in the notice. Dismiss hides the notice and releases held offers
+without deleting the stored checkpoints; the existing review remains reachable later.
 
 Selected and all-offered recovery deletion share one review that captures scalar per-write witnesses
 from the displayed modern records. Bulk review does not modify checkbox selection or call tab-wide
@@ -638,6 +639,26 @@ project, provider, recipe, spatial, and studio domains keep shared parsers and p
 boundaries. `src/assets/` contains bundle-only runtime assets, and `src/assets/models/` holds the
 licensed prebuilt LiteRT model reached only by the lazy, same-origin, human-reviewed local
 segmentation path.
+
+### Ask request and draft presentation
+
+`src/ui/automation/agentRun/creative/partner/AskExperience.tsx` composes the conversation,
+composer, review and retained session. On-device starting points submit through the same path
+as the composer. `AskConversation.tsx` presents the person's words and a short reply; request
+reuse and interpretation details live in More Options. `AskPhotoDraft.tsx` portals the draft
+bar over the photo with Hold to See Before, Discard and Keep when Ask is in its column layout. It obtains the before image while
+the session is quiet; the comparison is presentation only. The bar keeps the Keep position
+stable during checking, and `useAskKeep.ts` retains exact-frame publication checks. After Keep,
+the panel offers Undo only for its own still-current History change.
+
+`src/lib/automation/agent/creativePartner/intentCompiler.ts` resolves supported relative
+follow-ups against the last change and unkept step. It admits the native on-device adjustment
+ranges, including black and white through saturation; model-authored values retain their
+narrower bounds (ADR 0099). `assignmentCoordinator.ts` under
+`src/automationRuntime/creativePartner/` owns strength scaling and checked draft preparation.
+The current draft-bar strength slot is empty; runtime support does not imply a visible slider.
+`src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts` admits the source in the background
+and owns draft/audition presentation separately from native Keep publication.
 
 ### How big automation actually is, and what that costs
 
@@ -1140,8 +1161,12 @@ an owner-supplied JSON profile), the fit-centre-pad layout, the single resample 
 presets, set consistency, the `marketplace-batch-report-v1` schema and the per-image checker. It has no DOM,
 GL or file I/O. The editor imports it only through the click-opened `marketplace-batch-lazy`
 on-demand root. `render.ts` owns the dialog's codec-injected render-and-check sequence; the CLI
-still carries its own copy until the Phase 2 glue. The Hub's Marketplace-Ready Images dialog
-accepts files, folders and local project sources. Untagged cutout PNGs render offline with no
+still carries its own copy until the Phase 2 glue. The dialog at
+`src/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog.tsx` accepts files, folders and
+local project sources from the Hub, and the open document from File or Search Commands.
+`openDocumentSource.ts` captures the current document composite only when Run loads that input,
+using exact document/revision checks. Open Result decodes the output PNG through the ordinary
+new-tab file opener; it does not overwrite the source or turn the rendered result into layers. Untagged cutout PNGs render offline with no
 shadow; unsupported inputs are skipped with reasons. Results put failures first and export passing
 PNGs and a validated report, including skipped inputs. Library snapshots retain straight-alpha
 bytes; the browser uses alpha directly without the CLI's matte refinement. The shared colour-difference
@@ -1264,6 +1289,15 @@ not replace the selected Essentials tab. Window commands keep stable semantic id
 workspace summaries/reset drift report the mode-appropriate model instead of deriving a fictitious accordion
 state for Essentials.
 
+`src/lib/shell/agentWorkspaceLayout.ts` admits a shared Ask/dock row from 1440 px only
+when the canvas retains at least 640 px. The row uses its own persisted Ask width (360 px by
+default) without rewriting the ordinary column preference. `src/ui/layout/AppShell.tsx`
+composes rail, canvas, Ask and dock; Show Editor Panels can hide Ask explicitly. Below that
+space threshold the existing replacement-column or narrow-sheet presentation remains.
+The Pro toolbar in `src/ui/layout/Toolbar.tsx` uses two columns when one would not fit vertically.
+Layers places lock and clipping controls on the Layer Tools row and removes the repeated
+selected-layer name above the list; group names remain accessible without an extra visible header row.
+
 `usePanelNavigation` gives Window and Search Commands eight view-only destinations. It reveals and
 focuses the requested dock surface through existing store actions and exact focus acknowledgements
 while preserving sibling panels, Automation, widths and splits. Pro-only destinations explicitly
@@ -1375,9 +1409,24 @@ comment block in `CanvasView.tsx`) so they never collide as the workspace narrow
 - The Essentials selection HUD moves to the upper-left (`left-3 top-14`) so it does not compete with the
   bottom-left suggestion strip.
 
+### Instant effect controls
+
+`src/lib/shell/lastAppliedEffect.ts` recognizes a newly published History command that only
+appends one or more effects to one layer. The offer binds the exact document, replacement
+epoch and newest command chain, holding commands weakly. `src/ui/canvas/overlay/InstantEffectPill.tsx`
+shows the effect or look name, strength, Less, More and Undo. Strength steps scale every added
+node's application opacity together, from 20% to 100%, through native commands. Undo removes
+the owned contiguous strength steps and original addition only while that chain is current.
+Navigation preserves the offer; a new edit, conflicting preview, Escape or editing tool gesture
+retires it. Opening Inspector focuses the affected effect without changing it.
+
 ### Export for Web workspace
 
-`MenuBar.tsx` owns an accessible Export-for-Web dialog backed by pure helpers in `src/lib/export/workspace.ts`.
+`src/ui/dialogs/ExportDialog.tsx`, opened by `MenuBar.tsx`, owns Export for Web, backed by
+pure helpers in `src/lib/export/workspace.ts`. Essentials opens a simple form until More export
+options is chosen; `exportMoreOptions.ts` retains that device preference. Pro uses the full
+form. Both presentations share settings, source checks, preview and native export; hidden
+active settings are summarised rather than reset.
 The canvas supplies a canonical sRGB capture for one of three scopes: full document dimensions, the clipped integer
 bounds of the feathered selection with its coverage multiplied into alpha, or the exact visible bounds of the active
 raster/text/group subtree rendered in isolation. Adjustment layers are not presented as standalone pixel sources.
@@ -1670,12 +1719,14 @@ shared-gate qualification remain deferred. Approved budgets are unchanged.
 ### Contextual command center
 
 `src/lib/shell/contextualCommands.ts` is the pure policy layer behind Essentials' zero-query command-center home. It accepts
-a deliberately small editor snapshot—document presence and dirtiness, selection presence, and normalized active-layer
-type/lock state—plus the canonical live `PaletteCommand[]`. Policy candidates are identified only by stable semantic
+a deliberately small editor snapshot—document presence and dirtiness, selection coverage, normalized active-layer
+type/lock state, and the newest History command label—plus the canonical live `PaletteCommand[]`. Policy candidates are identified only by stable semantic
 command id. The resolver keeps the original enabled command objects, attaches concise rationale text, skips missing or
 disabled candidates, deduplicates ids, and returns at most three suggestions without executing or mutating anything.
 
-The policy branches by useful editing state: an editable raster receives non-destructive enhancement/look/type ideas;
+History-label rules favor follow-ups to the newest edit and skip immediately repeating the
+command just run. Selection-sensitive actions distinguish full-canvas and partial selections.
+The policy otherwise branches by useful editing state: an editable raster receives non-destructive enhancement/look/type ideas;
 an editable raster selection receives removal, masking, and crop actions; a locked layer receives unlock/copy/new-layer
 escape routes; text begins with the direct editing path before layout and handoff actions; and an adjustment layer points to its live Inspector controls.
 Without a document, a separate starter branch returns Open, New, and Try Sample so Essentials never falls through to
@@ -1699,9 +1750,11 @@ the resolver's canonical command objects and caps the surface at three items. `C
 MenuBar hands over only what the catalog knows: the suggestions, the command count and the visibility decision. MenuBar's tested execution adapter
 records the same recent-command id before synchronously invoking `command.run()`. Synchronous invocation preserves
 browser user activation for clipboard-backed actions. `AppShell.tsx` owns a pointer-transparent portal target over
-the grid so the bar can account for toolbar and dock width without moving or shrinking the WebGL canvas. At narrow
-widths only the primary action, More, and disclosure control remain visible, with enough bottom clearance for the
-wrapped canvas zoom HUD. CanvasView moves the Essentials selection HUD to the upper-left while retaining its Pro
+the grid so the bar can account for toolbar and dock width without moving or shrinking the WebGL canvas. Previewable suggestions audition through the existing render-only slot after hover or
+focus; leaving, collapsing or replacing a suggestion clears that audition. The strip offers Ask
+when available and closed, and yields while a draft or reply occupies the photo. At narrow
+widths it removes whole trailing suggestions rather than clipping labels, retaining Ask when
+possible and leaving room for the view controls. CanvasView moves the Essentials selection HUD to the upper-left while retaining its Pro
 bottom-left location, preventing the two overlays from competing. Stable positional keys preserve focus when a
 command changes the suggestion in its slot; the disclosure controls transfer focus to their replacement, and closing
 the command center returns focus to the visible top-bar launcher (or the canvas in Zen mode).
@@ -1711,6 +1764,14 @@ language (Enhance, Remove object, Crop, Add text, Export, Handoff), while Pro re
 chips. `src/lib/command/commandAliases.ts` maps matching natural phrases such as `brighten photo`, `remove selected object`,
 `add headline`, and `export for web` onto the same canonical commands. Suggestions and starter chips are views over
 the registry, not new commands, so command count, semantic ids, automation exposure, and Pro behavior do not drift.
+
+`src/lib/command/commandPaletteRequestProbe.ts` loads the on-device request interpreter only
+for plausible request words. `src/ui/layout/commandPaletteAgentOffer.ts` places a served request's
+Draft row first, after a direct command match, or last on a paged list. Choosing it submits
+through Ask's checked draft route; an unsupported request retains the unsent Continue in Ask
+handoff. `src/lib/command/commandPaletteCopy.ts` supplies Draft and Applies labels; Applies
+marks immediate photo-changing commands, not dialog or view actions. The probe receives words
+only and grants no provider sharing or native publication authority.
 
 Palette navigation reconciles ordinary command IDs against each current scoped corpus before
 activation; a removed result does not inherit another command's position. Missing groups stay exact
@@ -2018,8 +2079,15 @@ history. The assignment surface and its ledger remain on demand in the agentic a
 
 The image task workspace takes over the Ask conversation and composer while preserving the
 mounted Ask session and manual-panel exits. Its header and actions frame an independently
-scrolling preview, requirement and activity body. Setup, comparison, progress, actions and
-receipts have separate components under the same on-demand image-task boundary.
+scrolling preview, requirement and activity body. `GeneralImageSendCard.tsx` presents the first
+connected-engine request with the photo, named recipient, spending limit and two explicit
+sharing choices; `GeneralImageTaskPanel.tsx` captures and launches on that send. More Options
+retains full setup, where `GeneralImageSetup.tsx` still requires explicit Use Current Photo
+capture before Start. `GeneralImageCanvasResult.tsx` positions worker-reported region outlines
+against the captured source while waiting through its `GeneralImageCanvasProgress` component,
+and owns the on-photo comparison and review actions. After Keep, comparison moves into Details and
+`useGeneralImageKeptUndo.ts` offers Undo only while that publication is newest in History.
+Setup, comparison, progress, actions and receipts stay under the same on-demand image-task boundary.
 
 The controller can hold only between operations before planning, candidate review or image-service
 reservation. Its deferred continuation belongs to one epoch; revocation releases it. Browser-only

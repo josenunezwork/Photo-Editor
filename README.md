@@ -245,6 +245,15 @@ estimated working-set size, so regressions are visible while you edit.
   reverse, dither, and blend-space controls. The permission-gated local-font browser adds search plus numeric weight
   and width axes. Named history bookmarks point truthfully into the retained undo timeline, and pinned picker samples
   remain labeled static references instead of pretending to resample changed pixels.
+- **Ask** — describe a supported on-device edit or choose a starting point to see a draft on the photo.
+  Hold to See Before, refine with “less” or “more”, then Keep; the receipt offers Undo. Drafts leave History
+  untouched. Optional engine requests show the source, recipient and spending limit before the first send.
+  See [Ask](docs/manual/ask.md) and [engine editing](docs/manual/general-image-editing.md).
+- **Next and instant-edit controls** — contextual suggestions follow the newest edit and preview supported
+  changes on hover. Effects and multi-effect looks can offer Less, More and Undo directly over the photo.
+- **Marketplace images from the open photo** — File → Make Marketplace-Ready Images captures the current
+  pixels when run; Open Result opens a rendered PNG in a new tab. Cut-out PNGs run locally with no shadow;
+  opaque-photo cutout requires a separate worker workflow. See [the manual](docs/manual/saving-and-export.md#make-marketplace-ready-images-from-the-open-photo).
 - **Automation recipes** — repeatable designer loops for social variants, product cleanup, thumbnails,
   watermark proofs, handoff exports, designer loop task packs, templated job parameters, variant queues, custom JSON imports,
   and agent-visible run reports. LLM/browser-agent workflows get the same runtime through a live
@@ -340,7 +349,8 @@ estimated working-set size, so regressions are visible while you edit.
 - **Performance HUD** — an opt-in overlay with live frame timing plus a `gl.finish()`-synchronized
   benchmark, reachable from View or the command palette Benchmark chip, that measures true sustained composite
   throughput (see [Performance](#performance)).
-- **Command center / palette** — `Cmd/Ctrl+K` reaches the same fuzzy launcher over every menu command,
+- **Search Commands** — supported on-device requests open a draft in Ask; other requests can be staged there
+  without sending. `Cmd/Ctrl+K` reaches the same fuzzy launcher over every menu command,
   adjustment, filter, preset, and tool. With a document open, Essentials can lead with up to three live
   **Suggested next** actions both on the canvas and in the command center, plus outcome-oriented starter searches;
   a fresh blank canvas starts with Add Text, Place as Layer, and Brush instead of no-op photo corrections;
