@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Added
+
+- Bounded, provider-free catalogue tone correction with explicit policies, native editable effects, per-image operation reports and failure continuation.
+
 ### Changed
 
 - **Blend modes explain empty results.** Modes that blend only over content below explain the checkerboard and point to adding content below or choosing Normal, without changing blend math.

@@ -255,3 +255,10 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `catalogCards/qualification.mjs` | `node scripts/catalogCards/qualification.mjs EVIDENCE_DIRECTORY FONT` | Actual normal CLI qualification on its own small local fixtures with retained commands and mutation evidence. |
 | `graphicsIntake/cli.ts` | `graphics:prepare` | Prepare a hash-bound size plan from approved local files or audited CSV outputs. See [bulk graphics](../docs/BULK_GRAPHICS.md). |
 | `graphics-pack.ts` | `graphics:pack` | Render the size plan, write its proof page and verify saved PNGs. See [graphics packs](../docs/GRAPHICS_PACK.md). |
+
+## Local catalogue tone correction
+
+| Script | Alias | Purpose |
+|---|---|---|
+| `catalogueTone/cli.ts` | `catalogue:tone` | Applies an explicit local tone policy to a folder through headless native WebGL, retaining editable projects, source hashes, per-image reports and a set summary; no provider calls. See [automation tone correction](../docs/AUTOMATION.md#bounded-local-catalogue-tone). |
+| `catalogueTone/browser.ts`, `catalogueTone/renderer.ts`, `catalogueTone/run.ts` | *(imported)* | Shared photo statistics and policy planning, native shader rendering and failure-continuing filesystem orchestration. |
