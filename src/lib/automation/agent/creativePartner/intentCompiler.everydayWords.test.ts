@@ -5,7 +5,7 @@ import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { creativeAssignmentFieldChangesV1, interpretCreativeAssignmentForModelV1, interpretCreativeAssignmentLocallyV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
 import { parseCreativeAssignmentCp2OperationValueV1 } from './assignmentValidation';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
-import { describeCreativeAssignmentDraftReplyV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 const cases = [
@@ -274,6 +274,36 @@ describe('photo-aware corrections remain local and optional', () => {
 
 
 describe('photo corrections respect reviewed region capabilities', () => {
+  it('enhances only the area when every measured correction fits, even without whole-photo statistics', () => {
+    const region = creativeAssignmentRegionFixtureV1();
+    const graph = { ...EMPTY, regions: [region] };
+    const scope = { kind: 'region' as const, regionId: region.regionId };
+    for (const photoStatistics of [undefined, measured(120, 120, 120)]) {
+      const result = interpretCreativeAssignmentLocallyV1({ ...request('enhance', graph), scope,
+        photoStatistics, regionPhotoStatistics: measured(40, 40, 40) });
+      expect(result).toMatchObject({ code: 'interpreted', graph: { operations: [{ kind: 'exposure', scope }] } });
+      if (result.code !== 'interpreted') throw new Error(result.reason);
+      expect(result.graph.operations).toHaveLength(1);
+      expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+      const reply = describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: graph, after: result.graph, requestedScope: scope });
+      expect(reply?.text).not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.wholePhotoCorrection);
+    }
+  });
+  it('moves the entire correction to the whole photo when even one area operation is unsupported', () => {
+    const region = creativeAssignmentRegionFixtureV1();
+    const graph = { ...EMPTY, regions: [region] };
+    const scope = { kind: 'region' as const, regionId: region.regionId };
+    const result = interpretCreativeAssignmentLocallyV1({ ...request('enhance', graph), scope,
+      photoStatistics: measured(40, 40, 40), regionPhotoStatistics: measured(100, 115, 145) });
+    if (result.code !== 'interpreted') throw new Error(result.reason);
+    expect(result.graph.operations).toHaveLength(1);
+    expect(result.graph.operations).toMatchObject([{ kind: 'exposure', scope: { kind: 'whole-photo' } }]);
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: graph, after: result.graph, requestedScope: scope })?.text)
+      .toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.wholePhotoCorrection);
+    const missing = interpretCreativeAssignmentLocallyV1({ ...request('enhance', graph), scope, regionPhotoStatistics: measured(100, 115, 145) });
+    expect(missing).toMatchObject({ code: 'interpreted', graph, brief: { clauses: [{ support: 'unsupported' }] } });
+  });
+
   it('uses area statistics for supported exposure and falls back honestly for contrast or tint', () => {
     const region = creativeAssignmentRegionFixtureV1();
     const graph = { ...EMPTY, regions: [region] };

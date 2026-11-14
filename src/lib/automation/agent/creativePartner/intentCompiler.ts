@@ -475,13 +475,15 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   }
   const correctionKind = autoCorrectionKind(wording);
   if (correctionKind) {
-    if (request.attempt.origin !== 'local' || !request.photoStatistics) return failure('unsupported');
+    const statistics = scope.kind === 'region' ? request.regionPhotoStatistics ?? request.photoStatistics : request.photoStatistics;
+    if (request.attempt.origin !== 'local' || !statistics) return failure('unsupported');
     let target = scope;
-    let corrections = autoCorrection(scope.kind === 'region' && request.regionPhotoStatistics ? request.regionPhotoStatistics : request.photoStatistics, correctionKind);
+    let corrections = autoCorrection(statistics, correctionKind);
     const supported = (operation: CreativeAssignmentOperationValueV1, at: CreativeAssignmentScopeV1) =>
       creativeAssignmentOperationSupportV1({ operation, scope: at, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin });
     if (scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supported(operation, scope) !== 'executable'))) {
       target = { kind: 'whole-photo' };
+      if (!request.photoStatistics) return one({ operation: null, scope: target, support: 'unsupported' });
       corrections = autoCorrection(request.photoStatistics, correctionKind);
     }
     if (corrections.length === 0) return one({ operation: null, scope: target, support: 'already-satisfied' });
