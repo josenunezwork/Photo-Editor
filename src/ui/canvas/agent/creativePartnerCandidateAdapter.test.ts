@@ -4,6 +4,7 @@ import type { LayerResourceBridge } from '@/state/editorStore';
 import { useEditorStore } from '@/state/editorStore';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { rasterizeRectangle } from '@/model/Selection';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -11,9 +12,10 @@ import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateA
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { sha256Bytes } from '@/lib/automation/core';
 
-async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}) {
-  const sourceDocument = createDocument({ id: 'source', name: 'Source', width: 2, height: 2,
-    layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 })], activeLayerId: 'base' });
+async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}, options: Readonly<{ selection?: boolean; layer?: Partial<ReturnType<typeof createRasterLayer>> }> = {}) {
+  const created = createDocument({ id: 'source', name: 'Source', width: 2, height: 2,
+    layers: [{ ...createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 }), ...options.layer }], activeLayerId: 'base' });
+  const sourceDocument = options.selection ? { ...created, selection: rasterizeRectangle({ x: 1, y: 0, w: 1, h: 2 }, { width: 2, height: 2, antialias: false }) } : created;
   useEditorStore.getState().setDocument(sourceDocument);
   let resourcesCurrent = true; let runtimeGeneration = 1; let lease = ''; let serial = 0;
   let live: DisplayedTransientFrameV1 | null = null;
@@ -534,6 +536,52 @@ describe('render-only audition', () => {
     expect(h.adapter.dismissPreview()).toBe(true);
     expect(await fourth.clear()).toBe('superseded');
     expect(h.waits.size).toBe(3);
+    h.adapter.dispose();
+  });
+});
+
+describe('MAGIC1 T a photo with a selection', () => {
+  it('admits it, drafts, and keeps one command that carries the very same selection; Undo restores it', async () => {
+    const h = await harness({}, { selection: true });
+    const selection = useEditorStore.getState().document!.selection;
+    expect(selection).not.toBeNull();
+    // The selection is context, not photo: the admitted source is the photo's own pixels.
+    expect(h.adapter.getSource().sourceDigest).toBe(await sha256Bytes(h.raw.data));
+    const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    const shown = vi.mocked(h.ports.previewTransientDocument).mock.calls.find(([request]) => request.kind === 'show')![0];
+    if (shown.kind !== 'show') throw new Error('show');
+    expect(shown.previewDocument.selection).toBe(selection);
+    h.present(); const result = await pending;
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    const before = useEditorStore.getState().document!;
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep(review)).code).toBe('committed');
+    const kept = useEditorStore.getState();
+    expect(kept.history.undoStack).toHaveLength(1);
+    expect(kept.document!.selection).toBe(selection);
+    expect(kept.document!.layers[0]!.effects.map(effect => effect.type)).toEqual(['color-temperature']);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().document!.selection).toBe(selection);
+    h.adapter.dispose();
+  });
+
+  it('still refuses a locked, hidden or masked layer, a selection or not', async () => {
+    for (const layer of [{ locked: true }, { visible: false }, { hasMask: true, maskEnabled: true, maskLinked: true }]) {
+      for (const selection of [false, true]) await expect(harness({}, { selection, layer })).rejects.toThrow('Source admission');
+    }
+  });
+
+  it('a changed selection is a changed photo for an admitted draft', async () => {
+    const h = await harness({}, { selection: true });
+    const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    const result = await pending; if (result.code !== 'draft-ready') throw new Error(result.reason);
+    const live = useEditorStore.getState().document!;
+    useEditorStore.setState({ document: { ...live, selection: { ...live.selection!, data: live.selection!.data.slice() } } });
+    expect(h.adapter.isFrameCurrent(result.frame)).toBe(false);
+    expect(h.adapter.preparePublicationReview(r.attempt, r.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
     h.adapter.dispose();
   });
 });

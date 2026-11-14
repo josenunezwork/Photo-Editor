@@ -167,6 +167,8 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
     cancelMark,
     stageRing: (points: readonly PointShape[]): boolean => stage(regionRingMaskV1(points, source.width, source.height)),
     stageRectangle: (rect: RectShape): boolean => stage(regionRectangleMaskV1(rect, source.width, source.height)),
+    /** MAGIC1 T. Stages a detached copy of an existing mask (the person's selection); acceptance is still `accept()`. */
+    stageMask: (mask: Uint8Array): boolean => stage(mask instanceof Uint8Array && mask.length === source.width * source.height ? mask.slice() : null),
     async findLocalMatch(): Promise<void> {
       if (disposed || view.phase !== 'reviewing' || !ring || !options.localMatcher) return;
       if (!current()) { stop('stale'); return; }
