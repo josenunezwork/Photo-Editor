@@ -14,6 +14,13 @@ beforeEach(() => {
 afterEach(() => store().setDocument(null));
 
 describe('setEffectsOpacity', () => {
+  it('does nothing without a document', () => {
+    store().setDocument(null);
+    expect(() => store().setEffectsOpacity('missing', [{ nodeId: 'missing', opacity: 0.5 }])).not.toThrow();
+    expect(store().document).toBeNull();
+    expect(store().history.undoStack).toHaveLength(0);
+  });
+
   it('clamps all requested values in one reversible command per press without coalescing', () => {
     const before = store().document;
     const [first, second] = effects();
