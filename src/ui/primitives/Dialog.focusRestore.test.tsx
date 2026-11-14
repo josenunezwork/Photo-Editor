@@ -20,7 +20,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Dialog } from './Dialog';
 import { TooltipProvider } from './Tooltip';
-import { rememberDialogOpener } from './useDialogFocusRestore';
+import { rememberDialogOpener, withRememberedDialogOpener } from './useDialogFocusRestore';
 
 // Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
 
@@ -86,6 +86,18 @@ function OpenerHost({
 }
 
 describe('Dialog focus restore', () => {
+  it('forwards arguments and synchronous or asynchronous results without replacing them', async () => {
+    const parameters = Object.freeze(Object.assign(Object.create(null) as Record<string, number>, { threshold: 20 }));
+    const receipt = { documentRevisionAfter: 2 };
+    const run = vi.fn((values: typeof parameters, mode: string) => ({ values, mode, receipt }));
+    const wrapped = withRememberedDialogOpener(run);
+    expect(wrapped(parameters, 'replace')).toEqual({ values: parameters, mode: 'replace', receipt });
+    expect(run).toHaveBeenCalledWith(parameters, 'replace');
+    const pending = Promise.resolve(receipt);
+    expect(withRememberedDialogOpener(() => pending)()).toBe(pending);
+    await expect(pending).resolves.toBe(receipt);
+  });
+
   it('returns focus to the control that opened the dialog', async () => {
     const view = render(<OpenerHost open={false} />);
     const opener = screen.getByRole('button', { name: 'Open Canvas Size' });

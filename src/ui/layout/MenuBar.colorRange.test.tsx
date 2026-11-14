@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
+import { executePreparedEditorCommand, prepareEditorCommandExecution, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+
+const registry = vi.hoisted(() => ({ commands: [] as readonly EditorCommandSource[] }));
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
@@ -66,9 +69,12 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => can
 vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   useEditorCommandRegistry: () => ({
     clearCommands: vi.fn(),
-    getCommands: () => [],
+    getCommands: () => registry.commands,
     getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
-    registerCommands: vi.fn(() => ({ release: vi.fn() })),
+    registerCommands: vi.fn((commands: readonly EditorCommandSource[]) => {
+      registry.commands = commands;
+      return { release: vi.fn() };
+    }),
   }),
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
@@ -97,6 +103,8 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({
 import { MenuBar } from './MenuBar';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { colorRangeSelectionFromPixels, useColorRangeDialogStore } from '@/ui/dialogs/colorRangeDialogStore';
+import { combineSelections, createFullSelection } from '@/model/Selection';
 
 // The dialog group is lazy since IMP19 Lane F (`menuBarDialogs` barrel).
 // Priming the barrel once lets React.lazy resolve from the module cache in
@@ -135,6 +143,8 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   useEditorStore.setState({ document: null });
+  useColorRangeDialogStore.getState().closeDialog();
+  registry.commands = [];
 });
 
 async function openColorRange() {
@@ -154,6 +164,45 @@ async function openColorRange() {
 }
 
 describe('Select ▸ Color Range', () => {
+  it.each(['replace', 'add', 'subtract', 'intersect'] as const)('runs the registered command with non-default parameters and mode %s without a dialog', async (mode) => {
+    const pixels = splitPixels(16, 8);
+    canvasActionsMock.current = { previewSelectionOverlay: vi.fn(), sampleMergedPixels: () => pixels, showToast: vi.fn() };
+    const document = createBlankDocument(16, 8, 'Parameters');
+    useEditorStore.setState({ document, hubOpen: false });
+    const view = render(<MenuBar />);
+    const before = useEditorStore.getState().history.undoStack.length;
+    const parameters: ColorRangeSettings = { antialias: false, color: '#ffffff', criterion: 'green', feather: 2, mode, threshold: 20 };
+    const expected = combineSelections(null, colorRangeSelectionFromPixels(pixels, parameters), mode, 16, 8);
+    await act(async () => {
+      const execution = await executePreparedEditorCommand(prepareEditorCommandExecution(registry.commands, { id: 'editor.select.color-range', parameters }));
+      expect(execution.result).toMatchObject({ documentRevisionBefore: document.revision, documentRevisionAfter: document.revision + 1 });
+    });
+    expect(useColorRangeDialogStore.getState().open).toBe(false);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(before + 1);
+    expect(useEditorStore.getState().document?.selection?.data).toEqual(expected?.data);
+    expect(useEditorStore.getState().document?.selection?.feather).toBe(expected?.feather);
+    await act(async () => { useEditorStore.getState().undo(); });
+    expect(useEditorStore.getState().document?.selection).toBeNull();
+    view.unmount();
+  });
+
+  it.each(['replace', 'intersect'] as const)('applies an empty match in mode %s to an existing selection', async (mode) => {
+    canvasActionsMock.current = { previewSelectionOverlay: vi.fn(), sampleMergedPixels: () => splitPixels(16, 8), showToast: vi.fn() };
+    const document = { ...createBlankDocument(16, 8, 'Empty match'), selection: createFullSelection(16, 8) };
+    useEditorStore.setState({ document, hubOpen: false });
+    render(<MenuBar />);
+    await act(async () => {
+      await executePreparedEditorCommand(prepareEditorCommandExecution(registry.commands, {
+        id: 'editor.select.color-range',
+        parameters: { antialias: false, color: '#000000', criterion: 'red', feather: 0, mode, threshold: 0 },
+      }));
+    });
+    expect(useColorRangeDialogStore.getState().open).toBe(false);
+    expect(useEditorStore.getState().document?.selection?.bounds ?? null).toBeNull();
+    await act(async () => { useEditorStore.getState().undo(); });
+    expect(useEditorStore.getState().document?.selection?.data).toEqual(document.selection.data);
+  });
+
   it('opens seeded from the foreground colour and the shared selection options', async () => {
     await openColorRange();
 

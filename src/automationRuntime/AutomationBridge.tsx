@@ -193,7 +193,7 @@ export interface GimpshopAutomationApi {
   previewEditorCommand: (request: AutomationEditorCommandRequest) => { command: AutomationEditorCommand; status: AutomationEditorStatus };
   runEditorCommand: (request: AutomationEditorCommandRunRequest) => Promise<{
     command: AutomationEditorCommand;
-    outcome: 'completed' | 'invoked' | 'opened-ui';
+    outcome: import('@/lib/automation/recipe/editorCommands').EditorCommandOutcomeV1;
     receipt: unknown;
     status: AutomationEditorStatus;
     statusBefore: AutomationEditorStatus;
