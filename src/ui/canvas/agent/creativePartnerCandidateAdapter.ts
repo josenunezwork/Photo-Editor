@@ -1,4 +1,5 @@
 import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
+import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
@@ -50,7 +51,7 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly nativeStrategy?: CreativeAssignmentNativeStrategyV1 | null;
   /** Capture once during preparation. A configured binder returning null refuses admission. */
   readonly capturePublicationContext?: (attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1) => CreativePartnerPublicationContextV1 | null;
-  /** Actual full-resolution pixels are visible; complete exact proof is still pending. */
+  /** The draft is visible; its final operation admission may still be pending. */
   readonly onDisplayedPreview?: (input: Readonly<{ attempt: CreativeAssignmentAttemptV1; draft: CreativeAssignmentDraftV1; frame: CreativeAssignmentFrameV1; isCurrent: () => boolean }>) => void;
   readonly readEnvironment: () => (CreativePartnerNativeEnvironmentV1 & Readonly<{ renderer: Compositor; bridge: LayerResourceBridge }>) | null;
   readonly compiler: CreativeAssignmentCompilerPortV1;
@@ -237,7 +238,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     // probe there removes a carrier without removing the opacity requirement.
     if (!streamedSourceShape) {
       for (const id of topology.opaqueRasterLayerIds) {
-        if (!creativeSourcePixelsAreOpaqueV1(renderer.captureCreativeNativeSnapshot(original, id))) return null;
+        if (streamedOnly) {
+          const layer = original.layers.find(value => value.id === id)!;
+          const witness = witnesses[requiredLayers.indexOf(id)];
+          if (!witness || !await creativePartnerRawSourceIsOpaqueV1({ renderer, witness, layerId: id,
+            width: layer.sourceSize.w, height: layer.sourceSize.h,
+            isCurrent: () => ports.readEnvironment()?.document === original })) return null;
+        } else if (!creativeSourcePixelsAreOpaqueV1(renderer.captureCreativeNativeSnapshot(original, id))) return null;
       }
     }
   }

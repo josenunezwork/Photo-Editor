@@ -196,6 +196,36 @@ for (const [label, prompt, expected] of [
   });
 }
 
+test('12 MP already-edited source drafts and keeps over its existing native effect', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openFreshEditor(page);
+  const original = await importTierFixture(page, 'large edited source', 4032, 3024);
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    useEditorStore.getState().addEffectToActiveLayer('exposure');
+  });
+  await expect.poll(async () => (await readTierMeta(page))?.undo).toBe(1);
+  const baseline = (await readTierMeta(page))!;
+  const host = await openPublicAsk(page);
+  await host.locator('[data-ask-composer="true"]').fill('warmer');
+  await host.locator('form button[type="submit"]').click();
+  const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  await expect(keep).toBeEnabled({ timeout: 90_000 });
+  expect((await readTierMeta(page))?.undo).toBe(1);
+  await keep.click();
+  await expect(host.locator('[data-ask-decision="kept"]')).toBeVisible({ timeout: 90_000 });
+  const kept = (await readTierMeta(page))!;
+  expect(kept.undo).toBe(2);
+  expect(kept.effects.map(effect => effect.type)).toEqual(['exposure', 'color-temperature']);
+  expect(kept.effects[0]).toEqual(baseline.effects[0]);
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+  await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await readTierMeta(page))?.undo).toBe(1);
+  expect((await readTierMeta(page))?.effects).toEqual(baseline.effects);
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+});
+
 test('24 MP selected-area Keep reaches the kept receipt and preserves selection through Undo', async ({ page }) => {
   test.setTimeout(180_000);
   await openFreshEditor(page);
