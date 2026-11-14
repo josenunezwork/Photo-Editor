@@ -54,17 +54,31 @@ describe('worker preload cache query', () => {
 });
 
 describe('Vite preload integration', () => {
+  it('includes emitted singleton targets without changing HTML or resurrecting removed CSS chunks', async () => {
+    const plugin = offlinePreloadPlugin();
+    if (typeof plugin.config !== 'function' || typeof plugin.generateBundle !== 'function') throw new Error('Expected build hooks');
+    const config = await Reflect.apply(plugin.config, {}, [{}, { command: 'build', mode: 'production' }]);
+    const resolve = config.build.modulePreload.resolveDependencies;
+    Reflect.apply(plugin.generateBundle, {}, [{}, { leaf: { type: 'chunk', fileName: 'agent-lazy/leaf.js' } }]);
+    expect(resolve('agent-lazy/leaf.js', [], { hostType: 'js' })).toEqual(['agent-lazy/leaf.js']);
+    expect(resolve('agent-lazy/leaf.js', ['agent-lazy/leaf.js', 'assets/shared.js'], { hostType: 'js' })).toEqual(['agent-lazy/leaf.js', 'assets/shared.js']);
+    expect(resolve('removed-css.js', [], { hostType: 'js' })).toEqual([]);
+    expect(resolve('agent-lazy/leaf.js', [], { hostType: 'html' })).toEqual([]);
+  });
+
   it('never calls the preload or import on a cache miss, and permits cached and online loads', async () => {
     const transform = offlinePreloadPlugin().transform;
     if (typeof transform !== 'function') throw new Error('Expected a transform function');
     const result = await Reflect.apply(transform, {}, [
-      'const assetsURL = (dep, importer) => new URL(dep, importer).href; export const __vitePreload = (load) => load();',
+      'const assetsURL = (dep, importer) => new URL(dep, importer).href; export const __vitePreload = (load) => load().catch(error => { captureError(error); throw error; });',
       '\0vite/preload-helper.js',
     ]);
     const requireCachedPreload = vi.fn(async (_urls: string[]) => undefined);
     const context = {
       navigator: { onLine: false }, document: { baseURI: 'https://editor.test/' }, URL,
-      requireCachedPreload,
+      captureError: vi.fn(),
+      loadWithCachedPreload: (load: () => Promise<string>, urls: string[], unavailable: (error: unknown) => Promise<string>) =>
+        context.navigator.onLine ? load() : requireCachedPreload(urls).then(load, unavailable),
       preload: null as unknown as (load: () => Promise<string>, deps: string[], importer: string) => Promise<string>,
     };
     runInNewContext(result.code.replace(/^import[^\n]+\n/u, '').replace('export const __vitePreload =', 'globalThis.preload ='), context);
@@ -72,6 +86,7 @@ describe('Vite preload integration', () => {
     requireCachedPreload.mockRejectedValueOnce(new Error('uncached'));
     await expect(context.preload(load, ['../agent-lazy/run.js'], 'https://editor.test/assets/entry.js')).rejects.toThrow('uncached');
     expect(load).not.toHaveBeenCalled();
+    expect(context.captureError).toHaveBeenCalledTimes(1);
     expect(requireCachedPreload).toHaveBeenCalledWith(['https://editor.test/agent-lazy/run.js']);
     await expect(context.preload(load, ['../agent-lazy/run.js'], 'https://editor.test/assets/entry.js')).resolves.toBe('loaded');
     expect(load).toHaveBeenCalledTimes(1);
@@ -90,9 +105,9 @@ describe('Vite preload integration', () => {
     expect(await invoke('export const normal = 1;', 'normal.ts')).toBeUndefined();
     const result = await invoke('export const __vitePreload = function(load) { return load(); }', '\0vite/preload-helper.js');
     expect(result.code).toContain('const vitePreload = function(load) { return load(); }');
-    expect(result.code).toContain('navigator.onLine !== false');
-    expect(result.code).toContain('requireCachedPreload((deps || []).map');
-    expect(result.code).toContain('.then(() => vitePreload(load, deps, importer))');
+    expect(result.code).toContain('loadWithCachedPreload(() => vitePreload(load, deps, importer)');
+    expect(result.code).toContain('(deps || []).map');
+    expect(result.code).toContain('error => vitePreload(() => Promise.reject(error), [], importer)');
     expect(() => invoke('changed helper', '\0vite/preload-helper.js')).toThrow('Vite preload helper changed');
   });
 });

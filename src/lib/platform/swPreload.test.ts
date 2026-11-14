@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isModulePreloadError } from './errorLog';
-import { requireCachedPreload } from './swPreload';
+import { loadWithCachedPreload, requireCachedPreload } from './swPreload';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -17,6 +17,48 @@ function environment(online: boolean, reply: unknown, controlled = true) {
 }
 
 describe('offline preload admission', () => {
+  const unavailable = (error: unknown): Promise<string> => Promise.reject(error);
+
+  it('reuses fulfilled page imports after worker caches disappear', async () => {
+    environment(true, false, false);
+    const load = vi.fn(async () => 'module');
+    const urls = ['https://editor.test/warm.js'];
+    await loadWithCachedPreload(load, urls, unavailable);
+    const { postMessage } = environment(false, false, false);
+    await expect(loadWithCachedPreload(load, urls, unavailable)).resolves.toBe('module');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(postMessage).not.toHaveBeenCalled();
+    await expect(loadWithCachedPreload(load, [...urls, 'https://editor.test/cold.js'], unavailable)).rejects.toThrow('unavailable offline');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('never treats failed, canceled, or pending imports as loaded', async () => {
+    for (const state of ['failed', 'canceled', 'pending']) {
+      environment(true, false, false);
+      const urls = [`https://editor.test/${state}.js`];
+      let finish = () => {};
+      const result = state === 'pending' ? new Promise<string>((resolve) => { finish = () => resolve('module'); })
+        : state === 'failed' ? Promise.reject(new Error('load failed')) : Promise.resolve(undefined);
+      const attempt = loadWithCachedPreload(() => result, urls, unavailable).catch(() => undefined);
+      if (state !== 'pending') await attempt;
+      environment(false, false, false);
+      const load = vi.fn(async () => 'module');
+      await expect(loadWithCachedPreload(load, urls, unavailable)).rejects.toThrow('unavailable offline');
+      expect(load).not.toHaveBeenCalled();
+      finish();
+      await attempt;
+    }
+  });
+
+  it('routes an unavailable closure through the existing preload failure handler', async () => {
+    environment(false, false);
+    const load = vi.fn(async () => 'module');
+    const handleFailure = vi.fn(unavailable);
+    await expect(loadWithCachedPreload(load, ['https://editor.test/diagnostic.js'], handleFailure)).rejects.toThrow('unavailable offline');
+    expect(handleFailure).toHaveBeenCalledWith(expect.any(TypeError));
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it('leaves online imports untouched without consulting the cache', async () => {
     const { postMessage } = environment(true, false);
     await requireCachedPreload(['https://editor.test/agent-lazy/run.js']);
