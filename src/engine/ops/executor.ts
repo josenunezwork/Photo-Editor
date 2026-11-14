@@ -724,9 +724,9 @@ export class OpExecutor {
     let result: Framebuffer | null = null;
     try {
       const input = this.pool.acquire(width, height); temporaries.push(input);
-      const weights = this.pool.acquire(width, height); temporaries.push(weights);
+      const transparency = this.pool.acquire(width, height); temporaries.push(transparency);
       const prepare = this.program('subject-safe-blur-input', maskedBlurInputFragmentShader);
-      for (const [target, mode] of [[input, 0], [weights, 1]] as const) {
+      for (const [target, mode] of [[input, 0], [transparency, 2]] as const) {
         target.bind(); prepare.use(); source.bind(0); mask.bind(1);
         prepare.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         prepare.setUniform('uMask', { kind: 'sampler2D', value: 1 });
@@ -734,10 +734,10 @@ export class OpExecutor {
         this.quad.drawFullscreen(prepare);
       }
       const color = this.applyGaussianBlur(input.texture, width, height, sigmaX, sigmaY); temporaries.push(color);
-      const coverage = this.applyGaussianBlur(weights.texture, width, height, sigmaX, sigmaY); temporaries.push(coverage);
+      const blurredTransparency = this.applyGaussianBlur(transparency.texture, width, height, sigmaX, sigmaY); temporaries.push(blurredTransparency);
       result = this.pool.acquire(width, height);
       const resolve = this.program('subject-safe-blur-resolve', maskedBlurResolveFragmentShader);
-      result.bind(); resolve.use(); source.bind(0); color.texture.bind(1); coverage.texture.bind(2);
+      result.bind(); resolve.use(); source.bind(0); color.texture.bind(1); blurredTransparency.texture.bind(2);
       resolve.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       resolve.setUniform('uColor', { kind: 'sampler2D', value: 1 });
       resolve.setUniform('uCoverage', { kind: 'sampler2D', value: 2 });

@@ -9,10 +9,11 @@ out vec4 outColor;
 void main() {
   vec4 color = texture(uSource, vUv);
   float coverage = step(0.999, texture(uMask, vUv).r);
-  outColor = uWeights == 1 ? vec4(vec3(coverage), 1.0) : vec4(color.rgb, color.a * coverage);
+  outColor = uWeights == 2 ? vec4(vec3(1.0 - color.a), coverage)
+    : vec4(color.rgb, color.a * coverage);
 }`;
 
-// Divide by blurred mask coverage to restore source alpha without admitting excluded colours.
+// Inverse alpha keeps an opaque source exactly opaque through native texture quantization.
 export const maskedBlurResolveFragmentShader = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -22,6 +23,7 @@ uniform sampler2D uCoverage;
 out vec4 outColor;
 void main() {
   vec4 color = texture(uColor, vUv);
-  float coverage = texture(uCoverage, vUv).r;
-  outColor = coverage > 0.000001 ? vec4(color.rgb, clamp(color.a / coverage, 0.0, 1.0)) : texture(uSource, vUv);
+  vec4 transparency = texture(uCoverage, vUv);
+  float coverage = transparency.a;
+  outColor = coverage > 0.000001 ? vec4(color.rgb, clamp(1.0 - transparency.r, 0.0, 1.0)) : texture(uSource, vUv);
 }`;

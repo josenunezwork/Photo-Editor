@@ -79,6 +79,9 @@ describe('subject-safe Gaussian native sampling', () => {
           source.uploadPixels(fallback ? data : Float32Array.from(data, v => v / 255), gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
           mask.uploadPixels(fallback ? coverage : Float32Array.from(coverage, v => v / 255), gl.RGBA, fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
           const gradient = read(true);
+          for (let i = 3; i < gradient.length; i += 4) {
+            if (gradient[i] !== 1) throw new Error(`Opaque alpha changed at ${i}: ${gradient[i]}`);
+          }
           let gradientError = 0;
           for (const x of [12, 13, 19, 20]) {
             const index = (4 * width + x) * 4;
