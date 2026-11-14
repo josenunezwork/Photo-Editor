@@ -13,12 +13,10 @@ const COPY = SERIES_COPY;
 const PROJECT_NAME = 'Reviewed Series';
 const EXAMPLE_TITLE = 'Saved example';
 /**
- * The kept example treatment is “Make it warmer” — the local grammar's +180‰ temperature,
- * an sRGB gain of (1 + 0.3t, 1, 1 − 0.3t). Target 1's reviewed area is deliberately cool
- * enough that the kept treatment alone leaves it measurably off-neutral (mean chroma ≈ 4.0,
- * above the ≤ 3 criterion), while several offsets inside CP15's bounded ±100‰ search reach
- * it with room to spare. A neutral-area correction is therefore genuinely required here,
- * and no single-code-value rounding difference can decide the outcome.
+ * The kept example uses Ask's current default warmth. The first target's reviewed area is
+ * deliberately cool, so preparation exercises the bounded neutral-area search before Keep.
+ * Solid target fields make the selected pixels explicit; the subset checks below ensure that
+ * preparing a correction never publishes an unselected target.
  */
 type Field = readonly [number, number, number];
 const NEUTRAL_TARGET_FIELD: Field = [137, 150, 165];
