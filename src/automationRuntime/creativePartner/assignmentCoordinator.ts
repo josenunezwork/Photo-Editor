@@ -573,7 +573,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const ownClauses = brief.clauses.filter((clause) => ownIds.has(clause.clauseId));
       const ownExecutable = ownClauses.filter((clause) => clause.support === 'executable');
       const hint = talk && ownExecutable.length === 0 ? describeCreativeAssignmentHintV1({ conversation: talk,
-        unserved: ownClauses.map((clause) => ({ wording: clause.wording, support: clause.support })) }) : null;
+        unserved: ownClauses.map((clause) => ({ wording: clause.wording, support: clause.support, operation: clause.operation })) }) : null;
       // A strength draft's clause values are published with the draft they describe, never before:
       // a strength superseded mid-render must not leave the brief describing a graph that never landed.
       update({ ...mode.kind === 'strength' ? {} : { brief }, execution: 'proposing', ...talk ? { reply: hint } : {} });

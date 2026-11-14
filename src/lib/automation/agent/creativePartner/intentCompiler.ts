@@ -202,6 +202,10 @@ const parseValueFor = (origin: Origin, value: unknown): CreativeAssignmentOperat
 const operationOf = (origin: Origin, kind: OperationKind, values: Values): CreativeAssignmentOperationValueV1 | null => parseValueFor(origin, { kind, ...values });
 const findOperation = (graph: CreativeAssignmentGraphV1, kind: OperationKind, scope: CreativeAssignmentScopeV1) =>
   graph.operations.find(operation => operation.kind === kind && sameScope(operation.scope, scope));
+const inversionEnabled = (graph: CreativeAssignmentGraphV1, scope: CreativeAssignmentScopeV1): boolean => {
+  const operation = findOperation(graph, 'invert', scope);
+  return operation?.kind === 'invert' && operation.enabled !== false;
+};
 
 /** One field a change moved: from its value before the change to its value after. */
 export type CreativeAssignmentFieldChangeV1 = Readonly<{ scope: CreativeAssignmentScopeV1; kind: OperationKind; field: string; from: number; to: number }>;
@@ -214,8 +218,8 @@ export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraph
     if (keys.has(key)) continue;
     keys.add(key);
     if (operation.kind === 'invert') {
-      const from = Number(!!findOperation(before, 'invert', operation.scope));
-      const to = Number(!!findOperation(after, 'invert', operation.scope));
+      const from = Number(inversionEnabled(before, operation.scope));
+      const to = Number(inversionEnabled(after, operation.scope));
       if (from !== to) changes.push(Object.freeze({ scope: operation.scope, kind: 'invert', field: 'present', from, to }));
       continue;
     }
@@ -271,7 +275,7 @@ export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGrap
   const bindings = (graph: CreativeAssignmentGraphV1) => canonicalStableJson({ regions: graph.regions, protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
   if (bindings(left) !== bindings(right)) return false;
   for (const operation of [...left.operations, ...right.operations]) {
-    if (operation.kind === 'invert' && !!findOperation(left, 'invert', operation.scope) !== !!findOperation(right, 'invert', operation.scope)) return false;
+    if (operation.kind === 'invert' && inversionEnabled(left, operation.scope) !== inversionEnabled(right, operation.scope)) return false;
     const a = valuesOf(findOperation(left, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const b = valuesOf(findOperation(right, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
@@ -342,9 +346,8 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   const scale = CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1;
   if (kind !== 'undo' && new Set(wordings).size > 1) return failure('needs-clarification');
   const toggles: ParsedItem[] = changes.filter(change => change.kind === 'invert').map(change => ({
-    operation: { kind: 'invert' }, scope: change.scope,
+    operation: { kind: 'invert', enabled: kind === 'undo' ? change.from === 1 : inversionEnabled(request.graph, change.scope) }, scope: change.scope,
     support: request.attempt.origin === 'local' ? 'executable' : 'unsupported',
-    remove: kind === 'undo' ? change.from === 0 : !findOperation(request.graph, 'invert', change.scope),
   }));
   const byOperation = new Map<string, { kind: OperationKind; scope: CreativeAssignmentScopeV1; values: Values }>();
   for (const change of changes.filter(change => change.kind !== 'invert')) {
@@ -391,8 +394,8 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   }
   if (/^(?:invert(?: the colo[u]?rs)?|negative)$/u.test(text)) {
     if (request.attempt.origin !== 'local') return failure('unsupported');
-    const operation = { kind: 'invert' as const };
-    return one({ operation, scope, remove: !!findOperation(request.graph, 'invert', scope),
+    const operation = { kind: 'invert' as const, enabled: !inversionEnabled(request.graph, scope) };
+    return one({ operation, scope,
       support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
   }
   // A semantic noun never supplies a mask. The region review owns that identity.
@@ -468,8 +471,10 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     if (!Number.isSafeInteger(amount) || Object.is(amount, -0)) return failure('needs-clarification');
     const [kind, field] = steps[0]!;
     const entry = values.get(kind)!;
-    const sign = implied === -1 ? -1 : 1;
-    entry[field] = relative ? (entry[field] ?? 0) + amount * sign * (decrease || down && !adjective ? -1 : 1) : amount;
+    const sign = (implied === -1 ? -1 : 1) * (kind === 'vignette' ? -1 : 1);
+    const unsignedVignette = kind === 'vignette' && !/^[+-]/u.test(numeric);
+    entry[field] = relative ? (entry[field] ?? 0) + amount * sign * (decrease || down && !adjective ? -1 : 1)
+      : unsignedVignette ? amount * sign : amount;
     // An explicit value is the person's own number: out of range asks, it is never clamped.
     const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');

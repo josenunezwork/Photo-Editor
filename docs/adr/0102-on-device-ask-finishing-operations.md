@@ -17,7 +17,9 @@ slider ranges are authoritative; the wire table and mapper both enforce them.
 Vignette uses signed native amount (negative darkens, positive lightens), midpoint
 0.5, roundness 0.5 and feather 0.4. Grain uses monochrome noise of size 1 with a
 fixed seed, so rebuilding a draft produces the same pixels. Sepia uses its native
-amount. Glow uses radius 8 and threshold 0.4. Invert is the native perceptual toggle.
+amount. Glow uses radius 8 and threshold 0.4. Invert is the native perceptual toggle; its optional enabled bit defaults to true.
+A disabled owned node expresses turning it off without inventing an amount or
+claiming a missing operation is present in an exact proof.
 
 A model may not propose any new kind. The provider tool schema, response parser,
 model grammar and coordinator guard keep the seven CP2 kinds and bounds. A new

@@ -26,6 +26,32 @@ function fixture() {
 }
 
 describe('clause completeness', () => {
+  it('proves absent whole-photo zero vignette only from a current exact graph proof', () => {
+    const { input, brief } = fixture();
+    const zero = { ...brief, clauses: [{ ...brief.clauses[0]!, operation: { kind: 'vignette' as const, vignettePermille: 0 } }] };
+    const evidence = projectCreativeAssignmentEvidenceV1(input);
+    expect(projectCreativeAssignmentCompletenessV1(zero, evidence).status).toBe('supported');
+    expect(projectCreativeAssignmentCompletenessV1(zero, null).status).not.toBe('supported');
+    for (const operation of [{ kind: 'vignette' as const, vignettePermille: -1 }, { kind: 'exposure' as const, exposureMilliEv: 0 }]) {
+      expect(projectCreativeAssignmentCompletenessV1({ ...zero, clauses: [{ ...zero.clauses[0]!, operation }] }, evidence).status).toBe('partial');
+    }
+    expect(projectCreativeAssignmentCompletenessV1({ ...zero, clauses: [{ ...zero.clauses[0]!, scope: { kind: 'region', regionId: 'area' } }] }, evidence).status).toBe('partial');
+    const present = { ...input, draft: { ...input.draft, graph: { ...input.draft.graph, operations: [...input.draft.graph.operations,
+      { kind: 'vignette' as const, vignettePermille: -350, instanceId: 'vignette', scope: { kind: 'whole-photo' as const } }] } } };
+    expect(projectCreativeAssignmentCompletenessV1(zero, projectCreativeAssignmentEvidenceV1(present)).status).toBe('partial');
+  });
+  it('matches disabled inversion exactly, rather than claiming an enabled or absent node', () => {
+    const { input, brief } = fixture();
+    const disabled = { kind: 'invert' as const, enabled: false };
+    const target = { ...brief, clauses: [{ ...brief.clauses[0]!, operation: disabled }] };
+    const present = { ...input, draft: { ...input.draft, graph: { ...input.draft.graph, operations: [...input.draft.graph.operations,
+      { ...disabled, instanceId: 'invert', scope: { kind: 'whole-photo' as const } }] } } };
+    const evidence = projectCreativeAssignmentEvidenceV1(present);
+    expect(projectCreativeAssignmentCompletenessV1(target, evidence).status).toBe('supported');
+    expect(projectCreativeAssignmentCompletenessV1(target, projectCreativeAssignmentEvidenceV1(input)).status).toBe('partial');
+    expect(projectCreativeAssignmentCompletenessV1({ ...target, clauses: [{ ...target.clauses[0]!, operation: { ...disabled, enabled: true } }] }, evidence).status).toBe('partial');
+  });
+
   it('links an unlabelled native graph proof only to its exact mechanical operation and scope', () => {
     const { input, brief, proof } = fixture();
     const evidence = projectCreativeAssignmentEvidenceV1({ ...input, evidence: [{ ...proof, clauseIds: [] }] });

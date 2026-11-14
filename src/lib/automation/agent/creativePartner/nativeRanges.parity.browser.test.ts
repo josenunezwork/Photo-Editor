@@ -9,8 +9,9 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
  * effect parameters equal the draft's mapped values, and Undo restores the exact source pixels. Run
  * on the float working precision and on the RGBA8 fallback, from an 8-bit source photo.
  */
-type Case = Readonly<{ label: string; operation: CreativeAssignmentOperationValueV1; grey?: true }>;
+type Case = Readonly<{ label: string; operation: CreativeAssignmentOperationValueV1; grey?: true; unchanged?: true }>;
 const CASES: readonly Case[] = [
+  { label: 'invert off', operation: { kind: 'invert', enabled: false }, unchanged: true },
   { label: 'invert', operation: { kind: 'invert' } },
   ...[170, 500, 2000].map(value => ({ label: `glow ${value}`, operation: { kind: 'glow', glowPermille: value } as const })),
   ...[230, 700, 1000].map(value => ({ label: `sepia ${value}`, operation: { kind: 'sepia', sepiaPermille: value } as const })),
@@ -117,7 +118,7 @@ describe('ADR 0099: native qualification of Ask’s on-device ranges', () => {
           out.push({ label: item.label, prepared: prepared.code, frameQuality: prepared.frame.quality,
             proven: prepared.evidence.length > 0 && prepared.evidence.every(evidence => evidence.channel === 'mechanical' && evidence.status === 'proven' && evidence.binding.frameId === prepared.frame.frameId),
             kept: kept.code, commands: historyAfterKeep - historyBefore,
-            effects, expected: expected ? { type: expected.type, params: expected.params, enabled: true, opacity: 1 } : null,
+            effects, expected: expected ? { type: expected.type, params: expected.params, enabled: expected.enabled, opacity: 1 } : null,
             keptEqualsDraft: draftPixels !== null && draftPixels.every((value, index) => value === keptPixels[index]),
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),
             undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneEffects, greyError });
@@ -128,7 +129,7 @@ describe('ADR 0099: native qualification of Ask’s on-device ranges', () => {
       expect(results.map(item => item.label)).toEqual(CASES.map(item => item.label));
       for (const [index, result] of results.entries()) {
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
-          keptEqualsDraft: true, changed: true, undoneExact: true, undoneEffects: 0 });
+          keptEqualsDraft: true, changed: !CASES[index]!.unchanged, undoneExact: true, undoneEffects: 0 });
         expect(result.effects, result.label as string).toEqual([result.expected]);
         if (CASES[index]!.grey) expect(result.greyError, result.label as string).toBeLessThanOrEqual(1);
       }

@@ -84,7 +84,7 @@ export function mapCreativeAssignmentTreatmentV1(
     if (spec.kind === 'checkbox' && typeof value === 'boolean') continue;
     if (spec.kind !== 'slider' || typeof value !== 'number' || !Number.isFinite(value) || value < spec.min || value > spec.max) return null;
   }
-  return { id: effectId, type, params, enabled: true, opacity: 1 };
+  return { id: effectId, type, params, enabled: admitted.kind !== 'invert' || admitted.enabled !== false, opacity: 1 };
 }
 
 /**

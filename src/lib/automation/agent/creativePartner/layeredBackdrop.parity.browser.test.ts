@@ -127,7 +127,7 @@ describe('ADR 0100: layered backdrop native qualification', () => {
           out.push({ label: item.label, prepared: prepared.code, frameQuality: prepared.frame.quality,
             proven: prepared.evidence.length > 0 && prepared.evidence.every(evidence => evidence.channel === 'mechanical' && evidence.status === 'proven' && evidence.binding.frameId === prepared.frame.frameId),
             kept: kept.code, commands: historyAfterKeep - historyBefore,
-            effects, expected: expected ? { type: expected.type, params: expected.params, enabled: true, opacity: 1 } : null,
+            effects, expected: expected ? { type: expected.type, params: expected.params, enabled: expected.enabled, opacity: 1 } : null,
             keptEqualsDraft: draftPixels !== null && draftPixels.every((value, index) => value === keptPixels[index]),
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),
             undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneExactLayers, baselineUnchanged, resourcesUnchanged, sourceTier: adapter.getSource().sourceTier, outsideSelectionUnchanged });

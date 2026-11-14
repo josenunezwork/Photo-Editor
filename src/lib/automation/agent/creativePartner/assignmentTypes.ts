@@ -32,7 +32,7 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'film-grain'; grainPermille: number }>
   | Readonly<{ kind: 'sepia'; sepiaPermille: number }>
   | Readonly<{ kind: 'glow'; glowPermille: number }>
-  | Readonly<{ kind: 'invert' }>;
+  | Readonly<{ kind: 'invert'; enabled?: boolean }>;
 /** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
 export type CreativeAssignmentOperationV1 = CreativeAssignmentOperationValueV1 & Readonly<{
   instanceId: string;

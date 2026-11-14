@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Regional finishing effects preserve every channel outside the reviewed mask. */
-type Case = Readonly<{ label: string; operation: CreativeAssignmentOperationValueV1; grey?: true }>;
+type Case = Readonly<{ label: string; operation: CreativeAssignmentOperationValueV1; grey?: true; unchanged?: true }>;
 const CASES: readonly Case[] = [
+  { label: 'invert off', operation: { kind: 'invert', enabled: false }, unchanged: true },
   { label: 'invert', operation: { kind: 'invert' } },
   { label: 'grain', operation: { kind: 'film-grain', grainPermille: 200 } },
   { label: 'sepia', operation: { kind: 'sepia', sepiaPermille: 700 } },
@@ -88,7 +89,7 @@ describe('ADR 0102: native regional finishing effects', () => {
           if (!adapter) throw new Error(`${item.label}: native source admission refused`);
           const sourcePixels = read();
           let attempt: import('./assignmentTypes').CreativeAssignmentAttemptV1 = { sessionId: 'session', assignmentId: 'assignment', intentRevision: 1,
-            workEpoch: 1, attemptId: `attempt-${item.label}`, source: adapter.getSource(), parentBranchId: null, origin: 'local' };
+            workEpoch: 1, attemptId: `attempt-${item.label.replace(/[^a-z0-9]+/giu, '-')}`, source: adapter.getSource(), parentBranchId: null, origin: 'local' };
           const baseGraph: import('./assignmentTypes').CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: adapter.getSource().sourceDigest,
             operations: [{ kind: 'exposure', exposureMilliEv: 0, instanceId: 'base-exposure', scope: { kind: 'whole-photo' } }], regions: [], protection: null };
           const baseDraft = await canonical.createCreativeAssignmentDraftV1({ assignmentId: 'assignment', branchId: 'base', parentBranchId: null, intentRevision: 1, graph: baseGraph });
@@ -130,7 +131,7 @@ describe('ADR 0102: native regional finishing effects', () => {
           out.push({ label: item.label, prepared: prepared.code, frameQuality: prepared.frame.quality,
             proven: prepared.evidence.length > 0 && prepared.evidence.every(evidence => evidence.channel === 'mechanical' && evidence.status === 'proven' && evidence.binding.frameId === prepared.frame.frameId),
             complementExact, alphaExact, kept: kept.code, commands: historyAfterKeep - historyBefore,
-            effects, expected: expected ? { type: expected.type, params: expected.params, enabled: true, opacity: 1 } : null,
+            effects, expected: expected ? { type: expected.type, params: expected.params, enabled: expected.enabled, opacity: 1 } : null,
             keptEqualsDraft: draftPixels !== null && draftPixels.every((value, index) => value === keptPixels[index]),
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),
             undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneEffects, greyError });
@@ -141,7 +142,7 @@ describe('ADR 0102: native regional finishing effects', () => {
       expect(results.map(item => item.label)).toEqual(CASES.map(item => item.label));
       for (const [index, result] of results.entries()) {
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
-          complementExact: true, alphaExact: true, keptEqualsDraft: true, changed: true, undoneExact: true, undoneEffects: 0 });
+          complementExact: true, alphaExact: true, keptEqualsDraft: true, changed: !CASES[index]!.unchanged, undoneExact: true, undoneEffects: 0 });
         expect(result.effects, result.label as string).toEqual([result.expected]);
         if (CASES[index]!.grey) expect(result.greyError, result.label as string).toBeLessThanOrEqual(1);
       }

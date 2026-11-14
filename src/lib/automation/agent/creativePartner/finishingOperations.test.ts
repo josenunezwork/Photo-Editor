@@ -17,6 +17,17 @@ function draft(text: string, graph = empty) {
   return result;
 }
 describe('on-device finishing operations', () => {
+  it('keeps numeric vignette direction consistent with dark and white wording', () => {
+    expect(draft('add a vignette 35%').graph.operations[0]).toMatchObject({ vignettePermille: -350 });
+    expect(draft('white vignette 35%').graph.operations[0]).toMatchObject({ vignettePermille: 350 });
+    expect(draft('vignette +35%').graph.operations[0]).toMatchObject({ vignettePermille: 350 });
+    const graph = draft('vignette').graph;
+    expect(draft('increase vignette 10%', graph).graph.operations[0]).toMatchObject({ vignettePermille: -450 });
+    expect(draft('reduce vignette 10%', graph).graph.operations[0]).toMatchObject({ vignettePermille: -250 });
+    expect(parseCreativeAssignmentOperationValueV1({ kind: 'invert', enabled: 'false' })).toBeNull();
+    expect(mapCreativeAssignmentTreatmentV1({ kind: 'invert', enabled: false }, 'off')).toMatchObject({ enabled: false, params: {} });
+  });
+
   it('keeps strong limited to finishing words and explains whole-photo vignette scope', () => {
     expect(draft('strong warmer').graph.operations).toHaveLength(0);
     expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'vignette', support: 'guided', operation: { kind: 'vignette', vignettePermille: -350 } }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.vignetteWholePhoto);
@@ -29,7 +40,7 @@ describe('on-device finishing operations', () => {
   it.each(['invert', 'invert the colors', 'negative'])('toggles %s with no invented amount', text => {
     const result = draft(text);
     const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
-    expect(value).toEqual({ kind: 'invert' });
+    expect(value).toEqual({ kind: 'invert', enabled: true });
     expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'invert-perceptual', params: {} });
     expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
     expect(interpretCreativeAssignmentForModelV1(input(text, empty, 'model'))).toMatchObject({ graph: empty });
@@ -37,7 +48,7 @@ describe('on-device finishing operations', () => {
     expect(parseCreativeAssignmentOperationValueV1({ ...value, amount: 1 })).toBeNull();
     expect(creativeAssignmentGraphsLookAlikeV1(empty, result.graph)).toBe(false);
     expect(creativeAssignmentGraphsLookAlikeV1(result.graph, result.graph)).toBe(true);
-    expect(draft(text, result.graph).graph.operations).toHaveLength(0);
+    expect(draft(text, result.graph).graph.operations).toMatchObject([{ kind: 'invert', enabled: false }]);
     expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted);
   });
   it('scales an amount beside invert without inventing a toggle strength', () => {
@@ -52,7 +63,7 @@ describe('on-device finishing operations', () => {
       expect(interpretCreativeAssignmentLocallyV1({ ...input(text, graph), conversation })).toMatchObject({ graph });
       expect(describeCreativeAssignmentUnchangedHintV1([{ kind: 'invert' }])).toMatchObject({ reason: 'at-limit' });
     }
-    expect(interpretCreativeAssignmentLocallyV1({ ...input('undo that', graph), conversation })).toMatchObject({ graph: empty });
+    expect(interpretCreativeAssignmentLocallyV1({ ...input('undo that', graph), conversation })).toMatchObject({ graph: { operations: [{ kind: 'invert', enabled: false }] } });
     expect(scaleCreativeAssignmentChangeV1(input('invert', graph), { before: empty, reference: graph }, 50)).toMatchObject({ code: 'refused' });
   });
 
