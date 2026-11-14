@@ -857,7 +857,7 @@ async function runContext(browser, key, config, report) {
 
   try {
     const ask = page.getByRole('button', { name: 'Open Ask' }).first();
-    if (await ask.count()) {
+    if (await ask.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) {
       await ask.click();
       await page.waitForTimeout(1_500);
       await settle(page);
@@ -896,7 +896,9 @@ async function tourMenus(page, tag, snap) {
   const out = {};
   for (const name of MENUS) {
     const trigger = page.getByRole('button', { name, exact: true }).first();
-    if (!(await trigger.count())) { out[name] = 'absent'; continue; }
+    // While a menu is closing, the page behind it is still hidden from the accessibility tree; give the trigger a
+    // moment to come back before calling it absent.
+    try { await trigger.waitFor({ state: 'visible', timeout: 3_000 }); } catch { out[name] = 'absent'; continue; }
     await trigger.click();
     const menu = page.locator('[role="menu"][data-state="open"]').first();
     try {
@@ -924,8 +926,13 @@ async function tourMenus(page, tag, snap) {
       };
     });
     await snap(`${tag}-menu-${name.toLowerCase()}`);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(150);
+    // An open menu hides every other trigger from the accessibility tree, so the next menu is only measurable once
+    // this one has really closed. A second Escape covers a menu whose first Escape went to a tooltip or submenu.
+    for (let attempt = 0; attempt < 3 && await menu.isVisible(); attempt++) {
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'hidden', timeout: 1_500 }).catch(() => undefined);
+    }
+    if (await menu.isVisible()) out[name] = 'did-not-close';
   }
   return out;
 }
