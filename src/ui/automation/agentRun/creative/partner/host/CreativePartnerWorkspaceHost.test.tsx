@@ -1078,3 +1078,22 @@ describe('CP02 displayed progressive preview, mounted on the real Ask surface', 
     expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
   });
 });
+
+describe('Ask document setup seating', () => {
+  it.each([true, false])('preserves a shared dock and restores a replaced dock (shared=%s)', async sharedRowAvailable => {
+    sessionFixture();
+    const openNewDocumentSetup = vi.fn();
+    Object.assign(actions, { openNewDocumentSetup });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', sharedRowAvailable, dockBesideAsk: true, editorPanelsVisible: false });
+    try {
+      render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.createDocument }));
+      expect(openNewDocumentSetup).toHaveBeenCalledOnce();
+      expect(useAgentWorkspaceStore.getState().dockBesideAsk).toBe(true);
+      expect(useAgentWorkspaceStore.getState().editorPanelsVisible).toBe(!sharedRowAvailable);
+    } finally {
+      delete (actions as { openNewDocumentSetup?: unknown }).openNewDocumentSetup;
+      useAgentWorkspaceStore.setState({ sharedRowAvailable: false, dockBesideAsk: true });
+    }
+  });
+});

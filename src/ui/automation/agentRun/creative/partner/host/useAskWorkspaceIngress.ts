@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { consumeAskWorkspaceDraft, type AskWorkspaceDraftPending } from '@/lib/shell/askWorkspaceDraft';
 import type { Document } from '@/model/Document';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import type { AskExperienceProps } from '../askPresentationTypes';
+import type { AskExperienceProps } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 
 /** A queued send belongs to the photo present when this host first sees it. */
 export function useAskWorkspaceIngress(input: {
