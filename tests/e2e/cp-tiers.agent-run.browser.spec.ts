@@ -98,7 +98,8 @@ async function recordAskSamples(page: Page): Promise<AskSample[]> {
     const record = () => {
       const keep = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.trim() === keepName);
       (window as unknown as SampleBridge).cpRecordTierSample({
-        draftPreview: host.querySelector('[data-ask-draft-label="true"]') !== null,
+        // MAGIC1 A1: beside the canvas the draft is marked by the bar over the photo, checking until the exact frame.
+        draftPreview: document.querySelector('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]') !== null,
         keep: !keep ? 'absent' : keep.disabled ? 'disabled' : 'enabled',
       });
     };
@@ -148,8 +149,8 @@ test(`CP06 public Ask on a ${width}x${height} streamed-tier photo: a labelled dr
   // control a person could press.
   expect(displayed.length).toBeGreaterThan(0);
   expect(displayed.every(sample => sample.keep !== 'enabled')).toBe(true);
-  await expect(host.locator('[data-ask-draft-label="true"]')).toHaveCount(0);
-  await expect(host.getByText(ASK_COPY.checkedDraft, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]')).toHaveCount(0);
+  await expect(host.getByText(ASK_COPY.replyDraft, { exact: true })).toBeVisible();
 
   await expectCcHitTarget(keep);
   await keep.click();

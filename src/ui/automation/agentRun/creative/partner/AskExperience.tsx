@@ -294,7 +294,9 @@ export function AskExperience(props: AskExperienceProps) {
     && (showProgressive || view.currentDraft !== null && (view.presentation === 'exact-draft' || view.presentation === 'progressive-draft'));
   const draftKey = !draftOnPhoto ? null : showProgressive ? `${progressive.branchId}:${progressive.graphDigest}`
     : view.displayedFrame ? `${view.displayedFrame.branchId}:${view.displayedFrame.graphDigest}` : view.currentDraft ? `${view.currentDraft.branchId}:${view.currentDraft.graphDigest}` : null;
-  const before = useAskBeforeImage(photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null);
+  const photoQuiet = view.execution === 'idle' && !showProgressive && !keepControl.checking && !keepControl.pending
+    && view.publication !== 'committing' && !(photo?.auditioning ?? false);
+  const before = useAskBeforeImage(photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null, photoQuiet);
   const [wipeKey, setWipeKey] = useState<string | null>(null);
   const wipedKey = useRef<string | null>(null);
   // Once per draft, at the commit that shows it: the photo before the draft wipes away so the change is seen.

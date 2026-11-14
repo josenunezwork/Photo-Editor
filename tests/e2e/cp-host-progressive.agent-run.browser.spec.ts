@@ -26,7 +26,8 @@ async function recordAskSamples(page: Page): Promise<AskSample[]> {
     const record = () => {
       const keep = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.trim() === keepName);
       (window as unknown as SampleBridge).cpRecordAskSample({
-        draftPreview: host.querySelector('[data-ask-draft-label="true"]') !== null,
+        // MAGIC1 A1: beside the canvas the draft is marked by the bar over the photo, checking until the exact frame.
+        draftPreview: document.querySelector('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]') !== null,
         keep: !keep ? 'absent' : keep.disabled ? 'disabled' : 'enabled',
       });
     };
@@ -55,9 +56,10 @@ test('CP19 public Ask: a displayed draft is labelled and unkeepable until the ex
   expect(displayed.every(sample => sample.keep !== 'enabled')).toBe(true);
   expect(displayed.length).toBeGreaterThan(0);
 
-  // The exact frame is the flip: the label is gone, the stage says so, Keep is offered.
-  await expect(host.locator('[data-ask-draft-label="true"]')).toHaveCount(0);
-  await expect(host.getByText(ASK_COPY.checkedDraft, { exact: true })).toBeVisible();
+  // The exact frame is the flip: the bar stops checking, Ask says the draft is here, Keep is offered.
+  await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]')).toHaveCount(0);
+  await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="draft"]')).toBeVisible();
+  await expect(host.getByText(ASK_COPY.replyDraft, { exact: true })).toBeVisible();
   const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
 

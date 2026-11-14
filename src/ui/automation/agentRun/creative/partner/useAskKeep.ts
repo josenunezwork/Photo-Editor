@@ -51,7 +51,7 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
   const pending = pendingReview !== null && pendingReview === view.publicationReview?.reviewId;
   const canKeep = askCanReviewKeep(view) && !pending && !progressing && !comparing;
   const checking = !canKeep && !pending && !comparing && view.publication !== 'committing'
-    && (progressing || view.execution === 'evaluating' || view.execution === 'rendering'
+    && (progressing || view.currentDraft !== null) && (progressing || view.execution === 'evaluating' || view.execution === 'rendering'
       || view.actions.keep.enabled === false && view.actions.keep.reason === 'proof-unavailable');
   const reason = canKeep ? null : comparing ? ASK_COPY.beforeHeld : progressing ? ASK_REFUSAL_COPY['proof-unavailable']
     : !view.actions.keep.enabled ? ASK_REFUSAL_COPY[view.actions.keep.reason] : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable'];

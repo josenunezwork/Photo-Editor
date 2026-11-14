@@ -2,7 +2,7 @@ import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creative
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskMessage } from './askPresentationTypes';
-import type { ReactNode, Ref } from 'react';
+import { useId, useState, type ReactNode, type Ref } from 'react';
 import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askKeptPartial, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 /**
@@ -116,6 +116,8 @@ export interface AskRequestOptionsProps {
  */
 export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, onReviewRequestReplacement,
   requestDraftDisabledReason = null, requestDraftReasonId }: AskRequestOptionsProps) {
+  const understoodId = useId();
+  const [understoodOpen, setUnderstoodOpen] = useState(false);
   let requestOrdinal = 0;
   const requests = messages.flatMap(message => {
     if (message.role !== 'user') return [];
@@ -129,7 +131,7 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
     {reuse && (onReviewRequestReplacement || requestDraftDisabledReason) ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">
       {requestDraftDisabledReason ?? ASK_COPY.reviewReplacementMeaning}</p> : null}
     {reuse ? <ul className="grid gap-2">{requests.map(({ message, ordinal }) => <li key={message.id} className="flex items-center gap-2">
-      <p className="min-w-0 flex-1 truncate text-secondary">{message.text}</p>
+      <p className="min-w-0 flex-1 truncate text-secondary">{`“${message.text}”`}</p>
       {onReviewRequestReplacement
       ? <button type="button" className={ASK_CONTROL_CLASS}
         aria-label={askReviewRequestReplacementLabel(ordinal)} disabled={requestDraftDisabledReason !== null}
@@ -139,11 +141,13 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
         aria-label={askUseRequestLabel(ordinal)} disabled={requestDraftDisabledReason !== null}
         aria-describedby={requestDraftDisabledReason !== null ? requestDraftReasonId : undefined}
         onClick={event => onUseRequestAsDraft(message.id, event.currentTarget)}>{ASK_COPY.useAsDraft}</button> : null}</li>)}</ul> : null}
-    {view.brief?.clauses.length ? <details className="rounded border border-border bg-panel">
-      <summary className="focus-ring min-h-11 cursor-pointer px-3 py-3 text-[12px] font-medium">{ASK_COPY.interpretation}</summary>
-      <ul className="grid gap-2 border-t border-border p-3">{view.brief.clauses.map(clause => <li key={clause.clauseId}>
+    {/* A disclosure button, not a nested <details>: More Options is itself the one <details> Ask has. */}
+    {view.brief?.clauses.length ? <div className="rounded border border-border bg-panel">
+      <button type="button" aria-expanded={understoodOpen} aria-controls={understoodId} onClick={() => setUnderstoodOpen(open => !open)}
+        className="focus-ring flex min-h-11 w-full items-center px-3 py-3 text-left text-[12px] font-medium">{ASK_COPY.interpretation}</button>
+      <ul id={understoodId} hidden={!understoodOpen} className="grid gap-2 border-t border-border p-3">{view.brief.clauses.map(clause => <li key={clause.clauseId}>
         <p className="break-words">{clause.wording}</p><p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]} · {ASK_ASSESSMENT_COPY[clause.assessment]}</p>
       </li>)}</ul>
-    </details> : null}
+    </div> : null}
   </div>;
 }

@@ -19,16 +19,18 @@ export function askReducedMotion(): boolean {
 /**
  * Keeps one current picture of the photo WITHOUT the draft (the committed document at display size), read ahead of
  * time so a landing draft can wipe from it at once and Hold to See Before has it in hand. Re-read after the photo or
- * the view changes; every picture it drops is closed.
+ * the view changes, only while `quiet` (nothing running, no check in flight); every picture it drops is closed.
  */
-export function useAskBeforeImage(capture: AskPhotoPorts['captureBefore'] | null): AskBeforeImage | null {
+export function useAskBeforeImage(capture: AskPhotoPorts['captureBefore'] | null, quiet = true): AskBeforeImage | null {
   const document = useEditorStore(state => state.document);
   const viewport = useEditorStore(state => state.viewport);
   const canvasSize = useEditorStore(state => state.canvasSize);
   const [before, setBefore] = useState<AskBeforeImage | null>(null);
   const held = useRef<AskBeforeImage | null>(null);
   useEffect(() => {
-    if (!capture || !document) return undefined;
+    // Never while Ask is working or a draft's check is running: the read renders the photo once, and a proof in flight
+    // must see only its own frame. Measured: a read during the check withdrew the draft as unproven.
+    if (!capture || !document || !quiet) return undefined;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void capture(controller.signal).then(next => {
@@ -40,7 +42,7 @@ export function useAskBeforeImage(capture: AskPhotoPorts['captureBefore'] | null
       }, () => undefined);
     }, BEFORE_REFRESH_DELAY_MS);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [capture, document, viewport, canvasSize]);
+  }, [capture, document, viewport, canvasSize, quiet]);
   useEffect(() => () => { held.current?.image.close(); held.current = null; }, []);
   useEffect(() => { if (!capture) { held.current?.image.close(); held.current = null; setBefore(null); } }, [capture]);
   return before;
