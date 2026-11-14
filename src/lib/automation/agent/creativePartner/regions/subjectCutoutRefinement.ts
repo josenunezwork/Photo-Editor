@@ -1,3 +1,7 @@
+import { srgbToLinearChannel } from '@/lib/color/color';
+
+const linear = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+
 /** Photo-guided enlargement of the portrait grid; exact interiors keep blur sampling honest. */
 export interface SubjectCutoutImage {
   readonly width: number;
@@ -53,19 +57,21 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
           const weight = rangeWeights[Math.min(6099, (dr * dr + dg * dg + db * db) >>> 5)]!
             * spatialWeights[Math.min(32, Math.round(spatial * 2))]!;
           total += weight; weighted += weight * coarse[sample]!;
-          const foreground = weight * coarse[sample]! / 255, background = weight - foreground;
+          const fraction = coarse[sample]! / 255;
+          const foreground = weight * fraction, background = weight * (1 - fraction);
           fw += foreground; bw += background;
-          fr += foreground * colors[color]!; fg += foreground * colors[color + 1]!; fb += foreground * colors[color + 2]!;
-          br += background * colors[color]!; bg += background * colors[color + 1]!; bb += background * colors[color + 2]!;
+          fr += foreground * linear[colors[color]!]!; fg += foreground * linear[colors[color + 1]!]!; fb += foreground * linear[colors[color + 2]!]!;
+          br += background * linear[colors[color]!]!; bg += background * linear[colors[color + 1]!]!; bb += background * linear[colors[color + 2]!]!;
         }
       }
       let value = total > 0.00001 ? weighted / total : smooth;
-      if (fw > 1e-10 && bw > 1e-10) {
+      if (fw > 0 && bw > 0) {
         br /= bw; bg /= bw; bb /= bw;
         const rr = fr / fw - br, gg = fg / fw - bg, bl = fb / fw - bb;
         const contrast = rr * rr + gg * gg + bl * bl;
         // A colour line estimates partial coverage; low contrast retains the spatial estimate.
-        if (contrast > 400) value = 255 * Math.max(0, Math.min(1, ((red - br) * rr + (green - bg) * gg + (blue - bb) * bl) / contrast));
+        if (contrast > (20 / 255) ** 2) value = 255 * Math.max(0, Math.min(1,
+          ((linear[red]! - br) * rr + (linear[green]! - bg) * gg + (linear[blue]! - bb) * bl) / contrast));
       }
       output[index] = Math.round(value);
     }
@@ -91,3 +97,4 @@ export function featherSubjectCutout(alpha: Uint8Array, width: number, height: n
   }
   return output;
 }
+

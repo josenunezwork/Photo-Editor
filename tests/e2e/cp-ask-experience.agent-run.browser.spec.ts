@@ -674,6 +674,7 @@ function subjectBrowserErrors(page: Page, testInfo: TestInfo) {
 }
 
 async function installPortraitMaskFixture(page: Page) {
+  if (process.env.ASK_PORTRAIT_REAL_MODEL === '1') return;
   await page.route(/\/subjectCutout\.ts(?:\?.*)?$/, route => route.fulfill({
     contentType: 'application/javascript',
     body: `import { createSubjectPortrait, downsampleSubjectAlpha } from '/tests/e2e/subjectPortraitFixture.ts';

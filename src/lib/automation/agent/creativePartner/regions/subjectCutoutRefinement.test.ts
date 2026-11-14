@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { srgbToLinearChannel, linearToSrgbChannel } from '@/lib/color/color';
 import { featherSubjectCutout, refineSubjectCutout, subjectCutoutGrid } from './subjectCutoutRefinement';
 
 function edge(aligned: boolean, boundary = 43) {
@@ -29,7 +30,7 @@ describe('portrait grid refinement', () => {
     const f = edge(true);
     for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++) {
       const alpha = Math.max(0, Math.min(1, (44 - x) / 8));
-      const value = Math.round(25 * alpha + 220 * (1 - alpha));
+      const value = Math.round(255 * linearToSrgbChannel(srgbToLinearChannel(25 / 255) * alpha + srgbToLinearChannel(220 / 255) * (1 - alpha)));
       f.source.rgba.set([value, value, value, 255], (y * 96 + x) * 4);
     }
     const refined = refineSubjectCutout(f.source, f.coarse, f.grid);
@@ -46,6 +47,19 @@ describe('portrait grid refinement', () => {
     expect(copy).not.toBe(mask);
     copy[0] = 0;
     expect(mask[0]).toBe(255);
+  });
+  it('does not manufacture opposite-class weight near an opaque dark edge', () => {
+    const f = edge(true);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++) {
+      const alpha = x <= 36 ? 1 : x >= 44 ? 0 : 0.97;
+      const value = Math.round(255 * linearToSrgbChannel(1 - alpha));
+      f.source.rgba.set([value, value, value, 255], (y * 96 + x) * 4);
+    }
+    const refined = refineSubjectCutout(f.source, f.coarse, f.grid);
+    for (const x of [39, 40, 41]) {
+      expect(refined[32 * 96 + x]).toBeGreaterThanOrEqual(246);
+      expect(refined[32 * 96 + x]).toBeLessThanOrEqual(248);
+    }
   });
   it('does not invent subject on a uniform empty or full map', () => {
     const f = edge(true);

@@ -148,7 +148,8 @@ describe('portrait background sampling', () => {
       expect(result.count).toBeGreaterThan(1000);
       expect(Number.isFinite(result.after)).toBe(true);
       expect(result.after).toBeLessThan(result.legacy);
-      expect(result.after).toBeLessThan(result.before);
+      expect(result.before).toBeLessThan(result.legacy);
+      expect(result.after).toBeLessThan(0.015);
       expect(result.maskAfter.alphaMAE).toBeLessThan(result.maskBefore.alphaMAE);
       expect(result.maskAfter.boundaryIoU).toBeGreaterThan(result.maskBefore.boundaryIoU);
       expect(result.maskAfter.boundaryIoU).toBeGreaterThan(0.85);

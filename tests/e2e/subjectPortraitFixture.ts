@@ -22,6 +22,12 @@ const noise = (x: number, y: number, scale: number) => {
   return a * (1 - fy) + b * fy;
 };
 
+const linear = Float64Array.from({ length: 256 }, (_, value) => {
+  const channel = value / 255;
+  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+});
+const encoded = (value: number) => 255 * (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055);
+
 export function createSubjectPortrait(width: number, height: number): SubjectPortraitFixture {
   const rgba = new Uint8ClampedArray(width * height * 4);
   const background = new Uint8ClampedArray(rgba.length);
@@ -77,7 +83,9 @@ export function createSubjectPortrait(width: number, height: number): SubjectPor
     alpha[index] = Math.round(coverage * 255);
     for (let c = 0; c < 3; c += 1) {
       background[offset + c] = bg[c]!;
-      rgba[offset + c] = bg[c]! * (1 - coverage) + subject[c]! * coverage;
+      const foreground = Math.max(0, Math.min(255, Math.round(subject[c]!)));
+      rgba[offset + c] = coverage === 0 ? background[offset + c]! : coverage === 1 ? foreground
+        : encoded(linear[background[offset + c]!]! * (1 - coverage) + linear[foreground]! * coverage);
     }
     background[offset + 3] = 255;
     rgba[offset + 3] = 255;
