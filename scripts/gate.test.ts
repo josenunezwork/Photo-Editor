@@ -435,3 +435,9 @@ it('overlaps only an explicit adjacent pair and keeps fail-fast serial', async (
   await runSteps(steps, true, execute);
   expect(maximum).toBe(1);
 });
+
+it('does not count retained evidence files as a large change', () => {
+  const evidence = Array.from({ length: 5_000 }, (_, index) => `.artifacts/retained/run/${index}.json`);
+  expect(unitFallback({ full: false }, [...evidence, 'src/ui/layout/StatusBar.tsx'])).toBeNull();
+  expect(unitFallback({ full: false }, Array.from({ length: 1_201 }, (_, index) => `src/lib/a${index}.ts`))).toContain('exceed');
+});

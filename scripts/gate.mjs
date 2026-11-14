@@ -336,7 +336,9 @@ export function unitFallback(options, changed) {
   if (infrastructure) return `shared test infrastructure changed: ${infrastructure}`;
   if (changed.some(path => path.startsWith('public/'))) return 'public assets or browser policy changed';
   if (changed.some(path => path.startsWith('src/') && !/\.(?:[cm]?[jt]sx?|css|glsl)$/.test(path))) return 'non-module source assets changed';
-  if (changed.length > MAX_CHANGED_FILES) return `${changed.length} changed files exceed ${MAX_CHANGED_FILES}`;
+  // Retained evidence under .artifacts/ is never imported or served; thousands of untracked receipts there are not a large change.
+  const counted = changed.filter(path => !path.startsWith('.artifacts/'));
+  if (counted.length > MAX_CHANGED_FILES) return `${counted.length} changed files exceed ${MAX_CHANGED_FILES}`;
   return null;
 }
 
