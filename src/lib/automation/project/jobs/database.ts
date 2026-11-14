@@ -2299,7 +2299,7 @@ export class AutomationJobsDatabase {
   }
 
   async garbageCollect(): Promise<AutomationJobGcResult> {
-    await import('../memory/maintenance').then((module) => module.collectLocalAutomationStores()).catch(() => undefined);
+    await import('@/lib/automation/project/memory/maintenance').then((module) => module.collectLocalAutomationStores()).catch(() => undefined);
     await this.garbageCollectSeriesDraftsV1();
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE], 'readwrite', async ({ store }) => {
       const jobsStore = store(AUTOMATION_JOBS_STORE);
