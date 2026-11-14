@@ -11,6 +11,7 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
  */
 type Case = Readonly<{ label: string; operation: CreativeAssignmentOperationValueV1; grey?: true }>;
 const CASES: readonly Case[] = [
+  ...[70, 200, 1000].map(value => ({ label: `grain ${value}`, operation: { kind: 'film-grain', grainPermille: value } as const })),
   ...[-1000, -350, 1000].map(value => ({ label: `vignette ${value}`, operation: { kind: 'vignette', vignettePermille: value } as const })),
   ...[-1000, 500, 1000].map(value => ({ label: `temperature ${value}`, operation: { kind: 'temperature', temperaturePermille: value, tintPermille: 0 } as const })),
   ...[-8000, 3000, 8000].map(value => ({ label: `exposure ${value}`, operation: { kind: 'exposure', exposureMilliEv: value } as const })),

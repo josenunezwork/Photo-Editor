@@ -17,6 +17,31 @@ function draft(text: string, graph = empty) {
   return result;
 }
 describe('on-device finishing operations', () => {
+  it.each(['add grain', 'film grain', 'grainy'])('drafts %s with deterministic native grain parameters', text => {
+    const result = draft(text);
+    const operation = result.graph.operations[0]!;
+    expect(operation).toMatchObject({ kind: 'film-grain', grainPermille: 200 });
+    const { instanceId: _id, scope: _scope, ...value } = operation;
+    expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'film-grain', params: { intensity: .2, size: 1, monochrome: true } });
+    expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
+    const model = interpretCreativeAssignmentForModelV1(input(text, empty, 'model'));
+    expect(model).toMatchObject({ graph: empty });
+    expect(parseCreativeAssignmentCp2OperationValueV1(value)).toBeNull();
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(result.graph, empty)).toBe(false);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(result.graph, result.graph)).toBe(true);
+  });
+  it('bounds grain to its native slider and steers only its amount', () => {
+    expect(getOpDefinition('film-grain').params[0]).toMatchObject({ min: 0, max: 1 });
+    expect(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1['film-grain']).toEqual([['grainPermille', 0, 1000]]);
+    for (const amount of [0, 1000]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'film-grain', grainPermille: amount })).not.toBeNull();
+    for (const amount of [-1, 1001, .5]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'film-grain', grainPermille: amount })).toBeNull();
+    const graph = draft('grain').graph;
+    expect(draft('less grain', graph).graph.operations[0]).toMatchObject({ grainPermille: 130 });
+    expect(draft('a little grain').graph.operations[0]).toMatchObject({ grainPermille: 70 });
+    expect(draft('strong grain').graph.operations[0]).toMatchObject({ grainPermille: 400 });
+    expect(scaleCreativeAssignmentChangeV1(input('grain', graph), { before: empty, reference: graph }, 200)).toMatchObject({ operations: [{ grainPermille: 400 }] });
+  });
+
   it.each(['add a vignette', 'vignette', 'darken the edges', 'darken the corners'])('drafts %s as the native vignette', text => {
     const result = draft(text);
     expect(result.graph.operations).toMatchObject([{ kind: 'vignette', vignettePermille: -350 }]);

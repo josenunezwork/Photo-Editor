@@ -89,6 +89,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   'gaussian-blur': MODEL_PARAMS['gaussian-blur']!,
   sharpen: MODEL_PARAMS.sharpen!,
   vignette: [['vignettePermille', -1000, 1000]],
+  'film-grain': [['grainPermille', 0, 1000]],
 });
 /** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;
