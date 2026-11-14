@@ -193,6 +193,47 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
+      "command": "correct-photo-tone",
+      "description": "GIMPshop Web automation command “correct-photo-tone”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: correctPhotoTone(policy).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+          },
+          "caps": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+          },
+          "target": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+          },
+          "holdIfUncertain": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowed",
+          "caps",
+          "target",
+          "holdIfUncertain"
+        ],
+        "type": "object"
+      },
+      "name": "correct-photo-tone"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
       "command": "run-openai-mock-edit",
       "description": "GIMPshop Web automation command “run-openai-mock-edit”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runOpenAiMockEdit(payload).",
       "inputSchema": {

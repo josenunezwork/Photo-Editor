@@ -9,7 +9,7 @@ read AGENTS.md in full in chunks. This kit is generated; never edit it by hand.
 Use the installed offline pipelines under scripts/ for unattended local files.
 Start with npm run automation:agent-preflight. Read scripts/README.md for the
 available commands and the linked pipeline document before constructing inputs.
-This checkout has no catalogue:prepare npm script. Use the shipped pipelines below; do not invent that command.
+The one-command catalogue entry is npm run catalogue:prepare -- --help; follow its current help and report contract.
 
 - graphics:pack: approved local PNG/JPEG masters to exact sizes on white, full
   frame, no crop/upscale. Read docs/GRAPHICS_PACK.md for the manifest and limits.
