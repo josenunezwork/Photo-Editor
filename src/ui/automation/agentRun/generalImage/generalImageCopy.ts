@@ -33,7 +33,6 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   holdAtNextStep: 'Pause', cancelHold: 'Cancel Pause', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send', withdraw: 'Withdraw', pairAgain: 'Pair Again', paceUntilAccepted: 'First accepted result', paceUntilComplete: 'All requirements', paceEachCandidate: 'Each result', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
   stop: 'Stop',
   keep: 'Keep This Result',
-  keepAfterReview: 'Keep — I’ve Checked It',
   continueAssignment: 'Continue Request',
   continueRemaining: 'Continue With Remaining Requirements',
   continuationDirection: 'Direction for the next request',

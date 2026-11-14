@@ -238,19 +238,22 @@ it('contains comparison keys while leaving editor shortcuts available', () => {
   expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 100%)');
 });
 
-it('offers review through Hold only for a drawn draft being checked, never direct Keep', () => {
-  const doc = createBlankDocument(2, 1, 'Photo');
-  act(() => useEditorStore.setState({ document: doc }));
-  const onHold = vi.fn();
-  const props = { documentId: doc.id, step: 'checking' as const, latest: { id: 'draft', number: 1, pixels }, onHold };
-  const rendered = render(<GeneralImageCanvasProgress {...props} />);
-  fireEvent.click(screen.getByRole('button', { name: COPY.reviewDraft }));
-  expect(onHold).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('button', { name: /Keep/ })).toBeNull();
-  rendered.rerender(<GeneralImageCanvasProgress {...props} holdRequested />);
-  expect(screen.getByRole('button', { name: COPY.reviewDraft })).toHaveProperty('disabled', true);
-  rendered.rerender(<GeneralImageCanvasProgress {...props} latest={null} />);
-  expect(screen.queryByRole('button', { name: COPY.reviewDraft })).toBeNull();
-  rendered.rerender(<GeneralImageCanvasProgress {...props} step="editing" />);
-  expect(screen.queryByRole('button', { name: COPY.reviewDraft })).toBeNull();
+it('keeps through one action while review advice changes, with a visible publication state', () => {
+  const { props, view } = show({ advice: COPY.checkingDraft });
+  const keep = screen.getByRole('button', { name: props.keepLabel! });
+  expect(keep).toHaveProperty('disabled', false);
+  expect(screen.getByRole('status').textContent).toBe(COPY.checkingDraft);
+  view.rerender(<GeneralImageCanvasResult {...props} advice={COPY.checked('The hair edge looks rough.')} />);
+  expect(screen.getByRole('status').textContent).toBe(COPY.checked('The hair edge looks rough.'));
+  fireEvent.click(keep);
+  expect(props.onKeep).toHaveBeenCalledTimes(1);
+  view.rerender(<GeneralImageCanvasResult {...props} busy />);
+  expect(screen.getByRole('button', { name: COPY.keeping })).toHaveProperty('disabled', true);
+});
+
+it('blocks Keep with the browser integrity reason', () => {
+  const { props } = show({ keepBlockedReason: COPY.checkFailed });
+  expect(screen.getByRole('status').textContent).toBe(COPY.checkFailed);
+  fireEvent.click(screen.getByRole('button', { name: props.keepLabel! }));
+  expect(props.onKeep).not.toHaveBeenCalled();
 });

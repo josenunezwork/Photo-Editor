@@ -85,3 +85,15 @@ describe('finite native adjustment controller admission', () => {
     expect(canvas.stageNativeAdjustmentStep).not.toHaveBeenCalled();
   });
 });
+
+it('retains an editable stage when the review raises a concern so human Keep remains available', async () => {
+  const { controller, worker, canvas } = fixture();
+  vi.mocked(worker.propose).mockImplementation(turns([segment, step, { kind: 'critique', verdict: 'reject', summary: 'The edge looks rough.', issues: [] }, finish]));
+  vi.mocked(canvas.publishComposition!).mockResolvedValue({ status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'overlay', binding: input.binding, sourceKey: 'kept' });
+  await controller.start(input);
+  expect(canvas.releaseComposition).not.toHaveBeenCalledWith('native-1');
+  await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+  expect(canvas.publishComposition).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ stagedId: 'native-1' }));
+  expect(canvas.publish).not.toHaveBeenCalled();
+  controller.dispose();
+});

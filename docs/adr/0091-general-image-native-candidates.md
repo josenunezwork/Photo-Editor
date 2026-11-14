@@ -43,8 +43,7 @@ See the [assignment contract](../../.codex/gia-multitask-assignments.md) for acc
 
 ## Held candidate review amendment — 2026-10-25
 
-A candidate held before model review is presented as not yet model-reviewed and is keepable
-only through explicit human review; queued directions must first be resolved, and every
+As amended by [ADR 0107](0107-engine-result-is-keepable-on-arrival.md), a browser-valid candidate is keepable on arrival through one explicit Keep gesture. Model review is advice; queued directions must first be resolved, and every
 existing native publication guard remains authoritative. See the
 [steerable assignment contract](../../.codex/gia-steerable-assignment.md).
 

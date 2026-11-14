@@ -12,6 +12,15 @@ The available session cap is 36 agents including root; the owner's upper bound o
 is not a requirement to create redundant lanes. No live provider/image canary is
 included: the owner-deferred canary remains deferred. No push or deployment.
 
+## Keep on arrival amendment
+
+[ADR 0107](../docs/adr/0107-engine-result-is-keepable-on-arrival.md) supersedes the held-only Keep
+condition and separate human-review label below. A shown browser-valid result offers **Keep This Result**
+during work, while held, and after review, using the same human/model receipt basis. Keep cancels
+in-flight work through the existing cancellation path before checked native publication. Model review
+is advice; it cannot retire a valid editable draft merely because it raises a concern. Hold and Resume
+remain scheduling controls before a result appears, with unchanged budgets and deadline.
+
 ## Accepted implementation clarifications
 
 The source-validated clarifications below take precedence over suggested mechanics

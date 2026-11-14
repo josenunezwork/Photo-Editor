@@ -38,7 +38,7 @@ describe('GeneralImageActionBar', () => {
     const selected: GeneralImageCandidate = { ...candidate, measurement: { ...candidate.measurement, changedPixels: 0 },
       composition: { kind: 'source-cutout', regionId: 'region-1', name: 'Cutout' }, stagedCompositionId: 'stage-1' };
     render(<GeneralImageActionBar {...props({ selected, onKeep, view: view('ready') })} />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.keepAfterReview }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
     expect(onKeep).toHaveBeenCalledWith('human');
   });
 
@@ -49,7 +49,7 @@ describe('GeneralImageActionBar', () => {
   ] satisfies readonly { name: string; overrides: Partial<GeneralImageCandidate> }[])('refuses Keep for $name', ({ overrides }) => {
     const selected: GeneralImageCandidate = { ...candidate, measurement: { ...candidate.measurement, changedPixels: 0 }, ...overrides };
     render(<GeneralImageActionBar {...props({ selected, view: view('ready') })} />);
-    expect(screen.queryByRole('button', { name: COPY.keepAfterReview })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   });
 
@@ -57,7 +57,7 @@ describe('GeneralImageActionBar', () => {
     const selected: GeneralImageCandidate = { ...candidate, review, reviewRevision: 0,
       composition: { kind: 'masked-adjustment', regionId: 'region-1', adjustment: 'brightness-contrast', values: { brightness: 0.2, contrast: 0 }, name: 'Brighter' } };
     render(<GeneralImageActionBar {...props({ selected, view: view('ready') })} />);
-    expect(screen.queryByRole('button', { name: COPY.keepAfterReview })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   });
 
@@ -95,7 +95,7 @@ describe('GeneralImageActionBar', () => {
     expect((resume as HTMLButtonElement).type).toBe('button');
     fireEvent.click(resume);
     expect(onResume).toHaveBeenCalledWith('Make it warmer');
-    fireEvent.click(screen.getByRole('button', { name: COPY.keepAfterReview }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
     expect(onKeep).toHaveBeenCalledWith('human');
     expect(screen.getByRole('button', { name: COPY.stop }).compareDocumentPosition(screen.getByLabelText(ACTION_COPY.direction)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -108,7 +108,7 @@ describe('GeneralImageActionBar', () => {
     }) })} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
     expect(onKeep).toHaveBeenCalledWith(undefined);
-    expect(screen.queryByRole('button', { name: COPY.keepAfterReview })).toBeNull();
+    expect(screen.getAllByRole('button', { name: COPY.keep })).toHaveLength(1);
   });
 
   it('does not resume from a held task while IME composition is active', () => {
@@ -155,7 +155,7 @@ describe('GeneralImageActionBar', () => {
   it('keeps model acceptance current to the intent revision and fences actions during settlement', () => {
     const onKeep = vi.fn();
     render(<GeneralImageActionBar {...props({ onKeep, selected: { ...candidate, review: 'accepted', reviewRevision: 1 }, view: view('ready', { intentRevision: 2, candidates: [candidate], selectedCandidateId: candidate.id, transitionPending: true }) })} />);
-    const keep = screen.getByRole('button', { name: COPY.keepAfterReview }) as HTMLButtonElement;
+    const keep = screen.getByRole('button', { name: COPY.keep }) as HTMLButtonElement;
     expect(keep.disabled).toBe(true);
     expect(screen.getByRole('button', { name: COPY.discardResult })).toBeTruthy();
   });
@@ -182,7 +182,7 @@ describe('GeneralImageActionBar', () => {
       candidates: [candidate], selectedCandidateId: candidate.id,
     }) })} />);
     const direction = screen.getByLabelText(ACTION_COPY.direction);
-    const keep = screen.getByRole('button', { name: COPY.keepAfterReview });
+    const keep = screen.getByRole('button', { name: COPY.keep });
     expect(direction.closest('form')?.className).toContain('flex-wrap');
     expect(direction.className).toContain('min-w-36');
     expect(direction.className).toContain('basis-36');
@@ -270,7 +270,7 @@ describe('GeneralImageActionBar', () => {
     render(<GeneralImageActionBar {...props({ onKeep, selected: candidate, view: view('ready', {
       candidates: [candidate], selectedCandidateId: candidate.id,
     }) })} />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.keepAfterReview }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
     expect(onKeep).toHaveBeenCalledWith('human');
   });
 
@@ -302,13 +302,23 @@ describe('GeneralImageActionBar', () => {
  it('leaves one Keep on the photo and Stop in progress while preserving the composer', () => {
   const ready = props({ selected: candidate, view: view('ready', { candidates: [candidate], selectedCandidateId: candidate.id }) });
   const rendered = render(<GeneralImageActionBar {...ready} resultOnPhoto />);
-  expect(screen.queryByRole('button', { name: COPY.keepAfterReview })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.discardResult })).toBeNull();
   expect(screen.getByLabelText(ACTION_COPY.direction)).toBeTruthy();
   rendered.rerender(<GeneralImageActionBar {...ready} resultOnPhoto={false} />);
-  expect(screen.getByRole('button', { name: COPY.keepAfterReview })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.keep })).toBeTruthy();
   rendered.rerender(<GeneralImageActionBar {...props({ view: view('planning') })} stopInProgress />);
   expect(screen.queryByRole('button', { name: COPY.stop })).toBeNull();
   rendered.rerender(<GeneralImageActionBar {...props({ view: view('planning') })} />);
   expect(screen.getByRole('button', { name: COPY.stop })).toBeTruthy();
+});
+
+it('offers one human Keep during model review without a separate pause action', () => {
+  const onKeep = vi.fn();
+  render(<GeneralImageActionBar {...props({ onKeep, selected: candidate, view: view('reviewing', { candidates: [candidate], selectedCandidateId: candidate.id }) })} />);
+  const keep = screen.getByRole('button', { name: COPY.keep });
+  expect(keep).toHaveProperty('disabled', false);
+  expect(screen.queryByRole('button', { name: COPY.holdAtNextStep })).toBeNull();
+  fireEvent.click(keep);
+  expect(onKeep).toHaveBeenCalledExactlyOnceWith('human');
 });
