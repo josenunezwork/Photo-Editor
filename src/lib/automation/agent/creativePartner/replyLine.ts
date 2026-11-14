@@ -1,8 +1,8 @@
-import type { CreativeAssignmentGraphV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
-import { parseCreativeAssignmentGraphV1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import {
-  CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1,
+  CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentFieldChangeV1,
 } from './intentCompiler';
 
@@ -22,6 +22,17 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   undone: (wording: string) => `Took back “${wording}”`,
   look: (label: string) => `${label} look`,
   noChange: 'No change',
+  /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
+  backToPhoto: 'Back to your photo.',
+  /** MAGIC1 L2 item 2: a request Ask understood in part; the rest is named, never silently dropped. */
+  skipped: (wordings: readonly string[]) => `I couldn’t do ${joinWords(wordings.map(wording => `“${wording}”`), 'or')} here yet.`,
+  /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
+  needsArea: 'Mark the area on the photo first, then say what to change there.',
+  /** MAGIC1 L2 item 2: the words pulled two ways, or named a number outside what Ask can set. */
+  unclear: 'I wasn’t sure what to change; try “Warmer”, “A bit less” or “More contrast”.',
+  /** MAGIC1 L2 item 4: the request would move a value already at the edge of what Ask may set. */
+  atLimit: (qualities: readonly string[]) => `That’s as far as Ask can take ${joinWords(qualities, 'and')} here.`,
+  alreadyThere: 'The draft already looks like that.',
 });
 
 type Words = Readonly<{ quality: string; more: string; less: string; lessOfMore: string; lessOfLess: string }>;
@@ -85,6 +96,8 @@ function phrases(changes: readonly CreativeAssignmentFieldChangeV1[], small: boo
  */
 export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   text: string; before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; undone?: boolean;
+  /** MAGIC1 L2: clauses of this request Ask could not do; named after the description, and carried as `skipped`. */
+  skipped?: readonly string[];
 }>): CreativeAssignmentReplyV1 | null {
   const before = parseCreativeAssignmentGraphV1(input.before), after = parseCreativeAssignmentGraphV1(input.after);
   if (!before || !after || typeof input.text !== 'string') return null;
@@ -95,7 +108,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   // "A little" only when the person asked for a little: the words decide, not the size of the step.
   const listed = phrases(changes, follow ? follow.small : /\b(?:bit|little|slightly|touch|tad)\b/iu.test(input.text));
   const parts = Object.freeze(listed.map(item => item.part));
-  const reply = (text: string): CreativeAssignmentReplyV1 => Object.freeze({ kind: 'draft', text, parts });
+  const skipped = Object.freeze([...new Set((input.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
+  const reply = (text: string): CreativeAssignmentReplyV1 => Object.freeze(skipped.length > 0
+    ? { kind: 'draft' as const, text: `${text}. ${copy.skipped(skipped)}`, parts, skipped }
+    : { kind: 'draft' as const, text, parts });
   if (input.undone === true) return reply(copy.undone(wording));
   if (changes.length === 0) return reply(copy.noChange);
   const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
@@ -146,4 +162,44 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
     if (clause.support === 'unsupported') return hint('not-understood', copy.notUnderstood);
   }
   return null;
+}
+
+type HintReason = Extract<CreativeAssignmentReplyV1, { kind: 'hint' }>['reason'];
+const hintOf = (reason: HintReason, text: string): CreativeAssignmentReplyV1 => Object.freeze({ kind: 'hint', reason, text });
+
+/**
+ * MAGIC1 L2 item 2: the hint when no clause of a request could change the draft and the more specific
+ * answers above have nothing to say. Never null: a request Ask cannot do always gets an answer, and
+ * the draft already on the photo stays as it is.
+ */
+export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Readonly<{ support: CreativeAssignmentSupportV1 }>[]): CreativeAssignmentReplyV1 {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  if (unserved.some(clause => clause.support === 'needs-target')) return hintOf('needs-area', copy.needsArea);
+  if (unserved.some(clause => clause.support === 'needs-clarification')) return hintOf('unclear', copy.unclear);
+  return hintOf('not-understood', copy.notUnderstood);
+}
+
+/**
+ * MAGIC1 L2 item 4: the hint when a request Ask understood leaves the draft exactly as it is — "more"
+ * once a value is at the edge of its admitted range (`.codex/cp2-runtime-and-capabilities.md` § 2), or
+ * a value it already has. Names the qualities that are at their edge, so the person knows why.
+ */
+export function describeCreativeAssignmentUnchangedHintV1(operations: readonly CreativeAssignmentOperationValueV1[]): CreativeAssignmentReplyV1 {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  const qualities: string[] = [];
+  for (const operation of operations) {
+    const values = operation as unknown as Readonly<Record<string, number>>;
+    for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
+      const range = CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1[operation.kind]?.find(([name]) => name === field);
+      const value = values[field];
+      const quality = FIELD_WORDS[field]?.quality;
+      if (range && quality && value !== 0 && (value === range[1] || value === range[2]) && !qualities.includes(quality)) qualities.push(quality);
+    }
+  }
+  return qualities.length > 0 ? hintOf('at-limit', copy.atLimit(qualities)) : hintOf('already-there', copy.alreadyThere);
+}
+
+/** MAGIC1 L2 item 3: the reply for a draft that now equals the kept photo. Keep is refused for it. */
+export function describeCreativeAssignmentBackToPhotoReplyV1(): CreativeAssignmentReplyV1 {
+  return Object.freeze({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto, parts: Object.freeze([]) });
 }

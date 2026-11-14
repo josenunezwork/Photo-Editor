@@ -1,7 +1,8 @@
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
-import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 import { creativeAssignmentLookV1, type CreativeAssignmentLookV1 } from './treatmentMapping';
 
@@ -145,7 +146,10 @@ const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>>
   exposure: { exposureMilliEv: 0 }, temperature: { temperaturePermille: 0, tintPermille: 0 },
   'brightness-contrast': { brightnessPermille: 0, contrastPermille: 0 }, vibrance: { vibrancePermille: 0, saturationPermille: 0 },
   clarity: { amountPermille: 0, radiusPixels: 8 }, 'gaussian-blur': { stdDevMilliPixels: 0 },
-  sharpen: { stdDevMilliPixels: 750, scalePermille: 0, thresholdPermille: 0 },
+  // MAGIC1 L2 item 6: Ask's sharpening radius. At 0.75 px the default "Sharper" was nearly invisible at
+  // fit-to-screen (mean |Laplacian| of the displayed canvas ×1.44); at 1.5 px it is plainly crisper
+  // (×1.71) with no visible halo on the 1600×1000 sample; 2 px at 150 % rings. Shape only, not amount.
+  sharpen: { stdDevMilliPixels: 1500, scalePermille: 0, thresholdPermille: 0 },
 });
 /** The fields that say how much an operation does; the others (radius, threshold) only shape it. */
 export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1: Readonly<Record<OperationKind, readonly string[]>> = Object.freeze({
@@ -188,11 +192,64 @@ export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraph
   return Object.freeze(changes.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)));
 }
 
+/**
+ * MAGIC1 L2 (item 1): conversational words at the EDGES of a clause, which never change what it
+ * asks. People type the way they talk — "and warmer", "ok, a bit less", "can you make it pop please".
+ * Stripped repeatedly from the start and the end of each clause, as whole words, before anything else
+ * reads it; never from the middle, so a content word that happens to be one of these keeps its place.
+ * "A bit" is deliberately absent: at either edge it asks for the small step, which is meaning.
+ */
+export const CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1 = Object.freeze({
+  leading: Object.freeze(['and', 'also', 'then', 'but', 'so', 'now', 'ok', 'okay', 'please', 'can you', 'could you', 'would you', 'will you',
+    'i want', 'i would like', "i'd like", "let's", 'lets', 'just']),
+  trailing: Object.freeze(['please', 'thanks', 'thank you', 'thx']),
+});
+const EDGE_LEADING = [...CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1.leading].sort((a, b) => b.length - a.length);
+const EDGE_TRAILING = [...CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1.trailing].sort((a, b) => b.length - a.length);
+/** Lower-cased text without its edge filler. Punctuation that separated the filler goes with it. */
+function stripClauseEdges(text: string): string {
+  let rest = text.replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/gu, '');
+  for (let changed = true; changed && rest.length > 0;) {
+    changed = false;
+    for (const word of EDGE_LEADING) {
+      if (rest === word) { rest = ''; changed = true; break; }
+      if (rest.startsWith(`${word} `) || rest.startsWith(`${word},`)) { rest = rest.slice(word.length).replace(/^[\s,]+/u, ''); changed = true; break; }
+    }
+    for (const word of EDGE_TRAILING) {
+      if (rest === word) { rest = ''; changed = true; break; }
+      if (rest.endsWith(` ${word}`) || rest.endsWith(`,${word}`)) { rest = rest.slice(0, -word.length).replace(/[\s,]+$/u, ''); changed = true; break; }
+    }
+  }
+  return rest;
+}
+
+/**
+ * MAGIC1 L2 item 3: whether two graphs make the same photo — every treatment present in either, read
+ * at its neutral values when absent, has the same amounts, and the same shape wherever it does
+ * anything. A treatment at zero amount changes nothing whatever its radius. (An explicit zero
+ * temperature still clamps HDR input natively; on the editor's 8-bit sources that is no change.)
+ * Different region bindings or protection are never alike: Keep records them.
+ */
+export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGraphV1, right: CreativeAssignmentGraphV1): boolean {
+  // Region bindings and a held protection are part of what Keep records, even where no pixel moves.
+  const bindings = (graph: CreativeAssignmentGraphV1) => canonicalStableJson({ regions: graph.regions, protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+  if (bindings(left) !== bindings(right)) return false;
+  for (const operation of [...left.operations, ...right.operations]) {
+    const a = valuesOf(findOperation(left, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
+    const b = valuesOf(findOperation(right, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
+    const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
+    if (amounts.some(field => (a[field] ?? 0) !== (b[field] ?? 0))) return false;
+    if (amounts.every(field => (a[field] ?? 0) === 0)) continue;
+    if (Object.keys({ ...a, ...b }).some(field => a[field] !== b[field])) return false;
+  }
+  return true;
+}
+
 /** Lower-cased, joined and tokenised wording. Numbers are lifted out; everything else is a token. */
 type Reading = Readonly<{ text: string; tokens: readonly string[]; numbers: readonly string[] }>;
 const NUMBER = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu;
 function read(wording: string): Reading {
-  let text = ` ${wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ').trim()} `;
+  let text = ` ${stripClauseEdges(wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim())} `;
   const joins = Object.entries(CREATIVE_ASSIGNMENT_VOCABULARY_V1.phrases).sort((a, b) => b[0].length - a[0].length);
   for (const [phrase, joined] of joins) text = text.split(` ${phrase} `).join(` ${joined} `);
   text = text.trim();
@@ -400,9 +457,14 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
 const HELD = '\u0000';
 const SPLIT = /\s+(?:and|but|then)\s+|[;,\n]+/iu;
 function splitSubmission(text: string): readonly string[] {
-  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|teal\s*(?:and|&)\s*orange)\b|^\s*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
+  const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|teal\s*(?:and|&)\s*orange)\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
-  return held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean);
+  // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")
+  // is not a clause; it would otherwise stand as an unmet request of its own.
+  // A submission that is nothing but filler ("ok", "thanks") stays one clause: it is still unmet, and answered.
+  const pieces = held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean);
+  const meaningful = pieces.filter(piece => stripClauseEdges(piece.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ')).length > 0);
+  return meaningful.length > 0 ? meaningful : pieces;
 }
 
 /** Pure interpretation only; no renderer, provider, resource, publication, or mask authority. */

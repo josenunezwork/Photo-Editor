@@ -48,7 +48,7 @@ describe('MAGIC1 L3: visible defaults for each starting point', () => {
     ['Brighter', [{ kind: 'exposure', exposureMilliEv: 350 }]],
     ['More contrast', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 150 }]],
     ['More Vivid', [{ kind: 'vibrance', vibrancePermille: 300, saturationPermille: 120 }]],
-    ['Sharper', [{ kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 900, thresholdPermille: 0 }]],
+    ['Sharper', [{ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 }]],
     // Both directions at the default step.
     ['Make it cooler', [{ kind: 'temperature', temperaturePermille: -480, tintPermille: 0 }]],
     ['Darker', [{ kind: 'exposure', exposureMilliEv: -350 }]],
@@ -58,7 +58,7 @@ describe('MAGIC1 L3: visible defaults for each starting point', () => {
     ['Slightly brighter', [{ kind: 'exposure', exposureMilliEv: 120 }]],
     ['A bit more contrast', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 50 }]],
     ['A little more vivid', [{ kind: 'vibrance', vibrancePermille: 100, saturationPermille: 40 }]],
-    ['Slightly sharper', [{ kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 300, thresholdPermille: 0 }]],
+    ['Slightly sharper', [{ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 300, thresholdPermille: 0 }]],
     ['Less contrast', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: -50 }]],
   ] as const)('%s', (text, expected) => {
     expect(ops(text)).toEqual(expected);
@@ -86,7 +86,7 @@ describe('MAGIC1 L4: more ways to say it, from one table', () => {
     ['brighten it up', [{ kind: 'exposure', exposureMilliEv: 350 }]],
     ['increase exposure', [{ kind: 'exposure', exposureMilliEv: 350 }]],
     ['turn the contrast down', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: -150 }]],
-    ['crisper', [{ kind: 'sharpen', stdDevMilliPixels: 750, scalePermille: 900, thresholdPermille: 0 }]],
+    ['crisper', [{ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 }]],
     ['It is too dark', [{ kind: 'exposure', exposureMilliEv: 120 }]],
     ['not so warm', [{ kind: 'temperature', temperaturePermille: -160, tintPermille: 0 }]],
     ['punchier', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 120 }, { kind: 'vibrance', vibrancePermille: 250, saturationPermille: 0 }]],
