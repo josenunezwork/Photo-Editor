@@ -53,6 +53,158 @@ export const AGENT_WORKSPACE_SHORT_MAX_HEIGHT = 640;
 
 const AGENT_WORKSPACE_WIDTH_KEY = 'gimpshop:agentWorkspaceWidth';
 const AGENT_WORKSPACE_LEDGER_KEY = 'gimpshop:agentWorkspaceLedgerOpen';
+const AGENT_WORKSPACE_SHARED_WIDTH_KEY = 'gimpshop:agentWorkspaceSharedWidth';
+const AGENT_WORKSPACE_DOCK_BESIDE_ASK_KEY = 'gimpshop:agentWorkspaceDockBesideAsk';
+
+/*
+ * MAGIC2 W — Ask beside the panels (`.codex/magic2-20261113-ask-everywhere.md`).
+ *
+ * From 1440 px of window width Ask's column and the panel dock share the row
+ * instead of Ask replacing the dock: rail | canvas | 4 px | Ask | 4 px | dock.
+ * Ask is narrower there (360 px by default, its own persisted width, so the
+ * 460 px column preference is never rewritten by it) and the canvas keeps at
+ * least 640 px. The arithmetic at exactly 1440, dock at its 288 px default:
+ * Essentials (52 px rail) 1440 − 52 − 4 − 360 − 4 − 288 = 732 px of canvas;
+ * Pro (the two-column rail, 88 px) 1440 − 88 − 8 − 360 − 288 = 696 px. A dock
+ * widened past 344 px (Pro) or 380 px (Essentials) at 1440 leaves less than
+ * 640 px, and the row falls back to today's: Ask replaces the dock.
+ */
+export const AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH = 1440;
+export const AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH = 640;
+export const AGENT_WORKSPACE_SHARED_MIN_WIDTH = 360;
+export const AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH = 360;
+/** The two 4 px separators: canvas | Ask and Ask | dock. */
+const AGENT_WORKSPACE_SHARED_ROW_HANDLES_WIDTH = 8;
+
+export function clampAgentWorkspaceSharedWidth(width: number, max = AGENT_WORKSPACE_MAX_WIDTH): number {
+  const ceiling = Math.max(AGENT_WORKSPACE_SHARED_MIN_WIDTH, Math.min(AGENT_WORKSPACE_MAX_WIDTH, Math.floor(max)));
+  if (!Number.isFinite(width)) return AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH;
+  return Math.min(ceiling, Math.max(AGENT_WORKSPACE_SHARED_MIN_WIDTH, Math.round(width)));
+}
+
+export interface AgentWorkspaceSharedRowInput {
+  readonly viewportWidth: number;
+  /** The tool rail's width: 52 px, or 88 px for Pro's two-column rail. */
+  readonly toolbarWidth: number;
+  /** The dock's own (persisted) width. */
+  readonly dockWidth: number;
+  /** Ask's persisted shared-row width. */
+  readonly preferredWidth: number;
+}
+
+/**
+ * The largest column Ask may take beside the dock while the canvas keeps its
+ * 640 px, or `null` when the row cannot hold Ask's 360 px floor, the dock and
+ * that canvas at all (or the window is under 1440 px) — then today's layout
+ * stays exactly. Pure: the caller supplies the geometry it is laying out.
+ */
+export function agentWorkspaceSharedRowMaxWidth(input: Omit<AgentWorkspaceSharedRowInput, 'preferredWidth'>): number | null {
+  const { viewportWidth, toolbarWidth, dockWidth } = input;
+  if (!Number.isFinite(viewportWidth) || viewportWidth < AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH) return null;
+  const room = viewportWidth - toolbarWidth - AGENT_WORKSPACE_SHARED_ROW_HANDLES_WIDTH - dockWidth
+    - AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH;
+  if (!Number.isFinite(room) || room < AGENT_WORKSPACE_SHARED_MIN_WIDTH) return null;
+  return Math.min(AGENT_WORKSPACE_MAX_WIDTH, Math.floor(room));
+}
+
+/** Ask's column width in the shared row, or `null` when the row does not fit. */
+export function agentWorkspaceSharedRowWidth(input: AgentWorkspaceSharedRowInput): number | null {
+  const max = agentWorkspaceSharedRowMaxWidth(input);
+  return max === null ? null : clampAgentWorkspaceSharedWidth(input.preferredWidth, max);
+}
+
+export type AgentWorkspaceSeating = 'closed' | 'sheet' | 'column' | 'shared-row' | 'editor-panels';
+
+export interface AgentWorkspaceSeatingInput {
+  /** Mounted and not hidden behind Hub or Zen. */
+  readonly active: boolean;
+  readonly surface: 'legacy' | 'ask';
+  /** Ask hidden behind the restored dock (today's Show Editor Panels). */
+  readonly editorPanelsVisible: boolean;
+  readonly presentation: 'column' | 'sheet';
+  /** The narrow dock breakpoint (≤ 699 px): no wide dock exists there. */
+  readonly narrowDock: boolean;
+  /** The editor's own Show Panels choice (Tab); the shared row never overrides it. */
+  readonly showPanels: boolean;
+  /** Ask's shared-row width, from `agentWorkspaceSharedRowWidth`. */
+  readonly sharedRowWidth: number | null;
+  /** The remembered choice: the dock stays beside Ask (true) or Ask takes the row alone. */
+  readonly dockBesideAsk: boolean;
+}
+
+/**
+ * Where the workspace sits, in one place. `shared-row` is Ask visible in a
+ * column with the dock beside it — Ask's canvas card belongs to
+ * `editor-panels` only (Ask hidden), so it can never also appear there.
+ * `sharedRowAvailable` says whether Show Editor Panels toggles the dock beside
+ * Ask (true) or hides Ask as it always has (false).
+ */
+export function agentWorkspaceSeating(input: AgentWorkspaceSeatingInput): {
+  readonly seating: AgentWorkspaceSeating;
+  readonly sharedRowAvailable: boolean;
+} {
+  if (!input.active) return { seating: 'closed', sharedRowAvailable: false };
+  if (input.editorPanelsVisible) return { seating: 'editor-panels', sharedRowAvailable: false };
+  if (input.presentation === 'sheet') return { seating: 'sheet', sharedRowAvailable: false };
+  const sharedRowAvailable = input.surface === 'ask' && !input.narrowDock && input.showPanels
+    && input.sharedRowWidth !== null;
+  return {
+    seating: sharedRowAvailable && input.dockBesideAsk ? 'shared-row' : 'column',
+    sharedRowAvailable,
+  };
+}
+
+/**
+ * Whether the wide panel dock is drawn while the workspace is open: Ask hidden
+ * behind it (`editorPanelsVisible`), or the dock beside Ask in the shared row.
+ * The readers that gate a dock-hosted action on the dock being there ask this
+ * instead of `editorPanelsVisible` alone.
+ */
+export function agentWorkspaceLeavesDockShown(
+  state: Pick<AgentWorkspaceLayoutState, 'open' | 'editorPanelsVisible' | 'sharedRowAvailable' | 'dockBesideAsk'>,
+): boolean {
+  return !state.open || state.editorPanelsVisible || (state.sharedRowAvailable && state.dockBesideAsk);
+}
+
+/** The fields `agentWorkspaceLeavesDockShown` reads changed. */
+export function agentWorkspaceDockPresentationChanged(
+  next: Pick<AgentWorkspaceLayoutState, 'open' | 'editorPanelsVisible' | 'sharedRowAvailable' | 'dockBesideAsk'>,
+  previous: Pick<AgentWorkspaceLayoutState, 'open' | 'editorPanelsVisible' | 'sharedRowAvailable' | 'dockBesideAsk'>,
+): boolean {
+  return next.open !== previous.open || next.editorPanelsVisible !== previous.editorPanelsVisible
+    || next.sharedRowAvailable !== previous.sharedRowAvailable || next.dockBesideAsk !== previous.dockBesideAsk;
+}
+
+export function loadAgentWorkspaceSharedWidth(): number {
+  try {
+    const raw = typeof localStorage !== 'undefined'
+      ? localStorage.getItem(AGENT_WORKSPACE_SHARED_WIDTH_KEY)
+      : null;
+    return raw ? clampAgentWorkspaceSharedWidth(Number(raw)) : AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH;
+  } catch {
+    return AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH;
+  }
+}
+
+/** The dock stays beside Ask until the person puts it away; that choice is remembered. */
+export function loadAgentWorkspaceDockBesideAsk(): boolean {
+  try {
+    const raw = typeof localStorage !== 'undefined'
+      ? localStorage.getItem(AGENT_WORKSPACE_DOCK_BESIDE_ASK_KEY)
+      : null;
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function persistAgentWorkspaceLayoutValue(key: string, value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}
 
 export function clampAgentWorkspaceWidth(width: number): number {
   if (!Number.isFinite(width)) {
@@ -169,6 +321,16 @@ interface AgentWorkspaceLayoutState {
   editorPanelsVisible: boolean;
   /** Persisted column width in CSS px, always within the clamp. */
   width: number;
+  /** MAGIC2 W — Ask's persisted width while it shares the row with the dock. */
+  sharedWidth: number;
+  /** MAGIC2 W — remembered: the dock stays beside Ask where the row holds both. */
+  dockBesideAsk: boolean;
+  /**
+   * MAGIC2 W — published by AppShell from `agentWorkspaceSeating`: the row can
+   * hold Ask and the dock right now. Presentation state only; it decides what
+   * Show Editor Panels does and grants nothing.
+   */
+  sharedRowAvailable: boolean;
   /** Whether the full-width ledger drawer is expanded. */
   ledgerOpen: boolean;
   /**
@@ -232,6 +394,8 @@ interface AgentWorkspaceLayoutActions {
   showEditorPanels: () => void;
   returnToWorkspace: () => void;
   setWidth: (width: number) => void;
+  setSharedWidth: (width: number) => void;
+  setSharedRowAvailable: (available: boolean) => void;
   setLedgerOpen: (open: boolean) => void;
   toggleLedger: () => void;
   setLedgerHost: (host: HTMLElement | null) => void;
@@ -256,6 +420,9 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   surface: 'legacy',
   editorPanelsVisible: false,
   width: loadAgentWorkspaceWidth(),
+  sharedWidth: loadAgentWorkspaceSharedWidth(),
+  dockBesideAsk: loadAgentWorkspaceDockBesideAsk(),
+  sharedRowAvailable: false,
   ledgerOpen: loadAgentWorkspaceLedgerOpen(),
   ledgerHost: null,
   focusRequest: 0,
@@ -269,7 +436,15 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
     set((state) => ({ open: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   closeWorkspace: () => set({ open: false, editorPanelsVisible: false }),
   setSurface: (surface) => set((state) => ({ surface, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
-  showEditorPanels: () => set((state) => state.open && state.surface === 'ask' ? { editorPanelsVisible: true } : {}),
+  // MAGIC2 W — where the row holds Ask and the dock, Show Editor Panels toggles the dock and
+  // leaves Ask open (the choice is remembered); elsewhere it hides Ask behind the dock, as always.
+  showEditorPanels: () => set((state) => {
+    if (!state.open || state.surface !== 'ask') return {};
+    if (!state.sharedRowAvailable) return { editorPanelsVisible: true };
+    const dockBesideAsk = !state.dockBesideAsk;
+    persistAgentWorkspaceLayoutValue(AGENT_WORKSPACE_DOCK_BESIDE_ASK_KEY, dockBesideAsk.toString());
+    return { dockBesideAsk };
+  }),
   returnToWorkspace: () => set((state) => ({ editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   setLiveRunGuard: (requestedLiveRunGuard) =>
     set((state) => ({
@@ -287,6 +462,13 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
     persistAgentWorkspaceWidth(next);
     set({ width: next });
   },
+  setSharedWidth: (width) => {
+    const next = clampAgentWorkspaceSharedWidth(width);
+    persistAgentWorkspaceLayoutValue(AGENT_WORKSPACE_SHARED_WIDTH_KEY, next.toString());
+    set({ sharedWidth: next });
+  },
+  setSharedRowAvailable: (sharedRowAvailable) =>
+    set((state) => state.sharedRowAvailable === sharedRowAvailable ? {} : { sharedRowAvailable }),
   setLedgerOpen: (open) => {
     persistAgentWorkspaceLedgerOpen(open);
     set({ ledgerOpen: open });
