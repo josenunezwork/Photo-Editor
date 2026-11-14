@@ -40,6 +40,7 @@ import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensCorr
 import { cloudsFragmentShader, filmGrainFragmentShader, spreadFragmentShader } from '@/engine/shaders/ops/noise';
 import { oilPaintFragmentShader, pixelizeFragmentShader } from '@/engine/shaders/ops/pixel';
 import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regionalGaussianBlur';
+import { maskedBlurInputFragmentShader, maskedBlurResolveFragmentShader } from '@/engine/shaders/ops/maskedGaussianBlur';
 import { brightPassFragmentShader, comicFragmentShader, ditherFragmentShader, edgeDetectFragmentShader, embossFragmentShader, glitchFragmentShader, halftoneFragmentShader, lensFlareFragmentShader, lightLeakFragmentShader, scanlinesFragmentShader, sketchFragmentShader, solarizeFragmentShader, vignetteFragmentShader } from '@/engine/shaders/ops/stylize';
 import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader } from '@/engine/shaders/ops/tone';
 
@@ -274,7 +275,7 @@ export class OpExecutor {
     return recycled;
   }
 
-  applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number, selectionClip: SelectionClip | null = null): EffectResult {
+  applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number, selectionClip: SelectionClip | null = null, samplingMask: Texture | null = null): EffectResult {
     let current = source;
     let owned: Framebuffer | null = null;
 
@@ -284,7 +285,9 @@ export class OpExecutor {
       }
 
       const opacity = Math.min(1, Math.max(0, effect.opacity ?? 1));
-      let adjusted = this.applyNode(effect, current, width, height);
+      let adjusted = samplingMask && effect.type === 'gaussian-blur' && effect.params.subjectSafeMask === true
+        ? this.applyMaskedGaussianBlur(current, samplingMask, width, height, numberParam(effect, 'stdDevX', 1.5), numberParam(effect, 'stdDevY', 1.5))
+        : this.applyNode(effect, current, width, height);
 
       if (opacity < 1) {
         const faded = this.mixTextures(current, adjusted.texture, width, height, opacity);
@@ -714,6 +717,38 @@ export class OpExecutor {
 
   blurTexture(source: Texture, width: number, height: number, sigma: number): Framebuffer {
     return this.applyGaussianBlur(source, width, height, sigma, sigma);
+  }
+
+  private applyMaskedGaussianBlur(source: Texture, mask: Texture, width: number, height: number, sigmaX: number, sigmaY: number): Framebuffer {
+    const temporaries: Framebuffer[] = [];
+    let result: Framebuffer | null = null;
+    try {
+      const input = this.pool.acquire(width, height); temporaries.push(input);
+      const weights = this.pool.acquire(width, height); temporaries.push(weights);
+      const prepare = this.program('subject-safe-blur-input', maskedBlurInputFragmentShader);
+      for (const [target, mode] of [[input, 0], [weights, 1]] as const) {
+        target.bind(); prepare.use(); source.bind(0); mask.bind(1);
+        prepare.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        prepare.setUniform('uMask', { kind: 'sampler2D', value: 1 });
+        prepare.setUniform('uWeights', { kind: 'int', value: mode });
+        this.quad.drawFullscreen(prepare);
+      }
+      const color = this.applyGaussianBlur(input.texture, width, height, sigmaX, sigmaY); temporaries.push(color);
+      const coverage = this.applyGaussianBlur(weights.texture, width, height, sigmaX, sigmaY); temporaries.push(coverage);
+      result = this.pool.acquire(width, height);
+      const resolve = this.program('subject-safe-blur-resolve', maskedBlurResolveFragmentShader);
+      result.bind(); resolve.use(); source.bind(0); color.texture.bind(1); coverage.texture.bind(2);
+      resolve.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      resolve.setUniform('uColor', { kind: 'sampler2D', value: 1 });
+      resolve.setUniform('uCoverage', { kind: 'sampler2D', value: 2 });
+      this.quad.drawFullscreen(resolve);
+      return result;
+    } catch (error) {
+      if (result) this.pool.release(result);
+      throw error;
+    } finally {
+      for (const temporary of temporaries) this.pool.release(temporary);
+    }
   }
 
   private applyGaussianBlur(source: Texture, width: number, height: number, sigmaX: number, sigmaY: number): Framebuffer {

@@ -685,6 +685,7 @@ export class Compositor {
   private accumulatorA: Framebuffer | null = null;
   private accumulatorB: Framebuffer | null = null;
   private cachedComposite: Framebuffer | null = null;
+  private creativeSamplingMaskOnlyLayerId: string | null = null;
   private cachedDocumentId: string | null = null;
   /** Immutable render graph claimed by the whole-frame cache entry. */
   private cachedLayers: Document['layers'] | null = null;
@@ -1719,10 +1720,17 @@ export class Compositor {
 
   /** Captures identity only; the opaque proof cannot read or mutate the texture. */
   /** Native full-resolution evidence; callers must admit allocation before capture. */
-  captureCreativeNativeSnapshot(document: Document, sourceLayerId?: string) {
+  captureCreativeNativeSnapshot(document: Document, sourceLayerId?: string, samplingMaskOnlyLayerId?: string) {
     if (this.isContextLost()) return null;
-    const texture = sourceLayerId ? this.resources.getTexture(sourceLayerId) : this.composite(document).texture;
-    return texture ? captureRawTextureSnapshot(this.gl, texture, 'resource-color') : null;
+    this.creativeSamplingMaskOnlyLayerId = samplingMaskOnlyLayerId ?? null;
+    if (samplingMaskOnlyLayerId) this.invalidate();
+    try {
+      const texture = sourceLayerId ? this.resources.getTexture(sourceLayerId) : this.composite(document).texture;
+      return texture ? captureRawTextureSnapshot(this.gl, texture, 'resource-color') : null;
+    } finally {
+      this.creativeSamplingMaskOnlyLayerId = null;
+      if (samplingMaskOnlyLayerId) this.invalidate();
+    }
   }
 
   /** Private native evidence path. Settles once and transfers its accumulator, never its pixels. */
@@ -3060,11 +3068,11 @@ export class Compositor {
     }
 
     const selection = layer.adjustmentSelection === 'ignore' ? null : this.selectionClip(document, layer, true);
-    const result = this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, selection);
     const mask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
     // Document-aligned coverage uses nearest sampling. Finish filter changes before sampler
     // bindings: Texture.setFilter may bind unit 0 when a previous draw changed the filter.
     mask?.setFilter(this.gl.NEAREST);
+    const result = this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, selection, mask);
     target.bind();
     this.adjustmentMixProgram.use();
     base.texture.bind(0);
@@ -3083,7 +3091,7 @@ export class Compositor {
       this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 
-    if (mask) {
+    if (mask && this.creativeSamplingMaskOnlyLayerId !== layer.id) {
       mask.bind(3);
       this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 3 });
       this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
