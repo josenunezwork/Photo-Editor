@@ -6,15 +6,7 @@ import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
   type AgentRunSourceV1,
 } from '@/lib/automation/agent/local/agentLocalPlanner';
-import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
-import {
-  agentRunDirectProviderConsentSentenceV1,
-  agentRunDirectProviderTransferSentenceV1,
-  agentRunProposalFeedbackDetailSentenceV1,
-  agentRunProviderConsentDetailSentenceV1,
-  agentRunProviderRecipientLabelV1,
-  agentRunProviderSegmentConsentSentenceV1,
-} from '@/ui/automation/agentRun/workspace/copy';
+import { agentRunProviderRecipientLabelV1 } from '@/ui/automation/agentRun/workspace/copy';
 
 /**
  * ADR 0046 regression pin.
@@ -95,34 +87,6 @@ describe('the workspace consent copy derives its recipient', () => {
 
 
 
-});
-
-describe('recipient-bound consent copy', () => {
-  it('names the supplied recipient in every direct-provider sentence', () => {
-    const openai = [
-      agentRunDirectProviderTransferSentenceV1('OpenAI', true),
-      agentRunDirectProviderConsentSentenceV1(
-        'OpenAI',
-        AGENT_RUN_DEFAULT_BUDGET_V1,
-      ),
-      agentRunProviderSegmentConsentSentenceV1('OpenAI', 2),
-      agentRunProviderConsentDetailSentenceV1('OpenAI'),
-      agentRunProposalFeedbackDetailSentenceV1('OpenAI'),
-    ];
-    for (const sentence of openai) {
-      expect(sentence).toMatch(/OpenAI/);
-      expect(sentence).not.toMatch(/Gemini|Google/);
-    }
-  });
-
-  it('keeps the direct browser disclosure attached to the transfer route only', () => {
-    expect(agentRunDirectProviderTransferSentenceV1('OpenAI', true)).toMatch(
-      /directly from this browser, billed to your stored API key/,
-    );
-    expect(agentRunDirectProviderTransferSentenceV1('Google Gemini', false)).not.toMatch(
-      /stored API key/,
-    );
-  });
 });
 
 // A source added to the union without a considered recipient would silently

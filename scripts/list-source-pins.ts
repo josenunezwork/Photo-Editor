@@ -1912,6 +1912,13 @@ const RETIRED_SOURCE_SHA256: Readonly<Record<string, string>> = {
   'src/lib/automation/agent/delegation/agentDelegationTrackRecord.test.ts': '31052c2d48fa7f12bb80c8115e8354afefaf24c213f2b6ea59ee7ab7a1745d91',
   'src/lib/automation/agent/trust/agentTrustGraduation.test.ts': '800b865345952e522754ed322e7b907443c733b56c2bb2a8a1852707fc363ef2',
   'src/lib/automation/agent/trust/agentTrustGraduationStore.test.ts': '07cf37c065cd491029f574fd7084776e60610701e044fe173a0d49897fefcf0b'
+,
+  'src/ui/automation/agentRun/workspace/copy.byoKey.policy.test.ts': '430e442bafe424632d25f3a156faedf562d3e6eaeffa559d3c90d0b6739cf064',
+  'src/ui/automation/agentRun/workspace/copy.checkpoint.policy.test.ts': 'b04939ff13dbecdbedab06dada06b7cc5b0a65f944560421b9e097486dbe16d6',
+  'src/ui/automation/agentRun/workspace/copy.policy.test.ts': 'a91828276969ef225980c5cec49c7afab9ffc58cb25c2686e4384aff73392121',
+  'src/ui/automation/agentRun/workspace/copy.repair.policy.test.ts': '305c33bb232c50fc8e1bb7104905a7451047eb40d5c9cf82291394b0101277f7',
+  'src/ui/automation/agentRun/workspace/existingTextUpdateOutcome.test.ts': '1de845128e327ad497685693cd113174e66d9d3fcd29fdf86c4e4d84110b9892',
+  'src/ui/automation/agentRun/workspace/existingTextUpdateOutcome.ts': 'dd8d2f1a36056467a3e9d79d01ca68c135efe182d96ddec6d7dfeb2ad169607f'
 
 };
 

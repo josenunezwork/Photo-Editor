@@ -6,7 +6,7 @@ import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
 
 /**
- * The Agent Run goal-preflight graph moved out of install precache and into the
+ * The Ask request-probe graph moved out of install precache and into the
  * on-demand `agent-lazy/` root (CS1-followups bundle repair). At that point the
  * Command Palette still reached it through a debounced `await import()`, so this
  * spec's second direction proved the deferred fetch happened exactly once.

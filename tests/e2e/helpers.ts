@@ -544,7 +544,7 @@ export function askEntryButton(page: Page): Locator {
   return page.locator('[data-agent-run-topbar-shortcut]');
 }
 
-/** The Ask host element; it stays mounted (hidden) behind the legacy workspace. */
+/** The Ask host element inside its stable shared shell. */
 export function askHost(page: Page): Locator {
   return page.locator('[data-creative-partner-host="true"]');
 }
