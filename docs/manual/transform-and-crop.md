@@ -284,8 +284,8 @@ Both require an unlocked raster layer.
    is always clamped inside the document.
 3. Apply.
 
-**Tool options bar (Crop):** a **Crop aspect ratio** select with `Free`, `Square`, `4:3`, `3:2`,
-`16:9`. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
+**Tool options bar (Crop):** a **Crop aspect ratio** select with `Free`, `Square`, `4:3`, `4:5`,
+`3:2`, `16:9`, `9:16` and `Original Ratio`. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
 For precise entry without drawing first, choose **Start from Canvas** or **Start from Selection**.
@@ -293,6 +293,16 @@ The existing crop fields open with those exact bounds; the aspect preset does no
 box. Starting from Canvas again focuses the existing fields and preserves unfinished text. Starting
 from Selection requires an active selection and does not replace an existing preview. Starting a
 preview changes no document pixels or History; **Apply crop** remains the committing action.
+
+### Crop presets from Ask or Search Commands
+
+Type “crop to square” or “crop 16:9” in Ask or **Search Commands** (`Cmd/Ctrl+K`), then choose
+the offered crop command. The available commands are **Crop: Square (1:1)**, **Crop: 4:3**,
+**Crop: 4:5**, **Crop: 3:2**, **Crop: 16:9**, **Crop: 9:16** and **Crop: Original Ratio**.
+They select Crop and start a centred frame fitted inside the current canvas. Adjust the frame
+before choosing **Apply crop**; starting a preset changes no document pixels or History.
+**Cancel crop** leaves the document as it was. This differs from **Start from Canvas**, which
+uses the exact canvas bounds instead of fitting them to the chosen ratio.
 
 **Modifiers and keys:**
 

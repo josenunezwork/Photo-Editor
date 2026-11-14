@@ -47,11 +47,24 @@ there — open a document first.
    warnings** includes warned outputs in the download choice. Opening a result does not certify
    that a marketplace will accept it.
 
-Already cut-out, untagged sRGB PNGs can run offline with **No shadow**. This browser path says
-photos with a background and rendered shadows need the local image worker; it does not itself
-cut out opaque photos. Unsupported inputs show a reason. If the source is no longer available,
-reopen the dialog from the intended photo. If the tab limit is reached, close a tab before
-opening the result.
+Already cut-out, untagged sRGB PNGs can run offline with **No shadow**. For an ordinary photo,
+choose **Cut Out the Subject First**. The on-device model works best on people; if it misses,
+the app tries a plain-background cutout locally. First use downloads about 26 MB. On-device
+cutout supports up to **16,777,216 pixels** (shown as **16 MP**); use a smaller copy above that limit. Inspect the cutout preview
+before running: the original stays unchanged.
+
+If no clear subject is found, the dialog says **Could not find the subject on this photo**.
+Choose **Try Cutout Again**, use **Magic Wand** or **Select → Color Range…** in the editor to
+prepare your own cutout, or explicitly choose **Continue Without Background Removal**. That last
+choice retains the background and labels the result **Kept background**; it is not a successful
+white-background cutout. A kept-background download is labelled **With Background** and is
+separate from passing marketplace outputs. Cancel if none of those results is suitable.
+
+Rendered shadows require the optional local image worker; otherwise choose **No shadow**.
+Unsupported inputs show their reason. If the source is no longer available, reopen the dialog
+from the intended photo. If the tab limit is reached, close a tab before opening the result.
+The checks do not verify text, props or packaging claims, and a passing result is not a guarantee
+that a marketplace will accept it.
 
 ## Saving a project (`.gimpshop`)
 

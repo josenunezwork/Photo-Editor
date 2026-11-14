@@ -16,6 +16,25 @@ menus and the command palette are identical in both workspaces.
 
 ---
 
+## Lift shadows and recover highlights
+
+Choose **Image → Tone → Shadows-Highlights** to add an editable tone effect to the selected
+layer. Inspect the photo as you tune it in the Inspector:
+
+| Control | What it does |
+| --- | --- |
+| **Shadows** | −1 to 1, starting at 0. Positive values lift dark areas; negative values deepen them. |
+| **Highlights** | −1 to 1, starting at 0. Negative values bring bright areas down; positive values brighten them. |
+| **Radius (0 = auto)** | 0 to 1500 px. Sets the neighbourhood used to separate local tone from detail. At 0, it uses 5% of the shorter image side, so the default follows image size. |
+
+Start with a small amount and compare both dark detail and bright edges. This redistributes the
+tones already in the photo; it cannot recover detail lost to clipping. With both amounts at 0,
+the effect leaves the pixels unchanged. Use the effect's normal strength, bypass and Undo
+controls to compare or back out. To ask for a draft first, try “lift the shadows”, “recover the
+highlights” or “hdr” in [Ask](ask.md); **Keep** is required there before a History change.
+
+---
+
 ## The model: an editable stack per layer
 
 Each layer owns an ordered list of **AdjustmentNode** entries (`src/model/AdjustmentNode.ts`). A node

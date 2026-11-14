@@ -14,10 +14,9 @@ dimensions, alt text, and file budgets with `npm run docs:check`.
   **Editable headline text**; the non-destructive-adjustment state deliberately selects **Base
   gradient plate**, the layer that receives the asserted effect.
 - The Project Hub capture uses the clean-profile **Start** section before any document is opened.
-- The Ask capture is the one editor state that does **not** use the layered sample project. Ask's
-  assignment compiler admits a one- or two-layer identity raster stack, so the sample project's
-  seven layers and editable text layer are refused by contract; that state opens the bundled
-  `samples/scene.png` through the ordinary Open input instead, at the fit zoom the app chooses.
+- The Ask capture opens `samples/scene.png` through the ordinary Open input. This keeps its
+  whole-photo example independent of the layered sample's Inspector demonstration. Supported
+  opaque layer stacks can also receive on-device whole-photo drafts.
 - Project Detail uses three bundled sample images. The fixture uses no credentials, user files, or hosted state.
 
 - No transient toast, tooltip, busy state, browser error, or horizontal viewport overflow.
@@ -25,6 +24,7 @@ dimensions, alt text, and file budgets with `npm run docs:check`.
 - Every state is captured to Playwright's output directory first. The canonical files are promoted only after every
   manifest state and browser-error assertion passes. Promotion snapshots the previous files and restores them after a reported
   copy failure, so a late scenario never touches the canonical set and a handled promotion failure does not leave a subset.
+- Export waits for a decoded, encoded preview and checks readiness before and after each capture; a stable loading frame is rejected.
 - A frame is written only after two consecutive whole-window captures are byte-identical. This complements DOM/font
   settling by proving that the current WebGL frame reached the page compositor.
 
@@ -50,8 +50,8 @@ Do not replace these with crops: each image should show the editor state and the
 | `export-for-web.jpg` | Pro mode, **File > Export for Web** in its full form, PNG, Grid preview, **Layer** scope, transparent 474 × 152 source capture. |
 | `pixel-provenance.jpg` | Read-only inspection of a fixed layered-sample texel, with real GPU checkpoint tables visible and no revision/history change. |
 | `history-scrubber.jpg` | Two real edits in History while the earlier opacity state is visually scrubbed; the current revision and undo stack remain unchanged. The visible enlargement blur records the current 112 px preview-cache behavior. |
-| `project-detail.jpg` | Local **Scene Study** project read top to bottom from its header: three bundled images dropped on the project, the import result and the reject's saved result, a color tag, a rating, a pick and a reject in frame. The panel is taller than this viewport, so the **Notes** disclosure sits below the fold; it is asserted open and its saved value asserted, not shown. |
-| `ask-checked-draft.jpg` | Ask beside the canvas on the bundled `samples/scene.png` photo after one whole-photo request settled on the keyless on-device route: the **Ask Draft Preview** label over the canvas, the **Checked Draft** stage line, the request with its **Use as Draft** action and the closed **What I Understood** disclosure, and an enabled **Keep** with its "one editable change … undo it in History" reason; **More Options** stays closed. Nothing is kept: the status bar still reads **No unsaved changes**, revision, History and the effect count are unchanged, and the scenario observed no request to a non-app origin. |
+| `project-detail.jpg` | Local **Scene Study** project read top to bottom from its header: three bundled images dropped on the project, the import result and the reject's saved result, a rating, a pick and a reject in frame. The saved blue colour is checked in Project options → Color Label, then the menu closes for the capture. The panel is taller than this viewport, so the **Notes** disclosure sits below the fold; it is asserted open and its saved value asserted, not shown. |
+| `ask-checked-draft.jpg` | Ask on `samples/scene.png` after a warmer on-device draft settles: the reply and composer beside the photo; Strength, Before, Discard and enabled Keep on the photo bar; More Options closed. Revision, History and effect count remain unchanged, and the scenario observes no request to a non-app origin. The initial Ask screen is retained separately in the test output. |
 
 ## What the Atlas Proves
 

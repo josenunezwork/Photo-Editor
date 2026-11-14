@@ -384,7 +384,9 @@ fingerprint, and shows them as the document's source profile.
 decode time, in the browser: `createImageBitmap` applies the embedded profile,
 and the result is drawn into an explicitly sRGB surface before the WebGL upload.
 For a profile other than sRGB, the import notice states it plainly (an sRGB
-photo opens without a notice, because nothing visible changed):
+photo opens without a notice, because nothing visible changed). This includes ordinary
+sRGB files: the profile still appears in document colour information, without interrupting
+you with a conversion notice. For a different embedded profile, the notice reads:
 
 > This photo’s colours (`<profile name>`) were converted to sRGB for editing.
 
