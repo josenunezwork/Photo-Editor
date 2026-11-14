@@ -13,14 +13,12 @@ function useCanvasArea(): HTMLElement | null {
 
 /** Compact the chrome from the canvas width, which changes independently of the window. */
 export function askDraftBarLayout(width: number) {
-  const fitted = width >= 640;
   return {
-    fitted,
-    secondary: !fitted || width >= 1000,
-    truncateName: fitted && width < 960,
-    shortBefore: fitted && width < 800,
-    percent: !fitted || width >= 740,
-    slider: fitted && width >= 700 ? 128 : 96,
+    stacked: width < 760,
+    secondary: width >= 1000,
+    shortBefore: width < 800,
+    percent: width >= 740,
+    slider: width >= 700 ? 128 : 96,
   };
 }
 
@@ -86,19 +84,19 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const status = keep.pending ? ASK_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
     : keep.samePhoto ? ASK_COPY.samePhoto : ASK_COPY.draftBar;
   const statusKind = keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo' : 'draft';
-  const actionFit = layout.fitted ? ' shrink-0 whitespace-nowrap' : '';
+  const actionFit = ' shrink-0 whitespace-nowrap';
   return createPortal(<section aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true"
-    style={{ top: 'var(--canvas-draft-top, 48px)', ...(layout.fitted ? {
+    style={{ top: 'var(--canvas-draft-top, 48px)',
       width: 'calc(100% - 32px)', maxWidth: 960,
       '--ask-strength-slider-width': `${layout.slider}px`,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
-    } : {}) } as CSSProperties}
-    className="pointer-events-auto absolute left-1/2 z-[9] flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl">
-    <div className={`grid leading-4 ${layout.fitted ? layout.truncateName ? 'min-w-0 flex-1' : 'min-w-[13rem] flex-1' : 'min-w-0 w-[13rem] shrink'}`} data-ask-name-truncated={layout.truncateName || undefined}>
-      <p className="truncate text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name}>{name}</p>
+    } as CSSProperties}
+    className={`pointer-events-auto absolute left-1/2 z-[9] grid max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
+    <div className="grid min-w-0 leading-4">
+      <p className="line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name} aria-label={name}>{name}</p>
       <p id={statusId} className={layout.secondary || statusKind !== 'draft' || keep.pending ? 'truncate text-[11px] text-secondary' : 'sr-only'} data-ask-draft-status={statusKind}>{status}</p>
     </div>
-    {/* MAGIC1 A2: the strength control sits between the name and Before, so Keep's place never moves. */}
+    <div className="flex shrink-0 items-center gap-2" data-ask-draft-controls="true">
     <div data-ask-strength-seat="true" className="flex h-11 shrink-0 items-center" style={{ width: layout.slider + 82 + (layout.percent ? 50 : 0) }}>{strength}</div>
     <button type="button" className={`${ASK_CONTROL_CLASS}${actionFit}`} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeAvailable}
       onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
@@ -108,5 +106,6 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
         place never moves; the line under the name says when it is checking or keeping. */}
     <button type="button" className={`${ASK_PRIMARY_CLASS} ml-2 min-w-20${actionFit}`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
       aria-describedby={keep.samePhoto ? statusId : undefined} disabled={!keep.canKeep} onClick={keep.keep}>{keepLabel}</button>
+    </div>
   </section>, host);
 }
