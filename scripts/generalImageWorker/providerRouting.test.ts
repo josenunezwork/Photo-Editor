@@ -25,11 +25,12 @@ describe('model routing and provider admission', () => {
     }
   });
   it('binds recipient and reviewed adapter revision even when models and prices match', () => {
-    const { policyId: _id, ...body } = policy;
+    const legacy = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol', { reasoningEffort: { routine: 'default', critic: 'default' } });
+    const { policyId: _id, ...body } = legacy;
     const otherRecipient = createPlannerRoutingPolicy({ ...body, plannerProvider: 'gemini', plannerAdapterRevision: 'gemini-generate-content-v1' });
-    expect(otherRecipient.policyId).not.toBe(policy.policyId);
-    expect(createPlannerRoutingPolicy({ ...body }).policyId).toBe(policy.policyId);
-    expect(createPlannerRoutingPolicy({ ...body, routine: { ...body.routine } })).toEqual(policy);
+    expect(otherRecipient.policyId).not.toBe(legacy.policyId);
+    expect(createPlannerRoutingPolicy({ ...body }).policyId).toBe(legacy.policyId);
+    expect(createPlannerRoutingPolicy({ ...body, routine: { ...body.routine } })).toEqual(legacy);
     expect(Object.isFrozen(otherRecipient)).toBe(true);
     expect(Object.isFrozen(otherRecipient.routine)).toBe(true);
     expect(() => createPlannerRoutingPolicy({ ...body, plannerAdapterRevision: 'gemini-generate-content-v1' })).toThrow();
@@ -44,7 +45,7 @@ describe('model routing and provider admission', () => {
     expect(policy['expert-critic'].maxCostMicrosPerCall).toBe(410000);
   });
   it('refuses a receipt-bearing request issued under a different recipient policy', async () => {
-    const { policyId: _id, ...body } = policy;
+    const { policyId: _id, ...body } = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol', { reasoningEffort: { routine: 'default', critic: 'default' } });
     const other = createPlannerRoutingPolicy({ ...body, plannerProvider: 'gemini', plannerAdapterRevision: 'gemini-generate-content-v1' });
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: ids })));
     const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });

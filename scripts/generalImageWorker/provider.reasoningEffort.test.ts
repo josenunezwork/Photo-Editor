@@ -18,7 +18,7 @@ const request = (route: GeneralImageModelRoute): GeneralImageModelRequest => ({
 
 describe('OpenAI role reasoning effort', () => {
   it('pins all four efforts without changing token ceilings or old policy identities', () => {
-    const original = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol');
+    const original = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol', { reasoningEffort: { routine: 'default', critic: 'default' } });
     expect(policy.policyId).not.toBe(original.policyId);
     expect(parseGeneralImageModelRoutingPolicy(policy)).toEqual(policy);
     for (const route of routes) {
@@ -27,7 +27,11 @@ describe('OpenAI role reasoning effort', () => {
     }
     expect(policy.maxOutputTokens).toBe(8192);
     expect(policy.maxInputTokens).toBe(64000);
-    expect(createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol', { reasoningEffort: {} })).toEqual(original);
+    const defaults = createRoutingPolicy('gpt-6.1-terra', 'gpt-6.1-sol', { reasoningEffort: {} });
+    expect(defaults.routine.reasoningEffort).toBe('low');
+    expect(defaults.critic.reasoningEffort).toBe('low');
+    expect(defaults.repair).not.toHaveProperty('reasoningEffort');
+    expect(defaults['expert-critic']).not.toHaveProperty('reasoningEffort');
   });
 
   it.each(routes)('dispatches only the pinned %s effort and reserves the full output allowance', async route => {
@@ -54,10 +58,10 @@ describe('OpenAI role reasoning effort', () => {
     expect(parseGeneralImageModelRoutingPolicy({ ...policy, plannerProvider: 'gemini', plannerAdapterRevision: 'gemini-generate-content-v1' })).toBeNull();
   });
 
-  it('takes explicit per-role launch settings and retains default-provider behavior when omitted', () => {
+  it('takes explicit per-role launch settings and preserves the provider-default opt-out', () => {
     const flags = routes.flatMap(route => [`--${route}-reasoning-effort`, efforts[route]]);
     expect(generalImageLauncherBackendConfiguration(flags).reasoningEffort).toEqual(efforts);
-    expect(generalImageLauncherBackendConfiguration(['--routine-reasoning-effort', 'default'])).not.toHaveProperty('reasoningEffort');
+    expect(generalImageLauncherBackendConfiguration(['--routine-reasoning-effort', 'default']).reasoningEffort).toEqual({ routine: 'default' });
     expect(() => generalImageLauncherBackendConfiguration(['--critic-reasoning-effort', 'arbitrary'])).toThrow();
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', ...flags])).toThrow();
   });

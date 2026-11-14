@@ -58,8 +58,8 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const reasoningEffort: Record<string, string> = {};
   for (const route of ['routine', 'repair', 'critic', 'expert-critic']) {
     const value = stringArgument(`--${route}-reasoning-effort`);
-    if (value === null || value === 'default') continue;
-    if (plannerProvider !== 'openai' || !['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value)) throw new Error('Invalid OpenAI reasoning effort.');
+    if (value === null) continue;
+    if (plannerProvider !== 'openai' || !['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value)) throw new Error('Invalid OpenAI reasoning effort.');
     reasoningEffort[route] = value;
   }
   const configuration: GeneralImageLauncherBackendConfiguration = {

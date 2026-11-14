@@ -11,10 +11,11 @@ const prices: Readonly<Record<string, Readonly<{ input: number; output: number }
 const MAX_CATALOG_BYTES = 1024 * 1024;
 const DEFAULT_MAX_INPUT = 64_000;
 const DEFAULT_MAX_OUTPUT = 8192;
+export const DEFAULT_OPENAI_REASONING_EFFORT: Readonly<Partial<Record<GeneralImageModelRoute, GeneralImageReasoningEffort>>> = Object.freeze({ routine: 'low', critic: 'low' });
 
 export interface GeneralImageRoutingConfiguration {
   readonly model?: string;
-  readonly reasoningEffort?: Readonly<Partial<Record<GeneralImageModelRoute, GeneralImageReasoningEffort>>>;
+  readonly reasoningEffort?: Readonly<Partial<Record<GeneralImageModelRoute, GeneralImageReasoningEffort | 'default'>>>;
   readonly maxRepairCallsPerTask?: number;
   readonly maxConcurrentModelCalls?: number;
 }
@@ -41,8 +42,8 @@ function resolveFamily(ids: readonly string[], family: 'luna' | 'terra' | 'sol')
 }
 export function createRoutingPolicy(routine: string, repair: string, configuration: GeneralImageRoutingConfiguration = {}, critic = 'gpt-6-luna', expertCritic = repair): GeneralImageModelRoutingPolicy {
   const effort = (route: GeneralImageModelRoute, model: string) => {
-    const value = configuration.reasoningEffort?.[route];
-    if (value === undefined) return {};
+    const value = configuration.reasoningEffort?.[route] ?? DEFAULT_OPENAI_REASONING_EFFORT[route];
+    if (value === undefined || value === 'default') return {};
     if (!['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value) || value === 'none' && model === 'gpt-6.1-sol') throw new Error('Invalid model reasoning effort.');
     return { reasoningEffort: value };
   };
