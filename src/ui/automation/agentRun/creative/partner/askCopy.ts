@@ -252,6 +252,7 @@ export type AskStarter = Readonly<{ id: string; label: string; text: string }>;
  * runs each one through the on-device interpreter.
  */
 export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
+  Object.freeze({ id: 'enhance', label: 'Enhance', text: 'enhance' }),
   Object.freeze({ id: 'warmer', label: 'Warmer', text: 'Make it warmer' }),
   Object.freeze({ id: 'brighter', label: 'Brighter', text: 'Make it brighter' }),
   Object.freeze({ id: 'contrast', label: 'More Contrast', text: 'Increase contrast' }),

@@ -731,7 +731,7 @@ describe('Ask production workspace host', () => {
   });
 
   describe('MAGIC1 A1 item 1: a starting point acts', () => {
-    const warmer = ASK_STARTERS[0]!;
+    const warmer = ASK_STARTERS.find(starter => starter.id === 'warmer')!;
     async function mount() {
       const fixture = sessionFixture();
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));

@@ -6,13 +6,14 @@ import { ASK_ENGINE_STARTERS, ASK_STARTERS } from './askCopy';
 const photo = { documentId: 'document-1', width: 1200, height: 800 } as const;
 
 describe('askOnDeviceGraphV1 (MAGIC1 addition A: quick edits stay on the device)', () => {
-  it('serves every on-device starter, by document size or by admitted source', () => {
-    for (const starter of ASK_STARTERS) {
+  it('serves fixed starters; photo-aware Enhance waits for statistics', () => {
+    for (const starter of ASK_STARTERS.filter(starter => starter.id !== 'enhance')) {
       const graph = askOnDeviceGraphV1(starter.text, photo);
       expect(graph?.operations.length, starter.text).toBeGreaterThan(0);
       expect(graph?.operations.every(operation => operation.scope.kind === 'whole-photo'), starter.text).toBe(true);
       expect(askOnDeviceGraphV1(starter.text, { source: creativeAssignmentSourceFixtureV1() }), starter.text).not.toBeNull();
     }
+    expect(askOnDeviceGraphV1('enhance', photo)).toBeNull();
   });
 
   it('serves a plain "Warmer" and a combined quick edit', () => {

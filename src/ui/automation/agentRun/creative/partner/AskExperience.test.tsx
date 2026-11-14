@@ -108,6 +108,21 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
   });
 
+  it('keeps starters after an entirely satisfied no-draft reply, but not after an unmet clause or a draft', async () => {
+    const base = creativeAssignmentViewFixtureV1();
+    const satisfied = { ...base.brief!, clauses: base.brief!.clauses.map(clause => ({ ...clause, support: 'already-satisfied' as const })) };
+    const view = { ...base, brief: satisfied, reply: { kind: 'hint' as const, reason: 'already-there' as const, text: 'Balanced.' } };
+    const mounted = render(<AskExperience {...props({ view })} />);
+    expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
+    expect(screen.getByText('Balanced.')).toBeTruthy();
+    mounted.rerender(<AskExperience {...props({ view: { ...view, brief: base.brief } })} />);
+    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+    mounted.rerender(<AskExperience {...props({ view: { ...await creativeAssignmentCheckedViewFixtureV1(), brief: satisfied } })} />);
+    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+    mounted.rerender(<AskExperience {...props({ view: { ...view, brief: { ...satisfied, clauses: [] } } })} />);
+    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+  });
+
   it('withdraws the starters once the composer holds words', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     render(<AskExperience {...props({ view, draft: { text: 'Warmer', context: view.inputContext } })} />);

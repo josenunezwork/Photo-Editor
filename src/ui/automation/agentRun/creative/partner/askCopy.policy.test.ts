@@ -1,3 +1,4 @@
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
 import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_TREATMENT_COPY } from './askCopy';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -42,10 +43,10 @@ describe('Ask first-run copy policy', () => {
   it('offers only on-device starters the on-device interpreter fully serves', () => {
     for (const starter of ASK_STARTERS) {
       const result = interpretCreativeAssignmentLocallyV1({ attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: starter.text, clauses: [] },
-        graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null }, currentDraft: null, scope: { kind: 'whole-photo' }, text: starter.text });
+        graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null }, currentDraft: null, scope: { kind: 'whole-photo' }, text: starter.text, photoStatistics: analysePhotoStatistics(new Uint8Array([40, 40, 40, 255])) });
       expect(result.code, starter.text).toBe('interpreted');
       if (result.code !== 'interpreted') continue;
-      expect(result.graph.operations, starter.text).toHaveLength(1);
+      expect(result.graph.operations.length, starter.text).toBeGreaterThan(0);
       expect(result.brief.clauses.every(clause => clause.support === 'executable'), starter.text).toBe(true);
     }
     // The engine's starters are a separate list and share no id with them.

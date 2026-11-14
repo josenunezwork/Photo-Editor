@@ -384,7 +384,9 @@ export function AskExperience(props: AskExperienceProps) {
     || stageLine === ASK_COPY.readyNext;
   const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
-  const simplifiedEmpty = view.brief === null && messages.length === 0;
+  const satisfiedWithoutDraft = view.currentDraft === null && view.brief !== null && view.brief.clauses.length > 0
+    && view.brief.clauses.every(clause => clause.support === 'already-satisfied');
+  const simplifiedEmpty = view.brief === null && messages.length === 0 || satisfiedWithoutDraft;
   // The engine entry stays mounted in one place (it owns the open task). It is shown while More Options is open, while
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
