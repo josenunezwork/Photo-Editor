@@ -14,7 +14,7 @@ function fixture() {
     clear: () => { source = null; } };
 }
 describe('source-bound subject preparation', () => {
-  it('runs off the interaction path, shares work, feathers and copies complementary masks', async () => {
+  it('runs off the interaction path, shares work and preserves refined complementary masks', async () => {
     const f = fixture();
     f.cache.prepare(); f.cache.prepare();
     expect(f.capture).not.toHaveBeenCalled();
@@ -25,7 +25,7 @@ describe('source-bound subject preparation', () => {
     const s = (await subject)!, b = (await background)!;
     expect(f.capture).toHaveBeenCalledOnce(); expect(f.cutout).toHaveBeenCalledOnce();
     expect(f.cache.getStatus()).toBe('ready');
-    expect(s.some(value => value > 0 && value < 255)).toBe(true);
+    expect(s).toEqual(f.alpha);
     expect(s.every((value, index) => value + b[index]! === 255)).toBe(true);
     expect(f.alpha[5 * 30 + 10]).toBe(255);
     s.fill(0); b.fill(0);

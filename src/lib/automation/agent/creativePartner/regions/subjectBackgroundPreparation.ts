@@ -1,4 +1,3 @@
-import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { regionMaskIsAdmittedV1 } from './regionAdmission';
 import { regionGridIsAdmittedV1, regionComplementMaskV1 } from './regionMaskAlgebra';
@@ -51,9 +50,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         const result = await ports.cutout(held, rgba, abort.signal);
         if (!isCurrent()) return;
         if (!result || !regionMaskIsAdmittedV1(result, held.width, held.height)) { status = 'no-subject'; return; }
-        const feathered = featherSelection(createSelectionFromNormalizedMask(held.width, held.height,
-          Float32Array.from(result, value => value / 255)), 2);
-        const alpha = Uint8Array.from(feathered.data, value => Math.round(Math.max(0, Math.min(1, value)) * 255));
+        const alpha = result.slice();
         if (!regionMaskIsAdmittedV1(alpha, held.width, held.height)) { status = 'no-subject'; return; }
         mask = alpha; status = 'ready';
       } catch { if (isCurrent()) status = 'unavailable'; }
