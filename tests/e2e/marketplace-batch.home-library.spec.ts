@@ -58,7 +58,7 @@ test('runs cutout images offline and reviews failures before downloading passing
   await expect(cards.nth(0)).toContainText(RULE_LABELS.enlargement);
   await expect(cards.nth(1)).toContainText('cutout-disk.png');
   await expect(cards.nth(1).getByText(COPY.pass, { exact: true })).toBeVisible();
-  await expect(dialog.getByText(`opaque.png: ${SKIP_LABELS.opaque}`, { exact: true })).toBeVisible();
+  await expect(dialog.getByText(`opaque.png: ${COPY.skipped} — ${SKIP_LABELS.opaque}`, { exact: true })).toBeVisible();
   await expect(dialog.getByText(COPY.worker, { exact: true })).toBeVisible();
   await expect(dialog.getByText(COPY.notChecked, { exact: true })).toBeVisible();
   await dialog.getByRole('heading', { name: COPY.results, exact: true }).evaluate(element => element.scrollIntoView({ block: 'start' }));

@@ -13,7 +13,7 @@ export const MAX_LOCAL_PIXELS = 40_000_000;
 export type MarketplaceInputOrigin = 'file' | 'folder' | 'project' | 'document';
 // Each load transfers a fresh temporary container; intake and processing clear its byte view on exit.
 export type LoadedInput = { kind: 'bytes'; bytes: Uint8Array } | { kind: 'pixels'; width: number; height: number; rgba: Uint8Array };
-export interface MarketplaceInputItem { readonly id: string; readonly name: string; readonly path: string; readonly origin: MarketplaceInputOrigin; readonly identity?: string; load(signal: AbortSignal): Promise<LoadedInput> }
+export interface MarketplaceInputItem { readonly id: string; readonly name: string; readonly path: string; readonly origin: MarketplaceInputOrigin; readonly identity?: string; readonly keepBackground?: boolean; load(signal: AbortSignal): Promise<LoadedInput> }
 export type MarketplaceSkipReason = 'opaque' | 'jpeg' | 'colour-managed' | 'high-bit-depth' | 'undecodable' | 'too-large' | 'unavailable' | 'changed';
 export type MarketplaceInputRoute = { route: 'local' } | { route: 'worker' } | { route: 'skip'; reason: MarketplaceSkipReason };
 export interface MarketplaceCutoutPort {
@@ -85,7 +85,7 @@ export async function runMarketplaceBatchInBrowser(items: readonly MarketplaceIn
     try {
       if (control.signal.aborted) break;
       const inspection = await inspect(loaded);
-      const rawRoute = inspection.route;
+      const rawRoute = item.keepBackground && inspection.pixels ? { route: 'local' as const } : inspection.route;
       const route = ports.worker && loaded.kind === 'bytes' && rawRoute.route === 'skip' && (rawRoute.reason === 'opaque' || rawRoute.reason === 'jpeg') ? { route: 'worker' as const } : rawRoute;
       const hash = await digest(loaded.kind === 'bytes' ? loaded.bytes : loaded.rgba);
       if (item.identity !== undefined && item.identity !== identity(loaded, hash)) { skipped.push({ item, reason: 'changed' }); continue; }
@@ -105,7 +105,7 @@ export async function runMarketplaceBatchInBrowser(items: readonly MarketplaceIn
           usedLocal = true; const pixels = inspection.pixels!; if (control.signal.aborted) break; ({ width, height } = pixels);
           alpha = new Float32Array(width * height); foreground = new Uint8Array(pixels.rgba);
           for (let i = 0; i < alpha.length; i++) { alpha[i] = pixels.rgba[i * 4 + 3]! / 255; foreground[i * 4 + 3] = 255; }
-          sourceRgba = flattenOverWhite(pixels.rgba); segmentation = { route: 'alpha-input', status: 'ok', reason: null };
+          sourceRgba = flattenOverWhite(pixels.rgba); segmentation = item.keepBackground ? null : { route: 'alpha-input', status: 'ok', reason: null };
         }
         const size = { width, height }, bbox = alphaExtent(alpha, size);
         if (!bbox) throw new Error('empty-matte: the cutout found no product pixels (alpha >= 0.5)');

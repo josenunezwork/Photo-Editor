@@ -2,6 +2,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
+import { chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { COPY } from './marketplaceBatchCopy';
 import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
 
@@ -54,39 +55,56 @@ export function applySubjectAlpha(rgba: Uint8Array, alpha: Uint8Array): Uint8Arr
   return result;
 }
 
-export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal: AbortSignal, progress: (message: string) => void) {
-  progress(COPY.cutoutLoading);
-  const [{ LocalSegmentationRuntime }, masks] = await Promise.all([
-    import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime'),
-    import('@/lib/automation/spatial/localSegmentation'),
-  ]);
+export class MarketplaceSubjectNotFound extends Error {
+  constructor(readonly item: MarketplaceInputItem, readonly preview: Blob) { super(COPY.cutoutEmpty); }
+}
+
+export async function keepMarketplaceBackground(item: MarketplaceInputItem, signal: AbortSignal) {
+  const loaded = await item.load(signal);
   checkCancelled(signal);
-  const runtime = new LocalSegmentationRuntime();
+  const pixels = await decodeSource(loaded);
+  checkCancelled(signal);
+  return retainMarketplaceInput({ ...item, identity: undefined, keepBackground: true }, { kind: 'pixels', ...pixels });
+}
+
+export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal: AbortSignal, progress: (message: string) => void) {
+  checkCancelled(signal);
+  const loaded = await item.load(signal);
+  checkCancelled(signal);
+  if (item.identity !== undefined) {
+    const hash = await sha256Bytes(loaded.kind === 'bytes' ? loaded.bytes : loaded.rgba);
+    const identity = loaded.kind === 'bytes' ? hash : `${loaded.width}:${loaded.height}:${hash}`;
+    if (item.identity !== identity) throw new Error(COPY.cutoutChanged);
+  }
+  const pixels = await decodeSource(loaded);
+  checkCancelled(signal);
+  progress(COPY.cutoutLoading);
+  let alpha: Uint8Array | null = null;
   try {
-    await runtime.initialize(signal);
-    checkCancelled(signal);
-    const loaded = await item.load(signal);
-    checkCancelled(signal);
-    if (item.identity !== undefined) {
-      const hash = await sha256Bytes(loaded.kind === 'bytes' ? loaded.bytes : loaded.rgba);
-      const identity = loaded.kind === 'bytes' ? hash : `${loaded.width}:${loaded.height}:${hash}`;
-      if (item.identity !== identity) throw new Error(COPY.cutoutChanged);
-    }
-    const pixels = await decodeSource(loaded);
-    checkCancelled(signal);
-    const source = Object.freeze({});
-    const binding = { source, document: source, documentId: item.id, revision: 0, generation: 0, sourceDigest: await sha256Bytes(pixels.rgba), width: pixels.width, height: pixels.height };
-    progress(COPY.cutoutWorking(item.name));
-    const candidate = await runtime.segmentSelection({ binding, rgba: pixels.rgba, kind: 'subject', signal }).catch(() => {
+    const [{ LocalSegmentationRuntime }, masks] = await Promise.all([
+      import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime'),
+      import('@/lib/automation/spatial/localSegmentation'),
+    ]);
+    const runtime = new LocalSegmentationRuntime();
+    try {
+      await runtime.initialize(signal);
       checkCancelled(signal);
-      throw new Error(COPY.cutoutFailed);
-    });
+      const source = Object.freeze({});
+      const binding = { source, document: source, documentId: item.id, revision: 0, generation: 0, sourceDigest: await sha256Bytes(pixels.rgba), width: pixels.width, height: pixels.height };
+      progress(COPY.cutoutWorking(item.name));
+      const candidate = await runtime.segmentSelection({ binding, rgba: pixels.rgba, kind: 'subject', signal });
+      alpha = masks.readLocalSegmentationSelectionCandidateAlpha8(candidate);
+    } finally { runtime.dispose(); }
+  } catch { checkCancelled(signal); }
+  checkCancelled(signal);
+  const chosen = chooseMarketplaceCutout({ ...pixels, data: pixels.rgba }, alpha);
+  if (!chosen) {
+    const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: pixels.rgba });
     checkCancelled(signal);
-    const alpha = masks.readLocalSegmentationSelectionCandidateAlpha8(candidate);
-    if (!alpha) throw new Error(COPY.cutoutFailed);
-    const rgba = applySubjectAlpha(pixels.rgba, alpha);
-    const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: rgba });
-    checkCancelled(signal);
-    return { item: retainMarketplaceInput({ ...item, identity: undefined }, { kind: 'bytes', bytes }), preview: new Blob([new Uint8Array(bytes)], { type: 'image/png' }) };
-  } finally { runtime.dispose(); }
+    throw new MarketplaceSubjectNotFound(retainMarketplaceInput(item, loaded), new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+  }
+  const rgba = applySubjectAlpha(pixels.rgba, chosen.alpha);
+  const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: rgba });
+  checkCancelled(signal);
+  return { item: retainMarketplaceInput({ ...item, identity: undefined }, { kind: 'bytes', bytes }), preview: new Blob([new Uint8Array(bytes)], { type: 'image/png' }) };
 }

@@ -6,7 +6,8 @@ import { createDocument } from '@/model/Document';
 import { COPY, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { prepareMarketplaceInput, runMarketplaceBatchInBrowser, type MarketplaceRunResult } from './marketplaceRun';
 import { useEditorStore } from '@/state/editorStore';
-import { cutoutMarketplaceInput, retainMarketplaceInput } from './sourceCutout';
+import { cutoutMarketplaceInput, retainMarketplaceInput, MarketplaceSubjectNotFound } from './sourceCutout';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { MarketplaceBatchDialog } from './MarketplaceBatchDialog';
 vi.mock('@/state/libraryStore', () => ({ useLibraryStore: (selector: (state: { projects: never[] }) => unknown) => selector({ projects: [] }) }));
 vi.mock('@/ui/primitives/Dialog', () => ({ Dialog: ({ children, footer, title }: { children: React.ReactNode; footer?: React.ReactNode; title: string }) => <div role="dialog" aria-label={title}><div data-testid="dialog-body">{children}</div><div data-testid="dialog-footer">{footer}</div></div> }));
@@ -17,7 +18,7 @@ vi.mock('./marketplaceRun', async importOriginal => ({
 }));
 vi.mock('./sourceCutout', async importOriginal => ({ ...await importOriginal<typeof import('./sourceCutout')>(), cutoutMarketplaceInput: vi.fn() }));
 beforeEach(() => { URL.createObjectURL = vi.fn(() => 'blob:marketplace-test'); URL.revokeObjectURL = vi.fn(); });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); generalImageSessionSetup.clear(); vi.clearAllMocks(); });
 describe('marketplace dialog', () => {
   it('explains the worker and why an empty run is disabled', () => {
     render(<MarketplaceBatchDialog onClose={() => {}} />);
@@ -77,7 +78,7 @@ it('shows failures before passes with exact reasons and skipped inputs', async (
   expect(cards.map(card => card.textContent)).toEqual([expect.stringContaining('bad.png'), expect.stringContaining('good.png')]);
   expect(within(cards[0] as HTMLElement).getByText(COPY.fail)).toBeTruthy();
   expect(cards[0]?.textContent).toContain(RULE_LABELS.enlargement + ': 70 — layout scale <= 4');
-  expect(screen.getByText('opaque.png: ' + SKIP_LABELS.opaque)).toBeTruthy();
+  expect(screen.getByText('opaque.png: ' + COPY.skipped + ' — ' + SKIP_LABELS.opaque)).toBeTruthy();
 });
 it('can add another input after Stop and identifies partial results', async () => {
   vi.mocked(runMarketplaceBatchInBrowser).mockImplementation((_items, _options, _ports, control) => new Promise(resolve => {
@@ -380,4 +381,58 @@ it('does not turn a stopped failure into a retry error', async () => {
   await act(async () => reject(new Error('cancelled')));
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByRole('button', { name: COPY.cutout })).toBeTruthy();
+});
+
+async function failProduct() {
+  const source = { identity: 'test', id: 'product', name: 'product.png', path: 'product.png', origin: 'file' as const, load: vi.fn(async () => ({ kind: 'pixels' as const, width: 2, height: 1, rgba: new Uint8Array([30, 40, 50, 255, 90, 80, 70, 255]) })) };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: source, route: { route: 'skip', reason: 'opaque' }, size: undefined });
+  vi.mocked(cutoutMarketplaceInput).mockRejectedValueOnce(new MarketplaceSubjectNotFound(source, new Blob(['original'])));
+  await addFile('product.png');
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  await screen.findByRole('button', { name: COPY.keepBackground });
+  return source;
+}
+it('previews a failed source and requires an explicit keep-background choice before rendering it', async () => {
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  const source = await failProduct();
+  expect(screen.getByAltText(COPY.cutoutPreview(source.name))).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(true);
+  expect(runMarketplaceBatchInBrowser).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: COPY.engineSelection })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.keepBackground }));
+  await screen.findByText(COPY.keptBackground);
+  expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(false);
+  const result = stubResult();
+  result.report = { ...result.report, images: result.report.images.map((image, index) => index ? image : { ...image, source: { ...image.source, path: source.path } }) };
+  result.files = new Map([[result.report.images[0]!.outputs[0]!.path, new Blob(['output'])]]);
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(result);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByRole('heading', { name: COPY.results });
+  expect(screen.getByRole('button', { name: COPY.downloadKept('good-amazon-main.png') })).toBeTruthy();
+  expect(screen.getByText(source.name + ': ' + COPY.keptBackground)).toBeTruthy();
+  expect(vi.mocked(runMarketplaceBatchInBrowser).mock.calls[0]![0][0]!.keepBackground).toBe(true);
+});
+it.each([false, true])('offers the engine only for a saved tab setup and never auto-starts it (%s)', async connected => {
+  if (connected) generalImageSessionSetup.set({ pairingAddress: 'http://127.0.0.1:8765/#' + 'a'.repeat(64), sharePreviews: false, maxModelCostMicros: 0, pace: 'each-candidate', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  const source = createDocument({ name: 'Open', width: 2, height: 1 }), open = vi.fn(), close = vi.fn(), sam = vi.fn();
+  render(<MarketplaceBatchDialog onClose={close} canvasActions={{ snapshotComposite: vi.fn(), openFileByMode: open, canAddDocumentTab: true, openSamSelection: sam }} sourceDocument={source} />);
+  await failProduct();
+  expect(sam).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  if (connected) {
+    open.mockResolvedValue({ opened: true });
+    fireEvent.click(screen.getByRole('button', { name: COPY.engineSelection }));
+    await waitFor(() => expect(sam).toHaveBeenCalledOnce());
+    expect(close).toHaveBeenCalledOnce();
+  } else expect(screen.queryByRole('button', { name: COPY.engineSelection })).toBeNull();
+});
+it('opens the failed source and arms Magic Wand only on its own click', async () => {
+  const close = vi.fn(), open = vi.fn().mockResolvedValue({ opened: true });
+  render(<MarketplaceBatchDialog onClose={close} canvasActions={{ snapshotComposite: vi.fn(), openFileByMode: open, canAddDocumentTab: true }} />);
+  await failProduct();
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.manual }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(open).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().activeTool).toBe('wand');
 });
