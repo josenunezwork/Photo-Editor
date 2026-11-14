@@ -6,6 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
+import { INSTANT_EFFECT_PILL_COPY } from './InstantEffectPill.copy';
 import { InstantEffectPill } from './InstantEffectPill';
 
 const store = () => useEditorStore.getState();
@@ -26,6 +27,7 @@ beforeEach(() => {
   store().setDocument(null);
   store().newDocument(40, 30, 'white');
   store().clearHistory();
+  store().setActiveTool('brush');
   workspace = globalThis.document.createElement('section');
   workspace.id = 'canvas-workspace';
   workspace.tabIndex = -1;
@@ -124,5 +126,35 @@ describe('InstantEffectPill', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Open Gaussian Blur in Inspector/ }));
     expect(store().selectedEffectId).toBe(effects()[0]?.id);
     expect(store().showPanels).toBe(true);
+  });
+});
+
+describe('navigation and announcements', () => {
+  it.each(['move', 'hand', 'zoom'] as const)('keeps the pill for a %s canvas press', async (tool) => {
+    await run(() => { store().setActiveTool(tool); store().addEffectToActiveLayer('exposure'); });
+    fireEvent.pointerDown(workspace.querySelector('canvas')!);
+    expect(pill()).not.toBeNull();
+  });
+
+  it.each(['brush', 'marquee', 'transform'] as const)('retires for an editing %s canvas press', async (tool) => {
+    await run(() => { store().setActiveTool(tool); store().addEffectToActiveLayer('exposure'); });
+    fireEvent.pointerDown(workspace.querySelector('canvas')!);
+    expect(pill()).toBeNull();
+  });
+
+  it('announces only the arrival, without announcing strength steps or moving focus', async () => {
+    const live = screen.getByRole('status');
+    expect(live.textContent).toBe('');
+    await run(() => store().addEffectToActiveLayer('exposure'));
+    expect(live.textContent).toBe(INSTANT_EFFECT_PILL_COPY.announcement('Exposure'));
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    observer.observe(live, { subtree: true, childList: true, characterData: true });
+    await run(() => fireEvent.click(screen.getByRole('button', { name: 'Less Exposure' })));
+    observer.disconnect();
+    expect(changes).toEqual([]);
+    expect(globalThis.document.activeElement).toBe(workspace);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(live.textContent).toBe('');
   });
 });

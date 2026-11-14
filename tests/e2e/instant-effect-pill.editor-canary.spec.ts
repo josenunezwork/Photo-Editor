@@ -10,19 +10,20 @@ import {
   settleRender,
 } from './helpers';
 
-/**
- * MAGIC2 I1–I3: an instant operation answers back. Image > Auto Contrast and
- * Filter > Blur > Gaussian Blur put a pill over the photo that names the new
- * effect, steps its strength with Less / More (one History command each),
- * undoes it exactly, and never takes focus — seated clear of the view bar, the
- * bell, the Jobs launcher and the Next strip.
- */
+/** Real-pointer strength, exact Undo, focus, and canvas-seat checks for instant effects. */
 
 interface Box { readonly x: number; readonly y: number; readonly r: number; readonly b: number }
 
 const pill = (page: Page) => page.locator('[data-instant-effect-pill="true"]');
 
-async function runFromMenu(page: Page, operation: 'Auto Contrast' | 'Gaussian Blur'): Promise<void> {
+async function runFromMenu(page: Page, operation: 'Auto Contrast' | 'Gaussian Blur' | 'Vivid'): Promise<void> {
+  if (operation === 'Vivid') {
+    await page.getByRole('button', { name: /^Open Search Commands/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Search Commands' });
+    await dialog.getByRole('combobox').fill('Apply Vivid Look');
+    await dialog.getByRole('option', { name: /Apply Vivid Look/ }).click();
+    return;
+  }
   if (operation === 'Auto Contrast') {
     await page.getByRole('button', { name: 'Image', exact: true }).first().click();
     await page.getByRole('menuitem', { name: /^Auto Contrast/ }).click();
@@ -42,6 +43,7 @@ function corner(page: Page): Promise<Record<string, Box | null>> {
       return rect.width > 0 ? { b: rect.bottom, r: rect.right, x: rect.x, y: rect.y } : null;
     };
     return {
+      dock: find('#editor-panel-dock'),
       bell: find('button[aria-label^="Recent notifications,"]'),
       launcher: find('[data-automation-jobs-launcher="true"]'),
       pill: find('[data-instant-effect-pill="true"]'),
@@ -57,6 +59,8 @@ for (const [width, height, operation, label] of [
   [1440, 900, 'Auto Contrast', 'Auto Contrast'],
   [1440, 900, 'Gaussian Blur', 'Gaussian Blur'],
   [1280, 720, 'Auto Contrast', 'Auto Contrast'],
+  [1440, 900, 'Vivid', 'Vivid'],
+  [1280, 720, 'Vivid', 'Vivid'],
 ] as const) {
   test.describe(`at ${width.toString()} x ${height.toString()}`, () => {
     test.use({ viewport: { height, width } });
@@ -78,11 +82,13 @@ for (const [width, height, operation, label] of [
 
       const seats = await corner(page);
       const pillBox = seats.pill!;
-      for (const name of ['viewBar', 'bell', 'launcher', 'strip'] as const) {
+      for (const name of ['viewBar', 'bell', 'launcher', 'strip', 'dock'] as const) {
         const other = seats[name];
         if (other) expect(meets(pillBox, other), `pill meets the ${name}`).toBe(false);
       }
 
+      await testInfo.attach('canvas-seats', { body: JSON.stringify(seats, null, 2), contentType: 'application/json' });
+      expect((await getStatus(page)).structure.effectCount).toBe(baseline.structure.effectCount + (operation === 'Vivid' ? 2 : 1));
       const added = await canvasArtifact(page, testInfo, 'added');
       const less = pill(page).getByRole('button', { name: 'Less ' + label });
       for (const percent of ['80%', '60%', '40%']) {
@@ -90,6 +96,14 @@ for (const [width, height, operation, label] of [
         await expect(pill(page)).toContainText(percent);
       }
       expect((await getStatus(page)).history.undoCount).toBe(baseline.history.undoCount + 4);
+      if (operation === 'Vivid') {
+        const opacities = await page.evaluate(async () => {
+          const { useEditorStore } = await import('/src/state/editorStore.ts');
+          const state = useEditorStore.getState();
+          return state.document?.layers.find((layer) => layer.id === state.activeLayerId)?.effects.slice(-2).map((effect) => effect.opacity);
+        });
+        expect(opacities).toEqual([0.4, 0.4]);
+      }
       const lessened = await canvasArtifact(page, testInfo, 'lessened');
       expect(lessened.hash).not.toBe(added.hash);
       expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-instant-effect-pill]')))).toBe(false);
@@ -102,3 +116,36 @@ for (const [width, height, operation, label] of [
     });
   });
 }
+
+test('Inspector Looks keeps its own inline Undo without a canvas pill', async ({ page }) => {
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    useEditorStore.getState().focusPanel('properties');
+  });
+  const disclosure = page.locator('[data-inspector-section="looks"] > button');
+  if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
+  const look = page.locator('button[data-look-preset-id="vivid"]');
+  await look.scrollIntoViewIfNeeded();
+  const before = await getStatus(page);
+  await look.click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(before.history.undoCount + 1);
+  await expect(page.locator('[data-selected-effect-toolbar] button[aria-label^="Undo Apply"]')).toBeVisible();
+  await expect(pill(page)).toHaveCount(0);
+});
+
+test('Inspector Add picker applies without a canvas pill', async ({ page }) => {
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    useEditorStore.getState().focusPanel('properties');
+  });
+  const before = await getStatus(page);
+  await page.locator('[data-inspector-primary]').getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search filters and adjustments' }).fill('Gaussian Blur');
+  await page.getByRole('button', { name: /^Add Gaussian Blur to / }).click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(before.history.undoCount + 1);
+  await expect(pill(page)).toHaveCount(0);
+});

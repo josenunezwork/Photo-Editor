@@ -1150,6 +1150,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   resetEffectParams: (layerId: string, nodeId: string) => void;
   setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
+  setEffectsOpacity: (layerId: string, values: readonly { nodeId: string; opacity: number }[]) => void;
   previewEffectOpacity: (token: EffectDraftToken, value: number) => EffectDraftResult;
   beginEffectParamChange: (layerId: string, nodeId: string, kind?: EffectDraftKind) => EffectDraftBeginResult;
   previewEffectParam: (token: EffectDraftToken, paramName: string, value: AdjustmentParamValue) => EffectDraftResult;
@@ -6469,6 +6470,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         after,
         operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId),
       );
+    },
+    setEffectsOpacity: (layerId, values) => {
+      const before = get().document;
+      if (!before || new Set(values.map(({ nodeId }) => nodeId)).size !== values.length
+        || values.some(({ nodeId, opacity }) => !Number.isFinite(opacity) || !findLayerEffect(before, layerId, nodeId))) return;
+      const after = values.reduce((document, { nodeId, opacity }) =>
+        setEffectOpacityValue(document, layerId, nodeId, opacity), before);
+      runOperatorDocumentCommand('Change effect opacity', before, after, null);
     },
     previewEffectOpacity: (token, value) => previewOwnedEffect(token, 'opacity', (document, draft) =>
       setEffectOpacityValue(document, draft.layerId, draft.nodeId, value)),

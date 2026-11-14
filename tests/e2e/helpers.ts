@@ -283,7 +283,7 @@ export async function canvasArtifact(
       animations: 'disabled',
       clip,
       style: [
-        '#canvas-workspace > canvas.pointer-events-none',
+        '#canvas-workspace > canvas.pointer-events-none', '[data-instant-effect-pill-seat="true"]',
         // The whole toast stack, not just its two live regions: the overflow
         // line beneath them ("N more in Recent notifications") is outside both.
         '#canvas-workspace [data-canvas-toast-stack="true"]',

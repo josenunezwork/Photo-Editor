@@ -6,52 +6,17 @@ import type { Command } from '@/state/history';
 type EditorSnapshot = ReturnType<typeof useEditorStore.getState>;
 
 /**
- * "The newest change is effect X on layer Y, and here is how to step it."
- *
- * Contract (MAGIC2 I4; the instant-effect pill reads it, and the Next strip
- * may read it to offer the same Less / More / Undo):
- *
- * - {@link subscribeAppliedEffects} (or {@link appliedEffectFromChange}
- *   against the store as of the previous History change) yields an offer only
- *   when History gained ONE new command (not a redo: the command was in
- *   neither stack before) whose whole effect on the document is to append
- *   exactly one adjustment node to one layer — Image >
- *   Auto Levels / Auto Color / Auto Contrast / Auto White Balance, a menu
- *   filter or adjustment (`addEffectToActiveLayer`), a one-node look. Nothing
- *   else in the layer list may have changed, and no draft, isolation or
- *   quarantine may be live. Everything is derived from History; no command
- *   announces itself.
- * - {@link appliedEffectStatus} says whether an offer still describes the
- *   newest change, and the strength it is at. An offer stays current only
- *   while History's undo stack ends with its addition followed by the steps it
- *   published itself, in order, on the same document and replacement epoch.
- *   The live document must also be the one that newest command published, so
- *   an unrecorded document change hides it too.
- *   Any other edit, an Undo, a document switch or a draft retires it — the
- *   caller drops the offer when this returns `null`, and must never revive it.
- * - Strength is the effect's own opacity (0..1, the Inspector's effect
- *   opacity). It moves in {@link APPLIED_EFFECT_STRENGTH_STEP} steps between
- *   {@link APPLIED_EFFECT_STRENGTH_FLOOR} and 1. An effect cannot exceed 100 %,
- *   so More is unavailable at the top — for an auto correction that is where it
- *   starts.
- * - {@link stepAppliedEffect} publishes one `Change effect opacity` History
- *   command per press through the store's `setEffectOpacity` — the same command
- *   one drag of the Inspector's opacity slider commits; History does not
- *   coalesce them. It returns the extended offer, or `null` when the step was
- *   refused or did not publish exactly one new command.
- * - {@link undoAppliedEffect} undoes the offer's own steps and then the
- *   addition, newest first, checking before each Undo that the command on top
- *   is the one expected, so it can never undo an edit the offer does not own.
- *   The document returns to exactly what it was before the effect was added.
- *
- * Offers hold their commands weakly: a command trimmed out of History cannot
- * be kept alive by an offer, and an offer whose command is gone is not current.
+ * An offer owns one new History command that only appends effects to one layer.
+ * Strength scales each effect's application opacity; each press publishes one
+ * native command, and Undo checks the owned chain before removing it.
+ * Commands are weakly held so an offer cannot retain trimmed History.
  */
 export interface AppliedEffectOfferV1 {
   readonly documentId: string;
   readonly replacementEpoch: number;
   readonly layerId: string;
   readonly nodeId: string;
+  readonly effects: readonly { nodeId: string; opacity: number }[];
   /** What the person ran, as History names it ("Auto Contrast", "Gaussian Blur"). */
   readonly label: string;
   readonly addition: WeakRef<Command>;
@@ -60,7 +25,7 @@ export interface AppliedEffectOfferV1 {
 }
 
 export interface AppliedEffectStatusV1 {
-  /** The effect's opacity as a whole percentage, 0..100. */
+  /** Strength relative to the application opacities, as a whole percentage. */
   readonly strengthPercent: number;
   readonly canLess: boolean;
   readonly canMore: boolean;
@@ -83,19 +48,25 @@ function newestCommand(state: EditorSnapshot): Command | undefined {
   return state.history.undoStack[state.history.undoStack.length - 1];
 }
 
-/** The one node `next` appends to `previous`, or null when the change is anything else. */
-function singleAppendedNode(before: EditorSnapshot['document'], after: EditorSnapshot['document']): { layerId: string; node: AdjustmentNode } | null {
-  if (!before || !after || before === after || before.id !== after.id || before.layers.length !== after.layers.length) return null;
-  let found: { layerId: string; node: AdjustmentNode } | null = null;
+/** Other document and layer fields must be unchanged to offer a strength-only control. */
+function appendedNodes(before: EditorSnapshot['document'], after: EditorSnapshot['document']): { layerId: string; nodes: AdjustmentNode[] } | null {
+  if (!before || !after || before === after || before.id !== after.id || before.layers.length !== after.layers.length
+    || Object.keys({ ...before, ...after }).some((key) => key !== 'layers' && key !== 'revision'
+      && before[key as keyof typeof before] !== after[key as keyof typeof after])) return null;
+  let found: { layerId: string; nodes: AdjustmentNode[] } | null = null;
   for (let index = 0; index < after.layers.length; index += 1) {
     const was = before.layers[index];
     const now = after.layers[index];
     if (was === now) continue;
-    if (!was || !now || found || was.id !== now.id || now.effects.length !== was.effects.length + 1
+    if (!was || !now || found || was.id !== now.id || now.effects.length <= was.effects.length
+      || Object.keys({ ...was, ...now }).some((key) => key !== 'effects'
+        && was[key as keyof typeof was] !== now[key as keyof typeof now])
       || was.effects.some((effect, at) => now.effects[at] !== effect)) return null;
-    const node = now.effects[now.effects.length - 1];
-    if (!node) return null;
-    found = { layerId: now.id, node };
+    const nodes = now.effects.slice(was.effects.length);
+    if (new Set(now.effects.map((node) => node.id)).size !== now.effects.length
+      || nodes.some((node) => !Number.isFinite(node.opacity ?? 1) || (node.opacity ?? 1) < 0 || (node.opacity ?? 1) > 1)
+      || nodes.every((node) => (node.opacity ?? 1) === 0)) return null;
+    found = { layerId: now.id, nodes };
   }
   return found;
 }
@@ -123,14 +94,15 @@ export function appliedEffectFromChange(next: EditorSnapshot, baseline: AppliedE
     || next.documentReplacementEpoch !== baseline.documentReplacementEpoch) return null;
   const command = newestCommand(next);
   if (!command || baseline.history.undoStack.includes(command) || baseline.history.redoStack.includes(command)) return null;
-  const added = singleAppendedNode(baseline.document, next.document);
+  const added = appendedNodes(baseline.document, next.document);
   if (!added) return null;
   return {
     documentId: next.document.id,
     replacementEpoch: next.documentReplacementEpoch,
     layerId: added.layerId,
-    nodeId: added.node.id,
-    label: command.label.replace(/^Add /, ''),
+    nodeId: added.nodes[0]!.id,
+    effects: added.nodes.map((node) => ({ nodeId: node.id, opacity: node.opacity ?? 1 })),
+    label: command.label.replace(/^(?:Add |Apply )/, ''),
     addition: new WeakRef(command),
     steps: [],
   };
@@ -158,10 +130,6 @@ export function subscribeAppliedEffects(listener: (offer: AppliedEffectOfferV1) 
   };
 }
 
-function liveNode(offer: AppliedEffectOfferV1, state: EditorSnapshot): AdjustmentNode | undefined {
-  return findLayerById(state.document?.layers, offer.layerId)?.effects.find((effect) => effect.id === offer.nodeId);
-}
-
 function chainIsNewest(offer: AppliedEffectOfferV1, state: EditorSnapshot): boolean {
   const chain = [offer.addition, ...offer.steps].map((ref) => ref.deref());
   const stack = state.history.undoStack;
@@ -172,11 +140,17 @@ function chainIsNewest(offer: AppliedEffectOfferV1, state: EditorSnapshot): bool
 
 /** The offer's live strength, or null once it no longer describes the newest change. */
 export function appliedEffectStatus(offer: AppliedEffectOfferV1, state: EditorSnapshot): AppliedEffectStatusV1 | null {
-  const node = liveNode(offer, state);
-  if (!node || !quiet(state) || state.document?.id !== offer.documentId
+  const layer = findLayerById(state.document?.layers, offer.layerId);
+  const nodes = offer.effects.map((effect) => layer?.effects.find((node) => node.id === effect.nodeId));
+  if (nodes.some((node) => !node) || !quiet(state) || state.document?.id !== offer.documentId
     || state.documentReplacementEpoch !== offer.replacementEpoch || !chainIsNewest(offer, state)
     || commandPublishedForDocument(state.document) !== newestCommand(state)) return null;
-  const strengthPercent = Math.round((node.opacity ?? 1) * 100);
+  const anchor = offer.effects.findIndex((effect) => effect.opacity > 0);
+  if (anchor < 0) return null;
+  const strength = (nodes[anchor]!.opacity ?? 1) / offer.effects[anchor]!.opacity;
+  if (!Number.isFinite(strength) || strength < 0 || strength > 1
+    || offer.effects.some((effect, index) => Math.abs((nodes[index]!.opacity ?? 1) - effect.opacity * strength) > 1e-8)) return null;
+  const strengthPercent = Math.round(strength * 100);
   return { strengthPercent, canLess: strengthPercent > FLOOR_PERCENT, canMore: strengthPercent < 100 };
 }
 
@@ -193,7 +167,8 @@ export function stepAppliedEffect(offer: AppliedEffectOfferV1, direction: Applie
   const before = useEditorStore.getState();
   const status = appliedEffectStatus(offer, before);
   if (!status || !(direction === 'less' ? status.canLess : status.canMore)) return null;
-  before.setEffectOpacity(offer.layerId, offer.nodeId, steppedStrength(status.strengthPercent, direction));
+  const strength = steppedStrength(status.strengthPercent, direction);
+  before.setEffectsOpacity(offer.layerId, offer.effects.map((effect) => ({ nodeId: effect.nodeId, opacity: effect.opacity * strength })));
   const after = useEditorStore.getState();
   const command = newestCommand(after);
   if (!command || after.history.undoStack.length !== before.history.undoStack.length + 1
