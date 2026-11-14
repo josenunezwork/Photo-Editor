@@ -65,6 +65,9 @@ describe('MAGIC1 T the layered-document refusal names the photo, not the request
   it('a single-layer refusal carries no layered detail', async () => {
     const f = fixture(createBlankDocument(9, 5), false);
     expect(await f.session.admitSource(f.document())).toEqual({ code: 'refused', reason: 'unsupported' });
+    const hidden = createBlankDocument(9, 5);
+    f.setDocument({ ...hidden, layers: [{ ...hidden.layers[0]!, visible: false }] });
+    expect(await f.session.admitSource(f.document())).toEqual({ code: 'refused', reason: 'unsupported' });
   });
 });
 

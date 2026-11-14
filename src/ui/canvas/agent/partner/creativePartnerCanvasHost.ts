@@ -761,7 +761,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const scopeRegion = view.scope.kind === 'region' ? view.scope.regionId : null;
     const regionId = selectedRegion && scopeRegion === selectedRegion.regionId ? selectedRegion.regionId : null;
     const coverage = document ? coverageOf(document) : null;
-    const clipsDraft = !!native && !!bound && environmentCurrent() && bound.document.selection !== null
+    // The live document is the bound one here, so a coverage is the bound selection's.
+    const clipsDraft = !!native && !!bound && environmentCurrent()
       && !!coverage && coverage.edited > 0 && coverage.protected > 0;
     const status: CreativePartnerSelectedAreaViewV1['status'] = !document || !document.selection || !coverage ? 'none'
       : coverage.edited === 0 ? 'covers-nothing' : coverage.protected === 0 ? 'covers-everything'
