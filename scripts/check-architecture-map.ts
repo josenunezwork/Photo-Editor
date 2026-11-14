@@ -60,7 +60,7 @@ export interface CheckArchitectureMapOptions {
 export function documentedSourceDirectories(agentsSource: string): string[] {
   const sectionStart = agentsSource.indexOf('## Directory layout');
   if (sectionStart < 0) {
-    throw new Error('check-docs: AGENTS.md has no ## Directory layout section');
+    throw new Error('check-docs: docs/DIRECTORY_LAYOUT.md has no ## Directory layout section');
   }
 
   const sectionEnd = agentsSource.indexOf('\n## ', sectionStart + 1);
@@ -68,7 +68,7 @@ export function documentedSourceDirectories(agentsSource: string): string[] {
   const fenceStart = section.indexOf('```');
   const fenceEnd = section.indexOf('```', fenceStart + 3);
   if (fenceStart < 0 || fenceEnd < 0) {
-    throw new Error('check-docs: AGENTS.md Directory layout has no fenced tree block');
+    throw new Error('check-docs: docs/DIRECTORY_LAYOUT.md has no fenced tree block');
   }
 
   const paths: string[] = [];
@@ -107,7 +107,7 @@ export function documentedSourceDirectories(agentsSource: string): string[] {
   }
 
   if (paths[0] !== 'src') {
-    throw new Error('check-docs: AGENTS.md Directory layout tree must start with src/');
+    throw new Error('check-docs: docs/DIRECTORY_LAYOUT.md tree must start with src/');
   }
   return [...new Set(paths)].sort();
 }
@@ -287,7 +287,7 @@ export function assertArchitectureMapDiff(diff: ArchitectureMapDiff): void {
   }
   if (diff.staleExemptions.length > 0) {
     message.push(
-      'Architecture-map directory exemptions absent from the AGENTS.md tree:',
+      'Architecture-map directory exemptions absent from the docs/DIRECTORY_LAYOUT.md tree:',
       ...diff.staleExemptions.map((directory) => `  - ${directory}`),
     );
   }
@@ -302,7 +302,7 @@ export async function checkArchitectureMap(
     ?? await readFile(resolve(repositoryRoot, 'docs/ARCHITECTURE.md'), 'utf8');
   const documentedDirectories = options.documentedDirectories
     ?? documentedSourceDirectories(
-      options.agentsSource ?? await readFile(resolve(repositoryRoot, 'AGENTS.md'), 'utf8'),
+      options.agentsSource ?? await readFile(resolve(repositoryRoot, 'docs/DIRECTORY_LAYOUT.md'), 'utf8'),
     );
   const directoryExemptions = options.directoryExemptions
     ?? ARCHITECTURE_DIRECTORY_EXEMPTIONS;

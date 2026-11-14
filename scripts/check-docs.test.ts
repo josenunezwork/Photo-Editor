@@ -29,7 +29,7 @@ let actualDirectories: string[] = [];
 
 beforeAll(async () => {
   [agentsSource, actualDirectories] = await Promise.all([
-    readFile(new URL('../AGENTS.md', import.meta.url), 'utf8'),
+    readFile(new URL('../docs/DIRECTORY_LAYOUT.md', import.meta.url), 'utf8'),
     sourceDirectories(repoRoot),
   ]);
 });

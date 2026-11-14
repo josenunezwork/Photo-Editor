@@ -34,8 +34,8 @@ are separate numbering schemes.
 
 ## Worktree and working practice
 
-[AGENTS.md § What comes first](AGENTS.md#what-comes-first-rules-rewritten-2026-11-14) is the short list of what is
-kept, what changed on 2026-11-14 and what is the owner's to decide. It wins over older text anywhere in the repository.
+[AGENTS.md § What comes first](AGENTS.md#what-comes-first) is the short list of what is
+kept, how decisions are made and what is the owner's to decide. AGENTS.md wins over any other document.
 
 - One writer per checkout; parallel lanes get their own worktrees. Do not symlink `node_modules` between worktrees
   that may run a dev server; copy it

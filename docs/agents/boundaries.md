@@ -1,0 +1,181 @@
+# Boundaries: Stack, Engine, Automation, Uploads and Bundle
+
+The detail behind the hard limits in [AGENTS.md](../../AGENTS.md). Change one only with a recorded decision.
+
+## Tech stack
+- **Build/dev:** Vite + React 18 + TypeScript (strict). Production JavaScript uses pinned
+  Terser with two safe compression passes; property mangling and unsafe transforms stay disabled.
+- **State:** Zustand (with a custom undo/redo / command-history layer). Immer allowed.
+- **UI:** Tailwind CSS for layout/styling + Radix UI primitives (menus, dropdowns, sliders,
+  dialogs, tooltips, context menus, tabs) for accessible, polished components.
+  `lucide-react` for icons.
+- **Rendering engine:** **WebGL2** compositor + GPU shader filters. No canvas2d for compositing
+  (canvas2d only for incidental UI like marching-ants overlay if convenient).
+- **WASM remains closed:** the already-reviewed, prebuilt LiteRT local-segmentation runtime is the
+  sole existing non-decoder exception and remains unchanged. Any new WASM use is permitted only for
+  decoding formats the browser cannot decode natively, must be lazy-loaded, and must come from a
+  prebuilt artifact. No Rust/C toolchain enters the repo's build. All other CPU ops (flood fill,
+  histogram, and similar work) remain TypeScript, written to be hot-path efficient (typed arrays,
+  no per-pixel allocs).
+- Package manager: **npm**. Requires Node 20+ (see `engines`); CI uses Node 24.x.
+- **Optional image-compute worker (ADRs 0090–0093, 0095–0096):** an explicitly paired, agentic-only local service runs generated Python in an isolated Linux container and brokers disclosed model/image-service requests. ADR 0095 additionally permits fixed, pinned native SAM inference receiving only bounded pixel/prompt data; ADR 0096 adds task-bound regions and reviewed native compositions. It receives only task-selected assets; native publication remains browser-owned. Generated code never runs on the host; no host-code fallback is permitted.
+- **Optional hosted control plane:** Supabase Auth + PostgreSQL + Edge Functions,
+  Stripe Checkout/Billing/Portal, and Cloudflare Pages. Hosted mode is build-time
+  opt-in; local/default builds retain the offline PWA.
+
+## Color & pipeline philosophy (match GEGL/GIMP)
+- Composite and filter in **linear-light RGB**; convert sRGB→linear on input, linear→sRGB for
+  display. Provide `srgb_to_linear`/`linear_to_srgb` GLSL helpers used everywhere.
+- Alpha is **non-premultiplied** in the layer model; premultiply inside blend math where the
+  GIMP formula requires it, then un-premultiply. Follow `GIMP_ALGORITHMS.md`.
+- Do NOT round-trip straight-alpha pixels through a 2D canvas. Its backing store is premultiplied
+  8-bit, so `putImageData` → `convertToBlob` quantizes RGB by alpha and destroys colour outright
+  below about alpha 4. Use `src/lib/export/pngWriter.ts` wherever the exact bytes matter (project
+  archives, unscaled transparent PNG export); the canvas is only acceptable where it is also doing
+  the resampling.
+- Internal working precision: **float (RGBA16F textures)** for layers/intermediates to avoid
+  banding; display target is 8-bit. Fall back to RGBA8 only if FLOAT color-renderable is
+  unsupported (feature-detect `EXT_color_buffer_float`).
+- Blend modes have **two families** like GIMP: **Default (linear-light)** and **Legacy
+  (perceptual/gamma)**. Implement both; default to Default. See `GIMP_ALGORITHMS.md`.
+
+## Core architecture (GEGL-inspired, non-destructive)
+- `Document` → ordered `Layer[]` (+ groups). Each `Layer` has: pixel source (RGBA16F texture),
+  optional **mask** (single-channel texture), `opacity`, `blendMode`, `visible`, `locked`,
+  a **non-destructive effect stack** (`AdjustmentNode[]` = the GEGL-style op graph), and a
+  transform (offset/scale/rotation for the layer within the doc, **plus an optional perspective
+  quad** — four document-space corners on raster-family layers that supersede offset/scale/rotation
+  when present; groups and adjustment layers are excluded by design, and no destructive bake exists.
+  See [`docs/adr/0012-layer-quad-transform.md`](../adr/0012-layer-quad-transform.md)).
+  Same-parent clipping runs are
+  persisted with `clipToBelow`; adjustment layers explicitly scope to the backdrop, parent group,
+  or clipping base. Structural edits must normalize invalid/dangling clipping metadata.
+- **Compositor**: bottom→top. For each visible layer: render source → apply its effect-stack
+  passes (ping-pong FBOs) → modulate by mask × opacity → blend onto accumulator using the
+  layer's blend mode. Contiguous clipping runs render in isolation against their base layer alpha,
+  then meet the backdrop once with the base blend mode/opacity. Output accumulator → tonemap/sRGB
+  → screen, with viewport (zoom/pan) applied at the final blit.
+- **Adjustments/filters are nodes**, not baked pixels. Each node = `{ type, params, enabled }`
+  and compiles to one or more shader passes. Editing a param re-renders live.
+- **Selections**: a document-wide selection **mask** (single-channel float, 0..1 for feather/AA).
+  Tools edit this mask. Paint/fill/filters respect it.
+- **History**: every mutating action is a reversible command pushed to a history stack
+  (undo/redo). Prefer storing diffs/inverse-ops; for raster strokes, snapshot affected tiles.
+
+## Automation boundaries
+
+- `src/ui/automation` presents review, consent, previews, recovery, and
+  accessible operator controls. `src/automationRuntime` composes those
+  surfaces and owns long-lived coordinators; neither turns UI state into
+  general execution authority.
+- `src/lib/automation` is UI-neutral. Its `canvasPort` is injected by the
+  canvas host, so automation never imports React/canvas presentation modules.
+  Exact document mutations use checked execution and revision/history evidence;
+  resource-backed raster operations retain their checked resource semantics.
+- Shared parsers, canonical digests, witnesses, and budgets belong in `core`.
+  The closed recipe/agent/procedure contracts expose typed, discoverable
+  primitives only: there is no generic command-string, shell, browser, file, or
+  script authority.
+- `src/lib/automation/recipe/commandManifest.ts` is the single source of truth
+  for the automation command surface. Transport lists, runtime dispatch, and
+  payload-parser binding are derived from it — add a command there, never by
+  editing a parallel list. Where a copy cannot be derived (the window-API
+  TypeScript interface, capability prose), it is compile-locked against the
+  manifest rather than kept in sync by hand.
+- Editor commands that are `destructive` or `external` must declare their
+  `sideEffect` at the menu-item definition site. Inference from English titles
+  is a fallback for safe classes only: a gated command that reaches its gate by
+  inference fails the catalog guard, because renaming a menu label must never
+  silently drop a confirmation requirement. Command ids are pinned in
+  `editorCommandCatalogPin.ts` — an id change breaks saved recipes.
+- Generated agent snippets must derive every result from a call's return value.
+  Scraping panel DOM and fixed-delay sleeps are rejected at kit-generation time;
+  wait on a real signal (resolved value, event, or polled predicate) instead.
+- Provider credentials and network transports remain Node or same-device
+  loopback concerns in the `standalone` and `hosted` artifacts. Browser/static
+  code may prepare reviewed payloads but must not contain provider credentials
+  or a direct provider transport. **Exception, ADR 0046, `agentic` artifact
+  only:** a *user-supplied* key held in the client-only `gimpshop-library` scope
+  may drive the two reviewed browser transports. A *shipped* credential — one
+  compiled into the bundle — stays forbidden in every mode, enforced by a
+  build-time key-shape rule that fails `standalone`, `hosted`, and `agentic`
+  alike.
+- The Agent Experience (AX) authority envelope is ADRs 0058–0067: 0058, 0060–0062,
+  and 0065–0067 are drafted (each provisional until the owner confirms it), 0059 is
+  deliberately unminted (cost disclosure ships figure-free and inverts no guard
+  test), and 0063/0064 were released unused. A lane implementing one of these ADRs
+  records its deviations in its own `.codex/` spec, never by editing the ADR.
+- The reviewed-run workspace and Autopilot task grants are retired under [ADR 0101](../adr/0101-ask-only-ai-surface.md). Ask and the image engine retain their existing consent, checked publication, recipient and spending boundaries.
+
+## Guardrails in full
+- Do NOT introduce a general application backend, Electron, or native deps. The optional, separately installed image-compute worker in ADR 0090 is the scoped exception for owner-authorized image computation; it is not part of the browser build or hosted control plane. The
+  narrowly scoped Supabase control plane is allowed only for identity,
+  admission leases, billing, audit, runtime configuration, and opt-in project backup.
+- Uploads are default-off and opt-in only, in two parts:
+  - **(a) Unconditional.** Standalone/static builds have **no upload path of any kind**.
+    Nothing is uploaded without an explicit **per-project user opt-in**, except the separately
+    opted-in, task-scoped agentic provider sharing in ADRs 0090–0093.
+    Analytics counters, the recents side-table, undo history, recovery data, and captured
+    File System Access `FileSystemFileHandle`s **never leave the device under any
+    circumstances** — they stay in the client-only `gimpshop-library` /
+    `gimpshop-library-tiles` IndexedDB databases and are never sent to the control plane.
+    A **user-supplied provider key** (ADR 0046, `agentic` artifact only) joins that list
+    with one purposeful exception: it stays in the `gimpshop-library` scope, never enters a
+    project file, recipe, receipt, export, or Cloud backup, and travels only to the provider
+    the user pointed it at.
+  - **(b) Opt-in exception (Cloud backup).** A signed-in **hosted** user may enable Cloud
+    backup **per project**. Doing so uploads that project's **metadata** (name, notes,
+    color tag, and per-document metadata including the ≤48 KB thumbnails and cull
+    metadata (star rating, pick/reject flag)) to the
+    owner-scoped `public.projects` Postgres table, and each **snapshot-source document**'s
+    `.gimpshop` archive (≤50 MiB per object) to the **private** `project-files` Supabase
+    Storage bucket, both under owner-scoped RLS. Handle-source (on-disk) files are never
+    uploaded. Cloud deletion is real deletion (row + objects) and account deletion cascades.
+    Full design: `docs/adr/0002-hosted-project-backup.md`.
+- Library projects, history, File System Access handles, and local recovery
+  remain IndexedDB-only. Outside the explicitly opted-in agentic task broker (ADRs 0090–0093), the sole upload exception is the already-authorized,
+  explicit per-project Cloud backup for a signed-in hosted user: its scoped
+  metadata and snapshot-source archives described above. Standalone builds have
+  no upload path, and the hosted control plane otherwise remains limited to
+  identity, admission, billing, audit, and runtime configuration.
+- Do NOT expose Supabase secret/service-role keys or Stripe secrets through
+  `VITE_*`, browser code, logs, or committed files. Billing state is webhook
+  authoritative; browser redirects never grant entitlement.
+- Do NOT swap the stack (React/Vite/TS/Tailwind/Radix/Zustand/WebGL2) without updating this file.
+- Do NOT use canvas2d for layer compositing or filters.
+- Do NOT bake adjustments destructively into pixels (keep them as nodes) unless an op is
+  inherently destructive (paint strokes, crop, flatten) — those go through history snapshots.
+- Do NOT commit secrets; there are none needed.
+- Do NOT re-pin a split subsystem into the entry chunk (IMP13 boundaries). The entry chunk must
+  not reach `src/lib/automation/{provider,procedure,project}`, any module of the `recipe/` catalog
+  (thirteen modules since IMP55 split `recipes.ts`; each is fenced by name), or
+  `src/ui/panels/**` — the automation library loads with the lazy `AutomationRoot`, the editor
+  chrome and panel graph with the lazy `src/ui/layout/EditorChrome.tsx` barrel (idle-prefetched;
+  free offline via the SW precache). `scripts/check-bundle-budget.ts` enforces this shape plus
+  four byte gates (entry / boot-critical / install-precached / on-demand) — change its constants
+  only with written justification. `CanvasView` stays on the eager entry path on purpose: it hosts
+  the Project Hub and owns the WebGL2 compositor lifecycle.
+- **A new heavy or optional surface ships on-demand, not eager.** Anything Pro-only, rarely opened,
+  or large goes behind an on-demand segment (`PRECACHE_ON_DEMAND_PATH_SEGMENTS`) rather than into
+  an eager import with a raised fence; that is how the LiteRT WASM runtime, the segmentation
+  model, and Ask ship at zero install-time cost. A graph already behind an `await import()`
+  still lands in `assets/` — and so in every install — unless a reserved root routes it out; the
+  price of routing it out is that a cold *first* use with no network degrades until the browser
+  has been online once (the dated evictions are in [`docs/plan/16-agents-md-decision-history.md`](../plan/16-agents-md-decision-history.md)). Do NOT exempt a feature category from the
+  budgets instead ("Pro does not count"): that is a hole that widens, because every feature
+  eventually finds a reason to be optional. Boot-critical is the gate to defend hardest — it is
+  what a user waits for before first paint, so raising it slows the app for people who never open
+  the feature that needed the room.
+- **Dormant code does not get boot bytes, and "it fits now" is not a reason to spend them.** A
+  module nobody can reach — substrate shipped ahead of its consumer, a panel behind an unwired
+  prop, a lane landed before the lane that mounts it — must be lazy or must wait. Every user pays
+  boot on every cold load; charging them for a feature that does nothing yet is the worst
+  byte-for-value trade the repo can make. The test to apply before any reprice: **can a user
+  reach the bytes you are about to charge them for?** If not, make it lazy, defer it, or drop it —
+  do not move the fence. A reprice that is genuinely warranted buys user-visible correctness, not
+  scheduling convenience; the AX15a reprice that broke this rule and the undo-accounting raise
+  that met the bar are recorded in [`docs/plan/16-agents-md-decision-history.md`](../plan/16-agents-md-decision-history.md).
+- Do NOT reintroduce a GitHub Pages publisher: **Cloudflare Pages is the canonical hosted static
+  target** for both the free/offline build (`deploy-static.yml`) and the hosted control plane
+  (`deploy.yml`); the legacy GitHub Pages publisher is retired.
+- Keep `AGENTS.md`, `GIMP_ALGORITHMS.md`, `PLAN.md` authoritative — if you must deviate, update them.

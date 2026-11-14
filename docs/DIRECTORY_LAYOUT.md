@@ -1,0 +1,175 @@
+# Directory Layout
+
+The documented `src/` tree. `npm run docs:check` compares the fenced block below with the real tree in both
+directions, so a new directory needs its line here and a removed one loses it. [AGENTS.md](../AGENTS.md) carries
+the short map; this is the full one.
+
+## Directory layout
+```
+src/
+  main.tsx, App.tsx
+  automationRuntime/ # automation coordinators, bridges, and runtime composition
+    generalImage/    # optional investigation, experiment, critique, and candidate lifecycle
+    creativePartner/ # bounded assignment lifecycle and stage scheduling
+  assets/            # bundled static assets
+    models/          # prebuilt local-segmentation model and license
+  engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
+    gl/              # low-level GL helpers (program, texture, framebuffer, quad)
+    shaders/         # .glsl or .ts template strings: blendmodes, adjustments, filters
+    Compositor.ts
+    ops/             # adjustment/filter node definitions + their shader wiring
+  model/             # Document, Layer, Mask, Selection, types
+  state/             # zustand stores, history/command system
+    slices/          # focused editor-store state and action slices
+  tools/             # brush, eraser, bucket, gradient, marquee, lasso, wand, crop, transform
+    paint/           # reusable paint-path algorithms and helpers
+    select/          # selection-tool algorithms and geometry
+  ui/                # React components
+    layout/          # AppShell, MenuBar, ToolOptionsBar, Toolbar, StatusBar, PanelDock
+    panels/          # LayersPanel, PropertiesPanel, HistoryPanel, ColorPanel
+      text-format-lazy/ # first-use selected-word formatting review
+      color-comparison-lazy/ # first-use comparison of explicitly captured colors
+    canvas/          # eager entry set: CanvasView, action context, optional loader, transient lifecycle
+      agent/         # bounded Agent Run image-inspection and selection-coverage helpers
+        generalImage/ # lazy checked source capture and native candidate publication
+        partner/     # lazy private Ask session and native canvas composition
+      creativeStudio/ # reviewed Creative Studio canvas artifacts, witnesses, and publication
+      geometry/      # canvas-local rectangle and transform geometry
+      hooks/         # canvas interaction, document I/O, drawable-target, and agent-gateway hooks
+      overlay/       # overlays, floating hosts, HUDs, notifications, and provenance presentation
+      pixelOps/      # canvas-scoped pixel helpers and checked raster-operation transactions
+      segmentation-lazy/ # first-use local-segmentation UI and runtime boundary
+      snapshot/      # bounded capture, encoding, hydration, and export-region helpers
+    primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
+    automation/      # review, consent, previews, recovery, and operator controls
+      agentRun/       # Ask, image engine, and shared review controls
+        generalImage/ # on-demand paired image-task setup, activity, and review
+        workspace/    # shell, composer, cards, copy, types, and focus pieces extracted around the workspace
+        provider/     # browser-provider controls and bounded transport selection
+        autopilot/    # retained shared regional review controls
+          regions/    # local marking, suggestions, and segmentation review
+        creative/     # continuous asking, regional correction, and explicit candidate review
+          instruments/ # bounded live treatment controls and retained directions
+          references/ # explicit local references and inspectable project examples
+          planner/    # exact provider sharing review and bounded model directions
+          partner/    # persistent Ask presentation and explicit decisions
+            regions/  # detached region review and display overlays
+            taste/    # explicit local comparisons and retained preferences
+            context/  # included, consumed, and saved project context
+            series/   # controlled target, group, and exact subset review
+            activity/ # factual assignment and durable job outcomes
+            demonstration/ # explicit manual-edit interpretation review
+            host/     # stable Ask subscription and private canvas-session entry
+      agentShift/     # scheduled browser-shift status and operator controls
+      aiTreatment/    # AI Treatment planning, preview, and canary review
+      jobs/           # durable automation-job and current-run surfaces
+      projectFanOut/  # reviewed project fan-out controls and status
+      projectMission/ # project mission, intent, and full-request workspaces
+      shared/         # cross-lane registries, navigation, and presentation helpers
+    creativeStudio/  # lazy zero-authority creative planning surface
+    dialogs/         # shared editor dialogs
+    hooks/           # shared React UI hooks
+    hosted/          # optional hosted-access and Cloud-backup UI
+    hub/             # eager Project Hub shell and sections
+    projects/        # project detail, culling, sync, and archive UI
+  lib/               # shared domain helpers, file IO, math primitives, and persistence
+    automation/      # UI-neutral automation contracts and execution boundaries
+      agent/          # bounded agent contracts, path-held wire modules, and canvas port
+        brief/        # agent brief records, drafting, compilation, inbox, and handoff
+        capability/   # capability catalog, tool names, step explanations, registry, and starters
+        creative/     # ephemeral creative session contracts and checked candidate continuity
+          regions/    # detached region admission, native mask resources, and preservation proof
+        creativePlanner/ # bounded creative model proposals and comparative evidence
+        creativePartner/ # finite assignment graphs, contracts, and capability admission
+          regions/    # detached region staging and reviewed mask algebra
+          taste/      # bounded comparison experiments and attribute borrowing
+          resources/  # bounded buffers, exhaustive tile coverage, and proof accounting
+          demonstration/ # exact settled manual spans and inert absolute interpretation
+          series/     # draft series persistence and compatibility
+        delegation/   # assignments, delegation profiles, persistence, and track records
+        execution/    # canvas admission, exact command gates, publication witnesses, and cross-document execution
+        ghost/        # provider-free planning previews and reversible staging
+        layer/        # typed layer/effect proposals, transforms, masks, and execution
+        local/        # checked local planning, invariant proof, handoff, and tool execution
+        mcp/          # companion inbox protocol, client, and tool catalog
+        operation/    # operation policy, allowlist, taste ledgers, and persistence
+        plan/         # plan records, edits, presets, and scorecards
+        project/      # project fan-out plans, ledgers, and persistence
+        recipe/       # photo-action conversion, agent recipe actions, and document builders
+        review/       # run observations, outcome verification, repair decisions, and review-inbox projections
+        run/          # conversations, checkpoints, history, receipts, replay, retries, and continuation
+        selection/    # color-range and saved-selection proposals, brief bindings, and execution
+        trust/        # authority profiles, external consent, trust policy, graduation, and persistence
+      generalImage/   # explicit task assets, sandbox protocol, and candidate admission
+      benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
+      core/           # shared parsers, canonical data/digests, budgets, witnesses
+      procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
+      project/        # project planning, treatment handoff, and durable jobs/
+      provider/       # browser-safe protocol types and Node/loopback provider transports
+                      #   (+ the ADR 0046 agentic-only browser responder, BYO key)
+      recipe/         # closed recipes, command catalog, runtime, execution gate
+      spatial/        # review-gated local region drafts, receipts, and provenance
+      studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
+    clipboard/       # clipboard image and text transport helpers
+    color/           # color math, contrast, harmony, ranges, samplers, tones, picker controls
+    command/         # command palette ranking/core and command aliases
+    document/        # document presets, stats, tabs, and byte admission
+    effect/          # effect metadata, comparison, and solo-preview helpers
+    export/          # raster encoding and Export-for-Web helpers
+    referenceImages/ # device-local generated-reference records and database
+    history/         # history bookmarks, summaries, and visuals
+    hosted/          # optional hosted control-plane and Cloud-backup clients
+    image/           # browser image decoding and color-profile inspection
+    layer/           # layer align/merge/delete/transform, quads, masks, names, style metadata
+    library/         # local Project Hub and Library persistence
+    marketplace/     # marketplace main-image batch core: profiles, layout, composite, checker, report schema
+    pixelOps/        # lazy whole-image and whole-layer pixel algorithms
+    platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
+    project/         # native and interchange project codecs
+    recent/          # recent files, colors, and commands
+    security/        # browser security and credential-boundary policy
+    segmentation/    # bounded data protocol for optional paired native SAM inference
+    selection/       # selection adjust and HUD helpers
+    shell/           # editor-shell metadata, navigation, commands, and presentation state
+    text/            # text layout/raster, CSS, editing, options, selection, style presets
+    vector/          # vector rendering, vector layers, and path editing
+  test/              # shared test setup, factories, and wire fixtures
+  theme/             # design tokens (CSS vars), tailwind config glue
+  types/             # browser API declaration shims
+```
+
+**Loose files in `src/lib`, on purpose.** The unpinned editor-algorithm group is
+`autoEnhance.ts`, `cropToSelection.ts`, `dimensions.ts`, `flattenImage.ts`, `homography.ts`,
+`matchColor.ts`, `medianCut.ts`, `multiLayerMerge.ts`, `patchMatch.ts`, `pixelOutput.ts`,
+`poisson.ts`, `seamCarving.ts`, and `stampVisible.ts`, plus their co-located tests. They stay in
+Rollup's caller-owned chunks, including the eager editor graph. `vite.config.ts` retains 22 exact
+manual-chunk pins: 21 whole-layer filter modules plus their registry, above the `src/lib/pixelOps/`
+prefix pin; first-match routing makes that order binding. Those pins describe source routing, not
+the CPU kernels' emitted output: the kernels run only in their dedicated Worker and Vite emits that
+separate Rollup graph under `worker-lazy/`. The prefix pin catches the remaining
+`exposureFusion`/`focusStack`/`imagePyramid` modules in the install-precached,
+parse-on-first-use `whole-layer-pixel-ops` chunk. That chunk deliberately has no on-demand route,
+so moving an eager module under the prefix would make the Merge pixel-op chunk boot-reachable.
+`mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
+`guards.ts` is the lint-mandated shared record vocabulary; and `wholeLayerFilterParams.ts` bridges
+eager menu/recipe callers with the first-use filter registry without crossing the prefix pin.
+`vectorToolWiring.test.ts` stays loose because it checks wiring across `shell/` modules rather than
+belonging to one production module.
+
+**Loose files in `src/lib/automation/agent`, on purpose.** Three prefix pins in `vite.config.ts`
+hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.ts`.
+`scripts/check-agent-parity.ts`, `scripts/check-command-palette-boundary.ts`, and
+`scripts/check-automation-artifacts.ts` respectively keep `agentCommandParityDecisions.ts`,
+`agentGoalPreflight.ts`, and `agentKit.ts`; historical evidence retains its source references. `agentRunProtocol.ts` in turn fixes the sibling import paths for `agentAdjustment.ts`,
+`agentDocumentGraph.ts`, `agentEffect.ts`, `agentExecutionPolicy.ts`, `agentExportRequest.ts`,
+`agentImageInspection.ts`, `agentObservationContractV2.ts`, `agentOutcomeAssertion.ts`,
+`agentPolicyFeedback.ts`, `agentProtocolJson.ts`, `agentRasterTransform.ts`, and
+`agentToolSurface.ts`; `agentKit.ts` likewise fixes `agentProviderTurn.ts`, and
+`agentCheckpointDiff.ts` fixes `agentCheckpointDiffImage.ts`. `canvasPort.ts` is the intentionally
+root-level injected seam between UI-neutral agent contracts and canvas/runtime hosts.
+
+**Ask UI residency.** `src/ui/automation/agentRun/workspace/AgentWorkspaceShell` hosts Ask. Its `creative/` and `generalImage/` directories present the on-device assistant and optional image engine; provider and source controls remain shared. Historical directory and command names do not imply the retired reviewed-run workspace is available ([ADR 0101](adr/0101-ask-only-ai-surface.md)).
+
+The detailed contributor map and runtime flows live in
+[`docs/ARCHITECTURE.md`](ARCHITECTURE.md). Keep this tree aligned with the
+top-level architecture when directories move.

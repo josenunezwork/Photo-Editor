@@ -28,7 +28,7 @@ export interface CanaryStatus {
   experienceMode: 'essentials' | 'pro';
   history: { redoCount: number; undoCount: number };
   selection: { active: boolean; bounds: { h: number; w: number; x: number; y: number } | null; feather: number; height: number; width: number } | null;
-  structure: { effectCount: number; layerCount: number; maskCount: number };
+  structure: { effectCount: number; groupCount: number; layerCount: number; maskCount: number };
   viewport: { panX: number; panY: number; zoom: number };
 }
 

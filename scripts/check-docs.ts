@@ -113,7 +113,7 @@ export function assertSourceDirectoryLayout(
   );
   if (missingFromDocumentation.length === 0 && staleInDocumentation.length === 0) return;
 
-  const message = ['AGENTS.md Directory layout is out of sync with the real src/ tree.'];
+  const message = ['docs/DIRECTORY_LAYOUT.md is out of sync with the real src/ tree.'];
   if (missingFromDocumentation.length > 0) {
     message.push(
       'Directories missing from the documented tree:',
@@ -927,13 +927,17 @@ const declaredTokens = [...rootBlock.matchAll(/^\s*(--[a-z\d-]+):/gm)].map((m) =
 if (declaredTokens.length === 0) {
   throw new Error('check-docs: found no custom properties in src/theme/tokens.css :root');
 }
+// The token mirror and the documented tree moved out of AGENTS.md so that file stays short enough for every
+// agent to read whole; the two documents below are what a reader is sent to, so they are what is checked.
+const designSystemSource =
+  markdownByFile.get('docs/DESIGN_SYSTEM.md') ?? (await readFile(resolve(root, 'docs/DESIGN_SYSTEM.md'), 'utf8'));
 const agentsSource =
-  markdownByFile.get('AGENTS.md') ?? (await readFile(resolve(root, 'AGENTS.md'), 'utf8'));
-const missingTokens = declaredTokens.filter((token) => !agentsSource.includes(`${token}:`));
+  markdownByFile.get('docs/DIRECTORY_LAYOUT.md') ?? (await readFile(resolve(root, 'docs/DIRECTORY_LAYOUT.md'), 'utf8'));
+const missingTokens = declaredTokens.filter((token) => !designSystemSource.includes(`${token}:`));
 if (missingTokens.length > 0) {
   throw new Error(
     [
-      'AGENTS.md no longer mirrors every token in src/theme/tokens.css :root.',
+      'docs/DESIGN_SYSTEM.md no longer mirrors every token in src/theme/tokens.css :root.',
       'Add these to its design-system block (tokens.css is the source of truth):',
       ...missingTokens.map((token) => `  - ${token}`),
     ].join('\n'),

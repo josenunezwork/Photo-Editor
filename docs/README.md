@@ -10,6 +10,8 @@ for current work. The tables below identify each document's purpose and audience
 | --- | --- | --- | --- |
 | [README.md](README.md) | This routing index for the `docs/` tree | Anyone entering the documentation without a known destination | First, when you need to choose the authoritative document for a task |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Contributor map of the model, state, rendering, automation, UI, and file-I/O flows | Contributors and technical reviewers | Before changing a subsystem or tracing how an action becomes rendered pixels |
+| [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | Design tokens, how to use them, and the product voice for user-facing strings | Anyone writing UI or copy | Before adding a colour, a surface, a shadow, or a sentence a person will read |
+| [DIRECTORY_LAYOUT.md](DIRECTORY_LAYOUT.md) | The full documented `src/` tree, checked against the real one | Contributors adding, moving or looking for source | When adding a `src/` directory, or when the short map in AGENTS.md is not enough |
 | [AUTOMATION.md](AUTOMATION.md) | Detailed contract and integration reference for recipes, projects, agents, providers, review gates, and automation authority | Automation implementers, integrators, and safety reviewers | Before changing an automation grammar, transport, execution boundary, or agent-facing contract |
 | [RETIRE1_IMPORT_MAP.md](RETIRE1_IMPORT_MAP.md) | Agent Run retirement map and shared persistence boundaries | Retirement implementers and integrators | For retirement integration and retained dependencies |
 | [DATA_MERGE.md](DATA_MERGE.md) | Local checked CSV graphics production | Designers and operators | When producing literal text variants from a frozen PNG design |
