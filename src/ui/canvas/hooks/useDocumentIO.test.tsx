@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
@@ -518,6 +519,11 @@ describe('useDocumentLifecycle close ordering', () => {
     });
     ports.captureRecentAssetRef.current = capture;
     const rememberRecentFile = vi.spyOn(useEditorStore.getState(), 'rememberRecentFile');
+    useAgentWorkspaceStore.setState({ open: false, showAskOnPhotoOpen: true, pendingPhotoId: null });
+    const announced: (string | null)[] = [];
+    const observe = useEditorStore.subscribe(state => {
+      if (state.document === opened) announced.push(useAgentWorkspaceStore.getState().pendingPhotoId);
+    });
     const token = Object.freeze({});
     const { result } = renderHook(() => useDocumentLifecycle(ports));
 
@@ -528,6 +534,10 @@ describe('useDocumentLifecycle close ordering', () => {
     )).resolves.toBe(true);
 
     expect(useDocumentTabsStore.getState().activeTabId).not.toBe('source');
+    observe();
+    expect(announced.length).toBeGreaterThan(0);
+    expect(announced.every(id => id === opened.id)).toBe(true);
+    useAgentWorkspaceStore.setState({ pendingPhotoId: null, showAskOnPhotoOpen: false });
     expect(rememberRecentFile).toHaveBeenCalledWith('opened.png', 'image');
     expect(capture).toHaveBeenCalledWith('opened.png', 'image', token);
     expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info');

@@ -3,8 +3,7 @@
 ## Status
 
 Accepted in the 2026-11-14 planning session under the owner's delegation. The
-askdefault implementation brief assigns ADR 0105 to this decision. Implementation is partial:
-the preference is available, but automatic opening is not connected.
+askdefault implementation brief assigns ADR 0105 to this decision. Implemented: imported photos reserve the desktop column before publication; Ask reveals after its idle chunk request succeeds.
 
 ## Decision
 
@@ -41,23 +40,23 @@ project's layer count. Automatic opening needs a separate focus intent from a
 manual Ask gesture. Tests and UI census tours set their desired preference
 explicitly so unrelated journeys retain their intended layout.
 
-## Implementation handoff
+## Implementation
 
-The imported-photo signal belongs immediately before `setLoadedDocument` in
-`src/ui/canvas/hooks/useDocumentIO.ts`'s `openImage` path. The shell must reserve
-the column before publication without waiting for the optional chunk. It must
-also cancel a pending reservation on document replacement, manual navigation,
-preference change, or an ineligible viewport.
+`useDocumentIO` announces only the image-as-new-document path before publication.
+`AppShell` reserves the shared row immediately and waits for the optional workspace
+module at idle priority. Replaced documents, changed preferences, manual navigation
+and ineligible layouts cancel the pending reveal. A failed request clears the
+reservation without an error surface; the ordinary Ask button can retry.
 
-`src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx` currently claims
-opening focus unconditionally. It needs an explicit automatic-open opt-out.
-`src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx`
-intentionally supplies no close action, so a real close control must be wired to
-the shell close callback before the remembered-close journey is available.
-`src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts` currently prepares source
-pixels and statistics when its session starts; automatic opening must defer that
-work until a person's click or typed input. These files are outside the assigned
-implementation ownership and were not edited.
+The workspace distinguishes automatic presentation from manual focus intent.
+Automatic sessions defer both the host thumbnail and canvas source/statistics
+preparation until a starting-chip hover, composer focus or click. This preparation
+neither binds the source nor submits a request.
 
-There is no persisted Ask open/closed state in this checkout to migrate. The new
+Close Ask hides the column, disables the preference and restores the dock. The
+host remains mounted so closing never silently deletes a draft or unsent words;
+manual reopening returns to that session and enables the preference. Show Editor
+Panels retains its separate dock-toggle behavior.
+
+There is no persisted Ask open/closed state in this checkout to migrate. The
 preference preserves explicit true/false values and defaults on only when absent.

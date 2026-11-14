@@ -862,3 +862,56 @@ test('Enhance is absent when the selected area needs an unsupported regional ton
   await expect(host.getByRole('button', { name: ASK_COPY.keepToSelectedArea, exact: true })).toBeVisible();
   expect((await readCcDocument(page))?.undo).toBe(historyBefore);
 });
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+  test(`Ask opens quietly with a photo and remembers a real close at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await openFreshEditor(page, { showAskOnPhotoOpen: true });
+    await page.evaluate(async () => {
+      const { Compositor } = await import('/src/engine/Compositor.ts');
+      const original = Compositor.prototype.captureCompositeSample;
+      const observations = { askReadbacks: 0, frames: [] as { zoom: number; panX: number; panY: number; width: number }[] };
+      Object.assign(window, { askPhotoOpenObservations: observations });
+      Compositor.prototype.captureCompositeSample = function (...args) {
+        if (new Error().stack?.includes('creativePartnerPhotoStatistics')) observations.askReadbacks++;
+        return original.apply(this, args);
+      };
+      const render = Compositor.prototype.render;
+      Compositor.prototype.render = function (document, currentViewport, size) {
+        render.call(this, document, currentViewport, size);
+        observations.frames.push({ ...currentViewport, width: size.width });
+      };
+    });
+    await openCpFixtureAsDocument(page, 'Automatic Ask');
+    const host = page.locator('[data-creative-partner-host="true"]');
+    const composer = host.locator('[data-ask-composer="true"]');
+    await expect(composer).toBeVisible();
+    await expect(page.locator('#editor-panel-dock')).toBeVisible();
+    await expect(composer).not.toBeFocused();
+    await expect(host.locator('[data-ask-starters]')).toBeVisible();
+    expect((await readCcDocument(page))?.undo).toBe(0);
+    const observation = await page.evaluate(async () => {
+      await new Promise<void>(resolve => {
+        let remaining = 30;
+        const frame = () => { if (--remaining === 0) resolve(); else requestAnimationFrame(frame); };
+        requestAnimationFrame(frame);
+      });
+      return (window as unknown as { askPhotoOpenObservations: { askReadbacks: number; frames: { zoom: number; panX: number; panY: number; width: number }[] } }).askPhotoOpenObservations;
+    });
+    expect(observation.askReadbacks).toBe(0);
+    expect(observation.frames.length).toBeGreaterThan(0);
+    expect(new Set(observation.frames.map(frame => JSON.stringify(frame))).size).toBe(1);
+    await attachCpEvidence(testInfo, 'automatic-photo-first-frames.json', JSON.stringify(observation), 'application/json');
+    await attachCpEvidence(testInfo, 'automatic-photo-first-screen.png', await page.screenshot(), 'image/png');
+    await host.getByRole('button', { name: ASK_COPY.close, exact: true }).click();
+    await expect(composer).toBeHidden();
+    await expect(page.locator('#editor-panel-dock')).toBeVisible();
+    await openCpFixtureAsDocument(page, 'Closed preference');
+    await expect(composer).toBeHidden();
+    await openPublicAsk(page);
+    await expect(composer).toBeFocused();
+    await openCpFixtureAsDocument(page, 'Manually reopened preference');
+    await expect(composer).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('gimpshop:showAskOnPhotoOpen'))).toBe('true');
+  });
+}

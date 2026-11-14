@@ -187,6 +187,9 @@ afterEach(() => {
     panelDockFocusRequest: null,
   });
   useAgentWorkspaceStore.setState({
+    retained: false,
+    automatic: false,
+    pendingPhotoId: null,
     focusRequest: 0,
     liveRunGuard: false,
     open: false,
@@ -1749,4 +1752,22 @@ describe('AppShell editor-chrome Suspense seats', () => {
     );
     expect(EDITOR_CHROME_SOURCE).not.toContain('EditorChromeSkeleton');
   });
+});
+
+it('keeps a closed Ask mounted with its words while returning the row to the dock', async () => {
+  setViewportWidth(1440);
+  useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true });
+  useAgentWorkspaceStore.getState().openWorkspace();
+  render(<AppShell />);
+  const shell = await screen.findByTestId('mock-agent-workspace-shell');
+  const composer = screen.getByRole('textbox', { name: 'Agent Run goal' });
+  fireEvent.change(composer, { target: { value: 'Keep the unsubmitted direction' } });
+  act(() => useAgentWorkspaceStore.getState().closeWorkspace());
+  expect(shell.isConnected).toBe(true);
+  expect(shell.closest('.hidden')).not.toBeNull();
+  expect(document.querySelector('main')?.getAttribute('data-agent-workspace')).toBe('closed');
+  await screen.findByRole('button', { name: 'Panel dock action' });
+  act(() => useAgentWorkspaceStore.getState().openWorkspace());
+  expect(screen.getByRole('textbox', { name: 'Agent Run goal' })).toBe(composer);
+  expect((composer as HTMLTextAreaElement).value).toBe('Keep the unsubmitted direction');
 });
