@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentViewFixtureV1 } from './assignmentFixtures';
+import { parseCreativeAssignmentInputV1 } from './assignmentValidation';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1, CreativeAssignmentScopeV1 } from './assignmentTypes';
 import {
@@ -261,5 +262,12 @@ describe('MAGIC1 L2: strength scales the request’s own values', () => {
   });
   it('refuses a change that changed nothing', () => {
     expect(scaleCreativeAssignmentChangeV1(request('strength'), { before: EMPTY, reference: EMPTY }, 50)).toEqual({ code: 'refused', reason: 'invalid-input' });
+  });
+  it('admits the set-strength input only as a whole percent from 0 to 200 with a context and nothing else', () => {
+    const context = creativeAssignmentViewFixtureV1().inputContext!;
+    for (const percent of [0, 50, 100, 200]) expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent, context })).toEqual({ type: 'set-strength', percent, context });
+    for (const percent of [-1, 201, 1000, 50.5, '50', Number.NaN]) expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent, context })).toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent: 50 })).toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent: 50, context, graph: EMPTY })).toBeNull();
   });
 });
