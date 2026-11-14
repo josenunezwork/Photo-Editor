@@ -79,7 +79,7 @@ describe('resolveContextualCommands', () => {
         command('editor.file.save-project'),
         command('preset:look:vivid'),
         command('editor.image.auto-contrast'),
-        command('tool:brush', { title: 'Brush' }),
+        command('tool:bucket', { title: 'Bucket Fill' }),
         command('editor.file.place-as-layer', { title: 'Place as Layer' }),
         command('editor.layer.add-text-layer', { title: 'Add Text Layer' }),
       ],
@@ -88,12 +88,12 @@ describe('resolveContextualCommands', () => {
     expect(suggestions.map((suggestion) => suggestion.command.id)).toEqual([
       'editor.layer.add-text-layer',
       'editor.file.place-as-layer',
-      'tool:brush',
+      'tool:bucket',
     ]);
     expect(suggestions.map((suggestion) => suggestion.rationale)).toEqual([
       'Start with editable type on the blank canvas.',
-      'Bring a photo or design into this canvas.',
-      'Paint directly on the blank canvas.',
+      'Add an image as a new layer.',
+      'Choose the fill tool, then click the canvas to fill.',
     ]);
   });
 
@@ -166,7 +166,7 @@ describe('resolveContextualCommands', () => {
     ]);
   });
 
-  it('prioritizes removal, masking, and crop outcomes for a selection on an editable raster', () => {
+  it('prioritizes masking, then removal and crop outcomes for a selection on an editable raster', () => {
     const commands = [
       command('editor.image.crop-to-selection'),
       command('editor.layer.add-mask-from-selection'),
@@ -175,8 +175,8 @@ describe('resolveContextualCommands', () => {
     ];
 
     expect(ids({ ...cleanRasterContext, hasSelection: true }, commands)).toEqual([
-      'editor.edit.content-aware-fill',
       'editor.layer.add-mask-from-selection',
+      'editor.edit.content-aware-fill',
       'editor.image.crop-to-selection',
     ]);
   });
@@ -341,8 +341,6 @@ describe('MAGIC2 N1 — the strip reacts to the newest change', () => {
   it('does not offer Auto Contrast again while it is the newest change, and fills the slot with the next candidate', () => {
     expect(ids({ ...cleanRasterContext, newestChangeLabel: 'Auto Contrast' }, rasterCommands)).toEqual([
       'preset:look:vivid',
-      'editor.layer.add-text-layer',
-      'editor.file.export-as',
     ]);
   });
 
@@ -373,7 +371,7 @@ describe('MAGIC2 N1 — the strip reacts to the newest change', () => {
       'editor.image.crop-to-selection',
       'editor.layer.add-text-layer',
     ]);
-    expect(ids({ ...selected, selectionCoversCanvas: false }, selectionCommands)[0]).toBe('editor.edit.content-aware-fill');
+    expect(ids({ ...selected, selectionCoversCanvas: false }, selectionCommands)).toContain('editor.edit.content-aware-fill');
   });
 
   it('carries a preview only on the suggestions that can be auditioned', () => {
@@ -384,6 +382,69 @@ describe('MAGIC2 N1 — the strip reacts to the newest change', () => {
       { kind: 'look', presetId: 'vivid' },
       null,
     ]);
+  });
+});
+
+describe('next steps after a change', () => {
+  const commands = [
+    'editor.image.auto-contrast', 'editor.image.auto-color', 'editor.image.auto-white-balance',
+    'preset:look:vivid', 'editor.layer.fit-text-to-canvas', 'editor.layer.center-text-in-canvas',
+    'editor.file.export-as', 'editor.layer.add-text-layer', 'editor.select.feather',
+    'editor.layer.add-mask-from-selection', 'editor.edit.content-aware-fill',
+  ].map((id) => command(id));
+
+  it.each([
+    ['Auto Contrast', ['editor.image.auto-color', 'editor.image.auto-white-balance', 'preset:look:vivid']],
+    ['Auto Color', ['editor.image.auto-contrast', 'editor.image.auto-white-balance', 'preset:look:vivid']],
+    ['Auto White Balance', ['editor.image.auto-contrast', 'editor.image.auto-color', 'preset:look:vivid']],
+    ['Auto Levels', ['editor.image.auto-contrast', 'editor.image.auto-color', 'editor.image.auto-white-balance']],
+    ['Apply Vivid', ['editor.image.auto-contrast', 'editor.image.auto-color', 'editor.image.auto-white-balance']],
+    ['Apply Dramatic', ['editor.image.auto-contrast', 'editor.image.auto-color', 'editor.image.auto-white-balance']],
+  ])('offers neighboring corrections after %s without repeating it or adding strength controls', (label, expected) => {
+    expect(ids({ ...cleanRasterContext, dirty: true, newestChangeLabel: label as string }, commands)).toEqual(expected);
+  });
+
+  it.each(['Crop', 'Crop to Selection'])('offers only export after %s, leaving the other seat for Ask', (newestChangeLabel) => {
+    expect(ids({ ...cleanRasterContext, newestChangeLabel, dirty: true }, commands)).toEqual(['editor.file.export-as']);
+  });
+
+  it('offers fit and center after adding text, but never offers text actions on a raster', () => {
+    expect(ids({ ...cleanRasterContext, newestChangeLabel: 'Add text layer', activeLayerType: 'text' }, commands))
+      .toEqual(['editor.layer.fit-text-to-canvas', 'editor.layer.center-text-in-canvas']);
+    expect(ids({ ...cleanRasterContext, newestChangeLabel: 'Add text layer' }, commands))
+      .not.toContain('editor.layer.fit-text-to-canvas');
+  });
+
+  it('prioritizes selection masking and feathering over a previous correction', () => {
+    expect(ids({ ...cleanRasterContext, hasSelection: true, newestChangeLabel: 'Auto Contrast' }, commands))
+      .toEqual(['editor.layer.add-mask-from-selection', 'editor.select.feather', 'editor.edit.content-aware-fill']);
+    expect(ids(cleanRasterContext, commands)).not.toContain('editor.select.feather');
+  });
+
+  it('uses feather when the mask command is disabled and never fills text, groups, or locked pixels', () => {
+    const selectionCommands = commands.map((entry) => entry.id === 'editor.layer.add-mask-from-selection'
+      ? { ...entry, enabled: false } : entry);
+    for (const activeLayerType of ['text', 'group', null] as const) {
+      const offered = ids({ ...cleanRasterContext, activeLayerType, hasSelection: true }, selectionCommands);
+      expect(offered[0]).toBe('editor.select.feather');
+      expect(offered).not.toContain('editor.edit.content-aware-fill');
+    }
+    expect(ids({ ...cleanRasterContext, activeLayerLocked: true, hasSelection: true }, selectionCommands))
+      .not.toContain('editor.edit.content-aware-fill');
+  });
+
+  it('keeps missing or disabled follow-ups out and does not replace them with unrelated work', () => {
+    expect(ids({ ...cleanRasterContext, newestChangeLabel: 'Crop' }, [command('editor.file.export-as', { enabled: false }), ...commands.slice(0, 3)]))
+      .toEqual([]);
+    expect(ids({ ...cleanRasterContext, newestChangeLabel: 'Crop' }, commands)).toEqual(['editor.file.export-as']);
+  });
+
+  it('keeps an empty document and a fresh canvas on creation steps, even after a correction label', () => {
+    const creation = ['editor.layer.add-text-layer', 'editor.file.place-as-layer', 'editor.layer.new-layer', 'tool:bucket'].map((id) => command(id));
+    expect(ids({ ...cleanRasterContext, activeLayerType: null }, [...commands, ...creation]))
+      .toEqual(['editor.layer.new-layer', 'editor.layer.add-text-layer', 'editor.file.place-as-layer']);
+    expect(ids({ ...cleanRasterContext, isFreshBlankCanvas: true, newestChangeLabel: 'Auto Contrast' }, [...commands, ...creation]))
+      .toEqual(['editor.layer.add-text-layer', 'editor.file.place-as-layer', 'tool:bucket']);
   });
 });
 
