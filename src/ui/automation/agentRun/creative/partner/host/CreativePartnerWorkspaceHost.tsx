@@ -133,7 +133,6 @@ CreativePartnerCanvasSessionWithProgressiveV1['progressive'] | null {
 export interface CreativePartnerWorkspaceHostProps {
   readonly active: boolean;
   readonly presentation: AskPresentation;
-  readonly onLegacy: () => void;
 }
 
 /**
@@ -150,7 +149,7 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
 }
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
-export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }: CreativePartnerWorkspaceHostProps) {
+export function CreativePartnerWorkspaceHost({ active, presentation }: CreativePartnerWorkspaceHostProps) {
   const actions = useCanvasActions();
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -655,30 +654,6 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       phase = next;
     });
   }, [changePeek, regionReview]);
-  const endAndOpenLegacy = useCallback(() => {
-    const publication = sessionRef.current?.client.getView().publication;
-    if (publication === 'committing' || publication === 'uncertain') return false;
-    retireInitialRequest();
-    draftReplacementPort.current?.reset();
-    startSequence.current += 1;
-    sessionRef.current?.dispose();
-    sessionRef.current = null;
-    setSession(null);
-    setView(null);
-    changePeek(false);
-    if (draftRef.current.context !== null) publishDraft({ text: draftRef.current.text, context: null });
-    onLegacy();
-    return true;
-  }, [changePeek, onLegacy, publishDraft, retireInitialRequest]);
-  useLayoutEffect(() => {
-    if (!active) return;
-    useAgentWorkspaceStore.getState().setAskLegacyNavigation(endAndOpenLegacy);
-    return () => {
-      const state = useAgentWorkspaceStore.getState();
-      if (state.askLegacyNavigation === endAndOpenLegacy) state.setAskLegacyNavigation(null);
-    };
-  }, [active, endAndOpenLegacy]);
-
   /**
    * Opens the engine's panel with these words in its request box, by the person's click. It never starts a request:
    * `GeneralImageTaskEntry`'s `openRequest` opens the ordinary panel as its launch control does, so the first request
@@ -740,7 +715,6 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         retryFocusPending.current = event.detail === 0 && document.activeElement === event.currentTarget;
         setRetry(value => value + 1);
       }}>{COPY.retry}</button> : null}
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={endAndOpenLegacy}>{COPY.legacy}</button>
     </div> : <>
       {failure || checking || initialRequest.status === 'cancelled' ? <div className="grid shrink-0 gap-2 px-3 py-2">
         <p role="status" className="text-[12px] leading-5 text-secondary">{checking
@@ -821,15 +795,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample().then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
-          <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
-          {view.publication === 'committing' || view.publication === 'uncertain' ? <p id={`${askIds}-legacy-reason`} className="text-[11px] leading-4 text-secondary">
-            {view.publication === 'uncertain' ? COPY.legacyUncertain : COPY.legacyUnavailable}
-          </p> : null}
-          <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
-            aria-describedby={view.publication === 'committing' || view.publication === 'uncertain' ? `${askIds}-legacy-reason` : undefined}
-            onClick={endAndOpenLegacy}>{COPY.legacy}</button>
-        </section> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+        slots={{ selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);
