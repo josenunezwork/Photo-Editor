@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "07b2d21933086f8343aaf4408d35ec9b290aad5e",
-  "editorRevision": "07b2d21933086f8343aaf4408d35ec9b290aad5e",
+  "qualifiedBase": "53f7e28e3a6063fd557de984e2f536af32f1ed4e",
+  "editorRevision": "53f7e28e3a6063fd557de984e2f536af32f1ed4e",
   "files": [
     {
       "path": "index.html",
@@ -2546,13 +2546,13 @@
     },
     {
       "path": "scripts/ui-census.baseline.darwin.json",
-      "sha256": "682f98499e4a16cd5c7c2f4238f7b06d6ffba3915291874646323bcfa42980d7",
+      "sha256": "ec61edac96c7d4e1a0114ab0b8aad8c550c65c347baecc76ebea2ecb84bb4b7a",
       "bytes": 30627
     },
     {
       "path": "scripts/ui-census.mjs",
-      "sha256": "d62fe5a50ade74936612d2c2067111d974e0a534030f72729517e1ac486c09d0",
-      "bytes": 68536
+      "sha256": "93f6445d7e84b10a2fffefc033b530ccc9c0ff62504638af3161d00dffaf34df",
+      "bytes": 69244
     },
     {
       "path": "scripts/validate-automation.ts",
@@ -12791,8 +12791,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "51fd64f6d610885836dee1a8d943cfeee4989e78e3a30dd7ef3183c35d85fb34",
-      "bytes": 36963
+      "sha256": "00f4c249f6293e696809c8b4cc0362ec70aed8d61d470f12ce6f33dfec7df79d",
+      "bytes": 37107
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -12801,8 +12801,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "78d8d95704ef0c83aed1aab1d4e226ad8c9471547fccfcfef54e3d548b775905",
-      "bytes": 18477
+      "sha256": "9b3582be2c3edc852eff6f6836a28cb1f54eaf37f8e9ddb1c645c55d1d7bb4c7",
+      "bytes": 19792
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
@@ -13056,8 +13056,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "4afa3875c4e36be86e8251b4df0d22a149cf33cedf0715713f22643d48a970f2",
-      "bytes": 158644
+      "sha256": "8e1c3dc8a05eda4cb1bbd830f9907bfd2635712aae6f31f0b361cd1a28524ca7",
+      "bytes": 159066
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
