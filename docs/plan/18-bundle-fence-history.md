@@ -1625,3 +1625,56 @@ are recorded in docs/plan/18-bundle-fence-history.md section 19.
 Agentic optional surfaces use their separately measured aggregate while
 retaining every source-shape, startup, worker and privacy fence.
 ```
+
+
+### Verification
+
+Both production builds and both official checker runs pass before and after the
+policy edit. The retained artifact summaries under the final limits are:
+
+```text
+Bundle-size budget OK: entry index-Di1FL9WG.js 278.82 kB, boot 650.38 kB, install-precached 1456.12 kB, on-demand Agent Run 347.90 kB [agent-lazy 312.42 kB, agent-brief-lazy 2.17 kB, agent-review-lazy 0.63 kB, agent-project-lazy 29.99 kB, agent-learn-lazy 2.69 kB], non-Agent on-demand 536.97 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1510.00 kB, on-demand Agent Run <= 375.00 kB, non-Agent on-demand <= 560.00 kB gzip); shape guard clean.
+Bundle-size budget OK: entry index-CA77bjbL.js 279.47 kB, boot 651.48 kB, install-precached 1457.74 kB, on-demand Agent Run 666.30 kB [agent-lazy 630.76 kB, agent-brief-lazy 2.18 kB, agent-review-lazy 0.63 kB, agent-project-lazy 30.04 kB, agent-learn-lazy 2.69 kB], non-Agent on-demand 543.10 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1510.00 kB, on-demand Agent Run <= 730.00 kB, non-Agent on-demand <= 565.00 kB gzip); shape guard clean.
+```
+
+Each limit is then set independently to exactly **1,000 bytes below** that
+artifact's measured total. Every checker exits **1**, naming only the expected
+byte overage of **1.00 kB**; restoring the constants returns both artifacts to
+exit **0**.
+
+| Artifact | Mutated constant | Temporary limit (bytes) | Exit |
+| --- | --- | ---: | ---: |
+| Standalone | Install precache | 1,455,116 | 1 |
+| Standalone | Non-Agent on-demand | 535,971 | 1 |
+| Agentic | Install precache | 1,456,739 | 1 |
+| Agentic | Non-Agent on-demand | 542,103 | 1 |
+
+The focused `npx vitest run scripts/check-bundle-budget*` suite passes **99 tests
+in 2 files**, including six added cases: exact-limit acceptance and one-byte-over
+rejection for non-Agent in all three modes, install in both offline modes, and
+hosted's existing install exemption. The literal pins are updated without
+relaxing any source, privacy, routing or other budget guard. Before changing
+the constants, the updated tests fail against the old values (6 failures),
+confirming that they detect the policy change.
+
+Mutation checks independently change each install/non-Agent comparison from
+`>` to `>=`; the exact-limit tests fail (2 install cases and 3 non-Agent cases).
+Disabling each comparison instead makes its one-byte-over tests fail with the
+same counts. Every mutation is restored byte-for-byte, and the full focused
+suite then passes again. No mutation is committed.
+
+`npm run typecheck`, `npm run typecheck:scripts`, `npm run lint`,
+`npm run docs:check` and `npm run comments:check` pass. Build warnings about
+mixed static/dynamic imports and chunks above Vite's 900 kB warning threshold
+remain; the executable budget and source-shape checks pass. No `tests/e2e/**`
+file pins the changed numbers or reports, so no browser assertion needs repair.
+No hosted build, browser/viewport check, full unit corpus, full gate, deployment
+or loading-time claim is part of this policy-only qualification.
+
+Raw logs are retained as `/private/tmp/cx-budget2-standalone-build.log`,
+`cx-budget2-agentic-build.log`, `cx-budget2-*-before.log`, `cx-budget2-*-final.log`,
+`cx-budget2-*-underflow.log`, `cx-budget2-*-mutation.log`,
+`cx-budget2-tests*.log`, `cx-budget2-typecheck*.log`, `cx-budget2-lint.log`,
+`cx-budget2-docs.log` and `cx-budget2-comments.log`. The final standalone artifact
+is in this worktree's `dist/`; agentic, exact byte totals and the fresh largest
+chunk inventory are retained in `node_modules/.cache/cx-budget2/`.
