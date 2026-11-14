@@ -389,7 +389,7 @@ export function useLayerGroupingWorkflow(panelRef: RefObject<HTMLDivElement>, fi
     visit.dispatch = null;
     if (!visit.departed) {
       const group = proven ? after.document?.layers.find((layer) => layer.id === after.activeLayerId) : null;
-      finish(visit, proven ? 'applied' : unchanged ? 'refused' : 'uncertain', group ? COPY.applied(group.name, group.id) : unchanged ? COPY.refused : COPY.uncertain);
+      finish(visit, proven ? 'applied' : unchanged ? 'refused' : 'uncertain', group ? COPY.applied(group.name) : unchanged ? COPY.refused : COPY.uncertain);
     }
   };
   const refresh = () => {

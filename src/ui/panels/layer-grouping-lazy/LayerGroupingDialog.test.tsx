@@ -1,0 +1,56 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { LayerGroupingDialog, type LayerGroupingDialogProps } from './LayerGroupingDialog';
+import { LAYER_GROUPING_REVIEW_COPY as COPY } from './layerGroupingReviewCopy';
+import { LAYER_GROUPING_WORKFLOW_COPY } from '@/ui/panels/layerGroupingWorkflowCopy';
+import { buildGroupingReview } from './layerGroupingReviewModel';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+
+function props(): LayerGroupingDialogProps {
+  const layer = createRasterLayer({ id: 'technical-layer-id', name: 'Retouch', width: 10, height: 10 });
+  const document = createDocument({ name: 'Photo', width: 10, height: 10, layers: [layer], activeLayerId: layer.id });
+  return { review: buildGroupingReview(document, [layer.id]), reviewToken: {}, documentName: document.name, phase: 'ready',
+    message: '', bindContent: vi.fn(), onPresent: () => true, onApply: vi.fn(), onRefresh: vi.fn(), onClose: vi.fn() };
+}
+afterEach(cleanup);
+it('leads with names and keeps identifiers and unchanged relationships behind closed Details', () => {
+  const fixture = props();
+  render(<LayerGroupingDialog {...fixture} />);
+  expect((screen.getByRole('textbox', { name: COPY.name }) as HTMLInputElement).value).toBe(fixture.review.suggestedName);
+  expect(screen.getByText('Retouch', { exact: true }).closest('details')).toBeNull();
+  const details = screen.getByText(COPY.details).closest('details')!;
+  expect(details.open).toBe(false);
+  expect(screen.getByText('Retouch · ' + COPY.identity('technical-layer-id')).closest('details')).toBe(details);
+  expect(screen.getByText(COPY.unchanged).closest('details')).toBe(details);
+  expect(screen.queryByText(COPY.consequences)).toBeNull();
+  expect(fixture.onApply).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
+  expect(fixture.onApply).toHaveBeenCalledWith(fixture.review.suggestedName);
+});
+it('shows meaningful consequences before Details and keeps creation refused when review is invalid', () => {
+  const fixture = props();
+  render(<LayerGroupingDialog {...fixture} review={{ ...fixture.review, consequences: [{ id: 'adjustment', path: 'Tone', before: 'Backdrop', after: 'Parent group' }] }} />);
+  expect(screen.getByText(COPY.consequences).closest('details')).toBeNull();
+  expect(screen.getByText('Tone').closest('details')).toBeNull();
+  cleanup();
+  render(<LayerGroupingDialog {...fixture} review={{ ...fixture.review, reason: COPY.invalid }} />);
+  expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
+  expect(fixture.onApply).not.toHaveBeenCalled();
+});
+it('replaces only confirmed success with a compact visible result; uncertainty retains review', () => {
+  const fixture = props(), message = LAYER_GROUPING_WORKFLOW_COPY.applied('Retouch group');
+  const view = render(<LayerGroupingDialog {...fixture} phase="applied" message={message} />);
+  expect(screen.getByRole('status').textContent).toBe(message);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
+  fireEvent.click(screen.getAllByRole('button', { name: COPY.done })[0]!);
+  expect(fixture.onClose).toHaveBeenCalledOnce();
+  view.rerender(<LayerGroupingDialog {...fixture} phase="uncertain" message={LAYER_GROUPING_WORKFLOW_COPY.uncertain} />);
+  expect((screen.getByRole('textbox', { name: COPY.name }) as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole('status').textContent).toBe(LAYER_GROUPING_WORKFLOW_COPY.uncertain);
+  expect((screen.getByRole('button', { name: COPY.apply }) as HTMLButtonElement).disabled).toBe(true);
+});

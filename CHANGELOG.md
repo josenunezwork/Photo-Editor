@@ -16,6 +16,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Grouping speaks in layer names.** Group Selection leads with the group name and included layers; structural identifiers and placement facts stay under Details, with relevant relationship changes shown before creation.
+- **Group creation confirms in view.** A confirmed group replaces the form with a compact success message and Close action; refused or uncertain outcomes remain available for review.
+
 - **Effects projects reopen safely.** Inspector waits for document loading to finish before selecting an effect, preserving the document transition guard and Undo history.
 
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.

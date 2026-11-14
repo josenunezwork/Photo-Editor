@@ -80,7 +80,7 @@ function relationship(document: Document, layer: Layer): Relationship {
 }
 
 function describe(value: Relationship, path: (id: string) => string, adjustment: boolean, groupId: string): string {
-  const target = (id: string | null) => id === groupId ? COPY.newGroup : id ? path(id) + ' (' + id + ')' : COPY.none;
+  const target = (id: string | null) => id === groupId ? COPY.newGroup : id ? path(id) : COPY.none;
   const clipping = value.clipToBelow ? COPY.scope(COPY.clipping, target(value.baseId)) : COPY.independent;
   if (!adjustment) return clipping;
   const scope = value.scope === 'group' ? COPY.scope(COPY.group, target(value.scopeTargetId))
