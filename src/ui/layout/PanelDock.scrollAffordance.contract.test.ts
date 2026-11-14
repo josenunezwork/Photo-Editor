@@ -9,6 +9,15 @@ import { describe, expect, it } from 'vitest';
 const source = readFileSync(new URL('./PanelDock.tsx', import.meta.url), 'utf8');
 
 describe('PanelDock scroll affordance', () => {
+  it('gives Essentials the same bounded block content width as Pro', () => {
+    const viewports = [...source.matchAll(/<ScrollArea\.Viewport\s+className="([^"]+)"/g)];
+    expect(viewports).toHaveLength(2);
+    for (const [, className] of viewports) {
+      expect(className).toContain('[&>div]:!block');
+      expect(className).toContain('[&>div]:w-full');
+    }
+  });
+
   it('cues overflow on every dock scroll area instead of waiting for a pointer', () => {
     const roots = source.match(/<ScrollArea\.Root[^>]*>/g) ?? [];
 

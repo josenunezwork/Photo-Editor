@@ -1028,13 +1028,11 @@ export function LayersPanel() {
     const measure = () => {
       const row = list.querySelector<HTMLElement>('[data-layer-id]');
       if (!row || viewport.clientHeight === 0) return;
-      const style = getComputedStyle(panel);
       const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
-        - footer.getBoundingClientRect().height - parseFloat(style.rowGap) - 2;
-      const custom = panel.closest('[data-pro-dock-custom-split="true"]');
-      box.style.maxHeight = `${2 + (custom ? Math.max(0, available) : wholeLayerListHeight(available, row.getBoundingClientRect().height))}px`;
+        - (panel.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom) - 2;
+      box.style.maxHeight = `${2 + wholeLayerListHeight(available, row.getBoundingClientRect().height)}px`;
       box.style.flexShrink = '0';
-      box.style.scrollSnapType = custom ? '' : 'y mandatory';
+      box.style.scrollSnapType = 'y mandatory';
       // The default split and this list settle in separate resize observations.
       // Reveal once after both have laid out, without following later manual scrolling.
       if (initialRevealRef.current.pending) {

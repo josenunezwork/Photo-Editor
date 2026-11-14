@@ -891,7 +891,7 @@ function EssentialsFocusDock({
             >
               <ScrollArea.Root className="h-full" type="auto">
                 <ScrollArea.Viewport
-                  className="h-full w-full"
+                  className="h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
                   data-essential-panel-scroll={panel}
                 >
                   <EssentialPanelContent
