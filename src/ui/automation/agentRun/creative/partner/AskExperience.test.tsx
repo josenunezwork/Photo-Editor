@@ -8,7 +8,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft } from './askPresentationTypes';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
+import { ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 
@@ -25,6 +25,32 @@ function noSource(): CreativeAssignmentViewV1 {
 }
 
 describe('Ask controlled continuity and admission', () => {
+  it.each([1, 0])('returns focus after starter and follow-up activation with click detail %i', async detail => {
+    const onInput = vi.fn();
+    const empty = creativeAssignmentViewFixtureV1({ brief: null });
+    const input = props({ view: empty, onInput });
+    const mounted = render(<AskExperience {...input} />);
+    const starter = screen.getByRole('button', { name: ASK_STARTERS[0]!.label });
+    starter.focus();
+    fireEvent.click(starter, { detail });
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'submit', text: ASK_STARTERS[0]!.text }));
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    mounted.rerender(<AskExperience {...input} view={{ ...checked, strength: { percent: 100 } }} />);
+    for (const chip of ASK_FOLLOW_UPS) {
+      const button = screen.getByRole('button', { name: chip.label });
+      button.focus();
+      fireEvent.click(button, { detail });
+      expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: chip.text }));
+      expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    }
+    mounted.rerender(<AskExperience {...input} view={{ ...checked, actions: { ...checked.actions,
+      steer: { enabled: false, reason: 'busy' }, submit: { enabled: false, reason: 'busy' } } }} />);
+    onInput.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: ASK_FOLLOW_UPS[0]!.label }));
+    expect(onInput).not.toHaveBeenCalled();
+  });
+
   it('offers a sample beside Open Photo when there is no photo, and not once there is one', () => {
     const onTrySample = vi.fn();
     const view = render(<AskExperience {...props({ view: noSource(), onOpenPhoto: vi.fn(), onTrySample })} />);

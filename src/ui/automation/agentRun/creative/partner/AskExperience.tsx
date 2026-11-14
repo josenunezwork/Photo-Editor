@@ -285,6 +285,7 @@ export function AskExperience(props: AskExperienceProps) {
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     emit({ type: 'submit', text: starter.text, context: unboundAdmission ? null : view.inputContext });
+    inputRef.current?.focus({ preventScroll: true });
   };
   const canAuditionStarter = useRef(false);
   canAuditionStarter.current = view.currentDraft === null && progressive === null && !areaStarters;
@@ -367,6 +368,7 @@ export function AskExperience(props: AskExperienceProps) {
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     emit({ type: wordsAction, text, context: view.inputContext });
+    inputRef.current?.focus({ preventScroll: true });
   };
   // Ask's newest line (and the chips under it) come into view inside the conversation when they change: scrolling only,
   // focus stays where the person left it.
