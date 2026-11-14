@@ -764,7 +764,6 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   };
 }
 
-/** Capability refusals name the proposal kind only; the failing check is in the source, never in provider text. */
 /**
  * A whole-image preview at the image's own size (a candidate has the source's size). Inspecting it returns the same
  * pixels, yet in six of seven baseline tasks the critic spent a 5-17 s turn inspecting such a 480-500 px image whole
@@ -776,6 +775,7 @@ function previewAtFullResolution(request: GeneralImageModelRequest, preview: Gen
   return asset !== undefined && asset.width === preview.width && asset.height === preview.height;
 }
 
+/** Capability refusals name the proposal kind only; the failing check is in the source, never in provider text. */
 const notAllowed = (proposal: GeneralImageProposal) => new GeneralImageModelTurnError('invalid-proposal', null, `${proposal.kind} proposal is not allowed by this request's capabilities`);
 
 /** Semantic admission remains identical across model transports. Receipts belong to adapters. */
