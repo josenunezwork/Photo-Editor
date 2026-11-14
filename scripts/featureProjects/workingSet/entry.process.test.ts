@@ -62,5 +62,5 @@ describe('supervised native entry admission', () => {
     }
     expect(await workingSetIdentity()).toMatch(/^[a-f0-9]{64}$/u);
   });
-  it('checks current released file and metadata pins', async () => { await checkSource(); });
+  it.skipIf(process.env.GATE_SCOPE === 'scoped')('checks current released file and metadata pins', async () => { await checkSource(); });
 });

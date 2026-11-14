@@ -503,8 +503,9 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |
 | `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
-| `npm run gate` | Scoped landing proof: `verify`, editor units, default and Ask/image-engine browser journeys, UI census and bundle budget; includes worker and offline-pipeline groups when affected. Unknown merge base or shared test infrastructure changes select everything. The result reports scope and skipped groups. |
-| `npm run gate:full` | Run all gate groups; required before a release tag and after shared test infrastructure changes. Nightly also runs the complete unit and browser coverage. |
+| `npm run gate` | Scoped landing proof: pin check, static checks, Vitest-related units plus mandatory guards, default and Ask/image-engine browser journeys, census and bundle; all independent failures are reported together. Unknown bases, infrastructure or broad changes fall back to all units. |
+| `npm run pins` | Regenerate mechanical source, menu, chunk and automation pins; review each printed diff. `-- --check` reports drift without rewriting pins. |
+| `npm run gate:full` | Complete release-tag proof, including released source hashes; nightly also runs the full corpus. Scoped runs retain native-entry admission tests. |
 | `npm run verify:full` | Run static/build gates, full unit coverage, default and Ask/image-engine browser suites, then standalone privacy and bundle checks |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | Type-check `src/` and `vite.config.ts` |
@@ -570,13 +571,21 @@ Layer-style presets            11
 
 ## Testing & quality
 
-The scoped gate compares the merge base with `origin/main` to the working tree, including dirty
-and untracked files. Inspect its decisions with `npm run gate -- --plan`; use
-`npm run gate -- --only <group>` for a diagnostic partial run, not landing proof. The gate refuses
-other active gate, Vitest or Playwright jobs; wait or explicitly use `--allow-concurrent`.
-Historical timings: the full unit corpus took 680 s on a loaded machine (26,646 cases, 2,132
-files), compared with an older quiet-machine 191 s; the default browser suite took about 4 minutes
-(225 cases) and the former Agent Run suite about 12.9 minutes (285 cases). Fresh scoped and full timings are pending.
+The scoped gate compares the merge base with `GATE_BASE` (default `origin/main`) through the
+working tree, including dirty and untracked files. Vitest chooses related tests and the gate
+adds fixed repository, build, provider, admission and GPU guards. The final line prints the
+selected count and completed proof. Inspect group decisions with `npm run gate -- --plan`;
+`--only <group>` is diagnostic. `--fail-fast` restores early exit, while the default reports all
+independent failures. A failed build skips build consumers. `--check-jobs` checks whether the
+machine is quiet; wait for foreign jobs before timing a run.
+
+Run `npm run pins` before landing when the first check reports mechanical drift, then review its
+diffs. Provider-schema snapshots encode behavior and must be reviewed separately. The released
+source-byte assertion belongs to full/nightly proof; admission tests remain in every landing.
+Owner-provided prior times were about 80 s static, 520–550 s units, 250 s default browser,
+115–200 s Ask/engine, 103 s census and 1 s bundle. Fresh observations are documented in the
+[baseline playbook](docs/agents/verify-baseline.md). Overlap remains disabled until three stable
+trials demonstrate a wall-time saving.
 
 Use `npm run verify:full` for integrated local acceptance. It runs `verify`, the full Vitest
 suite with coverage, both default and Ask/image-engine browser suites, then standalone privacy and bundle

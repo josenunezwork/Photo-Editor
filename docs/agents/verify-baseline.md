@@ -49,9 +49,9 @@ the mechanism directly (an open dialog, a disabled control):
 - **Too-short async timeouts under contention** — the project raises testing-library's
   `asyncUtilTimeout` in `src/test/setup.ts`; don't reintroduce per-test 1 s waits.
 
-The scoped landing gate (`npm run gate`) runs selected unit groups on the parallel runner;
-`npm run gate:full` runs the complete corpus and is required before a release tag and after
-shared test infrastructure changes. Nightly covers all groups. An unknown merge base or changed
+The scoped landing gate (`npm run gate`) runs Vitest-related units plus fixed guards on the parallel runner;
+`npm run gate:full` runs the complete corpus and is required before a release tag. Infrastructure changes fall back to all units
+in the scoped gate. Nightly covers all groups. An unknown merge base or changed
 shared test infrastructure selects every group. A test that passes serially and fails in the
 selected gate is a finding about the test or shared state, never a reason to drop it. The
 serial command `npx vitest run --no-file-parallelism` stays available for exactly this: reproducing
@@ -84,3 +84,23 @@ State plainly: what failed, whether it reproduces at baseline (with the commands
 owns it, the mechanism if diagnosed, and what you did about it. If you *didn't* fix something you
 found (a misclassification, an owner-level call), say so explicitly rather than silently skipping
 it — surfacing unfixed findings is part of the job.
+
+
+## Landing scope and mechanical pins
+
+Run `npm run pins` when the first gate check reports mechanical drift; inspect the unified diff
+for each pin. This regenerates source hashes, menu structure, chunk collisions and automation
+artifacts. Provider wire snapshots encode behavior and are excluded; review then use
+`npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts -u` when appropriate.
+The source refresh records HEAD in both revision fields. Check mode tolerates a later commit
+with identical source bytes, because a pin cannot contain the hash of its own committing change.
+
+`gate` continues after failures and prints their reasons together; `--fail-fast` restores early
+exit. Only bundle consumers are skipped after a failed build. `--check-jobs` performs the same
+foreign-process check without starting work. The final scope line identifies selected unit
+counts and successful browser/census/bundle steps. The released source assertion runs in
+full/nightly proof; all other native-entry admission tests remain mandatory in scoped proof.
+
+Owner-supplied pre-change observations: static 80 s; units 520–550 s; default browser 250 s;
+Ask/engine 115–200 s; census 103 s; bundle 1 s. These are contextual observations, not a matched
+benchmark. Do not claim a measured improvement without fresh complete-command evidence.
