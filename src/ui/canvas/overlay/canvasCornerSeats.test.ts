@@ -10,6 +10,8 @@ import {
   CANVAS_PEEK_INSET_VARIABLE,
   CANVAS_VIEW_BAR_SELECTOR,
   CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS,
+  CONTEXTUAL_ACTION_BAR_ROW_REM,
+  INSTANT_EFFECT_PILL_SEAT_CLASS,
   NOTIFICATION_TRIGGER_INSET_CLASS,
   SELECTION_HUD_BOTTOM_INSET_CLASS,
   VIEW_BAR_BOTTOM_INSET_STYLE,
@@ -34,6 +36,7 @@ const CANVAS_VIEW_BAR = source('./CanvasViewBar.tsx');
 const CANVAS_VIEW = source('../CanvasView.tsx');
 const NOTIFICATION_CENTER = source('./NotificationCenter.tsx');
 const CONTEXTUAL_ACTION_BAR = source('./ContextualActionBar.tsx');
+const INSTANT_EFFECT_PILL = source('./InstantEffectPill.tsx');
 const JOBS_LAUNCHER_HOST = source('../../../automationRuntime/AutomationWorkspaceHost.tsx');
 const AGENT_WORKSPACE_SHELL = source('../../automation/agentRun/workspace/AgentWorkspaceShell.tsx');
 
@@ -232,5 +235,25 @@ describe('canvas bottom-right corner seats', () => {
     expect(AUTOMATION_JOBS_LAUNCHER_SEAT.fine).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
     // `CanvasView` still exports the name its own scanner pins, from here.
     expect(CANVAS_VIEW).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");
+  });
+
+  it('MAGIC2 I3: seats the instant-effect pill above the strip in every tier, in the strip\'s own span', () => {
+    const pill = {
+      phone: rem(token(INSTANT_EFFECT_PILL_SEAT_CLASS, 'bottom-[')),
+      wideCoarse: rem(token(INSTANT_EFFECT_PILL_SEAT_CLASS, 'sm:[@media(pointer:coarse)]:bottom-[')),
+      wideFine: rem(token(INSTANT_EFFECT_PILL_SEAT_CLASS, 'sm:bottom-[')),
+    };
+    const AIR = 0.25;
+
+    expect(pill.wideFine).toBeGreaterThanOrEqual(STRIP_SEAT.wideFine + CONTEXTUAL_ACTION_BAR_ROW_REM + AIR);
+    expect(pill.wideCoarse).toBeGreaterThanOrEqual(STRIP_SEAT.wideCoarse + CONTEXTUAL_ACTION_BAR_ROW_REM + AIR);
+    expect(pill.phone).toBeGreaterThanOrEqual(STRIP_SEAT.phone + CONTEXTUAL_ACTION_BAR_ROW_REM + AIR);
+    // The strip's span already keeps the bell's and the launcher's column free.
+    for (const prefix of ['sm:left-[', 'sm:right-[']) {
+      expect(token(INSTANT_EFFECT_PILL_SEAT_CLASS, prefix)).toBe(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, prefix));
+    }
+    expect(token(INSTANT_EFFECT_PILL_SEAT_CLASS, 'bottom-[')).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
+    expect(INSTANT_EFFECT_PILL).toContain("import { INSTANT_EFFECT_PILL_SEAT_CLASS } from './canvasCornerSeats';");
+    expect(INSTANT_EFFECT_PILL).toContain('className={INSTANT_EFFECT_PILL_SEAT_CLASS}');
   });
 });

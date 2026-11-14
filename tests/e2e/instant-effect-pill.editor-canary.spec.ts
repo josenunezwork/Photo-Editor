@@ -1,0 +1,104 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import {
+  canvasArtifact,
+  collectBrowserErrors,
+  expectCanvasArtifactsEqual,
+  getStatus,
+  openFreshEditor,
+  openLayeredSample,
+  settleRender,
+} from './helpers';
+
+/**
+ * MAGIC2 I1–I3: an instant operation answers back. Image > Auto Contrast and
+ * Filter > Blur > Gaussian Blur put a pill over the photo that names the new
+ * effect, steps its strength with Less / More (one History command each),
+ * undoes it exactly, and never takes focus — seated clear of the view bar, the
+ * bell, the Jobs launcher and the Next strip.
+ */
+
+interface Box { readonly x: number; readonly y: number; readonly r: number; readonly b: number }
+
+const pill = (page: Page) => page.locator('[data-instant-effect-pill="true"]');
+
+async function runFromMenu(page: Page, operation: 'Auto Contrast' | 'Gaussian Blur'): Promise<void> {
+  if (operation === 'Auto Contrast') {
+    await page.getByRole('button', { name: 'Image', exact: true }).first().click();
+    await page.getByRole('menuitem', { name: /^Auto Contrast/ }).click();
+    return;
+  }
+  await page.getByRole('button', { name: 'Filter', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: /^Blur/ }).first().hover();
+  await page.getByRole('menuitem', { name: /^Gaussian Blur/ }).first().click();
+}
+
+function corner(page: Page): Promise<Record<string, Box | null>> {
+  return page.evaluate(() => {
+    const find = (selector: string): Box | null => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 ? { b: rect.bottom, r: rect.right, x: rect.x, y: rect.y } : null;
+    };
+    return {
+      bell: find('button[aria-label^="Recent notifications,"]'),
+      launcher: find('[data-automation-jobs-launcher="true"]'),
+      pill: find('[data-instant-effect-pill="true"]'),
+      strip: find('[data-contextual-action-bar="true"], [data-contextual-action-bar-collapsed="true"]'),
+      viewBar: find('[data-canvas-bottom-controls="true"]'),
+    };
+  });
+}
+
+const meets = (a: Box, b: Box) => a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b;
+
+for (const [width, height, operation, label] of [
+  [1440, 900, 'Auto Contrast', 'Auto Contrast'],
+  [1440, 900, 'Gaussian Blur', 'Gaussian Blur'],
+  [1280, 720, 'Auto Contrast', 'Auto Contrast'],
+] as const) {
+  test.describe(`at ${width.toString()} x ${height.toString()}`, () => {
+    test.use({ viewport: { height, width } });
+
+    test(`${operation} answers back with a pill that steps and undoes it`, async ({ page }, testInfo) => {
+      const errors = collectBrowserErrors(page);
+      await openFreshEditor(page);
+      await openLayeredSample(page);
+      await settleRender(page);
+      const baseline = await getStatus(page);
+      const before = await canvasArtifact(page, testInfo, 'before');
+
+      await runFromMenu(page, operation);
+      await expect(pill(page)).toBeVisible();
+      await expect(pill(page)).toContainText(label + ' 100%');
+      await expect(pill(page).getByRole('button', { name: 'More ' + label })).toBeDisabled();
+      expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-instant-effect-pill]')))).toBe(false);
+      await settleRender(page);
+
+      const seats = await corner(page);
+      const pillBox = seats.pill!;
+      for (const name of ['viewBar', 'bell', 'launcher', 'strip'] as const) {
+        const other = seats[name];
+        if (other) expect(meets(pillBox, other), `pill meets the ${name}`).toBe(false);
+      }
+
+      const added = await canvasArtifact(page, testInfo, 'added');
+      const less = pill(page).getByRole('button', { name: 'Less ' + label });
+      for (const percent of ['80%', '60%', '40%']) {
+        await less.click();
+        await expect(pill(page)).toContainText(percent);
+      }
+      expect((await getStatus(page)).history.undoCount).toBe(baseline.history.undoCount + 4);
+      const lessened = await canvasArtifact(page, testInfo, 'lessened');
+      expect(lessened.hash).not.toBe(added.hash);
+      expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-instant-effect-pill]')))).toBe(false);
+
+      await pill(page).getByRole('button', { name: 'Undo ' + label }).click();
+      await expect(pill(page)).toHaveCount(0);
+      expect((await getStatus(page)).history.undoCount).toBe(baseline.history.undoCount);
+      expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'undone'), before, { maxChangedPixelRatio: 0, maxChannelDelta: 0 });
+      errors.assertClean();
+    });
+  });
+}
