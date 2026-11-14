@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5010990f9ea97099edf6fa0c55c1d5e0d23de835",
-  "editorRevision": "5010990f9ea97099edf6fa0c55c1d5e0d23de835",
+  "qualifiedBase": "c702c1ca44fe219dc107fe0c9c1b92dc1a4584ba",
+  "editorRevision": "c702c1ca44fe219dc107fe0c9c1b92dc1a4584ba",
   "files": [
     {
       "path": "index.html",
@@ -95,16 +95,6 @@
       "bytes": 6333
     },
     {
-      "path": "scripts/agent-colocation-output.d.mts",
-      "sha256": "7054ca69b1ae87f843d8736eed32d3531a1a310e8be5e3140721b186160282d9",
-      "bytes": 190
-    },
-    {
-      "path": "scripts/agent-colocation-output.mjs",
-      "sha256": "ec0bb65824e5b99f0a2506fa7e3f5ac43a874e3f7df3cfd0f1f4a0e390459ba7",
-      "bytes": 2485
-    },
-    {
       "path": "scripts/agent-invariant-gemini-canary.ts",
       "sha256": "e2178bf81d41fd6187c7d943c1458b8e21299a7afc42e3517ee12fbe6590846d",
       "bytes": 8482
@@ -116,8 +106,8 @@
     },
     {
       "path": "scripts/agent-run-evidence-ladder.ts",
-      "sha256": "21db758aa7aad2703b07aa6cd1da64f9badc27feb3bb10c59233ed4b4dfbf2af",
-      "bytes": 39900
+      "sha256": "e265fd68a0de40c729454c8338fc7bc5fcdcc3d2f29df02c908767684fca868c",
+      "bytes": 39401
     },
     {
       "path": "scripts/agent-run-gemini-canary.ts",
@@ -726,8 +716,8 @@
     },
     {
       "path": "scripts/check-docs.ts",
-      "sha256": "1500577a7db80b833a5583e067fe275912c77f297ea90a9ea31df139e575b0c6",
-      "bytes": 51983
+      "sha256": "8298303cbc9e35006d8ddfba6edfa8b108b5e3f67349b66eed3e88ad2a4e5d7f",
+      "bytes": 52084
     },
     {
       "path": "scripts/check-hosted-readiness.ts",
@@ -921,8 +911,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "23bc7d01520408950836320513e75d6526f8f7e23435e45be95ef9df007de95c",
-      "bytes": 18082
+      "sha256": "70c878761f2fe492d229698e08a5efdeca515bfd1c7f39900e8ce4c1f227df23",
+      "bytes": 18035
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -2345,19 +2335,9 @@
       "bytes": 5599
     },
     {
-      "path": "scripts/run-agent-colocation-canary.mjs",
-      "sha256": "06632d54607e5ed37933b0c3a4d3c19c49321e210173fac2730fc2db1910dfa0",
-      "bytes": 4345
-    },
-    {
       "path": "scripts/run-agent-ladder-cassette-evidence.ts",
       "sha256": "f3d44afc1295542d8f986c60cb15b0dff95b0d68a87a545eaf9d991ed9e43bfa",
       "bytes": 4267
-    },
-    {
-      "path": "scripts/run-agent-ladder-mounted-evidence.ts",
-      "sha256": "60fdd46b1d17f83a9432ef25cd19c3e569b899edb824f6032457708abc862e7e",
-      "bytes": 4885
     },
     {
       "path": "scripts/run-cassette-replay-canaries.ts",
