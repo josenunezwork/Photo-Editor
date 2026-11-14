@@ -836,3 +836,16 @@ describe('REPAIR continuity and finding-scope guidance', () => {
     expect(text).not.toContain('a complete attempt at the open findings');
   });
 });
+
+
+it('asks for honest person-facing summaries in existing fields for both roles', () => {
+  for (const role of ['planner', 'critic'] as const) {
+    const instructions = prepareGeneralImageModelContract({ ...request, role }).instructions;
+    expect(instructions).toContain('one short person-facing sentence');
+    expect(instructions).toContain('past tense and second person where natural');
+    expect(instructions).toContain('uncertainty');
+    expect(instructions).toContain('existing');
+    expect(instructions).toContain('kept');
+    expect(instructions).not.toContain('Always claim the edit succeeded');
+  }
+});

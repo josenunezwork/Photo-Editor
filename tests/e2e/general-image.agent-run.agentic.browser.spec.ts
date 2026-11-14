@@ -4,7 +4,7 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { LOCAL_IMAGE_REVIEW_COPY as REVIEW_COPY } from '@/ui/automation/agentRun/generalImage/localImageReviewCopy';
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCompareCopy';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_RESULT_COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from '@/ui/automation/agentRun/generalImage/generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageActionCopy';
@@ -51,12 +51,12 @@ async function openTask(page: Page) {
   return page.locator('[data-general-image-task="true"]');
 }
 
-async function prepare(page: Page, width = 32) {
+async function prepare(page: Page, width = 32, height = 24) {
   // The specs read the task's full record, which the panel keeps behind its remembered Details disclosure.
   await page.addInitScript(() => { window.localStorage.clear(); window.sessionStorage.setItem('gimpshop.generalImage.detailsOpen', 'open'); });
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
-  const png = new PNG({ width, height: 24 });
+  const png = new PNG({ width, height });
   for (let i = 0; i < png.data.length; i += 4) png.data.set([160, 80, 40, 255], i);
   await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: 'general-task-fixture.png', mimeType: 'image/png', buffer: PNG.sync.write(png) });
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().structure.layerCount)).toBe(1);
@@ -1571,4 +1571,73 @@ test('the task takes over Ask with one task surface and restores parent navigati
   await expect(host.locator('[data-ask-composer-band="true"]')).toHaveCount(1);
   // ASK1/ASK6: before a first request the switcher is restored inside Ask's one More Options disclosure below the box.
   await expect(host.locator('[data-ask-header-options="true"] nav')).toHaveCount(1);
+});
+
+
+test('engine result wording, draft review and same-request corrections at desktop sizes', async ({ page }, testInfo) => {
+  const review = deferred<void>();
+  const corrected = deferred<void>();
+  const turns: GeneralImageModelRequest[] = [];
+  let criticEntered = false;
+  const verdict = 'The candidate visibly adds a red balloon beside her, while preserving the portrait and background.';
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path === '/v1/status') response = status;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      if (request.role === 'critic') { criticEntered = true; await review.promise; response = { kind: 'critique', verdict: 'accept', summary: verdict, issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }; }
+      else {
+        if (turns.length > 2) await corrected.promise;
+        response = { kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Add the balloon.', requirementIds: ['req-1'] };
+      }
+      response = withModelReceipt(request, response);
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'Added a red balloon beside her.', measurements: {} } };
+    }
+    await route.fulfill({ json: response });
+  });
+  await prepare(page, 640, 420);
+  const panel = await start(page, true, 'Add a red balloon beside her.');
+  await expect.poll(() => criticEntered).toBe(true);
+  const before = await nativeStatus(page);
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByText(CANVAS_RESULT_COPY.checkingDraft, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: CANVAS_RESULT_COPY.reviewDraft, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: COPY.keepAfterReview, exact: true })).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath(`working-${viewport.width}x${viewport.height}.png`), animations: 'disabled' });
+  }
+  review.resolve();
+  const headline = panel.locator('[data-general-image-result-headline]');
+  await expect(headline).toHaveText('Added a red balloon beside her, while preserving the portrait and background.');
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await page.screenshot({ path: testInfo.outputPath(`result-${viewport.width}x${viewport.height}.png`), animations: 'disabled' });
+  }
+  const details = panel.locator('[data-general-image-details]');
+  await expect(details).toContainText(verdict);
+  await expect(panel.locator('[data-general-image-stage-timing]')).toContainText('Planning + editing');
+  await details.locator(':scope > summary').click();
+  await page.getByRole('button', { name: CANVAS_RESULT_COPY.tryAgain, exact: true }).click();
+  const reasons = panel.getByRole('group', { name: CANVAS_RESULT_COPY.reasons });
+  await expect(reasons.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBeFocused();
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await expect(reasons.getByRole('textbox', { name: CANVAS_RESULT_COPY.correction })).toBeVisible();
+    expect(await headline.evaluate(element => element.nextElementSibling?.getAttribute('role'))).toBe('group');
+    await page.screenshot({ path: testInfo.outputPath(`retry-${viewport.width}x${viewport.height}.png`), animations: 'disabled' });
+  }
+  await reasons.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label }).press('Enter');
+  await expect.poll(() => turns.length).toBe(3);
+  expect(turns[2]!.taskId).toBe(turns[0]!.taskId);
+  expect(turns[2]!.maxModelCostMicros).toBe(turns[0]!.maxModelCostMicros);
+  expect(JSON.stringify(turns[2])).toContain(GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.text);
+  expect(await nativeStatus(page)).toEqual(before);
+  await page.getByRole('button', { name: CANVAS_RESULT_COPY.stop, exact: true }).click();
+  corrected.resolve();
 });

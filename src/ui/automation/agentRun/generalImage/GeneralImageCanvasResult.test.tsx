@@ -86,7 +86,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     expect(screen.queryByRole('group', { name: COPY.reasons })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.tryAgain }));
     const reasons = screen.getByRole('group', { name: COPY.reasons });
-    expect(within(reasons).getAllByRole('button').map(button => button.textContent)).toEqual(GENERAL_IMAGE_TRY_AGAIN_REASONS.map(reason => reason.label));
+    expect(within(reasons).getAllByRole('button').map(button => button.textContent)).toEqual([...GENERAL_IMAGE_TRY_AGAIN_REASONS.map(reason => reason.label), COPY.sendCorrection]);
     fireEvent.click(within(reasons).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label }));
     expect(props.onTryAgain).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.text);
     expect(screen.queryByRole('group', { name: COPY.reasons })).toBeNull();
@@ -145,7 +145,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       view.rerender(<GeneralImageCanvasProgress step="checking" latest={{ id: 'candidate-2', number: 2, pixels }} documentId={doc.id} />);
       const attempt = screen.getByAltText(COPY.attemptAlt(2));
       expect(attempt.parentElement!.style.left).toBe('10px');
-      expect(screen.getByText(COPY.attemptLabel(2))).toBeTruthy();
+      expect(screen.getByText(COPY.checkingDraft)).toBeTruthy();
       expect(within(layer).queryByRole('button')).toBeNull();
     });
 
@@ -236,4 +236,21 @@ it('contains comparison keys while leaving editor shortcuts available', () => {
   fireEvent.keyDown(before, { key: 'ArrowRight' });
   expect(onKeyDown).toHaveBeenCalledTimes(3);
   expect(screen.getByAltText(COPY.resultAlt).style.clipPath).toBe('inset(0 0 0 100%)');
+});
+
+it('offers review through Hold only for a drawn draft being checked, never direct Keep', () => {
+  const doc = createBlankDocument(2, 1, 'Photo');
+  act(() => useEditorStore.setState({ document: doc }));
+  const onHold = vi.fn();
+  const props = { documentId: doc.id, step: 'checking' as const, latest: { id: 'draft', number: 1, pixels }, onHold };
+  const rendered = render(<GeneralImageCanvasProgress {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.reviewDraft }));
+  expect(onHold).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: /Keep/ })).toBeNull();
+  rendered.rerender(<GeneralImageCanvasProgress {...props} holdRequested />);
+  expect(screen.getByRole('button', { name: COPY.reviewDraft })).toHaveProperty('disabled', true);
+  rendered.rerender(<GeneralImageCanvasProgress {...props} latest={null} />);
+  expect(screen.queryByRole('button', { name: COPY.reviewDraft })).toBeNull();
+  rendered.rerender(<GeneralImageCanvasProgress {...props} step="editing" />);
+  expect(screen.queryByRole('button', { name: COPY.reviewDraft })).toBeNull();
 });

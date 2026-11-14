@@ -998,7 +998,7 @@ describe('GeneralImageTaskPanel', () => {
       fireEvent.click(within(progress).getByRole('button', { name: COPY.stop }));
       expect(task.controller.stop).toHaveBeenCalledTimes(1);
       act(() => task.setView({ ...task.controller.getSnapshot(), phase: 'publishing' }));
-      expect(workspace.querySelector('[data-general-image-canvas-progress="checking"]')).not.toBeNull();
+      expect(workspace.querySelector('[data-general-image-canvas-progress="working"]')).not.toBeNull();
       // Where the layer cannot mount (another document is open), the panel shows the attempt itself.
       act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Other'), id: 'other' } }));
       await waitFor(() => expect(screen.getByLabelText(COMPARE_COPY.group)).toBeTruthy());
@@ -1221,7 +1221,8 @@ describe('GeneralImageTaskPanel', () => {
       expect(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).queryByRole('button', { name: COPY.keep })).toBeNull();
       expect(keep).toHaveProperty('disabled', false);
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.tryAgain }));
-      fireEvent.click(within(layer).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
+      expect(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
+      fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
       expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.text);
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
       expect(task.controller.stop).toHaveBeenCalledTimes(1);
