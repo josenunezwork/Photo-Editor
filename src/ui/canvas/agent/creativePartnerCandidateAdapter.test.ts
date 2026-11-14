@@ -3,7 +3,7 @@ import type { Compositor } from '@/engine/Compositor';
 import type { LayerResourceBridge } from '@/state/editorStore';
 import { useEditorStore } from '@/state/editorStore';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
@@ -12,9 +12,9 @@ import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateA
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { sha256Bytes } from '@/lib/automation/core';
 
-async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}, options: Readonly<{ selection?: boolean; layer?: Partial<ReturnType<typeof createRasterLayer>> }> = {}) {
+async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}, options: Readonly<{ selection?: boolean; layer?: Partial<ReturnType<typeof createRasterLayer>>; layers?: Layer[]; alpha?: number; mask?: boolean }> = {}) {
   const created = createDocument({ id: 'source', name: 'Source', width: 2, height: 2,
-    layers: [{ ...createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 }), ...options.layer }], activeLayerId: 'base' });
+    layers: options.layers ?? [{ ...createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 }), ...options.layer }], activeLayerId: 'base' });
   const sourceDocument = options.selection ? { ...created, selection: rasterizeRectangle({ x: 1, y: 0, w: 1, h: 2 }, { width: 2, height: 2, antialias: false }) } : created;
   useEditorStore.getState().setDocument(sourceDocument);
   let resourcesCurrent = true; let runtimeGeneration = 1; let lease = ''; let serial = 0;
@@ -22,6 +22,8 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
   const waits = new Map<string, (frame: DisplayedTransientFrameV1 | null) => void>();
   const raw = { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 2,
     storage: 'rgba8', data: new Uint8Array([50, 60, 70, 255, 60, 70, 80, 255, 70, 80, 90, 255, 80, 90, 100, 255]) };
+  if (options.alpha !== undefined) for (let index = 3; index < raw.data.length; index += 4) raw.data[index] = options.alpha;
+  let mask = options.mask ? { width: 2, height: 2, storageMutationGeneration: 1 } : null;
   // Native capture lease: one retained ticket at a time, tiles delivered in webgl-lower-left rows
   // from the same bytes the full-frame snapshot reports, so the streamed digest must agree with it.
   const captures = { opened: 0, released: 0, live: new Set<object>() };
@@ -34,7 +36,7 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
     }
     return tile.width * tile.height;
   };
-  const renderer = { resources: { getMask: () => null }, deepColorReadbackSupported: () => false, captureLayerResourceWitness: () => ({}),
+  const renderer = { resources: { getMask: () => mask }, deepColorReadbackSupported: () => false, captureLayerResourceWitness: () => ({}),
     captureCreativeNativeSnapshot: () => structuredClone(raw), captureCompositeSample: () => ({ width: 2, height: 2, data: raw.data }), layerResourceWitnessMatches: () => resourcesCurrent,
     isContextLost: () => !resourcesCurrent, layerResourceAbsent: () => true, invalidate: () => undefined,
     openCreativeNativeCapture: async () => {
@@ -87,12 +89,24 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
     if (token === lease) live = frame;
     waits.get(token)?.(frame);
   };
-  return { adapter, ports, request, waits, present, captures, raw, lease: () => lease,
+  return { adapter, ports, request, waits, present, captures, raw, mutateMask: () => { if (mask) mask.storageMutationGeneration++; }, replaceMask: () => { if (mask) mask = { ...mask }; }, lease: () => lease,
     loseResources: () => { resourcesCurrent = false; }, rotateRenderer: () => { runtimeGeneration++; } };
 }
 afterEach(() => useEditorStore.getState().setDocument(null));
 
 describe('Creative Partner private native candidate correlation', () => {
+  it('requires every composite alpha sample to be opaque for S4', async () => {
+    for (const alpha of [0, 254]) await expect(harness({}, { layer: { blendMode: 'screen' }, alpha })).rejects.toThrow('Source admission');
+    const h = await harness({}, { layer: { blendMode: 'screen' }, alpha: 255 });
+    expect(h.adapter.getSource().sourceTier).toBe('S4'); h.adapter.dispose();
+  });
+  it.each(['mutateMask', 'replaceMask'] as const)('revokes S4 when a non-raster baseline mask changes via %s', async change => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 });
+    const group = { ...createGroupLayer({ id: 'group', name: 'Group', width: 2, height: 2 }), hasMask: true };
+    const h = await harness({}, { layers: [base, group], mask: true });
+    expect(h.adapter.sourceIsCurrent()).toBe(true);
+    h[change](); expect(h.adapter.sourceIsCurrent()).toBe(false); h.adapter.dispose();
+  });
   it('admits local S4 work but refuses model work at both draft entry points', async () => {
     const h = await harness({}, { layer: { blendMode: 'screen' } });
     const r = await h.request(1);

@@ -171,7 +171,7 @@ const same = (left: unknown, right: unknown) => {
     return canonicalStableJson(left, budget) === canonicalStableJson(right, budget); } catch { return false; }
 };
 
-/** Native S0 and whole-photo S2/S3 adapter. The immutable source, live anchor and reviewed region reference have independent lifetimes. */
+/** Native S0 and whole-photo S2/S3/S4 adapter. The immutable source, live anchor and reviewed region reference have independent lifetimes. */
 export async function createCreativePartnerCandidateAdapterV1(ports: CreativePartnerCandidateAdapterDependenciesV1): Promise<CreativePartnerCandidateAdapterV1 | null> {
   const initial = ports.readEnvironment();
   if (!initial || initial.document !== ports.expectedDocument) return null;
@@ -252,6 +252,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // composite reproduces the historical raw base-layer SHA on both backends, so the recorded
   // sourceDigest is unchanged. Shape eligibility is already decided above; the stream itself
   // examines every alpha sample, so an unqualified translucent source still refuses here.
+  const baselineMasksCurrent = () => baselineMasks.every(({ id, mask, generation }) => renderer.resources.getMask(id) === mask && mask.storageMutationGeneration === generation);
   const streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
     width: original.width, height: original.height, storage, isCurrent: () => ports.readEnvironment()?.document === original });
   if (!streamedSource) return null;
@@ -259,7 +260,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const stableInitial = ports.readEnvironment();
   if (!stableInitial || stableInitial.document !== original || stableInitial.history !== initial.history || stableInitial.renderer !== renderer
     || stableInitial.bridge !== initial.bridge || stableInitial.documentEpoch !== initial.documentEpoch || stableInitial.contextGeneration !== initial.contextGeneration
-    || creativePartnerDocumentModelV1(original) !== sourceModel || !witnesses.every(witness => renderer.layerResourceWitnessMatches(witness))) return null;
+    || creativePartnerDocumentModelV1(original) !== sourceModel || !witnesses.every(witness => renderer.layerResourceWitnessMatches(witness)) || !baselineMasksCurrent()) return null;
   let anchor: CreativePartnerNativeEnvironmentV1 = stableInitial;
   let anchorModel = sourceModel;
   let source: CreativeAssignmentSourceV1 = Object.freeze({ documentId: original.id, revision: original.revision,
@@ -301,7 +302,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // Native History outlives the workspace. Its owner uses this source lease without UI liveness.
   const immutableResourceCurrent = () => creativePartnerDocumentModelV1(original) === sourceModel
     && witnesses.every(witness => renderer.layerResourceWitnessMatches(witness))
-    && baselineMasks.every(({ id, mask, generation }) => renderer.resources.getMask(id) === mask && mask.storageMutationGeneration === generation)
+    && baselineMasksCurrent()
     && !renderer.isContextLost();
   const sourceCurrent = () => !disposed && !recovery && immutableResourceCurrent();
   const runtimeCurrent = () => {
@@ -560,7 +561,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (!attempt || !draft || !anchorCurrent() || !same(attempt.source, source) || draft.sourceDigest !== sourceDigest
           || draft.assignmentId !== attempt.assignmentId || draft.intentRevision !== attempt.intentRevision || draft.parentBranchId !== attempt.parentBranchId) return refused('stale-attempt');
         if (pendingResources || draft.graph.regions.length > 3) return refused('unsupported');
-        if (tier === 'S4' && (attempt.origin !== 'local' || draft.graph.regions.length !== 0 || draft.graph.protection !== null)) return refused('unsupported');
+        if (tier === 'S4' && attempt.origin !== 'local') return refused('unsupported');
         if (!same(draft.graph.protection, frozenProtection?.binding ?? null)) return refused('stale-region');
         const accepted = draft.graph.regions.map(r => masks.get(r.acceptanceId));
         if (accepted.some((m, i) => !m || !same(m.region, draft.graph.regions[i]))) return refused('stale-region');
@@ -748,7 +749,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!attempt || !draft || signal.aborted || !anchorCurrent() || !same(attempt.source, source)
         || draft.sourceDigest !== sourceDigest || draft.assignmentId !== attempt.assignmentId
         || draft.intentRevision !== attempt.intentRevision || draft.parentBranchId !== attempt.parentBranchId) return refused('stale-attempt');
-      if (tier === 'S4' && (attempt.origin !== 'local' || draft.graph.regions.length !== 0 || draft.graph.protection !== null)) return refused('unsupported');
+      if (tier === 'S4' && attempt.origin !== 'local') return refused('unsupported');
       if (!same(draft.graph.protection, frozenProtection?.binding ?? null)) return refused('proof-unavailable');
       if (draft.graph.regions.some(region => !same(masks.get(region.acceptanceId)?.region, region))) return refused('stale-region');
       const result = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: draft.graph,

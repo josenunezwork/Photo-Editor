@@ -4,6 +4,19 @@ import { CREATIVE_STREAMED_SOURCE_PIXELS_V1, creativePreservationAllocationBudge
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentGraphSupportV1, creativeAssignmentOperationSupportV1, creativeAssignmentReleaseProfileV1, creativeAssignmentStreamedTierAdmitsV1 } from './capabilityRelease';
 
 describe('W1 capability release', () => {
+  it('qualifies S4 only on the whole-photo row and keeps native evidence independent', () => {
+    const source = { ...creativeAssignmentSourceFixtureV1(), sourceTier: 'S4' as const, width: 2000, height: 1500 };
+    const graph = { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] };
+    expect(creativeAssignmentGraphSupportV1({ graph, source })).toMatchObject({ support: 'executable', nativeProofRequired: true });
+    expect(creativeAssignmentReleaseProfileV1('whole-photo-seven-v1').layeredEvidence).toMatchObject({
+      boundary: 'factory', width: 2000, height: 1500, precisionModes: ['rgba16f', 'rgba8'], caseCount: 30,
+    });
+    expect(creativeAssignmentGraphSupportV1({ graph, source: { ...source, width: 2001 } }).support).toBe('guided');
+    for (const profileId of ['w1-local-v1', 'masked-pointwise-v1'] as const) {
+      expect(creativeAssignmentGraphSupportV1({ graph, source, profileId }).support).toBe('guided');
+    }
+    expect(creativeAssignmentGraphSupportV1({ source, graph: creativeAssignmentGraphFixtureV1() }).support).toBe('guided');
+  });
   const input = () => ({ operation: { kind: 'temperature' as const, temperaturePermille: 180, tintPermille: 0 }, source: creativeAssignmentSourceFixtureV1(), graph: creativeAssignmentGraphFixtureV1(), scope: { kind: 'whole-photo' as const } });
   // R91 removed `CREATIVE_ASSIGNMENT_CAPABILITY_RELEASE_V1`, a standalone W1 descriptor no production
   // code read; the registry row `w1-local-v1` carries the same declaration and is the one the support
