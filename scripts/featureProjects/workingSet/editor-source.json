@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7a2f66657346741a1c6ce650b5b7881b7987a316",
-  "editorRevision": "7a2f66657346741a1c6ce650b5b7881b7987a316",
+  "qualifiedBase": "8ac68205ce204c38da3c1f74ce6a51fb4de4bdbd",
+  "editorRevision": "8ac68205ce204c38da3c1f74ce6a51fb4de4bdbd",
   "files": [
     {
       "path": "index.html",
@@ -6471,8 +6471,8 @@
     },
     {
       "path": "src/lib/command/askEditorCommands.ts",
-      "sha256": "1060c60dcbb07df3cdca99d29d9c0dc22de0867fed791fb2f1e3390ac118f00f",
-      "bytes": 1641
+      "sha256": "1c98560ec7f206a12a90e5c7339e050d12851be85dc99011bc822d9ad854110f",
+      "bytes": 2530
     },
     {
       "path": "src/lib/command/commandAliases.ts",
