@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { Component, Suspense, type ReactNode } from 'react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { render as renderReact } from '@testing-library/react';
+import { retryableSurface, LazySurfaceBoundary } from './LazySurfaceBoundary';
+import { retryableLazy } from '@/lib/platform/retryableLazy';
+import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
+
+const render = (node: ReactNode) => {
+  const result = renderReact(<TooltipProvider>{node}</TooltipProvider>);
+  return { ...result, rerender: (next: ReactNode) => result.rerender(<TooltipProvider>{next}</TooltipProvider>) };
+};
+
+beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const failure = () => new TypeError('Failed to fetch dynamically imported module: /assets/export-Abcdef12.js');
+
+describe('retryable lazy surfaces', () => {
+  it('makes exactly one fresh import on click and retains the requested open state', async () => {
+    const load = vi.fn().mockRejectedValueOnce(failure()).mockResolvedValue({ default: ({ open }: { open: boolean }) => <p>{open ? 'Open export' : 'Closed export'}</p> });
+    const Export = retryableSurface<{ open: boolean; onOpenChange?: (open: boolean) => void }>(load, 'Export');
+    const view = () => <><textarea defaultValue="Unsaved" /><Suspense fallback={null}><Export open /></Suspense></>;
+    const rendered = render(view());
+    const document = screen.getByRole('textbox');
+    expect((await screen.findByRole('alert')).textContent).toBe(COPY.message('Export'));
+    expect(load).toHaveBeenCalledTimes(1);
+    fireEvent(window, new Event('online'));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: COPY.unsafeReload })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    await screen.findByText('Open export');
+    rendered.rerender(view());
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('textbox')).toBe(document);
+  });
+
+  it('keeps a closed latched dialog quiet and closes the active failed dialog with Escape', async () => {
+    const load = vi.fn().mockRejectedValue(failure());
+    const Export = retryableSurface<{ open: boolean; onOpenChange?: (open: boolean) => void }>(load, 'Export');
+    const close = vi.fn();
+    const view = render(<Suspense fallback={null}><Export open={false} onOpenChange={close} /></Suspense>);
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    view.rerender(<Suspense fallback={null}><Export open onOpenChange={close} /></Suspense>);
+    await screen.findByRole('dialog');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(close).toHaveBeenCalledWith(false);
+  });
+
+  it('hides a settled import failure until its seat becomes active', () => {
+    function Missing(): never { throw failure(); }
+    const view = render(<LazySurfaceBoundary visible={false} name="Export"><Missing /></LazySurfaceBoundary>);
+    expect(screen.queryByRole('alert')).toBeNull();
+    view.rerender(<LazySurfaceBoundary visible name="Export"><Missing /></LazySurfaceBoundary>);
+    expect(screen.getByRole('alert').textContent).toBe(COPY.message('Export'));
+  });
+
+  it('offers an honest reload after two failures without retrying or reloading automatically', async () => {
+    const load = vi.fn().mockRejectedValue(failure());
+    const Surface = retryableLazy(load);
+    const reload = vi.fn();
+    render(<LazySurfaceBoundary name="Export" onRetry={Surface.retry} reload={reload}><Suspense fallback={null}><Surface /></Suspense></LazySurfaceBoundary>);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.retry }));
+    const button = await screen.findByRole('button', { name: COPY.unsafeReload });
+    expect(screen.getByText(COPY.loss)).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(2);
+    fireEvent.click(button);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])('awaits checkpoint completion before reload, success=%s', async (success) => {
+    let settle: (value: boolean) => void = () => undefined;
+    const checkpoint = vi.fn(() => new Promise<boolean>((resolve) => { settle = resolve; }));
+    const reload = vi.fn();
+    function Missing(): never { throw new TypeError('Failed to fetch dynamically imported module: 404 /assets/export-Abcdef12.js'); }
+    render(<LazySurfaceBoundary name="Export" checkpoint={checkpoint} reload={reload}><Missing /></LazySurfaceBoundary>);
+    expect(screen.getByText(COPY.updated)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.reload }));
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: COPY.saving })).toHaveProperty('disabled', true);
+    settle(success);
+    if (success) await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    else {
+      await screen.findByRole('button', { name: COPY.unsafeReload });
+      expect(reload).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not mislabel ordinary module failures as an update or catch rendering defects', async () => {
+    class Outer extends Component<{ children: ReactNode }, { error: Error | null }> {
+      state = { error: null as Error | null };
+      static getDerivedStateFromError(error: Error) { return { error }; }
+      render() { return this.state.error ? <p>{this.state.error.message}</p> : this.props.children; }
+    }
+    function Broken(): never { throw new Error('broken render'); }
+    render(<Outer><LazySurfaceBoundary name="Export"><Broken /></LazySurfaceBoundary></Outer>);
+    expect(screen.getByText('broken render')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});

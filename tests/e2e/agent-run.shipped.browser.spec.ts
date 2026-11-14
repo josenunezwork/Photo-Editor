@@ -278,10 +278,11 @@ test('works offline after first Ask open and reports the honest first-open offli
   await expect(coldPage.locator('[data-lazy-boundary="preload-failed"]')).toHaveCount(0);
   await expect(coldPage.locator('#canvas-workspace')).toBeVisible();
   expect(await shippedStatus(coldPage)).toMatchObject({ document: before.document, history: before.history, structure: before.structure });
-  // A manual offline retry remains recoverable; reconnect then retries the same document.
+  // A manual offline retry remains recoverable; reconnect needs another explicit click.
   await retry.click();
   await expect(recovery).toContainText(ASK_WORKSPACE_LOAD_COPY.offline);
   await coldContext.setOffline(false);
+  await retry.click();
   await expect(askComposer(coldPage)).toBeVisible();
   await expect(recovery).toHaveCount(0);
   expect(await coldPage.evaluate(() => performance.timeOrigin)).toBe(documentToken);

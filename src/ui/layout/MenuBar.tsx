@@ -5,15 +5,14 @@ import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
-import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { AlertCircle, ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { errorMessage } from '@/lib/platform/errors';
-import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
@@ -131,10 +130,11 @@ import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRe
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
+import { retryableSurface } from './LazySurfaceBoundary';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
-const ClearHistoryDialog = lazy(async () => ({
+const ClearHistoryDialog = retryableSurface(async () => ({
   default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
-}));
+}), 'Clear History');
 import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
@@ -168,22 +168,22 @@ import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCo
 // The shipped keyless Agent Run shortcut is independently gated from the
 // dev-only companion; its workspace boundary remains lazy in AutomationPanel.
 const LocalAgentRunShortcut = __AGENT_RUNS__
-  ? lazy(async () => ({ default: (await import('@/ui/layout/LocalAgentRunShortcut')).LocalAgentRunShortcut }))
+  ? retryableSurface(async () => ({ default: (await import('@/ui/layout/LocalAgentRunShortcut')).LocalAgentRunShortcut }), 'Ask', 'inline')
   : null;
 
 // IMP13 Lane B — the export dialog mounts on first open instead of at boot, so
 // its module graph stays out of the entry chunk. Once mounted it stays mounted
 // (Radix keeps close animations and focus return intact that way).
-const ExportDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }));
-const LayeredExportDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/LayeredExportDialog')).LayeredExportDialog }));
+const ExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }), 'Export');
+const LayeredExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayeredExportDialog')).LayeredExportDialog }), 'Layered Export');
 
 // The palette remains a normal standalone install asset: this boundary removes
 // palette-only ranking, favorites, agent-offer work, and dialog presentation
 // from cold boot. `recentCommands.ts` intentionally remains eager because the
 // contextual action bar shares its MRU persistence contract.
-const CommandPalette = lazy(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }));
-const MarketplaceBatchDialog = lazy(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }));
-const DocumentNavigatorHost = lazy(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }));
+const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Command Palette');
+const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch');
+const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator');
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
@@ -193,47 +193,6 @@ const DocumentNavigatorHost = lazy(async () => ({ default: (await import('@/ui/l
 // recomputes with the synonyms the moment the table lands.
 export type CommandAliasLookup = (title: string) => string | undefined;
 const importCommandAliases = () => import('@/lib/command/commandAliases');
-
-export class CommandPaletteLoadBoundary extends Component<{ children: ReactNode; onFailure: () => void }, { error: Error | null }> {
-  state = { error: null };
-
-  static getDerivedStateFromError(error: Error): { error: Error } {
-    return { error };
-  }
-
-  componentDidCatch(error: Error): void {
-    if (isModulePreloadError(error)) {
-      this.props.onFailure();
-    }
-  }
-
-  render(): ReactNode {
-    if (this.state.error) {
-      // A failed dynamic import is recoverable with a reload; rendering or
-      // state faults are not. Re-throw the latter for AppErrorBoundary.
-      if (!isModulePreloadError(this.state.error)) {
-        throw this.state.error;
-      }
-      return null;
-    }
-    return this.props.children;
-  }
-}
-
-export function CommandPaletteLoadFailureNotice({ onDismiss, onReload }: { onDismiss: () => void; onReload: () => void }) {
-  return (
-    <div aria-atomic="true" aria-live="assertive" className="fixed bottom-10 left-1/2 z-[60] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded border border-danger bg-danger-surface px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30" role="alert">
-      <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
-      <p className="min-w-0 flex-1">{ASK_ENTRY_COPY.searchLoadFailure}</p>
-      {/* Reloading is not neutral in a photo editor, so the non-destructive
-          option comes first in the tab walk and wears no danger fill. */}
-      <button className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] font-medium text-secondary transition-colors hover:bg-hover hover:text-primary" onClick={onDismiss} type="button">Later</button>
-      {/* A blue accent ring on a saturated-red fill is the clash
-          `.focus-ring-danger` exists to prevent. */}
-      <button className="focus-ring-danger shrink-0 rounded border border-danger-action bg-danger-action px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-danger-action-hover" onClick={onReload} type="button">Reload App</button>
-    </div>
-  );
-}
 
 // ── 2. Dialog and recipe loaders ─────────────────────────────────────────────
 
@@ -255,25 +214,25 @@ const prefetchMenuBarDialogs = (): void => {
     window.setTimeout(warm, 300);
   }
 };
-const DocumentSizeDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }));
-const NewLayerDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).NewLayerDialog }));
-const NewGroupDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).NewGroupDialog }));
-const DuplicateLayerDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).DuplicateLayerDialog }));
-const RenameLayerDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }));
-const TextLayerDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }));
-const SizeOnlyDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }));
-const NewGuideDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }));
-const PhotoActionDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).PhotoActionDialog }));
-const RecentFilesDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }));
-const ColorRangeDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).ColorRangeDialog }));
-const SavedSelectionDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }));
-const EditorHandoffFallbackDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).EditorHandoffFallbackDialog }));
-const SaveProjectAsDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SaveProjectAsDialog }));
-const PreferencesDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).PreferencesDialog }));
-const ShortcutsDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }));
-const AboutDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).AboutDialog }));
-const LayerUngroupDialogHost = lazy(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }));
-const LayerMaskReviewDialogHost = lazy(async () => ({ default: (await importMenuBarDialogs()).LayerMaskReviewDialogHost }));
+const DocumentSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }), 'New Document');
+const NewLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewLayerDialog }), 'New Layer');
+const NewGroupDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGroupDialog }), 'New Group');
+const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DuplicateLayerDialog }), 'Duplicate Layer', 'inline');
+const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer');
+const TextLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }), 'Text Layer');
+const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
+const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
+const PhotoActionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).PhotoActionDialog }), 'Photo Action');
+const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files');
+const ColorRangeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ColorRangeDialog }), 'Color Range');
+const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection');
+const EditorHandoffFallbackDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).EditorHandoffFallbackDialog }), 'Editor Handoff Fallback');
+const SaveProjectAsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SaveProjectAsDialog }), 'Save Project As');
+const PreferencesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).PreferencesDialog }), 'Preferences');
+const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts');
+const AboutDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).AboutDialog }), 'About');
+const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup');
+const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerMaskReviewDialogHost }), 'Layer Mask Review');
 
 // The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
 // only the copy/download recipe-pack and LLM-prompt actions read it. Loading
@@ -630,7 +589,6 @@ export function MenuBar() {
   const rememberCommandPaletteSearch = useCallback((snapshot: CommandPaletteSearchSnapshot | null) => {
     commandPaletteSearchRef.current = snapshot;
   }, []);
-  const [commandPaletteLoadFailed, setCommandPaletteLoadFailed] = useState(false);
   const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
   const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
   const [marketplaceBatchOpen, setMarketplaceBatchOpen] = useState(false);
@@ -822,19 +780,6 @@ export function MenuBar() {
     const canvasWorkspace = globalThis.document.getElementById('canvas-workspace');
 
     (visibleLauncher ?? canvasWorkspace ?? launchers.find((launcher) => launcher !== null))?.focus();
-  }, []);
-
-  const handleCommandPaletteLoadFailure = useCallback(() => {
-    setCommandPaletteLoadFailed(true);
-    setCommandPaletteOpen(false);
-    // The lazy boundary is allowed to fail while offline only after the
-    // browser has discarded an install asset. Restore the synchronous launcher
-    // rather than leaving focus in a vanished focus scope.
-    window.setTimeout(focusCommandPaletteLauncher, 0);
-  }, [focusCommandPaletteLauncher]);
-
-  const reloadAfterCommandPaletteLoadFailure = useCallback(() => {
-    globalThis.location.reload();
   }, []);
 
   const hasDocument = document !== null;
@@ -3855,13 +3800,12 @@ export function MenuBar() {
       {documentNavigatorVisit ? (
         <DocumentNavigatorLoadBoundary key={documentNavigatorVisit.id} visit={documentNavigatorVisit} onFailure={failDocumentNavigatorLoad}>
           <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">{DOCUMENT_NAVIGATOR_COPY.loading}</p>}>
-            <DocumentNavigatorHost visit={documentNavigatorVisit} onClose={closeDocumentNavigator} />
+            <DocumentNavigatorHost onLoadClose={() => closeDocumentNavigator(documentNavigatorVisit)} visit={documentNavigatorVisit} onClose={closeDocumentNavigator} />
           </Suspense>
         </DocumentNavigatorLoadBoundary>
       ) : null}
       {documentNavigatorLoadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={dismissDocumentNavigatorLoadFailure} /> : null}
       {commandPaletteOpen ? (
-        <CommandPaletteLoadBoundary onFailure={handleCommandPaletteLoadFailure}>
           <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening command palette…</p>}>
             <CommandPalette
               commands={hubScopedPaletteCommands}
@@ -3876,9 +3820,7 @@ export function MenuBar() {
               open
             />
           </Suspense>
-        </CommandPaletteLoadBoundary>
       ) : null}
-      {commandPaletteLoadFailed ? <CommandPaletteLoadFailureNotice onDismiss={() => setCommandPaletteLoadFailed(false)} onReload={reloadAfterCommandPaletteLoadFailure} /> : null}
       {/* Mount, placement and persistence live with the strip; MenuBar hands over what only the catalog knows. */}
       <ContextualActionBarMount
         commandCount={hubScopedPaletteCommands.length}
@@ -4042,14 +3984,14 @@ export function MenuBar() {
       </header>
 
       <LayerDuplicateLoadBoundary workflow={layerDuplicateWorkflow}>
-        {layerDuplicateWorkflow.review ? <DuplicateLayerDialog workflow={layerDuplicateWorkflow} /> : null}
+        {layerDuplicateWorkflow.review ? <DuplicateLayerDialog workflow={layerDuplicateWorkflow} onLoadClose={() => { if (layerDuplicateWorkflow.review) layerDuplicateWorkflow.close(layerDuplicateWorkflow.review.admission.visit); }} /> : null}
       </LayerDuplicateLoadBoundary>
 
       {/* The MenuBar dialogs resolve from the lazy `menuBarDialogs` chunk;
           `menuDialogsVisible` above states the mount-and-latch rule. */}
       {menuDialogsVisible ? (
         <Suspense fallback={null}>
-          <LayerUngroupDialogHost />
+          <LayerUngroupDialogHost loadOpen={layerUngroupReviewOpen} onLoadClose={closeLayerUngroupReview} />
           <DocumentSizeDialog
             actionLabel="Create"
             fill={fill}
@@ -4213,8 +4155,8 @@ export function MenuBar() {
             orientation={newGuideOrientation}
             position={newGuidePosition}
           />
-          <ColorRangeDialog />
-          <SavedSelectionDialog />
+          <ColorRangeDialog loadOpen={colorRangeDialogOpen} onLoadClose={() => useColorRangeDialogStore.getState().closeDialog()} />
+          <SavedSelectionDialog loadOpen={savedSelectionDialogMode !== null} onLoadClose={() => useEditorStore.getState().openSavedSelectionDialog(null)} />
           <RecentFilesDialog
             entries={recentFiles}
             onClear={openClearRecentDialog}
@@ -4291,7 +4233,7 @@ export function MenuBar() {
       {clearHistoryWorkflow.review ? (
         <HistoryClearLoadBoundary onFailure={clearHistoryWorkflow.failLoad} visit={clearHistoryWorkflow.review.visit}>
           <Suspense fallback={null}>
-            <ClearHistoryDialog workflow={clearHistoryWorkflow} />
+            <ClearHistoryDialog workflow={clearHistoryWorkflow} onLoadClose={() => { if (clearHistoryWorkflow.review) clearHistoryWorkflow.close(clearHistoryWorkflow.review.visit); }} />
           </Suspense>
         </HistoryClearLoadBoundary>
       ) : null}
@@ -4318,7 +4260,7 @@ export function MenuBar() {
         />
       ) : null}
       <LayerMaskReviewLoadBoundary visit={layerMaskReviewVisit}>
-        <Suspense fallback={null}><LayerMaskReviewDialogHost /></Suspense>
+        <Suspense fallback={null}><LayerMaskReviewDialogHost loadOpen={layerMaskReviewVisit !== null} onLoadClose={closeLayerMaskReview} /></Suspense>
       </LayerMaskReviewLoadBoundary>
       <LayerMaskReviewLoadFailureNotice />
       {pendingMergeDown ? (

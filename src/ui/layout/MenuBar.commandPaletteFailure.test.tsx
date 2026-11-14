@@ -5,8 +5,8 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { CommandPaletteLoadBoundary, CommandPaletteLoadFailureNotice } from './MenuBar';
+import { LazySurfaceBoundary } from './LazySurfaceBoundary';
+import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
 
 function RejectedPaletteImport(): never {
   throw new TypeError('Failed to fetch dynamically imported module: /assets/CommandPalette-old.js');
@@ -14,21 +14,13 @@ function RejectedPaletteImport(): never {
 
 function RejectedPaletteHarness({ onReload }: { onReload: () => void }) {
   const [open, setOpen] = useState(true);
-  const [failed, setFailed] = useState(false);
-
   return (
     <main aria-label="Editor remains available">
       <button id="palette-launcher" type="button">Open command palette</button>
-      {open ? (
-        <CommandPaletteLoadBoundary onFailure={() => {
-          setFailed(true);
-          setOpen(false);
-          window.setTimeout(() => document.getElementById('palette-launcher')?.focus(), 0);
-        }}>
-          <RejectedPaletteImport />
-        </CommandPaletteLoadBoundary>
-      ) : null}
-      {failed ? <CommandPaletteLoadFailureNotice onDismiss={() => setFailed(false)} onReload={onReload} /> : null}
+      {open ? <LazySurfaceBoundary name="Search Commands" onRetry={() => undefined} reload={onReload} onClose={() => {
+        setOpen(false);
+        document.getElementById('palette-launcher')?.focus();
+      }}><RejectedPaletteImport /></LazySurfaceBoundary> : null}
       <p>Canvas editor stays mounted.</p>
     </main>
   );
@@ -49,15 +41,16 @@ describe('rejected command-palette lazy import', () => {
     render(<RejectedPaletteHarness onReload={onReload} />);
 
     const notice = await screen.findByRole('alert');
-    expect(notice.textContent).toContain(ASK_ENTRY_COPY.searchLoadFailure);
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open command palette' })));
+    expect(notice.textContent).toContain(COPY.message('Search Commands'));
     expect(screen.getByRole('main', { name: 'Editor remains available' }).textContent).toContain('Canvas editor stays mounted.');
 
-    await user.click(screen.getByRole('button', { name: 'Reload App' }));
+    expect(onReload).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: COPY.retry }));
+    await user.click(await screen.findByRole('button', { name: COPY.unsafeReload }));
     expect(onReload).toHaveBeenCalledTimes(1);
   });
 
-  it('lets Later dismiss the strip without reloading, leaving the editor mounted', async () => {
+  it('lets Close dismiss the fallback without reloading and restores the launcher', async () => {
     const onReload = vi.fn();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const user = userEvent.setup();
@@ -65,12 +58,13 @@ describe('rejected command-palette lazy import', () => {
 
     const notice = await screen.findByRole('alert');
     // The failure cost the palette, not the document, and the sentence says so.
-    expect(notice.textContent).toContain(ASK_ENTRY_COPY.searchLoadFailure);
+    expect(notice.textContent).toContain(COPY.message('Search Commands'));
 
-    await user.click(screen.getByRole('button', { name: 'Later' }));
+    await user.click(screen.getByRole('button', { name: COPY.close }));
 
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(onReload).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open command palette' }));
     expect(screen.getByRole('main', { name: 'Editor remains available' }).textContent).toContain('Canvas editor stays mounted.');
   });
 
@@ -89,7 +83,7 @@ describe('rejected command-palette lazy import', () => {
 
     render(
       <ApplicationBoundary>
-        <CommandPaletteLoadBoundary onFailure={onFailure}><OrdinaryPaletteFailure /></CommandPaletteLoadBoundary>
+        <LazySurfaceBoundary name="Search Commands" onRetry={onFailure}><OrdinaryPaletteFailure /></LazySurfaceBoundary>
       </ApplicationBoundary>,
     );
 
