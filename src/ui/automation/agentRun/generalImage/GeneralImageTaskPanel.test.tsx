@@ -13,6 +13,7 @@ import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY, collectionLear
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_ROUTING_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
@@ -1506,4 +1507,20 @@ describe('GeneralImageTaskPanel', () => {
       } finally { sessionStorage.removeItem('gimpshop.generalImage.detailsOpen'); }
     });
   });
+});
+
+
+it('keeps failed checks and spending stops outside Details without inventing them for a passing result', async () => {
+  const ready = { ...idle, taskId: 'task-1', phase: 'ready' as const, source, candidates: [candidate], selectedCandidateId: candidate.id };
+  const live = liveController(ready);
+  await pairTask(live.controller);
+  expect(document.querySelector('[data-general-image-attention]')).toBeNull();
+  act(() => live.setView({ ...ready, candidates: [{ ...candidate, hardChecks: 'failed' }] }));
+  const details = document.querySelector('[data-general-image-details]')!;
+  expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(RESULT_COPY.checkFailed);
+  expect(details.contains(document.querySelector('[data-general-image-attention]'))).toBe(false);
+  act(() => live.setView({ ...ready, terminalReason: 'model-allowance' }));
+  expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(RESULT_COPY.spendingStopped);
+  act(() => live.setView(ready));
+  expect(document.querySelector('[data-general-image-attention]')).toBeNull();
 });

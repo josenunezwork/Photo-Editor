@@ -19,11 +19,11 @@ it('steps the Next strip aside for work and a result, restoring it after either 
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:result'), revokeObjectURL: vi.fn() }));
   const strip = render(<CanvasActionsProvider><TooltipProvider><ContextualActionBarMount visible commandCount={1} suggestions={[]} onRun={vi.fn()} onMoreActions={vi.fn()} /></TooltipProvider></CanvasActionsProvider>);
   expect(host.children.length).toBeGreaterThan(0);
-  const work = render(<GeneralImageCanvasProgress documentId={doc.id} step="planning" deadlineAt={null} latest={null} onStop={vi.fn()} />);
+  const work = render(<GeneralImageCanvasProgress documentId={doc.id} step="planning" latest={null} />);
   expect(host.children).toHaveLength(0);
   work.unmount();
   expect(host.children.length).toBeGreaterThan(0);
-  const result = render(<GeneralImageCanvasResult documentId={doc.id} candidateId="result" pixels={{ width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' }} headline={null} keepLabel={null} busy={false} onKeep={vi.fn()} onTryAgain={vi.fn()} onDiscard={vi.fn()} />);
+  const result = render(<GeneralImageCanvasResult documentId={doc.id} candidateId="result" pixels={{ width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' }} keepLabel={null} busy={false} onKeep={vi.fn()} onTryAgain={vi.fn()} onDiscard={vi.fn()} />);
   expect(host.children).toHaveLength(0);
   result.unmount();
   expect(host.children.length).toBeGreaterThan(0);

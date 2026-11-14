@@ -13,7 +13,7 @@ let workspace: HTMLElement;
 function show(overrides: Partial<GeneralImageCanvasResultProps> = {}) {
   const doc = createBlankDocument(200, 100, 'Product');
   act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 2, panX: 30, panY: 40 } }));
-  const props: GeneralImageCanvasResultProps = { candidateId: 'candidate-1', pixels, documentId: doc.id, headline: 'Done.', keepLabel: 'Keep This Result', busy: false,
+  const props: GeneralImageCanvasResultProps = { candidateId: 'candidate-1', pixels, documentId: doc.id, keepLabel: 'Keep This Result', busy: false,
     onKeep: vi.fn(), onTryAgain: vi.fn(), onDiscard: vi.fn(), ...overrides };
   return { props, doc, view: render(<GeneralImageCanvasResult {...props} />) };
 }
@@ -46,6 +46,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     show();
     const image = screen.getByAltText(COPY.resultAlt);
     expect(image.style.clipPath).toBe('inset(0 0 0 0%)');
+    expect(image.className).toContain('checkerboard');
     expect(screen.queryByLabelText(COPY.slider)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.compare }));
     expect(screen.getByLabelText(COPY.slider)).toHaveProperty('value', '0');
@@ -68,7 +69,10 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       fireEvent.keyUp(before, { key });
       expect(image.style.clipPath).toBe('inset(0 0 0 0%)');
     }
-    fireEvent.pointerDown(before, { button: 0 });
+    fireEvent(before, new MouseEvent('pointerdown', { button: 2, bubbles: true }));
+    expect(image.style.clipPath).toBe('inset(0 0 0 0%)');
+    fireEvent(before, new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+    expect(image.style.clipPath).toBe('inset(0 0 0 100%)');
     fireEvent.blur(before);
     expect(keep).toHaveProperty('disabled', false);
     view.unmount();
@@ -77,7 +81,6 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
 
   it('offers Keep, Try Again with one-tap reasons, and Discard', () => {
     const { props } = show();
-    expect(screen.getByText('Done.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Keep This Result' }));
     expect(props.onKeep).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('group', { name: COPY.reasons })).toBeNull();
@@ -134,35 +137,27 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     it('names the step in plain words with the time left and a Stop, and draws the newest attempt over the photo', () => {
       const doc = createBlankDocument(200, 100, 'Product');
       act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 10, panY: 20 } }));
-      const onStop = vi.fn();
-      const view = render(<GeneralImageCanvasProgress step="editing" deadlineAt={Date.now() + 125_000} latest={null} documentId={doc.id} onStop={onStop} />);
+      const view = render(<GeneralImageCanvasProgress step="editing" latest={null} documentId={doc.id} />);
       const layer = workspace.querySelector<HTMLElement>('[data-general-image-canvas-progress="editing"]')!;
       expect(layer.className).toContain('pointer-events-none');
-      expect(within(layer).getByRole('list', { name: COPY.steps }).textContent).toBe(`${COPY.step.planning}${COPY.step.editing}${COPY.step.checking}`);
-      expect(within(layer).getByText(COPY.step.editing).getAttribute('aria-current')).toBe('step');
-      expect(within(layer).getByText(/^2:0[0-5] left$/)).toBeTruthy();
+      expect(within(layer).queryByRole('button')).toBeNull();
       expect(layer.querySelector('img')).toBeNull();
-      fireEvent.click(within(layer).getByRole('button', { name: COPY.stop }));
-      expect(onStop).toHaveBeenCalledTimes(1);
-      view.rerender(<GeneralImageCanvasProgress step="checking" deadlineAt={null} latest={{ id: 'candidate-2', number: 2, pixels }} documentId={doc.id} onStop={onStop} />);
+      view.rerender(<GeneralImageCanvasProgress step="checking" latest={{ id: 'candidate-2', number: 2, pixels }} documentId={doc.id} />);
       const attempt = screen.getByAltText(COPY.attemptAlt(2));
       expect(attempt.parentElement!.style.left).toBe('10px');
       expect(screen.getByText(COPY.attemptLabel(2))).toBeTruthy();
-      // The person can look at their own photo at any time.
-      fireEvent.click(screen.getByRole('button', { name: COPY.showPhoto }));
-      expect(screen.queryByAltText(COPY.attemptAlt(2))).toBeNull();
-      expect(screen.getByRole('button', { name: COPY.showAttempt })).toBeTruthy();
+      expect(within(layer).queryByRole('button')).toBeNull();
     });
 
     it('reports whether it is mounted over the photo', () => {
       const doc = createBlankDocument(200, 100, 'Product');
       act(() => useEditorStore.setState({ document: doc }));
       const onPresentedChange = vi.fn();
-      const view = render(<GeneralImageCanvasProgress step="planning" deadlineAt={null} latest={null} documentId={doc.id} onStop={vi.fn()} onPresentedChange={onPresentedChange} />);
+      const view = render(<GeneralImageCanvasProgress step="planning" latest={null} documentId={doc.id} onPresentedChange={onPresentedChange} />);
       expect(onPresentedChange).toHaveBeenLastCalledWith(true);
-      view.rerender(<GeneralImageCanvasProgress step="planning" deadlineAt={null} latest={null} documentId="elsewhere" onStop={vi.fn()} onPresentedChange={onPresentedChange} />);
+      view.rerender(<GeneralImageCanvasProgress step="planning" latest={null} documentId="elsewhere" onPresentedChange={onPresentedChange} />);
       expect(onPresentedChange).toHaveBeenLastCalledWith(false);
-      view.rerender(<GeneralImageCanvasProgress step="planning" deadlineAt={null} latest={null} documentId={doc.id} onStop={vi.fn()} onPresentedChange={onPresentedChange} />);
+      view.rerender(<GeneralImageCanvasProgress step="planning" latest={null} documentId={doc.id} onPresentedChange={onPresentedChange} />);
       expect(onPresentedChange).toHaveBeenLastCalledWith(true);
       view.unmount();
       expect(onPresentedChange).toHaveBeenLastCalledWith(false);
@@ -173,8 +168,8 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       const doc = createBlankDocument(200, 100, 'Product');
       act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 2, panX: 30, panY: 40 } }));
       const regions = [{ id: 'bag', bounds: { x: 100, y: 50, width: 200, height: 100 } }, { id: 'label', bounds: { x: 0, y: 0, width: 400, height: 200 } }];
-      const view = render(<GeneralImageCanvasProgress step="editing" deadlineAt={Date.now() + 60_000} latest={null} documentId={doc.id} onStop={vi.fn()}
-        regions={regions} sourceSize={{ width: 400, height: 200 }} activity="Finding the object" startedAt={Date.now() - 42_000} />);
+      const view = render(<GeneralImageCanvasProgress step="editing" latest={null} documentId={doc.id}
+        regions={regions} sourceSize={{ width: 400, height: 200 }} />);
       const group = workspace.querySelector<HTMLElement>('[data-general-image-canvas-regions]')!;
       expect(group.dataset.generalImageCanvasRegions).toBe('2');
       // The group is the photo's frame (pan + document × zoom); each outline is a share of the source it was found in.
@@ -182,18 +177,12 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       const bag = workspace.querySelector<HTMLElement>('[data-general-image-canvas-region="bag"]')!;
       expect([bag.style.left, bag.style.top, bag.style.width, bag.style.height]).toEqual(['25%', '25%', '50%', '50%']);
       expect(bag.className).toContain('motion-reduce:animate-none');
-      expect(screen.getByText(COPY.regionsFound(2))).toBeTruthy();
-      expect(screen.getByText('Finding the object')).toBeTruthy();
-      expect(screen.getByText(/^0:4[2-3] so far$/)).toBeTruthy();
-      // While the worker reports a start, the pill's clock is the elapsed time; the panel keeps the time left.
-      expect(screen.queryByText(/ left$/)).toBeNull();
       // A source of another shape cannot be placed on this photo, so nothing is drawn rather than something wrong.
-      view.rerender(<GeneralImageCanvasProgress step="editing" deadlineAt={null} latest={null} documentId={doc.id} onStop={vi.fn()} regions={regions} sourceSize={{ width: 400, height: 400 }} />);
+      view.rerender(<GeneralImageCanvasProgress step="editing" latest={null} documentId={doc.id} regions={regions} sourceSize={{ width: 400, height: 400 }} />);
       expect(workspace.querySelector('[data-general-image-canvas-regions]')).toBeNull();
       // No regions reported, none drawn.
-      view.rerender(<GeneralImageCanvasProgress step="editing" deadlineAt={null} latest={null} documentId={doc.id} onStop={vi.fn()} regions={[]} sourceSize={{ width: 400, height: 200 }} />);
+      view.rerender(<GeneralImageCanvasProgress step="editing" latest={null} documentId={doc.id} regions={[]} sourceSize={{ width: 400, height: 200 }} />);
       expect(workspace.querySelector('[data-general-image-canvas-region]')).toBeNull();
-      expect(screen.queryByText(COPY.regionsFound(0))).toBeNull();
     });
 
     it('places a region by share of its source and refuses one it cannot place', () => {
@@ -207,8 +196,26 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
 
     it('is absent over a different document', () => {
       act(() => useEditorStore.setState({ document: createBlankDocument(200, 100, 'Other') }));
-      render(<GeneralImageCanvasProgress step="planning" deadlineAt={null} latest={null} documentId="elsewhere" onStop={vi.fn()} />);
+      render(<GeneralImageCanvasProgress step="planning" latest={null} documentId="elsewhere" />);
       expect(workspace.querySelector('[data-general-image-canvas-progress]')).toBeNull();
     });
   });
+});
+
+
+it('hands controls back to the panel when a narrow sheet covers the photo', () => {
+  let listener: (() => void) | undefined;
+  const media = { matches: true, addEventListener: (_: string, callback: () => void) => { listener = callback; }, removeEventListener: vi.fn() };
+  vi.stubGlobal('matchMedia', vi.fn(() => media));
+  const onPresentedChange = vi.fn();
+  show({ onPresentedChange });
+  expect(onPresentedChange).toHaveBeenLastCalledWith('candidate-1');
+  expect(screen.getByRole('button', { name: 'Keep This Result' })).toBeTruthy();
+  act(() => { media.matches = false; listener?.(); });
+  expect(onPresentedChange).toHaveBeenLastCalledWith(null);
+  expect(screen.queryByRole('button', { name: 'Keep This Result' })).toBeNull();
+  expect(screen.getByAltText(COPY.resultAlt)).toBeTruthy();
+  act(() => { media.matches = true; listener?.(); });
+  expect(onPresentedChange).toHaveBeenLastCalledWith('candidate-1');
+  expect(screen.getByRole('button', { name: 'Keep This Result' })).toBeTruthy();
 });

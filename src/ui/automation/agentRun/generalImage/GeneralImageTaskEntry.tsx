@@ -56,7 +56,11 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const [completion, setCompletion] = useState<GeneralImageTaskCompletion | null>(null);
   const [conversation, setConversation] = useState<HTMLElement | null>(null);
   const askRoot = useRef<HTMLElement | null>(null);
+  const completionNotice = useRef<HTMLParagraphElement>(null);
   const keptUndo = useGeneralImageKeptUndo();
+  useEffect(() => {
+    if (completion && !hostVisible) completionNotice.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [completion, hostVisible]);
   useEffect(() => {
     if (Host && hostVisible) firstStep(task.current, revealAddress)?.focus();
     else if (restoreFocus.current) { (askRoot.current?.querySelector<HTMLElement>('[data-ask-composer]') ?? launch.current)?.focus(); restoreFocus.current = false; }
@@ -99,7 +103,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     setHostVisible(false);
     if (result.outcome === 'discarded') { setHost(null); setRequest(null); }
   }
-  const notice = completion ? <p role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
+  const notice = completion ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
     {completion.outcome === 'kept' ? RESULT_COPY.kept : RESULT_COPY.discarded}
     {completion.outcome === 'kept' && keptUndo.available ? <button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button> : null}
   </p> : null;

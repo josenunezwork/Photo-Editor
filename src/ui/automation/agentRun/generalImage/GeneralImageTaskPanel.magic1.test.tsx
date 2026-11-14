@@ -203,7 +203,7 @@ describe('MAGIC1 E4: after Keep', () => {
     const kept = await waitFor(() => { const element = document.querySelector<HTMLElement>('[data-general-image-kept]'); if (!element) throw new Error('not kept yet'); return element; });
     expect(within(kept).getByText(COPY.kept)).toBeTruthy();
     // The delivery sentence before Keep does not linger, and the comparison waits in Details.
-    expect(screen.queryByText(COPY.deliveryHeadline.accepted)).toBeNull();
+    expect(document.querySelector('[data-general-image-result-headline]')).toBeNull();
     const details = document.querySelector<HTMLDetailsElement>('[data-general-image-details]')!;
     expect(details.querySelector('[data-general-image-stage="candidate"]')).not.toBeNull();
     expect(document.querySelector('[data-general-image-body] > div > [data-general-image-stage]')).toBeNull();

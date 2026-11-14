@@ -44,7 +44,7 @@ import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
 import { GeneralImageDiagnosticCandidateObservation } from './GeneralImageDiagnosticCandidateObservation';
 import type { SetupProps } from './generalImageWorkspaceTypes';
-import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_REQUEST_COPY, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
@@ -852,7 +852,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {stageOnPhoto ? selected && view.source ? <p id={`${id}-selected-candidate`} className="sr-only">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p> : null
                 : stageInDetails ? null : stageSection}
               {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
-              {needsAttention(view, taskError) ? <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{view.notice?.kind === 'publication-uncertain' ? RESULT_COPY.uncertain : view.phase === 'expired' ? RESULT_COPY.timeExpired : view.phase === 'unsupported' ? RESULT_COPY.unsupported : generalImageFailureCause(view) ?? (selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : RECOVERY_COPY.safeError)}</p> : null}
+              {needsAttention(view, taskError) ? <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{spendingStopped(view) ? RESULT_COPY.spendingStopped : view.notice?.kind === 'publication-uncertain' ? RESULT_COPY.uncertain : view.phase === 'expired' ? RESULT_COPY.timeExpired : view.phase === 'unsupported' ? RESULT_COPY.unsupported : generalImageFailureCause(view) ?? (selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : RECOVERY_COPY.safeError)}</p> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => state.controller?.stop()} />
               <details data-general-image-details="true" open={detailsOpen} className="border-t border-border pt-1"
@@ -921,15 +921,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       </div>
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
       {view && sourceCapture && (view.phase === 'planning' || view.phase === 'experimenting' || view.phase === 'reviewing') ? <GeneralImageCanvasProgress
-        showControls={false} onPresentedChange={setProgressLayerShown}
-        step={view.phase === 'planning' ? 'planning' : view.phase === 'experimenting' ? 'editing' : 'checking'} deadlineAt={view.deadlineAt}
+        onPresentedChange={setProgressLayerShown}
+        step={view.phase === 'planning' ? 'planning' : view.phase === 'experimenting' ? 'editing' : 'checking'}
         latest={view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
-        documentId={sourceCapture.binding.documentId} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
-        regions={view.regions ?? []} sourceSize={view.source} startedAt={view.startedAt}
-        activity={view.activeRequest ? GENERAL_IMAGE_REQUEST_COPY[view.activeRequest.kind] : null} /> : null}
+        documentId={sourceCapture.binding.documentId}
+        regions={view.regions ?? []} sourceSize={view.source} /> : null}
       {view && selected && sourceCapture && (view.phase === 'ready' || view.phase === 'partial') ? <GeneralImageCanvasResult
         candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
-        headline={null} keepDescriptionId={`${id}-selected-candidate`}
+        keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={canKeepGeneralImageSelection({ selected, view }) ? selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? COPY.keep : COPY.keepAfterReview : null}
         busy={loadingAsset || pairing || starting || view.transitionPending}
         onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
@@ -968,7 +967,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
  * without a result. Everything else in the status is detail.
  */
 function needsAttention(view: GeneralImageTaskView, error: string | null): boolean {
-  return error !== null || view.notice !== null || !!view.modelRefusalCause || selectedCandidate(view)?.hardChecks === 'failed' || ['failed', 'unsupported', 'expired'].includes(view.phase);
+  return spendingStopped(view) || error !== null || view.notice !== null || !!view.modelRefusalCause || selectedCandidate(view)?.hardChecks === 'failed' || ['failed', 'unsupported', 'expired'].includes(view.phase);
+}
+
+function spendingStopped(view: GeneralImageTaskView): boolean {
+  return view.terminalReason === 'model-allowance' || view.delivery?.stopReason === 'model-allowance' || view.modelRefusalCause === 'allowance-exhausted';
 }
 
 /** The task status; the working result it offers is selected only while it is still the current incumbent. */
