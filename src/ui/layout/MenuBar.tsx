@@ -43,6 +43,7 @@ import {
   runContextualActionBarSuggestion,
 } from '@/lib/shell/contextualActionBar';
 import { resolveContextualCommands, selectionCoversWholeCanvas } from '@/lib/shell/contextualCommands';
+import { currentAppliedEffect } from '@/lib/shell/lastAppliedEffect';
 import {
   colorContrastCopyText,
   colorContrastCssTokensText,
@@ -3691,7 +3692,8 @@ export function MenuBar() {
   // leaves nothing to sample from, so a fill that would refuse is not offered.
   const newestChangeLabel = useEditorStore((state) => {
     const newest = state.history.undoStack[state.history.undoStack.length - 1];
-    return newest && commandPublishedForDocument(state.document) === newest ? newest.label : null;
+    return currentAppliedEffect(state)?.originatingCommandLabel
+      ?? (newest && commandPublishedForDocument(state.document) === newest ? newest.label : null);
   });
   const documentSelection = document?.selection;
   const selectionCoversCanvas = useMemo(() => selectionCoversWholeCanvas(documentSelection), [documentSelection]);

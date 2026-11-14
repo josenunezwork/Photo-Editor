@@ -148,4 +148,34 @@ test('Inspector Add picker applies without a canvas pill', async ({ page }) => {
   await page.getByRole('button', { name: /^Add Gaussian Blur to / }).click();
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(before.history.undoCount + 1);
   await expect(pill(page)).toHaveCount(0);
+  const inlineUndo = page.locator('[data-selected-effect-toolbar]').getByRole('button', { name: 'Undo Gaussian Blur', exact: true });
+  await expect(inlineUndo).toBeVisible();
+  await inlineUndo.click();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(before.history.undoCount);
+  expect((await getStatus(page)).structure.effectCount).toBe(before.structure.effectCount);
+});
+
+test('Next keeps the Auto Contrast follow-ups through Less and More', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.name === 'Base gradient plate');
+    if (!layer) throw new Error('The sample has no base gradient layer.');
+    state.setActiveLayer(layer.id);
+  });
+  const auto = page.locator('[data-contextual-action="editor.image.auto-contrast"]');
+  await expect(auto).toBeVisible();
+  await runFromMenu(page, 'Auto Contrast');
+  await expect(pill(page)).toBeVisible();
+  await expect(auto).toHaveCount(0);
+  for (const direction of ['Less', 'More']) {
+    await pill(page).getByRole('button', { name: direction + ' Auto Contrast', exact: true }).click();
+    await expect(pill(page)).toContainText(direction === 'Less' ? '80%' : '100%');
+    await expect(auto).toHaveCount(0);
+  }
+  await pill(page).getByRole('button', { name: 'Undo Auto Contrast', exact: true }).click();
+  await expect(auto).toBeVisible();
 });
