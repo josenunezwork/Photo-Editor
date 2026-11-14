@@ -8,6 +8,8 @@
 
 export type ExportPreviewFallbackReason = 'too-large' | 'unsupported' | 'error';
 
+export const EXPORT_PREVIEW_LOADING_LABEL = 'Rendering preview…';
+export const EXPORT_PREVIEW_IDLE_LABEL = 'Waiting for preview…';
 export const EXPORT_PREVIEW_ENCODED_LABEL = 'Encoded export preview';
 export const EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL = 'Source preview — encoded preview is unavailable at this size';
 export const EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL = 'Source preview — this format cannot be displayed by the browser';
@@ -28,7 +30,11 @@ export function exportAvifPendingActionLabel(label: string): string {
 export function exportPreviewAssetLabel(
   source: 'encoded' | 'source',
   fallbackReason: ExportPreviewFallbackReason | null,
+  status: 'idle' | 'loading' | 'ready' | 'error' = 'ready',
 ): string {
+  if (status === 'loading') return EXPORT_PREVIEW_LOADING_LABEL;
+  if (status === 'idle') return EXPORT_PREVIEW_IDLE_LABEL;
+
   if (source === 'encoded') {
     return EXPORT_PREVIEW_ENCODED_LABEL;
   }

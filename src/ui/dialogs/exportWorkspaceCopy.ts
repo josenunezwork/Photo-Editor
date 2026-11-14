@@ -23,7 +23,7 @@ export const EXPORT_WORKSPACE_COPY = {
   unavailable: 'Unavailable',
   dimensionsPending: 'Dimensions are unavailable until the selected scope has been captured.',
   dimensionsNoDocument: 'Open or create a document to configure export dimensions',
-  retryPreview: 'Retry Preview',
+  retryPreview: 'Try Again',
   measurementFailed: 'Encoded size could not be measured.',
   duplicateScale: 'Each queued export must use a different scale.',
   duplicateName: 'Each queued export must resolve to a unique file name.',

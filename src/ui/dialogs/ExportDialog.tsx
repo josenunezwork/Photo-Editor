@@ -491,7 +491,7 @@ export function ExportDialog({
     ? EXPORT_AVIF_PENDING_COPY.previewLabel
     : avifExportBlocked
       ? ''
-      : exportPreviewAssetLabel(displayedPreview.source, displayedPreview.fallbackReason);
+      : exportPreviewAssetLabel(displayedPreview.source, displayedPreview.fallbackReason, displayedPreview.status);
   const exportConfigurationFingerprint = JSON.stringify({
     background: backgroundForFormat,
     bitDepth: deepColor ? 16 : 8,

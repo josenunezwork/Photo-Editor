@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Export preview shows loading until encoding settles and offers Try Again after a failure.
+
 ### Changed
 
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.

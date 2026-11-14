@@ -73,6 +73,7 @@ import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
 import {
+  EXPORT_PREVIEW_LOADING_LABEL,
   EXPORT_PREVIEW_SOURCE_ERROR_LABEL,
   EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL,
   EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
@@ -322,6 +323,24 @@ afterEach(() => {
 });
 
 describe('ExportDialog', () => {
+  it('labels a pending capture as loading and offers retry only after a terminal failure', async () => {
+    const user = userEvent.setup();
+    let rejectCapture!: (reason: Error) => void;
+    const actions = createCanvasActions();
+    vi.mocked(actions.snapshotComposite).mockReturnValueOnce(new Promise((_resolve, reject) => { rejectCapture = reject; }));
+    renderExportDialog({ actions });
+    await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalled());
+    expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_LOADING_LABEL);
+    expect(screen.queryByText(EXPORT_PREVIEW_SOURCE_ERROR_LABEL)).toBeNull();
+    expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.retryPreview })).toBeNull();
+    await act(async () => rejectCapture(new Error('Capture unavailable.')));
+    expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_SOURCE_ERROR_LABEL);
+    await user.click(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.retryPreview }));
+    await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.retryPreview })).toBeNull());
+    expect(screen.getByTestId('export-preview-source').textContent).not.toBe(EXPORT_PREVIEW_LOADING_LABEL);
+  });
+
   it('uses the encoded browser image and revokes its stale object URL before a source fallback', async () => {
     const createObjectURL = vi.fn(() => 'blob:encoded-preview');
     const revokeObjectURL = vi.fn();
