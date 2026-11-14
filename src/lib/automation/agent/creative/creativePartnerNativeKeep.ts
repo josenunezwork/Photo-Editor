@@ -92,26 +92,42 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
           label: 'Keep Creative Partner Draft', executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
           signal: p.signal, assertActive: active,
           async withPublication(action) {
-            let open = true; let entered = false; let reentered = false;
-            const prepareAndPublish = () => {
-              if (!open || entered) { if (entered) reentered = true; return undefined; }
-              entered = true;
+            let reentered = false;
+            const runSync = async <T>(fn: () => T | undefined): Promise<T | undefined> => {
+              if (!ports.withPublication) return fn();
+              let open = true; let entered = false; let value: T | undefined;
+              const step = () => {
+                if (!open || entered) { if (entered) reentered = true; return undefined; }
+                entered = true;
+                value = fn();
+                return value;
+              };
+              try {
+                const returned: unknown = ports.withPublication(p, step);
+                // Same lifetime rule as the exact command: a host wrapper that returns a non-thenable
+                // has finished, so close before yielding to a microtask it queued. A late action must
+                // not install native resources or publish after the transaction has already returned.
+                if (typeof (returned as { then?: unknown } | null | undefined)?.then === 'function') await returned;
+                return reentered ? undefined : value;
+              } finally { open = false; }
+            };
+            const prepareResources = (): boolean | undefined => {
               if (!current() || data() !== original || documentModel(built.document) !== model) return undefined;
               // No old mask is removed while asynchronous project-context validation is pending.
               if (owner && !owner.prepare() || reentered) return undefined;
               resourcesPrepared = true;
-              if (ports.verifyKept) return ports.verifyKept(p, built).then(verified => verified && open && active() && !reentered ? action() : undefined);
-              return action();
+              return true;
             };
-            try {
-              if (!ports.withPublication) return await prepareAndPublish();
-              const returned: unknown = ports.withPublication(p, prepareAndPublish);
-              // Same lifetime rule as the exact command: a host wrapper that returns a non-thenable
-              // has finished, so close before yielding to a microtask it queued. A late action must
-              // not install native resources or publish after the transaction has already returned.
-              if (typeof (returned as { then?: unknown } | null | undefined)?.then !== 'function') return returned;
-              return await returned;
-            } finally { open = false; }
+            if (!ports.verifyKept) return await runSync(() => prepareResources() ? action() : undefined);
+            if (!owner) {
+              const verified = await ports.verifyKept(p, built);
+              if (!verified || !active() || reentered) return undefined;
+              return await runSync(() => prepareResources() ? action() : undefined);
+            }
+            if (!await runSync(prepareResources)) return undefined;
+            const verified = await ports.verifyKept(p, built);
+            if (!verified || !active() || reentered) return undefined;
+            return await runSync(() => active() && !reentered ? action() : undefined);
           },
           build: () => ({ ok: true, after: built.document, receipt: { reviewId: p.review.reviewId, branchId: p.draft.branchId, graphDigest: p.draft.graphDigest } }),
           ...(owner ? { resourceRedo: owner.redo, resourceUndo: owner.undo, resourceMemoryBytes: owner.retainedMemoryBytes,

@@ -6,8 +6,12 @@ import type { AskKeepControl } from './useAskKeep';
 /** The canvas area the engine's result layer also uses; DOM over the photo, never part of it. */
 const CANVAS_AREA_ID = 'canvas-workspace';
 function useCanvasArea(): HTMLElement | null {
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  useEffect(() => { setHost(globalThis.document.getElementById(CANVAS_AREA_ID)); }, []);
+  const [host, setHost] = useState<HTMLElement | null>(() =>
+    typeof globalThis.document !== 'undefined' ? globalThis.document.getElementById(CANVAS_AREA_ID) : null,
+  );
+  useEffect(() => {
+    setHost(current => current ?? globalThis.document.getElementById(CANVAS_AREA_ID));
+  }, []);
   return host;
 }
 

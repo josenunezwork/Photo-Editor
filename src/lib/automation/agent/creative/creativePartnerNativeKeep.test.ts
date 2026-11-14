@@ -121,15 +121,16 @@ describe('Creative Partner exact native Keep ticket', () => {
 });
 
 
+function ownerFixture() {
+  let installed = false;
+  const owner: CreativePartnerResourceOwnerV1 = { retainedMemoryBytes: 16,
+    prepare: vi.fn(() => { installed = true; return true; }), verifyInstalled: () => installed,
+    rollbackUnpublished: vi.fn(() => { installed = false; return true; }),
+    undo: () => { installed = false; }, redo: () => { installed = true; }, disposeRetainedData: vi.fn(), isBlocked: () => false };
+  return owner;
+}
+
 describe('native resource settlement inside final context transaction', () => {
-  function ownerFixture() {
-    let installed = false;
-    const owner: CreativePartnerResourceOwnerV1 = { retainedMemoryBytes: 16,
-      prepare: vi.fn(() => { installed = true; return true; }), verifyInstalled: () => installed,
-      rollbackUnpublished: vi.fn(() => { installed = false; return true; }),
-      undo: () => { installed = false; }, redo: () => { installed = true; }, disposeRetainedData: vi.fn(), isBlocked: () => false };
-    return owner;
-  }
   it('retains before resources until the active context callback and publishes synchronously there', async () => {
     const owner = ownerFixture(); let contextActive = false;
     const originalPrepare = owner.prepare;
@@ -206,14 +207,56 @@ describe('structural document models at Keep', () => {
 });
 
 
-it('closes publication while a non-awaiting context leaves kept verification pending', async () => {
-  let finish!: (value: boolean) => void;
-  const verified = new Promise<boolean>(resolve => { finish = resolve; });
-  const verifyKept = vi.fn(() => verified);
-  const h = await harness({ verifyKept, withPublication(_preparation, action) { void action(); } });
+it('keeps withPublication callbacks synchronous across asynchronous kept verification and re-checks context at commit', async () => {
+  const verifyKept = vi.fn(async () => { await Promise.resolve(); return true; });
+  const withPublication = vi.fn(async (_preparation: CreativePartnerKeepPreparationV1, action: () => unknown) => {
+    await Promise.resolve();
+    const value = action();
+    if (value !== null && (typeof value === 'object' || typeof value === 'function') && 'then' in value) {
+      throw new Error('A project-context commit tail must be synchronous.');
+    }
+    return { status: 'action-ran', value };
+  });
+  const h = await harness({ verifyKept, withPublication });
+  expect((await h.keep(h.ticket)).code).toBe('committed');
+  expect(verifyKept).toHaveBeenCalledOnce();
+  expect(withPublication).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+});
+
+it('rolls back prepared resources if project context becomes stale during asynchronous kept verification', async () => {
+  const owner = ownerFixture();
+  let contextCurrent = true;
+  const verifyKept = vi.fn(async () => { await Promise.resolve(); contextCurrent = false; return true; });
+  const withPublication = vi.fn(async (_preparation: CreativePartnerKeepPreparationV1, action: () => unknown) => {
+    await Promise.resolve();
+    const value = contextCurrent ? action() : undefined;
+    if (value !== null && (typeof value === 'object' || typeof value === 'function') && 'then' in value) {
+      throw new Error('A project-context commit tail must be synchronous.');
+    }
+    return contextCurrent ? { status: 'action-ran', value } : { status: 'stale' };
+  });
+  const h = await harness({
+    resources: () => owner,
+    verifyKept,
+    withPublication,
+  });
+  expect((await h.keep(h.ticket)).code).toBe('refused');
+  expect(withPublication).toHaveBeenCalledTimes(2);
+  expect(owner.prepare).toHaveBeenCalledOnce();
+  expect(verifyKept).toHaveBeenCalledOnce();
+  expect(owner.rollbackUnpublished).toHaveBeenCalledOnce();
+  expect(owner.disposeRetainedData).toHaveBeenCalledOnce();
+  expect(h.ports.onPublication).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+it('closes publication when a non-awaiting context defers its synchronous callback', async () => {
+  const verifyKept = vi.fn(async () => true);
+  const h = await harness({ verifyKept, withPublication(_preparation, action) { void Promise.resolve().then(action); } });
   expect((await h.keep(h.ticket)).code).toBe('refused');
   expect(verifyKept).toHaveBeenCalledOnce();
-  finish(true); await verified; await Promise.resolve();
+  await Promise.resolve();
   expect(h.ports.onPublication).not.toHaveBeenCalled();
   expect(useEditorStore.getState().document).toBe(h.document);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);

@@ -7,13 +7,13 @@ import { collectBrowserErrors, openFreshEditor } from './helpers';
 /**
  * What the displayed UI showed at one moment, recorded from the page itself.
  *
- * The progressive display is a real transient: CP02's port fires once the displayed
- * lease has settled on the full-resolution pixels and exact proof has not finished, so
- * a poll cannot be relied on to land inside it. Sampling every mutation of the Ask host
- * records what a person could actually have seen, and lets the invariant be asserted
- * over every observed frame rather than over one lucky snapshot.
+ * Under ADR 0106, Keep applies the draft's operations at full size rather than waiting
+ * on a full-resolution preview byte proof, and remains unkeepable until the draft is
+ * ready. Sampling every mutation of the Ask host and draft bar records what a person
+ * could actually have seen across every observed frame.
  */
-type AskSample = Readonly<{ draftPreview: boolean; keep: 'absent' | 'disabled' | 'enabled' }>;
+type KeepState = 'absent' | 'disabled' | 'enabled';
+type AskSample = Readonly<{ draftStatus: string | null; hostKeep: KeepState; barKeep: KeepState }>;
 
 interface SampleBridge { readonly cpRecordAskSample: (sample: AskSample) => void }
 
@@ -23,22 +23,26 @@ async function recordAskSamples(page: Page): Promise<AskSample[]> {
   await page.evaluate(keepName => {
     const host = document.querySelector('[data-creative-partner-host="true"]');
     if (!host) throw new Error('cp-host-progressive: the Ask host is not mounted');
+    const stateOf = (button: HTMLButtonElement | null | undefined): KeepState =>
+      !button ? 'absent' : button.disabled ? 'disabled' : 'enabled';
     const record = () => {
-      const keep = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.trim() === keepName);
+      const hostKeep = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.trim() === keepName);
+      const barKeep = document.querySelector<HTMLButtonElement>('[data-ask-draft-bar="true"] [data-ask-keep="bar"]');
+      const statusNode = document.querySelector('[data-ask-draft-bar="true"] [data-ask-draft-status]');
       (window as unknown as SampleBridge).cpRecordAskSample({
-        // MAGIC1 A1: beside the canvas the draft is marked by the bar over the photo, checking until the exact frame.
-        draftPreview: document.querySelector('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]') !== null,
-        keep: !keep ? 'absent' : keep.disabled ? 'disabled' : 'enabled',
+        draftStatus: statusNode?.getAttribute('data-ask-draft-status') ?? null,
+        hostKeep: stateOf(hostKeep),
+        barKeep: stateOf(barKeep),
       });
     };
     record();
-    // MAGIC1 A2: the bar is outside the host (a portal over the photo); watch both.
+    // Watch both the Ask host and the portal draft bar over the photo.
     new MutationObserver(record).observe(document.body, { attributes: true, characterData: true, childList: true, subtree: true });
   }, ASK_COPY.keep);
   return samples;
 }
 
-test('CP19 public Ask: a displayed draft is labelled and unkeepable until the exact frame settles', async ({ page }, testInfo) => {
+test('CP19 public Ask: a displayed draft is unkeepable until the draft is ready', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
   const original = await importCcFixture(page, 'CP19 progressive display');
@@ -49,15 +53,19 @@ test('CP19 public Ask: a displayed draft is labelled and unkeepable until the ex
   // Nothing about showing a draft touches the photo.
   expect(await readCcDocument(page)).toEqual(original);
 
-  const displayed = samples.filter(sample => sample.draftPreview);
+  const preReady = samples.filter(sample => sample.draftStatus !== 'draft');
+  const checking = samples.filter(sample => sample.draftStatus === 'checking');
+  const ready = samples.filter(sample => sample.draftStatus === 'draft');
   await attachCpEvidence(testInfo, 'cp-progressive-samples.json',
-    JSON.stringify({ displayedFrames: displayed.length, samples }), 'application/json');
-  // The invariant, asserted over every frame the page actually rendered: while the
-  // draft preview was labelled, Keep was never a control a person could press.
-  expect(displayed.every(sample => sample.keep !== 'enabled')).toBe(true);
-  expect(displayed.length).toBeGreaterThan(0);
+    JSON.stringify({ preReadyFrames: preReady.length, checkingFrames: checking.length, readyFrames: ready.length, samples }), 'application/json');
+  // Across every frame rendered before the draft is ready (including any checking frame),
+  // neither the host Keep control nor the draft bar Keep control may be enabled.
+  expect(preReady.length).toBeGreaterThan(0);
+  expect(preReady.every(sample => sample.hostKeep !== 'enabled' && sample.barKeep !== 'enabled')).toBe(true);
+  expect(samples.every(sample => (sample.hostKeep !== 'enabled' && sample.barKeep !== 'enabled') || sample.draftStatus === 'draft')).toBe(true);
+  expect(ready.some(sample => sample.hostKeep === 'enabled' && sample.barKeep === 'enabled')).toBe(true);
 
-  // The exact frame is the flip: the bar stops checking, Ask says the draft is here, Keep is offered.
+  // Once the draft is ready, the bar stops checking, Ask says the draft is here, and Keep is offered.
   await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]')).toHaveCount(0);
   await expect(page.locator('[data-ask-draft-bar="true"] [data-ask-draft-status="draft"]')).toBeVisible();
   await expect(host.locator('[data-ask-reply="true"]')).toBeVisible();
