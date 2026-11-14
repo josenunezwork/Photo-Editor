@@ -29,6 +29,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - **Ask's first screen shows its range.** Enhance is one click; rows of fixes, moods and finishing touches draft on click and audition on hover; with a selected area only the changes that work on an area are offered.
 - **Shadows and highlights in Ask.** "Lift the shadows", "recover the highlights" and "hdr" draft on the device, and Enhance prefers them over a global exposure change when only one end of the range needs help.
+- **Colours by name in Ask.** "Make the sky bluer", "greener grass", "less red" and "teal and orange" draft on the device; a named thing is served by its colour range and the reply says the change applies to all of that colour in the photo.
 - **Ask reads the photo.** "Enhance", "fix the lighting", "fix the colours" and "make it better" draft a correction chosen from the photo's own light and colour, computed on the device; a photo that is already balanced is left alone and Ask says so.
 - **Combined requests.** "Noir with vignette" or "golden hour with grain" draft both parts together.
 - **Shadows-Highlights** (Image → Tone): lift shadows and recover highlights, following GEGL's algorithm.
