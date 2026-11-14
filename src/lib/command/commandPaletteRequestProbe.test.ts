@@ -1,0 +1,43 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { describeCreativeAssignmentDraftReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { createCommandPaletteRequestProbe, loadCommandPaletteRequestProbe } from './commandPaletteRequestProbe';
+
+const probe = createCommandPaletteRequestProbe({ interpret: interpretCreativeAssignmentLocallyV1, describe: describeCreativeAssignmentDraftReplyV1 });
+
+describe('MAGIC2 P1: the palette asks the on-device planner', () => {
+  it.each([
+    ['make it warmer', 'Warmer, +48 %'],
+    ['brighter', 'Brighter, +0.35 EV'],
+    ['more contrast', 'More contrast, +15 %'],
+    ['  make the whole photo warmer ', 'Warmer, +48 %'],
+    ['make it pop', 'More pop'],
+  ])('serves %j with the planner reply %j', (text, reply) => {
+    expect(probe(text)).toEqual({ served: true, text: text.trim(), reply });
+  });
+
+  it.each([
+    'remove the background', 'blur the background', 'select the subject', 'marketplace', 'straighten', 'levels',
+    'make it look like a quiet autumn morning', 'black and white', 'less', 'undo that', 'warmer and remove the background', '',
+  ])('does not present %j as served', (text) => {
+    expect(probe(text)).toEqual({ served: false, text: text.trim() });
+  });
+
+  it('treats a planner that throws, refuses, or describes nothing as unserved', () => {
+    const throwing = createCommandPaletteRequestProbe({ interpret: () => { throw new Error('boom'); }, describe: describeCreativeAssignmentDraftReplyV1 });
+    expect(throwing('make it warmer').served).toBe(false);
+    const refusing = createCommandPaletteRequestProbe({ interpret: () => ({ code: 'refused', reason: 'invalid-input' }), describe: describeCreativeAssignmentDraftReplyV1 });
+    expect(refusing('make it warmer').served).toBe(false);
+    const silent = createCommandPaletteRequestProbe({ interpret: interpretCreativeAssignmentLocallyV1, describe: () => null });
+    expect(silent('make it warmer').served).toBe(false);
+  });
+
+  it('loads the planner through its own lazy import and sends nothing anywhere', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const loaded = await loadCommandPaletteRequestProbe();
+    expect(loaded?.('make it warmer')).toEqual({ served: true, text: 'make it warmer', reply: 'Warmer, +48 %' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});

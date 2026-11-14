@@ -8,6 +8,7 @@ import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
 import {
   COMMAND_PALETTE_PAGE_COPY,
   COMMAND_PALETTE_CONTINUITY_COPY,
+  COMMAND_PALETTE_EFFECT_COPY,
   COMMAND_PALETTE_SHORTCUT_HINTS,
   commandPaletteFavoriteCommandAriaLabel,
 } from '@/lib/command/commandPaletteCopy';
@@ -17,7 +18,6 @@ import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
   COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID,
   canActivatePaletteResultByPointer,
-  commandPaletteAgentOfferCandidateGoal,
   commandPaletteAgentOfferSubtitle,
   commandPaletteClearQueryMeta,
   commandPaletteCloseMeta,
@@ -32,13 +32,15 @@ import {
   commandPaletteSuggestedQueryItems,
   firstActiveResultIndex,
   nextActiveResultIndex,
+  commandPaletteRowAppliesAtOnce,
   rankPaletteCommands,
   type MatchRange,
   type PaletteCommand,
   type PaletteEmptyState,
   type PaletteQueryInsight,
 } from '@/lib/command/commandPalette';
-import { commandPaletteAskDraftGoal, commandPaletteAskDraftMatch } from './commandPaletteAgentOffer';
+import { loadCommandPaletteRequestProbe, type CommandPaletteRequestProbe } from '@/lib/command/commandPaletteRequestProbe';
+import { commandPaletteAskDraftMatch, commandPaletteAskOffer, commandPaletteAskOfferIndex, commandPaletteAskRequestMatch } from './commandPaletteAgentOffer';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import {
@@ -73,6 +75,17 @@ const MATCH_PAGE_SIZE = 60;
 // pattern asks for, and the same "one sentence, no competing announcement"
 // discipline the IMP62 Curves deviation recorded.
 const ANNOUNCEMENT_SETTLE_MS = 350;
+
+// MAGIC2 P1: the on-device planner, fetched once per page with the Agent chunk the first time Search Commands
+// opens where Ask exists. Held here so a second open answers on the first keystroke.
+let requestProbeLoad: Promise<CommandPaletteRequestProbe | null> | null = null;
+function loadRequestProbeOnce(): Promise<CommandPaletteRequestProbe | null> {
+  requestProbeLoad ??= loadCommandPaletteRequestProbe().then((probe) => {
+    if (!probe) requestProbeLoad = null;
+    return probe;
+  });
+  return requestProbeLoad;
+}
 
 // The palette already computes its result state three times for sighted
 // readers — the insight strip, the active group chip, and the no-match panel.
@@ -143,6 +156,7 @@ export function CommandPalette({
   const [previousSearch, setPreviousSearch] = useState(retainedSearch);
   const [resumedSearch, setResumedSearch] = useState(false);
   const [askDraftFailure, setAskDraftFailure] = useState<string | null>(null);
+  const [requestProbe, setRequestProbe] = useState<CommandPaletteRequestProbe | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [recentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
   const [favoriteCommandIds, setFavoriteCommandIds] = useState<string[]>(() => loadFavoriteCommands());
@@ -175,23 +189,37 @@ export function CommandPalette({
     () => commands.find((command) => command.id === COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID),
     [commands],
   );
-  const agentOfferCandidate = agentOpenCommand?.enabled && !missingGroup
-    ? commandPaletteAgentOfferCandidateGoal(query, scopedMatches)
-    : null;
-  const agentOfferGoal = commandPaletteAskDraftGoal(agentOfferCandidate);
+  const agentOffer = useMemo(
+    () => (agentOpenCommand?.enabled && !missingGroup ? commandPaletteAskOffer(query, scopedMatches, requestProbe) : null),
+    [agentOpenCommand, missingGroup, query, requestProbe, scopedMatches],
+  );
+  const agentOfferGoal = agentOffer?.goal ?? null;
+  const agentOfferServed = agentOffer?.served === true;
+  const agentOfferReply = agentOffer?.served === true ? agentOffer.reply : null;
   const agentOfferMatch = useMemo(() => {
     if (agentOfferGoal === null || !agentOpenCommand?.enabled) {
       return null;
     }
 
     // Mailbox conflicts are checked before closing the palette, preserving its query.
-    return commandPaletteAskDraftMatch(agentOfferGoal, () => {
+    const open = () => {
       void agentOpenCommand.run();
-    }, agentOpenCommand.managesFocusOnClose);
-  }, [agentOfferGoal, agentOpenCommand]);
+    };
+    return agentOfferReply !== null
+      ? commandPaletteAskRequestMatch(agentOfferReply, open, agentOpenCommand.managesFocusOnClose)
+      : commandPaletteAskDraftMatch(agentOfferGoal, open, agentOpenCommand.managesFocusOnClose);
+  }, [agentOfferGoal, agentOfferReply, agentOpenCommand]);
+  // Where the Ask row sits: last, as before, unless the device serves the words (then first, or second after a
+  // command that names them). An index short of the end only happens when every result fits one page.
+  const agentOfferIndex = agentOffer && agentOfferMatch
+    ? commandPaletteAskOfferIndex(agentOffer, scopedMatches, MATCH_PAGE_SIZE)
+    : scopedMatches.length;
+  const agentOfferInline = agentOfferMatch !== null && agentOfferIndex < scopedMatches.length;
   const navigableMatches = useMemo(
-    () => (agentOfferMatch ? [...scopedMatches, agentOfferMatch] : scopedMatches),
-    [agentOfferMatch, scopedMatches],
+    () => (agentOfferMatch
+      ? [...scopedMatches.slice(0, agentOfferIndex), agentOfferMatch, ...scopedMatches.slice(agentOfferIndex)]
+      : scopedMatches),
+    [agentOfferIndex, agentOfferMatch, scopedMatches],
   );
   const reconciledNavigation = useMemo(
     () => reconcileCommandPaletteNavigation(navigation, navigableMatches, scopedMatches.length, MATCH_PAGE_SIZE),
@@ -213,8 +241,9 @@ export function CommandPalette({
   const agentOfferBelongsOnCurrentPage = agentOfferMatch !== null
     && (!paginationMeta || paginationMeta.page === paginationMeta.pageCount - 1);
   const displayMatches = useMemo(
-    () => (agentOfferBelongsOnCurrentPage && agentOfferMatch ? [...matches, agentOfferMatch] : matches),
-    [agentOfferBelongsOnCurrentPage, agentOfferMatch, matches],
+    () => (agentOfferInline ? navigableMatches
+      : agentOfferBelongsOnCurrentPage && agentOfferMatch ? [...matches, agentOfferMatch] : matches),
+    [agentOfferBelongsOnCurrentPage, agentOfferInline, agentOfferMatch, matches, navigableMatches],
   );
   const emptyState = missingGroup && groupFilter !== null ? {
     title: COMMAND_PALETTE_CONTINUITY_COPY.missingGroupTitle(groupFilter),
@@ -317,6 +346,18 @@ export function CommandPalette({
     }
   }, [open]);
 
+  const askAvailable = agentOpenCommand?.enabled === true;
+  useEffect(() => {
+    if (!__AGENT_RUNS__ || !open || !askAvailable || requestProbe) return undefined;
+    let current = true;
+    void loadRequestProbeOnce().then((probe) => {
+      if (current && probe) setRequestProbe(() => probe);
+    });
+    return () => {
+      current = false;
+    };
+  }, [askAvailable, open, requestProbe]);
+
   useEffect(() => {
     const settle = window.setTimeout(() => setAnnouncement(announcementText), ANNOUNCEMENT_SETTLE_MS);
 
@@ -337,7 +378,8 @@ export function CommandPalette({
     }
 
     if (command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID && agentOfferGoal !== null) {
-      const result = publishAskWorkspaceDraft(agentOfferGoal);
+      // A served request is sent on arrival (the Ask host reads `pending.intent`); anything else is drafted.
+      const result = publishAskWorkspaceDraft(agentOfferGoal, agentOfferServed ? 'send' : 'draft');
       if (result !== 'published') {
         setAskDraftFailure(result === 'occupied' ? ASK_ENTRY_COPY.draftOccupied : result === 'too-long' ? ASK_ENTRY_COPY.draftTooLong : ASK_ENTRY_COPY.draftPending);
         return;
@@ -385,7 +427,7 @@ export function CommandPalette({
       return;
     }
 
-    const isAgentOffer = agentOfferMatch !== null && nextNavigableIndex === scopedMatches.length;
+    const isAgentOffer = agentOfferMatch !== null && !agentOfferInline && nextNavigableIndex === scopedMatches.length;
     const nextPage = isAgentOffer
       ? paginationMeta?.pageCount ? paginationMeta.pageCount - 1 : 0
       : Math.floor(nextNavigableIndex / MATCH_PAGE_SIZE);
@@ -438,10 +480,10 @@ export function CommandPalette({
       // Bare Home/End belong to the text caret (WAI-ARIA combobox pattern);
       // only the modified chords jump the result list to first / last.
       event.preventDefault();
-      moveActiveResultTo(firstActiveResultIndex(scopedMatches.length > 0 ? scopedMatches : navigableMatches));
+      moveActiveResultTo(firstActiveResultIndex(scopedMatches.length > 0 && !agentOfferInline ? scopedMatches : navigableMatches));
     } else if (event.key === 'End' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      moveActiveResultTo(nextActiveResultIndex(scopedMatches.length > 0 ? scopedMatches : navigableMatches, 0, -1));
+      moveActiveResultTo(nextActiveResultIndex(scopedMatches.length > 0 && !agentOfferInline ? scopedMatches : navigableMatches, 0, -1));
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const match = displayMatches[activeIndex];
@@ -870,11 +912,14 @@ export function CommandPalette({
                 const isAgentOffer = command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID;
 
                 if (isAgentOffer && agentOfferGoal !== null) {
-                  // Choosing the appended offer opens Ask with the query
-                  // drafted; nothing runs until it is sent.
+                  // Choosing the offer opens Ask with the query drafted —
+                  // or, for words the device serves, sent, so the draft is
+                  // on the photo at once. Nothing is kept until Keep.
                   return (
                     <li
-                      aria-label={askDraftOfferAriaLabel(agentOfferGoal)}
+                      aria-label={agentOfferReply !== null
+                        ? COMMAND_PALETTE_EFFECT_COPY.servedAriaLabel(agentOfferGoal, agentOfferReply)
+                        : askDraftOfferAriaLabel(agentOfferGoal)}
                       aria-selected={active}
                       className={clsx(
                         'flex min-h-9 cursor-pointer items-center rounded transition-colors duration-150 ease-pro',
@@ -882,6 +927,7 @@ export function CommandPalette({
                       )}
                       data-active={active}
                       data-command-palette-agent-offer="true"
+                      data-command-palette-ask-served={agentOfferServed ? 'true' : undefined}
                       id={`command-option-${index}`}
                       key={command.id}
                       onClick={() => {
@@ -902,18 +948,31 @@ export function CommandPalette({
                           active ? 'text-primary' : 'text-secondary',
                         )}
                       >
-                        <span className="min-w-0">
-                          <span className="flex items-center gap-1.5 text-[13px]">
+                        {agentOfferServed ? (
+                          // One line, so the row keeps the list's row height
+                          // wherever it sits and the star rail stays aligned.
+                          <span className="flex min-w-0 items-center gap-1.5 text-[13px]" title={COMMAND_PALETTE_EFFECT_COPY.servedSubtitle(agentOfferGoal)}>
                             <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
-                            <span className="truncate">{command.title}</span>
+                            <span className="shrink-0">{command.title}</span>
+                            <span className="min-w-0 truncate text-[11px] text-muted">{commandPaletteAgentOfferSubtitle(agentOfferGoal)}</span>
                           </span>
-                          <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted">
-                            {commandPaletteAgentOfferSubtitle(agentOfferGoal)}
+                        ) : (
+                          <span className="min-w-0">
+                            <span className="flex items-center gap-1.5 text-[13px]">
+                              <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+                              <span className="truncate">{command.title}</span>
+                            </span>
+                            <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted">
+                              {commandPaletteAgentOfferSubtitle(agentOfferGoal)}
+                            </span>
                           </span>
-                        </span>
+                        )}
                         <span className="flex max-w-[300px] shrink-0 items-center gap-2">
-                          <span className="max-w-[126px] truncate rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 text-[10px] leading-none text-accent-hover">
-                            {ASK_ENTRY_COPY.draftOnly}
+                          <span
+                            className="max-w-[126px] truncate rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 text-[10px] leading-none text-accent-hover"
+                            data-command-palette-row-effect={agentOfferServed ? 'draft' : undefined}
+                          >
+                            {agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.draft : ASK_ENTRY_COPY.draftOnly}
                           </span>
                           <span className="max-w-[90px] truncate text-[11px] text-muted">{command.group}</span>
                         </span>
@@ -976,6 +1035,14 @@ export function CommandPalette({
                           <span className="max-w-[156px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">
                             {disabledReasonLabel}
                           </span>
+                        ) : commandPaletteRowAppliesAtOnce(command) ? (
+                          <span
+                            className="whitespace-nowrap rounded border border-border px-1.5 py-0.5 text-[10px] leading-none text-muted"
+                            data-command-palette-row-effect="applies"
+                            title={COMMAND_PALETTE_EFFECT_COPY.appliesTitle}
+                          >
+                            {COMMAND_PALETTE_EFFECT_COPY.applies}
+                          </span>
                         ) : null}
                         <span className={clsx('max-w-[90px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.group}</span>
                         {command.shortcut ? <span className={clsx('numeric text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.shortcut}</span> : null}
@@ -985,11 +1052,14 @@ export function CommandPalette({
                 );
                 })}
               </ul>
-              {/* The rail deliberately maps the base matches: the appended
-                  agent-offer row is always last and cannot be pinned, so the
-                  per-row star column stays index-aligned with the list. */}
+              {/* The rail maps the rows: the agent-offer row cannot be pinned,
+                  so it keeps an empty seat (when it is last, it needs none) and
+                  the star column stays index-aligned with the list. */}
               <div aria-label="Command result favorite controls" className="relative z-10 w-8 shrink-0 bg-panel" role="group">
-                {matches.map((match, index) => {
+                {(agentOfferInline ? displayMatches : matches).map((match, index) => {
+                  if (match.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID) {
+                    return <div aria-hidden="true" className="h-9 w-8" key={match.command.id} />;
+                  }
                   const favorite = isFavoriteCommand(favoriteCommandIds, match.command.id);
 
                   return (
@@ -1074,7 +1144,8 @@ export function CommandPalette({
               {selectionMissing ? missingSelectionHint : showContextualHome
                 ? 'Tab through controls and actions'
                 : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
-                  ? ASK_ENTRY_COPY.draftKeyboardHint : footerMeta.runHint}
+                  ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
+                  : footerMeta.runHint}
             </span>
             <span className="flex min-w-0 items-center gap-2">
               {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (

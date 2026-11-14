@@ -9,6 +9,14 @@ import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { TooltipProvider } from '@/ui/primitives';
 import { CommandPalette } from './CommandPalette';
 
+// These cases pin the draft-only offer as it stands without the on-device planner (its load failed, or has not
+// landed yet). Served requests — the MAGIC2 P1 row — are covered with the real planner in
+// `CommandPalette.askRequest.test.tsx`.
+vi.mock('@/lib/command/commandPaletteRequestProbe', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/command/commandPaletteRequestProbe')>()),
+  loadCommandPaletteRequestProbe: async () => null,
+}));
+
 const OUTCOME_QUERY = 'brighten the photo a little';
 
 function paletteCommands(overrides: Partial<PaletteCommand> = {}) {

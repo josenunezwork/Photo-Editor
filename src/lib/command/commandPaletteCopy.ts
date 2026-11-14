@@ -82,3 +82,19 @@ export function commandPaletteFavoriteCommandAriaLabel(command: PaletteCommand):
 
   return parts.join(', ');
 }
+
+/**
+ * MAGIC2 P1 and P4: the one word each row that would change the photo carries, and the served-request row's copy.
+ * `draft` marks a request the on-device planner serves: Enter opens Ask with it sent, the draft shows on the photo,
+ * and nothing is kept until Keep. `applies` marks a command that changes the document the moment it runs.
+ */
+export const COMMAND_PALETTE_EFFECT_COPY = {
+  draft: 'Draft',
+  applies: 'Applies',
+  appliesTitle: 'Runs at once and changes the document; Undo takes it back',
+  servedGroup: 'Ask',
+  servedHint: 'Enter to draft on the photo',
+  servedSubtitle: (text: string): string => `“${text}” · on this device, nothing is kept until you choose Keep`,
+  servedAriaLabel: (text: string, reply: string): string =>
+    `Draft “${text}” on the photo in Ask: ${reply}. Runs on this device; nothing is kept until you choose Keep`,
+} as const;
