@@ -32,7 +32,9 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       const elements = new Set<Element>([host, ...seats, ...(draft ? [draft] : [])]);
       for (const element of observed) if (!elements.has(element)) { resize.unobserve(element); observed.delete(element); }
       for (const element of elements) if (!observed.has(element)) { resize.observe(element); observed.add(element); }
-      const bottom = seats.map(element => element.getBoundingClientRect());
+      // The photo is refitted only for the moment a draft is on it. In ordinary editing the strip, the pill and the
+      // view controls come and go, and a photo that moved each time would feel loose under the cursor.
+      const bottom = draft ? seats.map(element => element.getBoundingClientRect()) : [];
       const state = useEditorStore.getState();
       const height = draft?.getBoundingClientRect().height ?? 0;
       const bottomInset = canvasFitInsets(canvas, [], bottom).bottom;

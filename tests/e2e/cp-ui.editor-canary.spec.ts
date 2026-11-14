@@ -589,8 +589,9 @@ for (const screen of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }
             const bar = document.querySelector('[data-ask-draft-bar]');
             const seats = [...document.querySelectorAll('[data-contextual-action-bar], [data-contextual-action-bar-collapsed], [data-instant-effect-pill], [data-canvas-bottom-controls]')]
               .filter(element => element.getClientRects().length > 0).map(element => element.getBoundingClientRect());
-            const expected = canvasFitInsets(canvas, bar ? [bar.getBoundingClientRect()] : [], seats);
-            return state.canvasSize.fitInsets?.top === expected.top && state.canvasSize.fitInsets?.bottom === expected.bottom;
+            // Space is reserved only while a draft is on the photo; ordinary chrome never refits it.
+            const expected = canvasFitInsets(canvas, bar ? [bar.getBoundingClientRect()] : [], bar ? seats : []);
+            return (state.canvasSize.fitInsets?.top ?? 0) === expected.top && (state.canvasSize.fitInsets?.bottom ?? 0) === expected.bottom;
           })).toBe(true);
         };
         await settled();
