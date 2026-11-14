@@ -1,4 +1,4 @@
-import { useId, useRef, type Ref } from 'react';
+import { useId, useRef, useState, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount, askComposerLabel } from './askCopy';
@@ -25,6 +25,7 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
+  const [example, setExample] = useState(0);
   const describedReason = disabledReason ? `${id}-reason` : reasonId ?? null;
   return <form className={`grid shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); if (canSubmit && !composing.current) onSubmit(); }}>
@@ -39,7 +40,8 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
       className={`focus-ring min-h-20 w-full resize-y rounded border border-control bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted ${ASK_SHORT_CHROME.inputFloor} ${ASK_SHORT_CHROME.inputPadding}`}
       aria-describedby={`${id}-hint${describedReason ? ` ${describedReason}` : ''}`}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
-      placeholder={continuation ? ASK_COPY.correctionPlaceholder : ASK_COPY.initialPlaceholder}
+      placeholder={ASK_COPY.composerExamples[example]}
+      onBlur={() => { if (!composing.current) setExample(index => (index + 1) % ASK_COPY.composerExamples.length); }}
       onChange={(event) => onChange(event.currentTarget.value)}
       onCompositionStart={() => { composing.current = true; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}

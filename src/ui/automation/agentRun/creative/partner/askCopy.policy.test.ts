@@ -1,6 +1,6 @@
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_STARTERS, ASK_TREATMENT_COPY } from './askCopy';
+import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_TREATMENT_COPY } from './askCopy';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 
@@ -19,7 +19,7 @@ describe('Ask first-run copy policy', () => {
   it('keeps each starter short, distinct and unable to exceed the brief limit', () => {
     expect(new Set(ASK_STARTERS.map(starter => starter.id)).size).toBe(ASK_STARTERS.length);
     expect(new Set(ASK_STARTERS.map(starter => starter.label)).size).toBe(ASK_STARTERS.length);
-    for (const starter of ASK_STARTERS) {
+    for (const starter of [...ASK_STARTERS, ...ASK_MORE_MOODS]) {
       expect(starter.label.length).toBeLessThanOrEqual(20);
       expect(starter.text.trim().length).toBeGreaterThan(0);
       expect(starter.text.length).toBeLessThan(200);
@@ -41,7 +41,7 @@ describe('Ask first-run copy policy', () => {
   });
 
   it('offers only on-device starters the on-device interpreter fully serves', () => {
-    for (const starter of ASK_STARTERS) {
+    for (const starter of [...ASK_STARTERS, ...ASK_MORE_MOODS]) {
       const result = interpretCreativeAssignmentLocallyV1({ attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: starter.text, clauses: [] },
         graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null }, currentDraft: null, scope: { kind: 'whole-photo' }, text: starter.text, photoStatistics: analysePhotoStatistics(new Uint8Array([40, 40, 40, 255])) });
       expect(result.code, starter.text).toBe('interpreted');

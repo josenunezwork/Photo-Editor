@@ -15,6 +15,31 @@ function props(overrides: Partial<AskComposerProps> = {}): AskComposerProps {
 }
 
 describe('AskComposer input and composition', () => {
+  it('cycles real examples on blur without changing words, caret, or submitting', () => {
+    const input = props();
+    render(<AskComposer {...input} />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    for (const example of [...ASK_COPY.composerExamples, ASK_COPY.composerExamples[0]]) {
+      expect(field.placeholder).toBe(example);
+      fireEvent.focus(field);
+      expect(field.placeholder).toBe(example);
+      fireEvent.blur(field);
+    }
+    expect(input.onChange).not.toHaveBeenCalled();
+    expect(input.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the example still while composing', () => {
+    render(<AskComposer {...props()} />);
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.compositionStart(field);
+    fireEvent.blur(field);
+    expect(field.placeholder).toBe(ASK_COPY.composerExamples[0]);
+    fireEvent.compositionEnd(field);
+    fireEvent.blur(field);
+    expect(field.placeholder).toBe(ASK_COPY.composerExamples[1]);
+  });
+
   it('keeps its textarea, caret and focus while submission becomes unavailable', () => {
     const inputRef = createRef<HTMLTextAreaElement>();
     const input = props({ inputRef, text: 'less light here', canSubmit: true });
