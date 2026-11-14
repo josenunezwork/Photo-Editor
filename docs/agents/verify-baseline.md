@@ -49,9 +49,9 @@ the mechanism directly (an open dialog, a disabled control):
 - **Too-short async timeouts under contention** — the project raises testing-library's
   `asyncUtilTimeout` in `src/test/setup.ts`; don't reintroduce per-test 1 s waits.
 
-The scoped landing gate (`npm run gate`) runs selected unit groups on the parallel runner;
-`npm run gate:full` runs the complete corpus and is required before a release tag and after
-shared test infrastructure changes. Nightly covers all groups. An unknown merge base or changed
+The scoped landing gate (`npm run gate`) runs Vitest-related units plus fixed guards on the parallel runner;
+`npm run gate:full` runs the complete corpus and is required before a release tag. Infrastructure changes fall back to all units
+in the scoped gate. Nightly covers all groups. An unknown merge base or changed
 shared test infrastructure selects every group. A test that passes serially and fails in the
 selected gate is a finding about the test or shared state, never a reason to drop it. The
 serial command `npx vitest run --no-file-parallelism` stays available for exactly this: reproducing
@@ -84,3 +84,91 @@ State plainly: what failed, whether it reproduces at baseline (with the commands
 owns it, the mechanism if diagnosed, and what you did about it. If you *didn't* fix something you
 found (a misclassification, an owner-level call), say so explicitly rather than silently skipping
 it — surfacing unfixed findings is part of the job.
+
+
+## Landing scope and mechanical pins
+
+Run `npm run pins` when the first gate check reports mechanical drift; inspect the unified diff
+for each pin. This regenerates source hashes, menu structure, chunk collisions and automation
+artifacts. Provider wire snapshots encode behavior and are excluded; review then use
+`npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts -u` when appropriate.
+The source refresh records HEAD in both revision fields. Check mode tolerates a later commit
+with identical source bytes, because a pin cannot contain the hash of its own committing change.
+
+`gate` continues after failures and prints their reasons together; `--fail-fast` restores early
+exit. Only bundle consumers are skipped after a failed build. `--check-jobs` performs the same
+foreign-process check without starting work. The final scope line identifies selected unit
+counts and successful browser/census/bundle steps. The released source assertion runs in
+full/nightly proof; all other native-entry admission tests remain mandatory in scoped proof.
+
+Owner-supplied pre-change observations: static 80 s; units 520–550 s; default browser 250 s;
+Ask/engine 115–200 s; census 103 s; bundle 1 s. These are contextual observations, not a matched
+benchmark. Do not claim a measured improvement without fresh complete-command evidence.
+
+
+Collection measurements on Darwin arm64, Node 24.20.0 (1,977 total / 1,778 editor files):
+
+| Distributed source changes | Related plus guards | Discovery seconds |
+| ---: | ---: | ---: |
+| 1 | 22 | 20.56 |
+| 10 | 689 | 20.85 |
+| 50 | 838 | 20.62 |
+| 100 | 1,098 | 21.18 |
+| 200 | 1,195 | 19.93 |
+| 400 | 1,376 | 19.95 |
+| 800 | 1,488 | 19.97 |
+| 1,200 | 1,552 | 19.69 |
+| 1,800 | 1,635 | 19.69 |
+
+These deterministic samples use a private Git index; source bytes and the normal index stay
+unchanged. They measure collection cost and file counts, not execution savings. The count
+cutoff is 1,200; selection covering at least 90% also falls back to all units. This avoids paying
+roughly 20 seconds to omit only a small tail. Infrastructure and non-module assets use all units.
+
+
+Quiet-machine scheduling trials (Node 24.20.0, fixed source workers, two browser workers):
+
+| Workload | Wall seconds | Result |
+| --- | ---: | --- |
+| Unit alongside default browser | 635.44 pair; browser 380.81 | 237 browser passes; units 24,427 passes, one comment-rule failure |
+| Ask alongside census, trial 1 | 215.59 pair; census 108.59 | 62 Ask passes; census no differences |
+| Ask alongside census, trial 2 | 215.25 pair; census 107.15 | 62 Ask passes; census no differences |
+| Ask alongside census, trial 3 | 215.06 pair; census 107.14 | 62 Ask passes; census no differences |
+| Serial Ask control | 207.64 | 62 passes |
+| Serial census control | 103.36 | No differences |
+
+The accepted Ask/census pair saves about 95.6 seconds against the 311.00-second serial control.
+It uses two Ask workers and the existing two-at-a-time census, with separate ports. Unit/default
+overlap is not accepted: its single trial was red on an adjacent documentation comment and is
+not three passing trials. That comment is corrected separately. `--fail-fast` runs everything
+serially so its early-exit contract remains literal.
+
+
+Final scoped landing run against `gate-green`, commit `7fdd7a103`, Node 24.20.0:
+
+| Step | Wall seconds |
+| --- | ---: |
+| Pin check | 3.75 |
+| Unit inventory | 0.99 |
+| Typecheck / scripts typecheck | 2.90 / 1.70 |
+| Lint / import rules | 24.63 / 4.76 |
+| Docs / UI contract | 3.26 / 4.43 |
+| Agent parity / automation / artifacts / hosted | 0.82 / 0.65 / 1.83 / 1.46 |
+| Build / comments | 18.52 / 0.61 |
+| Units | 562.98 |
+| Default browser | 250.91 |
+| Ask / census (overlap) | 215.06 / 109.38 |
+| Bundle | 1.13 |
+| Complete gate | 1,100.39 (18m20s) |
+
+Result: `GATE_RESULT=GREEN scope=scoped skipped=none`. Infrastructure changes correctly selected
+all 1,977 unit files: 1,967 passed and 10 skipped; 24,429 tests passed and 106 skipped. Default
+browser passed 237 tests; Ask passed 62; census had no differences; bundle passed. No full gate
+was run. The final line was `scope=scoped unit=all(1977/1977 files) browser=default,ask census bundle`.
+
+This infrastructure-change run is not faster overall than the owner-provided 15–18 minute
+range; those earlier observations are not a matched checkout comparison. Full units at 562.98 s
+are slower than the supplied 520–550 s range, and default browser at 250.91 s is essentially
+unchanged. The measured improvement is about 96 s from Ask/census overlap versus the matched
+serial control. Ordinary source edits can omit unrelated units; their complete gate savings
+are not asserted from these collection-only samples.

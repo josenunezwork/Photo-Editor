@@ -482,19 +482,25 @@ npm install
 npm run gate                            # scoped landing proof; prints selected and skipped groups
 npm run dev                             # app boots at the printed localhost URL
 ```
-The scoped gate always runs `verify`, editor unit tests, default browser and Ask/image-engine
-journeys, UI census, and bundle budget. Engine-worker and offline-pipeline
-groups run when their sources or dependencies change. The diff uses the merge base with
-`origin/main` through the working tree, including uncommitted and untracked files. If the base is
-unknown or shared test infrastructure changed, it runs every group. The final result states the
-scope and skipped groups; green describes only that scope. Nightly runs all unit and browser groups.
-Run `npm run gate:full` before a release tag and after shared test infrastructure changes. Use
-`npm run gate -- --plan` to inspect selection or `npm run gate -- --only <group>` for diagnosis;
-a partial run is not landing proof. The gate refuses competing gate, Vitest, or Playwright jobs;
-wait or explicitly pass `--allow-concurrent`.
-Historical full unit timing was 680 s on a loaded machine for 26,646 cases in 2,132 files (an older
-quiet measurement was 191 s); default browser took about 4 minutes for 225 cases and the former Agent Run suite
-about 12.9 minutes for 285 cases (historical). Fresh scoped and full gate timings are pending.
+The scoped gate checks mechanical pins first, then runs all static checks, Vitest-related
+unit files plus fixed repository/build/provider/admission/GPU guards, default browser and
+Ask/image-engine journeys, UI census and bundle budget. The diff uses `GATE_BASE` (default
+`origin/main`) through the working tree, including uncommitted and untracked files. Unknown
+bases, shared infrastructure and broad changes fall back to the full unit corpus. Every
+independent step runs after a failure; a failed build skips only build consumers. Use
+`--fail-fast` for the former early exit. The final line states scope and completed proof.
+
+Run `npm run pins` to regenerate mechanical source, menu, chunk-collision and automation pins;
+review the printed diffs. Behavioral provider snapshots require deliberate review and are never
+automatically updated. The gate's pin check names the repair command.
+`npm run gate:full` is the complete release-tag proof; nightly also runs the full corpus.
+Only full/nightly runs the released source-byte assertion; native-entry admission remains in
+every landing. `npm run gate -- --plan` shows group selection and `--only <group>` diagnoses a
+partial run. The gate refuses competing gate/Vitest/Playwright jobs; `--check-jobs` polls that
+requirement without running checks. Do not override it for performance measurements.
+Owner-provided prior step times were about 80 s static, 520–550 s units, 250 s default browser,
+115–200 s Ask/engine, 103 s census and 1 s bundle. The final Node 24.20.0 scoped infrastructure gate took 1,100.39 s and passed; measured evidence belongs in
+`docs/agents/verify-baseline.md`; only Ask and census overlap after three stable trials; unit and default browser remain serial.
 `npm run typecheck` (and the `tsc -b` inside `npm run build`) proves the code is well-typed;
 `npm run lint` proves it is written the way the rest of the repo is written. Both must be clean.
 Manual smoke-test acceptance criteria for closed milestones live in `docs/plan/`; the current

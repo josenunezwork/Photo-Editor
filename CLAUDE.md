@@ -76,25 +76,29 @@ heavy jobs are running:
 npm run gate
 ```
 
-`gate` (`scripts/gate.mjs`) runs `verify`, editor unit tests (including build and provider
-guards), the default browser suite, Ask and image-engine journeys, the UI census, and the bundle
-budget. It also runs engine-worker, offline-pipeline, and legacy Agent Run groups when their
-sources or dependencies change. Changes are measured from the merge base with `origin/main` to
-the working tree, including uncommitted and untracked files. If the base is unavailable or shared
-test infrastructure changes, the gate runs all groups. It stops at the first red and prints each
-group's selection reason and a final result with its scope and skipped groups. A green result
-proves the stated scope. Nightly runs the complete unit and browser coverage.
+`gate` (`scripts/gate.mjs`) checks mechanical pins first, then runs every static check,
+the units Vitest relates to the change plus mandatory repository/build/provider/admission/GPU
+guards, both browser suites, UI census and bundle budget. The comparison is the merge base with
+`GATE_BASE` (default `origin/main`), including uncommitted and untracked files. Unknown bases,
+shared infrastructure edits and broad changes fall back to all units. Every independent step
+runs after a failure; a failed build skips the bundle check. `--fail-fast` restores early exit.
+The final line states the unit count, browser coverage and scope actually proved.
 
-Run `npm run gate:full` before a release tag and after shared test infrastructure changes.
-`npm run gate -- --plan` shows the selection; `--only <group>` is a diagnostic partial run,
-not landing proof. The gate refuses competing gate, Vitest, or Playwright jobs; wait for them or
-explicitly use `--allow-concurrent`. Reproduce failures alone and against the appropriate baseline
-([baseline playbook](docs/agents/verify-baseline.md)). Confirm that `npm run dev` boots.
+Run `npm run pins` after changes that affect generated pins; review its per-pin diff before
+committing. It refreshes the source release pin, menu tree, chunk collision table and generated
+automation artifacts. Provider wire snapshots encode behavior and require deliberate review:
+`npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts -u`.
 
-Historical measurements: the full unit corpus (26,646 cases in 2,132 files) took 680 s on a loaded
-machine, versus an older quiet-machine measurement of 191 s; the default browser suite (225 cases)
-took about 4 minutes and Agent Run (285 cases) about 12.9 minutes. Fresh scoped and full gate
-timings are pending. See the [README verification table](README.md#useful-scripts) and playbooks.
+Run `npm run gate:full` before a release tag; nightly also covers the complete corpus. The
+released source-byte assertion runs in full/nightly proof; native-entry admission tests still
+run in every landing. `npm run gate -- --plan` shows group selection; `--only <group>` is a
+diagnostic partial run. `--check-jobs` checks the quiet-machine requirement without running any
+checks. Wait for competing jobs; do not use a concurrency override for timings.
+
+Owner-provided prior timings: static checks about 80 s, units 520–550 s, default browser 250 s,
+Ask/engine 115–200 s, census 103 s, bundle 1 s. The final Node 24.20.0 scoped infrastructure gate passed in 1,100.39 s; measurements are recorded in
+[the baseline playbook](docs/agents/verify-baseline.md); these prior numbers are not a matched
+before/after claim. Ask and census overlap after three passing trials; unit and default browser remain serial.
 Do not delete an `eslint-disable` comment to make lint pass: some contain required
 reasoning. The binding completion and safety requirements remain in [AGENTS.md](AGENTS.md).
 

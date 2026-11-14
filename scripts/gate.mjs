@@ -1,5 +1,5 @@
 // @ts-check
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, resolve, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -77,6 +77,7 @@ const editorScriptTests = new Set([
   'vite.config.chunk-policy.test.ts',
   'vitest.config.reporters.test.ts',
   'gate.test.ts',
+  'refresh-pins.test.ts',
 ]);
 
 /** One classification table drives planning, Vitest exclusions and Playwright projects. */
@@ -122,7 +123,8 @@ const matches = (file, pattern) => pattern.endsWith('/') ? file.startsWith(patte
 /** @param {string} file */
 export function classifyUnitTest(file) {
   if (!/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) throw new Error(`Not a test file: ${file}`);
-  if (file === 'tests/e2e/agent-run-live-score.test.ts'
+  if (file === 'scripts/featureProjects/workingSet/entry.process.test.ts'
+    || file === 'tests/e2e/agent-run-live-score.test.ts'
     || file === 'tests/e2e/live-gemini-evidence-publication.test.ts') return 'editor-unit';
   const groups = TEST_GROUPS.filter(group => group.kind === 'unit'
     && (group.testPrefixes.some(prefix => file.startsWith(prefix)) || group.testFiles.includes(file)));
@@ -162,7 +164,9 @@ export function unitGroups(value) {
 /** @param {string[]} selected @param {string[]} files */
 export function excludedUnitTests(selected, files) {
   assertClassified(files);
-  return files.filter(file => /\.test\.tsx?$/.test(file) && !selected.includes(classifyUnitTest(file)));
+  const exact = process.env.GATE_UNIT_FILES ? new Set(JSON.parse(process.env.GATE_UNIT_FILES)) : null;
+  return files.filter(file => /\.test\.tsx?$/.test(file)
+    && (!selected.includes(classifyUnitTest(file)) || (exact !== null && !exact.has(file))));
 }
 
 /** Resolve literal local imports transitively, including shared contracts outside a group's folder.
@@ -195,19 +199,21 @@ export function importedFiles(seeds, root = ROOT) {
 export function isInfrastructure(path) {
   return /^(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path)
     || /^(?:vite|vitest|playwright)(?:[./-])/.test(path)
-    || /^scripts\/gate(?:[.]|\/)/.test(path)
+    || /^scripts\/(?:gate|refresh-pins)(?:[.]|\/)/.test(path)
     || path.startsWith('tests/runner/') || path.startsWith('src/test/')
     || path.startsWith('tests/e2e/helpers') || /^tsconfig.*\.json$/.test(path);
 }
 
 /** @param {string[]} argv */
 export function parseOptions(argv) {
-  let full = false, allowConcurrent = false, plan = false;
+  let full = false, allowConcurrent = false, plan = false, failFast = false, checkJobs = false;
   /** @type {string | undefined} */
   let only;
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     if (arg === '--full') full = true;
+    else if (arg === '--check-jobs') checkJobs = true;
+    else if (arg === '--fail-fast') failFast = true;
     else if (arg === '--allow-concurrent') allowConcurrent = true;
     else if (arg === '--plan') plan = true;
     else if (arg === '--only' && argv[index + 1]) only = argv[++index];
@@ -215,7 +221,7 @@ export function parseOptions(argv) {
   }
   if (only && !TEST_GROUPS.some(group => group.id === only)) throw new Error(`Unknown gate group: ${only}`);
   if (full && only) throw new Error('--full and --only are mutually exclusive.');
-  return { full, only, allowConcurrent, plan };
+  return { full, only, allowConcurrent, plan, failFast, checkJobs };
 }
 
 /**
@@ -240,9 +246,7 @@ export function changedFiles(root = ROOT, baseRef = process.env.GATE_BASE || 'or
  * @param {Map<string, Set<string>>} [dependencies]
  */
 export function planGroups(options, changed, dependencies = new Map()) {
-  const infrastructure = changed?.find(isInfrastructure);
-  const allReason = options.full ? '--full requested' : changed === null ? 'merge base or working-tree diff unavailable'
-    : infrastructure ? `shared test infrastructure changed: ${infrastructure}` : null;
+  const allReason = unitFallback(options, changed);
   return TEST_GROUPS.map(group => {
     const trigger = changed?.find(file => group.sourcePaths.some(path => matches(file, path)) || dependencies.get(group.id)?.has(file));
     const selected = options.only ? group.id === options.only : Boolean(allReason || group.always || trigger);
@@ -296,59 +300,241 @@ export function testSteps(groups) {
   ];
 }
 
-export function main(argv = process.argv.slice(2)) {
+/** These contracts read repositories, runtime boundaries or GPU output outside ordinary imports. */
+export const UNIT_GUARDS = [
+  ['scripts/refresh-pins.test.ts', 'Protect deterministic pin refresh and read-only checks.'],
+  ['scripts/gate.test.ts', 'Planner and runner admission must not depend on the changed import graph.'],
+  ['scripts/check-bundle-budget.test.ts', 'Protect shipped byte and authority boundaries.'],
+  ['scripts/check-bundle-budget.startupResidency.test.ts', 'Protect startup residency.'],
+  ['scripts/chunk-policy.test.ts', 'Protect emitted roots and precache classification.'],
+  ['scripts/vite.config.chunk-policy.test.ts', 'Protect first-match chunk routing.'],
+  ['scripts/check-ui-contract.test.ts', 'Protect copy and theme contracts across source text.'],
+  ['scripts/check-comment-conventions.test.ts', 'Protect comment rules across source text.'],
+  ['scripts/check-docs.test.ts', 'Protect documentation and source inventories.'],
+  ['scripts/check-docs-indexes.test.ts', 'Protect script and document indexes.'],
+  ['scripts/check-section-maps.test.ts', 'Protect large-file navigation.'],
+  ['scripts/check-agent-parity.test.ts', 'Protect command surface parity.'],
+  ['scripts/check-automation-artifacts.test.ts', 'Protect generated command artifacts.'],
+  ['scripts/check-hosted-readiness.test.ts', 'Protect hosted admission.'],
+  ['src/theme/tokens.contrast.test.ts', 'Protect text and control contrast across every theme surface.'],
+  ['src/lib/security/cspPolicy.test.ts', 'Protect source header and browser isolation policy.'],
+  ['scripts/inspect-client-privacy-dist.test.ts', 'Protect provider credential absence.'],
+  ['src/lib/automation/agent/agentProviderTurn.test.ts', 'Protect behavioral provider wire snapshots.'],
+  ['src/lib/automation/provider/agentBrowserProviderTurn.test.ts', 'Protect browser provider admission.'],
+  ['src/engine/shaders/ops/composite.parity.browser.test.ts', 'Smoke-test real GPU parity.'],
+  ['scripts/featureProjects/workingSet/entry.process.test.ts', 'Keep native-entry refusal tests in every landing.'],
+];
+
+// Broad patches use the complete corpus before paying dependency-discovery cost.
+export const MAX_CHANGED_FILES = 1200;
+
+/** @param {{ full?: boolean }} options @param {string[] | null} changed */
+export function unitFallback(options, changed) {
+  if (options.full) return '--full requested';
+  if (changed === null) return 'merge base or working-tree diff unavailable';
+  const infrastructure = changed.find(isInfrastructure);
+  if (infrastructure) return `shared test infrastructure changed: ${infrastructure}`;
+  if (changed.some(path => path.startsWith('public/'))) return 'public assets or browser policy changed';
+  if (changed.some(path => path.startsWith('src/') && !/\.(?:[cm]?[jt]sx?|css|glsl)$/.test(path))) return 'non-module source assets changed';
+  if (changed.length > MAX_CHANGED_FILES) return `${changed.length} changed files exceed ${MAX_CHANGED_FILES}`;
+  return null;
+}
+
+/** @param {number} selected @param {number} total */
+export const relatedCoversCorpus = (selected, total) => selected >= total * 0.9;
+
+/** @param {string[]} related @param {string[]} all */
+export function selectUnitFiles(related, all) {
+  const available = new Set(all);
+  for (const [file] of UNIT_GUARDS) if (!available.has(file)) throw new Error(`Missing required unit guard: ${file}`);
+  return [...new Set([...related, ...UNIT_GUARDS.map(([file]) => file)])].sort();
+}
+
+/** Vitest owns dependency discovery, including dynamic imports and uncommitted/untracked sources.
+ * @param {string[]} groups @param {string | undefined} [base]
+ */
+export function discoverUnitFiles(groups, base) {
+  const args = ['vitest', 'list', '--config', 'vitest.parallel.config.ts', '--file-parallelism', '--filesOnly', '--json'];
+  if (base) args.push('--changed', base);
+  const child = spawnSync(NPX, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, GATE_UNIT_FILES: '', GATE_UNIT_GROUPS: groups.join(',') } });
+  if (child.status !== 0) throw new Error(`Vitest discovery failed: ${child.stderr || child.stdout}`);
+  return [...new Set(/** @type {{file: string}[]} */ (JSON.parse(child.stdout)).map(row => relative(ROOT, row.file)))].sort();
+}
+
+/** @param {string} scope @param {{related: boolean, selected: number, total: number, proven?: boolean}} units @param {string[]} ran */
+export function scopeLine(scope, units, ran) {
+  const browsers = [['default-browser', 'default'], ['ask-engine', 'ask']].filter(([id]) => ran.includes(id)).map(([, label]) => label);
+  return `scope=${scope} unit=${units.proven === false ? 'unproven' : units.related ? `related(${units.selected}/${units.total} files)+guards` : `all(${units.selected}/${units.total} files)`} browser=${browsers.join(',') || 'none'}${ran.includes('ui-census') ? ' census' : ''}${ran.includes('bundle-budget') ? ' bundle' : ''}`;
+}
+
+/** Keep the existing verify command intact; the gate exposes each check so one failure cannot hide another. */
+export function staticSteps() {
+  const scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts;
+  return scripts.verify.split(' && ').map((/** @type {string} */ command) => {
+    const match = /^npm run ([\w:-]+)$/.exec(command);
+    if (!match) throw new Error(`Unsupported verify step: ${command}`);
+    return { name: match[1], command: NPM, args: ['run', match[1]], env: {} };
+  });
+}
+
+/** @param {string} output @param {number} code */
+export function failureReasons(output, code) {
+  const lines = output.replace(/\x1b\[[0-9;]*m/g, '').split('\n').map(line => line.trim());
+  const reasons = lines.filter(line => /(?:FAIL\s|Error:|error TS\d|error {2}|AssertionError|Snapshot.*mismatch|^FAIL:|^STALE)/i.test(line));
+  for (let index = 0; index < lines.length; index++) {
+    if (/^(?:src|scripts)\/.*:\d+$/.test(lines[index])) {
+      const details = lines.slice(index + 1).filter(Boolean).slice(0, 2).join(' — ');
+      reasons.push(`${lines[index]}: ${details}`);
+    }
+    if (/^check-[\w-]+:.*violation/.test(lines[index])) reasons.push(lines[index]);
+  }
+  if (reasons.length) return [...new Set(reasons)];
+  const diagnostic = lines.filter(line => line && !/^>/.test(line)).slice(-3).join(' — ');
+  return [diagnostic ? `exit ${code}: ${diagnostic}` : `exit ${code}`];
+}
+
+/** @param {import('./gate.mjs').GateStep} step @returns {Promise<{code: number, output: string}>} */
+function executeStep(step) {
+  return new Promise(resolveResult => {
+    let output = '';
+    const child = spawn(step.command, step.args, { cwd: ROOT, env: { ...process.env, GATE_UNIT_GROUPS: '', GATE_UNIT_FILES: '', ...step.env } });
+    const record = (/** @type {Buffer} */ chunk, /** @type {NodeJS.WriteStream} */ stream) => {
+      stream.write(chunk);
+      output += chunk.toString();
+    };
+    child.stdout.on('data', chunk => record(chunk, process.stdout));
+    child.stderr.on('data', chunk => record(chunk, process.stderr));
+    child.on('error', error => { output += error.message; });
+    child.on('close', code => resolveResult({ code: code ?? 1, output }));
+  });
+}
+
+/** @param {import('./gate.mjs').GateStep[]} steps @param {boolean} failFast
+ * @param {(step: import('./gate.mjs').GateStep) => Promise<{code: number, output: string}>} [execute]
+ */
+export async function runSteps(steps, failFast, execute = executeStep) {
+  /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
+  const results = [];
+  /** @type {string[]} */
+  const skipped = [];
+  for (let index = 0; index < steps.length; index++) {
+    const step = steps[index];
+    if (step.needsBuild && results.some(result => result.name === 'build' && result.code !== 0)) {
+      console.log(`SKIP ${step.name}: build failed`);
+      skipped.push(step.name);
+      continue;
+    }
+    const batch = [step];
+    if (!failFast && step.overlapGroup && steps[index + 1]?.overlapGroup === step.overlapGroup) batch.push(steps[++index]);
+    const completed = await Promise.all(batch.map(async member => {
+      console.log(`\n=== ${member.name}: ${member.command} ${member.args.join(' ')} ===`);
+      const start = Date.now();
+      const { code, output } = await execute(member);
+      const seconds = (Date.now() - start) / 1000;
+      console.log(`=== ${member.name} exit=${code} wall=${seconds.toFixed(2)}s ===`);
+      return { name: member.name, code, reasons: code ? failureReasons(output, code) : [], seconds };
+    }));
+    results.push(...completed);
+    if (failFast && completed.some(result => result.code)) break;
+  }
+  return { results, skipped };
+}
+
+export async function main(argv = process.argv.slice(2)) {
   const options = parseOptions(argv);
+  if (!options.plan) {
+    const processes = spawnSync('ps', ['-eo', 'pid=,ppid=,command='], { encoding: 'utf8' });
+    if (processes.status !== 0 && !options.allowConcurrent) throw new Error('Cannot inspect active jobs. Retry or explicitly use --allow-concurrent.');
+    const conflicts = competingJobs(processes.stdout ?? '', process.pid);
+    if (conflicts.length && !options.allowConcurrent) throw new Error(`Another gate/test job is active; wait for it to finish or explicitly use --allow-concurrent:\n${conflicts.map(row => `${row.pid} ${row.command}`).join('\n')}`);
+    if (conflicts.length) console.warn('Concurrency override: timings do not represent quiet-machine performance.');
+    if (options.checkJobs) { console.log('No competing gate/test jobs.'); return; }
+  }
   const files = listFiles();
   assertClassified(files);
   const dependencies = new Map(TEST_GROUPS.filter(group => !group.always).map(group => {
     const seeds = files.filter(file => group.sourcePaths.some(path => matches(file, path)));
     return [group.id, importedFiles(seeds)];
   }));
-  const plan = planGroups(options, changedFiles(), dependencies);
+  const changed = changedFiles();
+  const plan = planGroups(options, changed, dependencies);
   const selected = plan.filter(group => group.selected).map(group => group.id);
   const skipped = plan.filter(group => !group.selected).map(group => group.id);
-  const scope = options.only ? `only:${options.only}` : skipped.length ? 'scoped' : 'full';
+  const scope = options.only ? `only:${options.only}` : options.full ? 'full' : 'scoped';
   for (const group of plan) console.log(`${group.selected ? 'SELECT' : 'SKIP'} ${group.id}: ${group.selectionReason}. ${group.reason}`);
   console.log('Run the complete proof: npm run gate:full');
   if (options.plan) return;
-  const processes = spawnSync('ps', ['-eo', 'pid=,ppid=,command='], { encoding: 'utf8' });
-  if (processes.status !== 0 && !options.allowConcurrent) throw new Error('Cannot inspect active jobs. Retry or explicitly use --allow-concurrent.');
-  const conflicts = competingJobs(processes.stdout ?? '', process.pid);
-  if (conflicts.length && !options.allowConcurrent) throw new Error(`Another gate/test job is active; wait for it to finish or explicitly use --allow-concurrent:\n${conflicts.map(row => `${row.pid} ${row.command}`).join('\n')}`);
-  if (conflicts.length) console.warn('Concurrency override: timings do not represent quiet-machine performance.');
+  const started = Date.now();
+  const pinResult = options.only ? { results: [], skipped: [] } : await runSteps([
+    { name: 'pins', command: NPM, args: ['run', 'pins', '--', '--check'], env: {} },
+  ], options.failFast);
+  if (options.failFast && pinResult.results.some(result => result.code)) {
+    for (const id of selected) console.log(`NOT RUN ${id}`);
+    for (const result of pinResult.results) for (const reason of result.reasons) console.log(`FAIL ${result.name}: ${reason}`);
+    console.log(`Gate wall=${((Date.now() - started) / 1000).toFixed(2)}s`);
+    console.log(`GATE_RESULT=RED:pins scope=${scope}`);
+    console.log(`scope=${scope} unit=not-run browser=none`);
+    process.exitCode = 1;
+    return;
+  }
+  const unitGroupsSelected = selected.filter(id => TEST_GROUPS.some(group => group.id === id && group.kind === 'unit'));
+  const fallback = unitFallback(options, changed);
+  let allUnits = [...files, ...listFiles(ROOT, 'src'), 'tests/e2e/agent-run-live-score.test.ts', 'tests/e2e/live-gemini-evidence-publication.test.ts']
+    .filter(file => /\.test\.tsx?$/.test(file) && unitGroupsSelected.includes(classifyUnitTest(file)));
+  let related = !fallback && unitGroupsSelected.includes('editor-unit');
+  let selectedUnits = allUnits;
+  /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
+  const discoveryFailures = [];
+  const discoveryStart = Date.now();
+  try {
+    if (unitGroupsSelected.length) allUnits = discoverUnitFiles(unitGroupsSelected);
+    const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit');
+    selectedUnits = related ? selectUnitFiles([...(changed?.length ? discoverUnitFiles(['editor-unit'], process.env.GATE_BASE || 'origin/main') : []), ...nonEditor], allUnits) : allUnits;
+  } catch (error) {
+    related = false;
+    selectedUnits = allUnits;
+    discoveryFailures.push({ name: 'unit-discovery', code: 1, reasons: [error instanceof Error ? error.message : String(error)], seconds: (Date.now() - discoveryStart) / 1000 });
+    console.error('Unit discovery failed; retaining the full selected corpus and continuing independent checks.');
+  }
+  if (related && relatedCoversCorpus(selectedUnits.length, allUnits.length)) {
+    related = false;
+    selectedUnits = allUnits;
+    console.log('UNIT_FALLBACK related selection covers at least 90% of available files');
+  }
+  console.log(`=== unit-discovery wall=${((Date.now() - discoveryStart) / 1000).toFixed(2)}s ===`);
+  const units = { related, selected: selectedUnits.length, total: allUnits.length };
+  console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection plus mandatory guards'}`);
   const steps = [
-    ...(!options.only ? [{ name: 'verify', command: NPM, args: ['run', 'verify'], env: {} }] : []),
-    ...testSteps(selected),
+    ...(!options.only ? staticSteps() : []),
+    ...testSteps(selected).map(step => step.name === 'ask-engine' ? { ...step, overlapGroup: 'ask-census', env: { ...step.env, E2E_WORKERS: '2' } } : step.env.GATE_UNIT_GROUPS === undefined ? step : {
+      ...step, env: { ...step.env, GATE_UNIT_FILES: related ? JSON.stringify(selectedUnits) : '', GATE_SCOPE: options.full ? 'full' : 'scoped' },
+    }),
     ...(!options.only ? [
-      { name: 'ui-census', command: NPM, args: ['run', 'ui:census'], env: {} },
-      { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts'], env: {} },
+      { name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', '10900'], env: {}, overlapGroup: 'ask-census' },
+      { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts'], env: {}, needsBuild: true },
     ] : []),
   ];
-  const started = Date.now();
-  let failed;
-  const startedGroups = new Set();
-  for (const step of steps) {
-    console.log(`\n=== ${step.name}: ${step.command} ${step.args.join(' ')} ===`);
-    for (const id of step.name.split('+')) if (selected.includes(id)) startedGroups.add(id);
-    const start = Date.now();
-    const child = spawnSync(step.command, step.args, { cwd: ROOT, stdio: 'inherit', env: { ...process.env, GATE_UNIT_GROUPS: '', ...step.env } });
-    const code = child.status ?? 1;
-    console.log(`=== ${step.name} exit=${code} wall=${((Date.now() - start) / 1000).toFixed(2)}s ===`);
-    if (code !== 0) { failed = step.name; break; }
-  }
-  for (const id of selected) {
-    if (startedGroups.has(id)) console.log(`RAN ${id}`);
-    else if (failed) console.log(`NOT RUN ${id}: stopped at ${failed}`);
+  const rest = options.failFast && discoveryFailures.length ? { results: [], skipped: [] } : await runSteps(steps, options.failFast);
+  const results = [...pinResult.results, ...discoveryFailures, ...rest.results];
+  const blocked = rest.skipped;
+  for (const id of selected) console.log(`${results.some(result => result.name.split('+').includes(id)) ? 'RAN' : 'NOT RUN'} ${id}`);
+  const failures = results.filter(result => result.code !== 0);
+  if (failures.length) {
+    console.log('\nGate failures:');
+    for (const result of failures) for (const reason of result.reasons) console.log(`FAIL ${result.name}: ${reason}`);
+    console.log('Behavioral provider snapshots require review: npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts -u');
   }
   console.log(`Gate wall=${((Date.now() - started) / 1000).toFixed(2)}s`);
-  console.log(`GATE_RESULT=${failed ? `RED:${failed}` : 'GREEN'} scope=${scope} skipped=${skipped.join(',') || 'none'}`);
-  process.exitCode = failed ? 1 : 0;
+  console.log(`GATE_RESULT=${failures.length ? `RED:${failures.map(result => result.name).join(',')}` : 'GREEN'} scope=${scope} skipped=${[...skipped, ...blocked].join(',') || 'none'}`);
+  console.log(scopeLine(scope, { ...units, proven: results.some(result => result.name.split('+').some(id => unitGroupsSelected.includes(id)) && result.code === 0) }, results.filter(result => result.code === 0).flatMap(result => result.name.split('+'))));
+  process.exitCode = failures.length ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try { main(); } catch (error) {
+  main().catch(error => {
     console.error(error instanceof Error ? error.message : error);
     console.error('GATE_RESULT=RED:preflight scope=none');
     process.exitCode = 1;
-  }
+  });
 }

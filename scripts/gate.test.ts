@@ -7,11 +7,11 @@ import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
-  listFiles, parseOptions, planGroups, testSteps,
+  listFiles, parseOptions, planGroups, testSteps, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, discoverUnitFiles, relatedCoversCorpus,
 } from './gate.mjs';
 
 // A landing gate started with a named base exports it to this process; the fixtures below test the default base.
-beforeEach(() => { delete process.env.GATE_BASE; });
+beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; });
 
 const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
 const temporary: string[] = [];
@@ -60,6 +60,7 @@ describe('gate scope', () => {
   it('fails open when the base cannot be read', () => {
     expect(selected(null)).toHaveLength(TEST_GROUPS.length);
     expect(selected([])).not.toHaveLength(TEST_GROUPS.length);
+    expect(selected(Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `src/${index}.ts`))).toHaveLength(TEST_GROUPS.length);
   });
   it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts', 'tests/e2e/helpers-new.ts'])(
     'fails open for infrastructure %s', path => {
@@ -195,9 +196,11 @@ it('uses the qualified browser default and rejects unqualified capacities', () =
 });
 
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS') {
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string) {
   const root = temporaryRoot();
-  for (const [name, body] of Object.entries({ ps: psBody, npm: npmBody, npx: npmBody })) {
+  const inventory = JSON.stringify(UNIT_GUARDS.map(([file]) => ({ file: resolve(file) })));
+  const npxBody = `if [ "$1" = vitest ]; then ${discoveryBody ?? `printf '%s\\n' '${inventory}'`}; else ${npmBody}; fi`;
+  for (const [name, body] of Object.entries({ ps: psBody, npm: npmBody, npx: npxBody })) {
     const file = resolve(root, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
@@ -222,12 +225,12 @@ it('refuses competing jobs before executing a step and permits an explicit overr
   expect(override.stdout).not.toContain('NOT RUN');
 });
 
-it('refuses unreadable process state and stops on the first failing step', () => {
+it('refuses unreadable process state and supports explicit fail-fast', () => {
   expect(gateCli(['--only', 'editor-unit'], 'exit 1').status).toBe(1);
-  const failed = gateCli(['--full'], 'exit 0', 'exit 2');
+  const failed = gateCli(['--full', '--fail-fast'], 'exit 0', 'exit 2');
   expect(failed.status).toBe(1);
-  expect(failed.stdout).toContain('GATE_RESULT=RED:verify scope=full');
-  expect(failed.stdout).toContain('NOT RUN editor-unit: stopped at verify');
+  expect(failed.stdout).toContain('GATE_RESULT=RED:pins scope=full');
+  expect(failed.stdout).toContain('NOT RUN editor-unit');
   expect(failed.stdout).not.toContain('=== default-browser:');
 });
 
@@ -275,4 +278,160 @@ it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual p
   const expected = [...listFiles(), ...listFiles(undefined, 'src'), 'tests/e2e/agent-run-live-score.test.ts', 'tests/e2e/live-gemini-evidence-publication.test.ts']
     .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
   expect(discovered).toEqual(expected);
+});
+
+
+describe('complete failure reporting', () => {
+  const steps = ['first', 'build', 'last', 'bundle'].map(name => ({ name, command: 'fixture', args: [], env: {}, needsBuild: name === 'bundle' }));
+  it('collects every independent failure and skips only build consumers', async () => {
+    const result = await runSteps(steps, false, async step => ({ code: step.name === 'last' ? 0 : 1, output: `Error: ${step.name}` }));
+    expect(result.results.map(row => row.name)).toEqual(['first', 'build', 'last']);
+    expect(result.skipped).toEqual(['bundle']);
+    expect(result.results.filter(row => row.code).map(row => row.reasons)).toEqual([['Error: first'], ['Error: build']]);
+  });
+  it('runs build consumers after a passing build and retains fail-fast on request', async () => {
+    expect((await runSteps(steps, false, async () => ({ code: 0, output: '' }))).results).toHaveLength(4);
+    expect((await runSteps(steps, true, async () => ({ code: 1, output: '' }))).results).toHaveLength(1);
+    expect(parseOptions([]).failFast).toBe(false);
+    expect(parseOptions(['--fail-fast']).failFast).toBe(true);
+  });
+  it('extracts failure identities and keeps an exit-code fallback', () => {
+    expect(failureReasons('ok\nFAIL src/file.test.ts > example\nError: reason', 1)).toEqual(['FAIL src/file.test.ts > example', 'Error: reason']);
+    expect(failureReasons('', 2)).toEqual(['exit 2']);
+    expect(failureReasons('ordinary output', 2)).toEqual(['exit 2: ordinary output']);
+    expect(failureReasons('check-ui-contract: 1 violation(s)\n\nsrc/engine/gl/program.ts:10\nrule: title-case\ninvalid program name', 1)).toContain('src/engine/gl/program.ts:10: rule: title-case — invalid program name');
+    expect(staticSteps().map(step => step.name)).toContain('build');
+    expect(staticSteps().map(step => step.name)).not.toContain('verify');
+  });
+});
+
+
+describe('related unit planning', () => {
+  const all = [...UNIT_GUARDS.map(([file]) => file), 'src/selected.test.ts', 'src/unrelated.test.ts'];
+  it('always adds guards, deduplicates and omits unrelated tests', () => {
+    const files = selectUnitFiles(['src/selected.test.ts', all[0]], all);
+    expect(files).toContain('src/selected.test.ts');
+    expect(files).not.toContain('src/unrelated.test.ts');
+    for (const [guard, reason] of UNIT_GUARDS) { expect(files).toContain(guard); expect(reason.length).toBeGreaterThan(10); }
+    expect(new Set(files).size).toBe(files.length);
+    expect(selectUnitFiles([], all)).toHaveLength(UNIT_GUARDS.length);
+    expect(() => selectUnitFiles([], all.slice(1))).toThrow('Missing required unit guard');
+  });
+  it('falls back for full, infrastructure, unknown and broad changes but keeps bounded source edits related', () => {
+    expect(unitFallback({}, ['src/ordinary.ts'])).toBeNull();
+    expect(unitFallback({}, Array.from({ length: MAX_CHANGED_FILES }, (_, i) => `src/${i}.ts`))).toBeNull();
+    expect(unitFallback({}, Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, i) => `src/${i}.ts`))).toContain('exceed');
+    expect(unitFallback({ full: true }, [])).toBe('--full requested');
+    expect(unitFallback({}, null)).toContain('unavailable');
+    expect(unitFallback({}, ['vitest.config.ts'])).toContain('infrastructure');
+    expect(unitFallback({}, ['public/_headers'])).toBe('public assets or browser policy changed');
+    expect(unitFallback({}, ['src/assets/reference.png'])).toBe('non-module source assets changed');
+  });
+  it('states the actual unit and completed browser proof without claiming skipped checks', () => {
+    expect(scopeLine('scoped', {related: true, selected: 214, total: 2140}, ['default-browser', 'ask-engine', 'ui-census', 'bundle-budget']))
+      .toBe('scope=scoped unit=related(214/2140 files)+guards browser=default,ask census bundle');
+    expect(scopeLine('scoped', {related: true, selected: 2, total: 10, proven: false}, [])).toBe('scope=scoped unit=unproven browser=none');
+    expect(scopeLine('full', {related: false, selected: 2140, total: 2140}, [])).toBe('scope=full unit=all(2140/2140 files) browser=none');
+  });
+});
+
+
+it('uses exact unit paths without accidentally including similarly prefixed files', () => {
+  process.env.GATE_UNIT_FILES = JSON.stringify(['src/a.test.ts']);
+  expect(excludedUnitTests(['editor-unit'], ['src/a.test.ts', 'src/a.test.tsx', 'src/other.test.ts']))
+    .toEqual(['src/a.test.tsx', 'src/other.test.ts']);
+  delete process.env.GATE_UNIT_FILES;
+  expect(excludedUnitTests(['editor-unit'], ['src/a.test.ts', 'src/a.test.tsx'])).toEqual([]);
+});
+
+
+it('pins mandatory safety families independently of the production table', () => {
+  expect(UNIT_GUARDS.map(([file]) => file)).toEqual(expect.arrayContaining([
+    'scripts/gate.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
+    'scripts/check-bundle-budget.startupResidency.test.ts', 'scripts/chunk-policy.test.ts',
+    'scripts/vite.config.chunk-policy.test.ts', 'scripts/check-ui-contract.test.ts',
+    'scripts/check-comment-conventions.test.ts', 'scripts/check-docs.test.ts',
+    'scripts/check-docs-indexes.test.ts', 'scripts/check-section-maps.test.ts',
+    'scripts/check-agent-parity.test.ts', 'scripts/check-automation-artifacts.test.ts',
+    'scripts/check-hosted-readiness.test.ts', 'src/lib/security/cspPolicy.test.ts',
+    'src/theme/tokens.contrast.test.ts',
+    'scripts/inspect-client-privacy-dist.test.ts', 'src/lib/automation/agent/agentProviderTurn.test.ts',
+    'src/lib/automation/provider/agentBrowserProviderTurn.test.ts',
+    'src/engine/shaders/ops/composite.parity.browser.test.ts',
+    'scripts/featureProjects/workingSet/entry.process.test.ts',
+  ]));
+});
+
+it('the actual parallel config preserves exact file selection across source and process projects', () => {
+  const exact = ['scripts/check-docs.test.ts', 'src/engine/blendModes.test.ts'];
+  const discover = () => execFileSync(process.execPath, [
+    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
+    '--file-parallelism', '--filesOnly', '--json',
+  ], { encoding: 'utf8', env: { ...process.env, GATE_UNIT_FILES: JSON.stringify(exact) } });
+  if (!qualification.candidatePlatforms.includes(process.platform)
+    || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
+    expect(discover).toThrow('requires a qualified runtime');
+    return;
+  }
+  expect((JSON.parse(discover()) as {file: string}[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort()).toEqual(exact.sort());
+});
+
+
+it('continues after discovery failure and honors fail-fast for that failure', () => {
+  const continued = gateCli(['--full'], 'exit 0', 'echo checked', 'exit 3');
+  expect(continued.status).toBe(1);
+  expect(continued.stdout).toContain('=== typecheck:');
+  expect(continued.stdout).toContain('=== default-browser:');
+  expect(continued.stdout).toContain('GATE_RESULT=RED:unit-discovery');
+  const stopped = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked', 'exit 3');
+  expect(stopped.status).toBe(1);
+  expect(stopped.stdout).not.toContain('=== typecheck:');
+  expect(stopped.stdout).toContain('unit=unproven');
+});
+
+it('reports multiple CLI failures in one run and does not claim unit proof', () => {
+  const failed = gateCli(['--full'], 'exit 0', 'echo Error: fixture; exit 2');
+  expect(failed.status).toBe(1);
+  expect(failed.stdout).toContain('=== default-browser:');
+  expect(failed.stdout).toContain('=== ask-engine:');
+  expect(failed.stdout).toContain('SKIP bundle-budget: build failed');
+  expect(failed.stdout).toContain('FAIL typecheck: Error: fixture');
+  expect(failed.stdout).toContain('FAIL default-browser: Error: fixture');
+  expect(failed.stdout).toContain('unit=unproven browser=none');
+});
+
+
+it('does not turn an empty change set into full dependency discovery', () => {
+  expect(selectUnitFiles([], UNIT_GUARDS.map(([file]) => file))).toHaveLength(UNIT_GUARDS.length);
+});
+
+
+it('uses the installed Vitest changed-file CLI through the qualified config', () => {
+  if (!qualification.candidatePlatforms.includes(process.platform)
+    || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) return;
+  const files = discoverUnitFiles(['editor-unit'], 'HEAD');
+  expect(files.every(file => classifyUnitTest(file) === 'editor-unit')).toBe(true);
+});
+
+
+it('uses the complete corpus at ninety percent but retains selection below it', () => {
+  expect(relatedCoversCorpus(90, 100)).toBe(true);
+  expect(relatedCoversCorpus(100, 100)).toBe(true);
+  expect(relatedCoversCorpus(89, 100)).toBe(false);
+});
+
+
+it('overlaps only an explicit adjacent pair and keeps fail-fast serial', async () => {
+  const steps = ['unit', 'ask', 'census', 'bundle'].map(name => ({name, command: 'fixture', args: [], env: {}, overlapGroup: ['ask', 'census'].includes(name) ? 'ask-census' : undefined}));
+  let active = 0, maximum = 0;
+  const execute = async () => {
+    active++; maximum = Math.max(maximum, active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--; return {code: 0, output: ''};
+  };
+  expect((await runSteps(steps, false, execute)).results.map(result => result.name)).toEqual(['unit', 'ask', 'census', 'bundle']);
+  expect(maximum).toBe(2);
+  maximum = 0;
+  await runSteps(steps, true, execute);
+  expect(maximum).toBe(1);
 });
