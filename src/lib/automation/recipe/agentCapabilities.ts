@@ -2,12 +2,14 @@
  * The agent capability table.
  */
 
+import type { AgentCapabilityAvailability } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
 import { AUTOMATION_BROWSER_API_METHODS, AUTOMATION_EVENT_COMMANDS } from './bridge';
 
 type AutomationAgentTransport = 'window-api' | 'dom-event' | 'visible-fallback';
 type AutomationAgentSideEffect = 'none' | 'planning' | 'document' | 'editor' | 'recipe-library' | 'project-library';
 
 export interface AutomationAgentCapability {
+  availability?: AgentCapabilityAvailability;
   browserMethod: (typeof AUTOMATION_BROWSER_API_METHODS)[number];
   command: (typeof AUTOMATION_EVENT_COMMANDS)[number];
   description: string;
@@ -122,6 +124,7 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
   },
   {
     command: 'correct-photo-tone',
+    availability: 'reviewed-local',
     browserMethod: 'correctPhotoTone(policy)',
     description: 'Measure the composite and apply bounded, editable tone effects in one history command.',
     input: 'Explicit tone policy with allowed corrections, caps, targets, and uncertainty handling',

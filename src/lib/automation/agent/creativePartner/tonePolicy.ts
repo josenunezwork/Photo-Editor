@@ -14,6 +14,7 @@ export interface TonePolicy {
 }
 export interface ToneReport {
   readonly before: PhotoStatistics;
+  readonly backdropBefore: PhotoStatistics | null;
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
   readonly skipped: readonly Readonly<{ correction: ToneCorrection; reason: string }>[];
   readonly uncertain: boolean;
@@ -57,7 +58,7 @@ export function planToneCorrection(stats: PhotoStatistics, policy: TonePolicy, b
   const colourful = stats.colourfulFraction >= 0.25 || stats.medianSaturation >= 0.45;
   const clippedWhite = !!backdropStatistics && validStats(backdropStatistics) && backdropStatistics.sampleCount >= 8 && backdropStatistics.lowLuminance >= .9 && backdropStatistics.medianSaturation <= .015;
   const backdropEvidence = !!backdropStatistics && validStats(backdropStatistics) && ((backdropStatistics.neutralCount >= 8 && triple(backdropStatistics.neutralMean)) || clippedWhite);
-  const uncertain = !valid || stats.sampleCount < 32 || (policy.allowed.whiteBalance && policy.target.whiteBalance === 'neutral' && (policy.target.backdrop ? !backdropEvidence : !neutralEvidence || colourful));
+  const uncertain = !valid || stats.sampleCount < 32 || (policy.allowed.whiteBalance && policy.caps.whiteBalance > 0 && policy.target.whiteBalance === 'neutral' && (policy.target.backdrop ? !backdropEvidence : !neutralEvidence || colourful));
   const base = valid ? autoCorrection(stats) : [];
   const find = (kind: CreativeAssignmentOperationValueV1['kind']) => base.find(op => op.kind === kind);
   const reject = (correction: ToneCorrection, reason: string) => skipped.push({ correction, reason });
@@ -113,7 +114,7 @@ export function planToneCorrection(stats: PhotoStatistics, policy: TonePolicy, b
       else reject(correction, 'not-indicated');
     }
   }
-  return { before: stats, operations, skipped, uncertain, held: !valid || (uncertain && policy.holdIfUncertain) };
+  return { before: stats, backdropBefore: backdropStatistics ?? null, operations, skipped, uncertain, held: !valid || (uncertain && policy.holdIfUncertain) };
 }
 
 const median = (values: readonly number[]): number => { const s = [...values].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };

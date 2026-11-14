@@ -43,14 +43,16 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
   const destination = join(parent, basename(output));
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate');
   await mkdir(destination);
-  const names = (await readdir(input)).filter(name => ['.png', '.jpg', '.jpeg'].includes(extname(name).toLowerCase())).sort();
+  const names = (await readdir(input)).filter(name => ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.jxl'].includes(extname(name).toLowerCase())).sort();
   const entries: Array<{ name: string; sourceSha256?: string; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; error?: string; elapsedMs: number }> = [];
   for (const name of names) {
     const start = performance.now(); const entry: typeof entries[number] = { name, elapsedMs: 0 }; entries.push(entry);
     try {
       const path = join(input, name), info = await lstat(path);
       if (!info.isFile() || info.isSymbolicLink() || info.size > limitBytes) throw new Error('Source must be a regular file within the byte limit');
-      const bytes = await readFile(path); entry.sourceSha256 = hash(bytes); preflight(bytes);
+      const bytes = await readFile(path); entry.sourceSha256 = hash(bytes);
+      if (!['.png', '.jpg', '.jpeg'].includes(extname(name).toLowerCase())) throw new Error('Unsupported image format: only PNG and JPEG are supported');
+      preflight(bytes);
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
       const sample = await renderer.render(decoded.source, [], false, options.policy.target.backdrop?.region);
       entry.before = sample.statistics; entry.backdrop = sample.backdropStatistics;
@@ -62,7 +64,7 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
   const results: unknown[] = [];
   for (const entry of entries) {
     const start = performance.now();
-    let result: Record<string, unknown> = { source: entry.name, sourceSha256: entry.sourceSha256 ?? null };
+    let result: Record<string, unknown> = { source: entry.name, sourceSha256: entry.sourceSha256 ?? null, policy: proposed?.policy ?? options.policy };
     try {
       if (entry.error || !entry.before || !entry.sourceSha256) throw new Error(entry.error ?? 'Missing source');
       const path = join(input, entry.name), info = await lstat(path);
@@ -75,7 +77,7 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
       const index = valid.indexOf(entry as typeof valid[number]);
       const policy = proposed?.policy ?? options.policy;
       const planned = proposed?.images[index]?.outlier ? proposed.images[index]! : planToneCorrection(entry.before, policy, entry.backdrop ?? undefined);
-      const rendered = await renderer.render(source, planned.operations, true);
+      const rendered = await renderer.render(source, planned.operations, true, policy.target.backdrop?.region);
       if (!rendered.rgba) throw new Error('Renderer did not return pixels');
       const png = encodeRgba8Png({ data: rendered.rgba, width: source.width, height: source.height });
       const layer = createRasterLayer({ id: 'source', name: 'Source', width: source.width, height: source.height });
@@ -90,7 +92,7 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
       const deterministic = zipSync(files, { level: 6, mtime: new Date(1980, 0, 1) });
       const pngName = `${entry.name}.png`, projectName = `${entry.name}.gimpshop`;
       await writeFile(join(destination, pngName), png, { flag: 'wx' }); await writeFile(join(destination, projectName), deterministic, { flag: 'wx' });
-      result = { ...result, status: planned.held ? 'held' : 'ok', held: planned.held, png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, operations: planned.operations, skipped: planned.skipped, uncertain: planned.uncertain, outlier: proposed?.images[index]?.outlier ?? false };
+      result = { ...result, status: planned.held ? 'held' : 'ok', held: planned.held, png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, backdropBefore: planned.backdropBefore, backdropAfter: rendered.backdropStatistics, operations: planned.operations, skipped: planned.skipped, uncertain: planned.uncertain, outlier: proposed?.images[index]?.outlier ?? false };
     } catch (error) { result = { ...result, status: 'error', error: error instanceof Error ? error.message : String(error) }; }
     result.elapsedMs = Math.round((entry.elapsedMs + performance.now() - start) * 1000) / 1000;
     result.providerCalls = 0; result.spend = 0;

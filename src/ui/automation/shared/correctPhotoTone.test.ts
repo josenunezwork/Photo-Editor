@@ -1,3 +1,4 @@
+import { PHOTO_TONE_COPY } from './photoToneCopy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { correctPhotoTone } from './correctPhotoTone';
@@ -26,14 +27,14 @@ describe('photo tone publication', () => {
     expect(commit.mock.calls[0]?.[2]).toMatchObject({ layers: expect.arrayContaining([expect.objectContaining({ type: 'adjustment', effects: expect.arrayContaining([expect.objectContaining({ type: 'exposure' })]) })]) });
   });
   it('refuses invalid input and a changed source before publication', () => {
-    expect(() => correctPhotoTone({})).toThrow('Invalid tone policy');
+    expect(() => correctPhotoTone({})).toThrow(PHOTO_TONE_COPY.invalidPolicy);
     expect(store.current.commitDocumentChange).not.toHaveBeenCalled();
     store.current.resourceBridge = { captureCompositeSample: () => { store.current.document = createBlankDocument(8, 8); return { width: 16, height: 16, data: pixels }; } };
-    expect(() => correctPhotoTone(policy)).toThrow('document changed');
+    expect(() => correctPhotoTone(policy)).toThrow(PHOTO_TONE_COPY.sampleUnavailable);
     expect(store.current.commitDocumentChange).not.toHaveBeenCalled();
   });
   it('reports refused publication', () => {
     store.current.commitDocumentChange = vi.fn(() => null);
-    expect(() => correctPhotoTone(policy)).toThrow('publication was refused');
+    expect(() => correctPhotoTone(policy)).toThrow(PHOTO_TONE_COPY.publicationRefused);
   });
 });

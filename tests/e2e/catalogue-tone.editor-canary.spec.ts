@@ -14,9 +14,15 @@ test('applies measured effects once and undoes them; invalid policy cannot publi
   for (let i = 0; i < png.data.length; i += 4) png.data.set([90, 90, 90, 255], i);
   const dataUrl = 'data:image/png;base64,' + PNG.sync.write(png).toString('base64');
   await page.evaluate(async data => window.gimpshopAutomation!.openImageDataUrl({ dataUrl: data, name: 'tone.png' }), dataUrl);
+  const sample = () => page.evaluate(async () => {
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    return Array.from(useEditorStore.getState().resourceBridge!.captureCompositeSample(256)!.data);
+  });
+  const originalPixels = await sample();
   const before = await page.evaluate(() => window.gimpshopAutomation!.getStatus());
   const report = await page.evaluate(p => window.gimpshopAutomation!.correctPhotoTone(p), policy);
   expect(report.operations.length).toBeGreaterThan(0);
+  expect(await sample()).not.toEqual(originalPixels);
   const after = await page.evaluate(() => window.gimpshopAutomation!.getStatus());
   expect(after.history.undoCount).toBe(before.history.undoCount + 1);
   expect(after.structure.effectCount).toBe(before.structure.effectCount + report.operations.length);
@@ -27,4 +33,5 @@ test('applies measured effects once and undoes them; invalid policy cannot publi
   const undone = await page.evaluate(() => window.gimpshopAutomation!.getStatus());
   expect(undone.structure.effectCount).toBe(before.structure.effectCount);
   expect(undone.structure.layerCount).toBe(before.structure.layerCount);
+  expect(await sample()).toEqual(originalPixels);
 });

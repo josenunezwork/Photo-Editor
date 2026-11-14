@@ -92,3 +92,11 @@ describe('catalogue coherence', () => {
     expect(result.mixedLighting).toBe(true);
   });
 });
+
+it('does not hold exposure for a disabled zero-cap white-balance correction', () => {
+  const capped = { ...policy, caps: { ...policy.caps, whiteBalance: 0 } };
+  const result = planToneCorrection(photo({ neutralCount: 0, neutralMean: [0, 0, 0], medianLuminance: .08, medianSaturation: .8, colourfulFraction: .8 }), capped);
+  expect(result.held).toBe(false);
+  expect(result.operations).toContainEqual({ kind: 'exposure', exposureMilliEv: 200 });
+  expect(result.skipped).toContainEqual({ correction: 'whiteBalance', reason: 'zero-cap' });
+});

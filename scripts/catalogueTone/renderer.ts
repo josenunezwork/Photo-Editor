@@ -1,7 +1,7 @@
 import { Compositor } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { analysePhotoStatistics, analysePhotoRegionStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 
@@ -32,15 +32,7 @@ export function render(input: { width: number; height: number; rgba: string; ope
     const sample = compositor.captureCompositeSample(model, 256);
     const statistics = analysePhotoStatistics(sample.data);
     if (!statistics) throw new Error('Image has no visible sample pixels');
-    let backdropStatistics = null;
-    if (input.region) {
-      const { x, y, width: w, height: h } = input.region;
-      const left = Math.floor(x * sample.width), top = Math.floor(y * sample.height);
-      const right = Math.min(sample.width, Math.ceil((x + w) * sample.width)), bottom = Math.min(sample.height, Math.ceil((y + h) * sample.height));
-      const crop = new Uint8Array((right - left) * (bottom - top) * 4);
-      for (let row = top; row < bottom; row++) crop.set(sample.data.subarray((row * sample.width + left) * 4, (row * sample.width + right) * 4), (row - top) * (right - left) * 4);
-      backdropStatistics = analysePhotoStatistics(crop);
-    }
+    const backdropStatistics = input.region ? analysePhotoRegionStatistics(sample, input.region) : null;
     return { statistics, backdropStatistics, rgba: input.output ? encode(compositor.readCompositePixelsSrgb(model).data) : null };
   } finally { compositor.dispose(); }
 }

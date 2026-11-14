@@ -117,3 +117,17 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
   }
   return Object.freeze(operations);
 }
+
+/** Pixel centers determine coverage identically for browser commands and offline rendering. */
+export function analysePhotoRegionStatistics(sample: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>, region: Readonly<{ x: number; y: number; width: number; height: number }>): PhotoStatistics | null {
+  if (!Number.isInteger(sample.width) || !Number.isInteger(sample.height) || sample.width < 1 || sample.height < 1
+    || sample.width * sample.height > 256 * 256 || sample.data.length !== sample.width * sample.height * 4
+    || ![region.x, region.y, region.width, region.height].every(Number.isFinite)
+    || region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 || region.x + region.width > 1 || region.y + region.height > 1) return null;
+  const coverage = new Uint8Array(sample.width * sample.height);
+  for (let row = 0; row < sample.height; row++) for (let col = 0; col < sample.width; col++) {
+    const x = (col + .5) / sample.width, y = (row + .5) / sample.height;
+    if (x >= region.x && x < region.x + region.width && y >= region.y && y < region.y + region.height) coverage[row * sample.width + col] = 255;
+  }
+  return analysePhotoStatistics(sample.data, coverage);
+}
