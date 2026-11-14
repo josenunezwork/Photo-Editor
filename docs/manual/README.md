@@ -49,10 +49,10 @@ matches what you are actually trying to do. Keep
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
 | [overview.md](overview.md) | What the app is and is not, the local-only data story, the Project Hub, Essentials vs Pro, a region-by-region tour of the window, and the failure states you might hit on day one | Everyone, first |
-| [common-workflows.md](common-workflows.md) | Eight outcome-first routes through opening and saving, editable tone work, spot healing, text boxes, the Review inbox, Agent Run, the agentic BYO-key boundary, and web export | Anyone who wants the shortest safe route to a result |
+| [common-workflows.md](common-workflows.md) | Eight outcome-first routes through opening and saving, editable tone work, spot healing, text boxes, the Review inbox, Ask and web export | Anyone who wants the shortest safe route to a result |
 | [project-hub.md](project-hub.md) | Recents, the project library, culling with star ratings and pick/reject flags, per-document version history, notes, search, portable `.gimpshoproj` archives, and Cloud backup | Anyone with more than a handful of files |
 | [shortcuts-and-command-palette.md](shortcuts-and-command-palette.md) | The command palette in both workspaces, search and pinning, the complete published keyboard map, and where shortcuts deliberately stop working | Keyboard-first users; anyone hunting a command |
-| [accessibility.md](accessibility.md) | Full keyboard operation of the editor and of Agent Run, landmarks and roving tab stops, what screen readers are actually told, reduced-motion behaviour, focus management, theme and contrast handling — and an honest list of the known gaps | Anyone using assistive technology, or reviewing this app for it |
+| [accessibility.md](accessibility.md) | Full keyboard operation of the editor and Ask, landmarks and roving tab stops, what screen readers are actually told, reduced-motion behaviour, focus management, theme and contrast handling — and an honest list of the known gaps | Anyone using assistive technology, or reviewing this app for it |
 | [preferences-and-shell.md](preferences-and-shell.md) | The **Preferences** dialog (workspace experience, appearance, workspace toggles and Reset Workspace, foreground/background colours), the Essentials contextual action bar, the **Editor Handoff Pack** and what is inside it, and the notification centre behind the bell | Anyone tuning the app, or reporting a bug |
 | [hosted-access.md](hosted-access.md) | **Hosted builds only.** Email sign-in and the security check, the free-seat pool and the admission lease, **Free capacity reached** and Pro checkout, the account button, billing returns, sign-out with or without erasing local data, account deletion, and every gate error | Anyone using a deployment that asks them to sign in — and anyone checking what a hosted build sends |
 
@@ -91,7 +91,7 @@ matches what you are actually trying to do. Keep
 | --- | --- | --- |
 | [ask.md](ask.md) | **Ask** — the plain-language surface: opening it, the three involvement modes, the request → checked draft → **Keep** loop with native Undo, partial drafts, reviewed areas and **Protect This Area**, taste comparisons, **Follow This Edit**, the model sharing review and its allowance, **Review a Series**, saved **Context** and **Forget**, Stop/Continue, and the **More Options** handoff | Anyone who wants to describe a change in words rather than find a slider |
 | [automation-recipes.md](automation-recipes.md) | Recipe JSON and its eleven step types, the Automation panel, parameters and variant queues, batches, project batches queued to **Jobs**, task packs, the Creative Brief Planner, run reports, and the agent bridge | Power users automating repeatable design loops |
-| [agent-run.md](agent-run.md) | The specialized workspace reached from Ask's **More Options**: the one intake with its Watch / Decide regions and Ledger drawer, consent and the exact preview, the trust dial and operation policy, budgets, repair, rollback, run history, and the keyboard path | Anyone who needs per-step proposals, budgets, rollback, or Reviewed Procedures |
+| [agent-run.md](agent-run.md) | Retired reviewed-run workspace reference | Readers of historical links |
 | [ai-and-automation.md](ai-and-automation.md) | The **AI & Automation** workspace: AI Treatment and Batch Treatment, planning-only Full Project Request / Project Intent, Mark Regions Locally with its Content-Aware Fill / Opaque Cover / Regional Blur choice and local segmentation, and Adaptive Batch Treatment — including why Regional Blur is **not** secure redaction | Anyone using the project-first AI lanes; **essential reading before blurring anything for privacy** |
 | [reviewed-procedures.md](reviewed-procedures.md) | Importing, auditing, binding, and stepping through `agent-procedure-v1/v2/v3` JSON, the V3 language, Procedure M schedules, the Skill Library, and recovery | Advanced/technical users running saved procedures |
 | [provenance-inspector.md](provenance-inspector.md) | The read-only Pixel Provenance Inspector: why one pixel is the colour it is, stage by stage, with ΔE ranking, collapsed rows, and the 64-stage cap | Debugging "why doesn't this filter look like it did anything?" |
@@ -102,24 +102,14 @@ matches what you are actually trying to do. Keep
 
 Stated plainly, because a manual that hides its own holes is worse than a short one.
 
-### 1. Agent Run's availability is described inconsistently across the set
+### 1. The earlier reviewed-run workspace is retired
 
-Since [ADR 0024](../adr/0024-keyless-agent-run-ships.md), Agent Run's keyless on-device planner
-**ships in built apps** (hosted, installed, offline); the optional Gemini companion stays
-local-development-only. The separate `agentic` artifact can additionally offer direct OpenAI or
-Gemini browser sources backed by an operator-supplied key, as defined by ADR 0046. `overview.md`, `agent-run.md`, `automation-recipes.md`,
-`performance-and-privacy.md`, `saving-and-export.md`, `shortcuts-and-command-palette.md`, and
-`reviewed-procedures.md` say this correctly.
-
-The current build boundary is simpler: the Agent Run surface is enabled unless its build flag is
-turned off; the optional Gemini companion is local-development-only; and the `agentic` artifact
-has separately selected, operator-supplied provider sources. Use [Agent Run](agent-run.md) and the
-current [capability matrix](../CAPABILITY_MATRIX.md) for the operation and consent boundaries.
+Use [Ask](ask.md) for current photo editing. The former reviewed-run and Steps workflows are historical; see [ADR 0101](../adr/0101-ask-only-ai-surface.md).
 
 ### 2. Two smaller factual conflicts — both FIXED
 
 Local segmentation belongs to **Local Region Treatment**, not the general Automation panel. The
-Ask / Agent Run entry is in **Window ▸ Panels**. The owning chapters provide current labels and
+Ask entry is in **Window ▸ Panels**. The owning chapters provide current labels and
 gates; this retained heading exists for links from earlier manual revisions.
 
 ### 3. Surfaces with no chapter at all
@@ -133,7 +123,7 @@ heading as a current list of omissions.
 `documents-and-files.md` and `saving-and-export.md` both cover export; the first is
 format-oriented ("what is inside a TIFF?"), the second delivery-oriented ("how do I ship this?").
 `adjustments.md` and `filters.md` both cover the 61-operation catalog from different menus.
-`agent-run.md` and `reviewed-procedures.md` both describe the same workspace, one tab each.
+`agent-run.md` and `reviewed-procedures.md` retain short retirement references for historical links.
 These are intentional, and their numbers agree.
 
 ---

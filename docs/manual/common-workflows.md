@@ -4,10 +4,7 @@ Start with the outcome heading that matches your task. Each route names its prec
 
 Use these short routes when you know the result you want but not where GIMPshop Web puts the
 controls. They describe the current browser app: normal editing stays on this device. Cloud backup
-is the hosted build's only project-file upload and is enabled per project. Separately, a configured
-hosted Agent Run can send one explicitly selected and consented bounded turn through its service;
-the `agentic` artifact can contact a provider only after you select that source and arm a run with
-your own key.
+is the hosted build's only project-file upload and is enabled per project. The `agentic` artifact can contact a provider only after you select that source and review the sharing card with your own key.
 
 Each workflow ends with the boundary that matters. Follow the linked reference chapter when you
 need every option or failure state.
@@ -98,66 +95,27 @@ See [Text and vector layers](text-and-vector.md) and
 
 1. In the **Project Hub**, choose **Review**.
 2. Read the row's waiting state and consequence.
-3. Choose **Open in Agent Run** or **Open in Jobs**.
+3. Choose **Open in Jobs**.
 4. Make the actual decision on that destination surface.
 
 **Expected result:** the button navigates to the existing decision surface. It does not approve,
 apply, resume, or alter the item by itself.
 
-**Boundary:** **Waiting on You** is a partial, read-only projection. It can show parked assignments
-and Automation Jobs needing attention; deferred decisions and repair offers are explicitly not
-included yet. With nothing waiting the section says **Nothing is waiting on you** and names what
+**Boundary:** **Waiting on You** is a partial, read-only projection. It shows Automation Jobs needing attention. With nothing waiting the section says **Nothing is waiting on you** and names what
 will appear there.
 
-See [The Project Hub](project-hub.md), [Agent Run](agent-run.md), and
+See [The Project Hub](project-hub.md) and
 [Automation recipes](automation-recipes.md).
 
-## Ask the local planner for a reviewed proposal
+## Ask for a photo edit
 
-**Outcome:** describe a bounded edit while retaining explicit review and native Undo.
+**Outcome:** review a draft on the photo before applying an editable change.
 
-For the shorter route — describe the change in **Ask** itself and press **Keep** — see
-[Ask](ask.md). The steps below leave Ask for the specialized Agent Run workspace.
+1. Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Commands.
+2. Enter a request or select a starting point such as **Warmer**.
+3. Inspect the draft and choose **Keep**. Use **Undo** to reverse the kept edit.
 
-1. Open **Ask** from the top-bar **Ask** button (accessible name **Open Ask**),
-   **Window ▸ Panels ▸ Ask…**, or `Cmd/Ctrl+K` and search **Ask** — *agent run* still matches it.
-   Then, in Ask, open **More Options** and choose **End Ask & Open Agent Run**: the steps below
-   are that workspace's **Ask**, **Watch** and **Decide** regions, not the Ask surface you came from.
-2. In **Ask**, enter a concrete goal, such as “Increase the active layer’s brightness slightly.”
-3. Choose **Prepare Exact Preview**, inspect the preview, and acknowledge the local-planner segment.
-4. Choose **Ask Local Planner For A Proposal**.
-5. Review the exact proposed operation in **Decide**. Approve only that displayed edit, then inspect
-   the result and choose the appropriate keep/undo control.
-
-**Expected result:** the keyless planner runs in this browser and proposes one validated operation at
-a time. An accepted edit is an ordinary History command.
-
-**Boundary:** the local planner has no filesystem, browser, script, save, export, batch, arbitrary
-spatial, or general UI authority. A preview, segment acknowledgement, and per-edit review remain
-separate gates; a proposal is not a quality guarantee.
-
-See [Agent Run](agent-run.md), [Reviewed procedures](reviewed-procedures.md), and
-[History, undo, and the visual scrubber](history-and-undo.md).
-
-## Use a provider only in the `agentic` BYO-key artifact
-
-**Outcome:** distinguish the default on-device planner from the optional browser-provider path.
-
-1. Confirm that the build is the explicit `agentic` artifact, not the default standalone or hosted
-   artifact.
-2. Open **Provider keys**, supply your own supported provider key, and select that provider source.
-3. Prepare and inspect the exact preview, then complete the run-bound arming/consent gesture.
-4. Review every proposal and result through the same local gates used by other Agent Run sources.
-
-**Expected result:** only the `agentic` artifact can offer these browser-native OpenAI or Gemini
-sources. Storing a key makes a source selectable; it never authorizes a request on its own.
-
-**Boundary:** standalone and hosted artifacts compile these transports out. The key is never written
-to a project, recipe, receipt, export, or Cloud backup, and `auto` selection cannot spend it. A
-shipped credential remains forbidden in every artifact.
-
-See [Agent Run](agent-run.md) and
-[ADR 0046](../adr/0046-byo-key-browser-provider-transport.md).
+The on-device route needs no provider. In the `agentic` artifact, **Use a Model** requires explicit review of what is shared before a request is sent. See [Ask](ask.md) for available treatments and boundaries.
 
 ## Prepare a transparent web export
 

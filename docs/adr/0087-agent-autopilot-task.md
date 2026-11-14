@@ -2,6 +2,8 @@
 
 ## Status
 
+Superseded 2026-11-13 by [ADR 0101](0101-ask-only-ai-surface.md) for the retired reviewed-run workspace and Autopilot. The text below records the earlier decision.
+
 Accepted for implementation, 2026-09-12, under the owner's explicit request for a
 one-prompt autonomous mode. Symbol AP-A is assigned 0087 by the committed
 [AUTOPILOT1 program schedule](../../.codex/autopilot1-one-prompt-mode.md#architecture-and-adr-schedule).

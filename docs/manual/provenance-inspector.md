@@ -28,7 +28,7 @@ paint with, use the eyedropper; if you want statistics for the whole image, use 
 
 **It is not** an automation surface. It is available only through the editor UI, which means
 it stays searchable in the command palette for you but is withheld from the agent command registry.
-Agent Run cannot open it or read its values.
+Automation callers cannot open it or read its values.
 
 ## Opening the inspector
 
@@ -69,7 +69,7 @@ At the top you get:
 - **The largest contributor sentence**, for example:
   *Blend With Backdrop on “Sky” moved this pixel most (ΔE 9.75).* If no evaluated stage changed the
   pixel at all, it reads instead: *No evaluated stage changed this pixel perceptually.*
-- **The agent step**, when a recorded Agent Run step made one of the stages, for example
+- **The agent step**, when a historical recorded agent step made one of the stages, for example
   *Agent step 2 · checkpoint 3 made “Curves” on “Sky”.*
 - **The final colour** of the composite at that coordinate, as a swatch plus numeric values.
 
@@ -253,7 +253,7 @@ These are guarantees of the implementation, not conventions:
 - **Not available while the Project Hub covers the editor.** The Hub only exposes its own File and
   Help actions, so the palette shows the command disabled with the reason **Continue editing before
   using this command**. Enter a document first.
-- **Not available to Agent Run or any automation caller.** The command is human-only by design.
+- **Not available to automation callers.** The command is human-only by design.
 - **No keyboard shortcut.** Use the menu or the command palette.
 - **One click, one snapshot.** The dialog does not track later edits. If you change the document,
   close the dialog and inspect again.

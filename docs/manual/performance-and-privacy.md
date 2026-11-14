@@ -242,8 +242,7 @@ silently:
 ## What is stored on this device
 
 Everything below lives in your browser's storage for this origin, on this machine. Cloud backup can
-copy its explicitly listed project fields and snapshot archives; reviewed Agent Run turns can send
-their separately consented bounded payload. The `agentic` artifact's stored provider key has one
+copy its explicitly listed project fields and snapshot archives; Ask model requests can send their separately reviewed payload. The `agentic` artifact's stored provider key has one
 purposeful egress: authenticating to the provider you selected. Neither route uploads a database or
 silently sweeps these stores.
 
@@ -257,7 +256,7 @@ silently sweeps these stores.
 | `gimpshop-tile-checkpoints` | The 256 px tile store backing those checkpoints. | No — deleted. |
 | `gimpshop-automation-jobs` | Durable automation **Jobs** receipts and plans. | No — deleted. |
 | `gimpshop-automation-memory` | Automation working memory. | No — deleted. |
-| `gimpshop-agent-run-history` | Up to 50 terminal Agent Run entries, including your own typed goal text. | No — deleted. |
+| `gimpshop-agent-run-history` | Legacy Agent Run entries may remain, including typed goal text; the retired workspace no longer reads them. | No — deleted. |
 | `gimpshop-spatial-masks` | Reviewed local region-treatment masks. | No — deleted. |
 | `gimpshop-generated-references` | Generated-reference receipt objects. | No — deleted. |
 
@@ -420,19 +419,19 @@ alone does not fetch every feature:
 | Segment | Why it is deferred |
 | --- | --- |
 | `litert-wasm/` and the `.tflite` model | The local segmentation runtime and its model — tens of megabytes, behind Local Region Treatment. |
-| `agent-lazy/` | Agent Run's workspace and local planner (ADR 0024). It ships, but only downloads when you open it. |
+| `agent-lazy/` | Ask and shared automation code; optional chunks load on first use. |
 | `raw-wasm/` | Reserved for a RAW decoder. RAW containers (CR2, NEF, ARW, DNG) are **not currently a shipped format** — see ADR 0011. |
 | The Batch Treatment local matcher | AI Treatment's **Start Batch Treatment** matcher downloads on its first successful use and is then available offline from the runtime cache. |
 | Workflow review surfaces | Review Tabs to Close, Photographic Merge review, Use Settings From, Historical Delivery Details and named History return review have separate configured first-use families. Their small launchers and existing native operations retain their own loading paths. |
 
 Practical consequence: if you install the app, go offline, and *then* open Local Region Treatment,
-Agent Run, or Batch Treatment for the first time, that surface will not load. Open each once while
+Ask, or Batch Treatment for the first time, that surface will not load. Open each once while
 online if you plan to rely on it offline. The workflow review surfaces also need their optional
 modules available on first use. A loading failure leaves the existing editor paths available and
 does not start a close, merge, adjustment, export or History return. Their source routing is
 configured; emitted placement, cache behavior and offline availability still need separate
 qualification evidence. Saved-source filters stay in the existing Project Detail graph, while
-saved-procedure tailoring and Follow This Edit stay in the existing Agent Run graph.
+Follow This Edit stays in the Ask graph.
 
 ### The "new version available" banner
 
@@ -515,33 +514,9 @@ sync — last write wins. Cloud deletion removes the row and the objects; accoun
 The control is disabled with a **Cloud backup unavailable** tooltip when the backend is not
 configured, and the whole section renders nothing in standalone builds.
 
-### Agent Run provider routes
+### Ask provider routes
 
-**Agent Run itself ships in built apps** and always offers a keyless, provider-free local planner —
-no API key, companion process, account, or network request (ADR 0024). Opening Agent Run does not
-switch your workspace to Pro.
-
-The optional same-device **Gemini companion** remains local-development-only. It requires a Vite
-`serve` process and a Keychain-backed credential, and its route is absent from built artifacts.
-Where an owner has configured ADR 0029's hosted Agent Run service, the hosted source instead sends
-the same bounded turn through that service; the service, not the browser, holds the provider key.
-
-For either Gemini route, what crosses the boundary is bounded and reviewed: the displayed goal, the
-exact reduced preview you reviewed and consented to, provider-safe observations, bounded progress
-receipts, and the closed instruction/schema envelope. Full-resolution pixels, local paths, project
-identities, layer names, local IDs, and undo-history counts stay local.
-
-The separate `agentic` artifact is the purposeful browser-key exception (ADR 0046). It can store an
-operator-supplied OpenAI or Gemini key in the client-only Library database and send a reviewed turn
-directly to the selected provider. A stored key does not authorize a request: the operator must
-select the source, arm that run, and consent to the exact preview. This does not enable Cloud
-backup. The key is never written to a project, recipe, receipt, export, or Cloud backup; its only
-purposeful egress is to the provider.
-Standalone and hosted artifacts compile these direct browser transports out.
-
-Outside the browser entirely, the external Node CLI does its own live provider planning, and only
-with both `--live` and `--allow-remote-content`. `docs/CAPABILITY_MATRIX.md` and the Agent Run
-chapter carry the detailed authority and transfer limits.
+Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. See [Ask](ask.md).
 
 ### The diagnostic log
 
@@ -634,7 +609,7 @@ distinguishes this from an application crash and offers **Reload**; the diagnost
 cache. Press **Reload** at a safe moment, or **Later** to put the notice away until your next
 reload. Nothing reloads without your click.
 
-**An offline install cannot open Local Region Treatment or Agent Run.** Those segments are fetched
+**An offline install cannot open Local Region Treatment or Ask.** Those segments are fetched
 on first use rather than at install. Open each once while online.
 
 **Creative Studio is still loading.** While its code is downloading, the loading screen offers
@@ -685,4 +660,4 @@ Library snapshot." It never does this silently.
 - `docs/CAPABILITY_MATRIX.md` — the authoritative shipped / gated / unsupported boundary.
 - `docs/adr/0016-incremental-compositing.md` — the dirty-region replay design.
 - `docs/adr/0002-hosted-project-backup.md` — the Cloud backup storage model and guardrails.
-- `docs/adr/0024-keyless-agent-run-ships.md` — Agent Run's lazy segment and keyless local planner.
+- `docs/adr/0101-ask-only-ai-surface.md` — retirement of the reviewed-run workspace.

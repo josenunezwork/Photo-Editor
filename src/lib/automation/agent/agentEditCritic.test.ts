@@ -404,7 +404,6 @@ const CR8A_CRITIC_REFERENCES: readonly Readonly<{
     path: 'src/lib/automation/agent/review/agentCriticProjectionV1.ts',
   },
   { kind: 'test', path: 'src/lib/automation/agent/review/agentCriticProjectionV1.test.ts' },
-  { kind: 'type-only', path: 'src/ui/automation/agentRun/workspace/copy.ts' },
   /*
     cr8a-feed (2026-09-04, spec § 3.9 rule 3). cr8b shipped
     `AutomationJobCriticDisclosure.tsx` with `thresholdBpByCriticId` as an

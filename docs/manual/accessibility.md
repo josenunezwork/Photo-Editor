@@ -29,17 +29,7 @@ run exactly once. That covers the dialog open/close animations, the toast slide-
 pop, the button hover transitions, the panel-collapse chevrons, and every spinner in the app — a
 spinner still shows, it just does not rotate. Smooth scrolling is turned off at the same time.
 
-Three pieces of motion are driven by JavaScript rather than CSS, so they are handled separately and
-each one is verified in source:
-
-- **Marching ants** around a selection stop crawling. The dashed outline still marks the selection
-  boundary exactly as before; only the crawl is pinned. The preference is re-read on the next frame,
-  so toggling it at the OS level takes effect without a reload.
-- **The Agent Run replay dialog** withholds automatic playback entirely rather than slowing it down.
-  The **Play Replay** button is not rendered at all, and the dialog says why in its own copy:
-  *Automatic playback is off because this device requests reduced motion.* You step through frames
-  by hand instead — see [the replay dialog](#stepping-through-a-run-without-motion).
-- **The Agent Run budget meters** skip their width transition, so a bar changes length in one step.
+Marching ants around a selection stop crawling when reduced motion is requested. The dashed outline still marks the selection boundary; the preference is re-read on the next frame.
 
 ### Theme
 
@@ -115,9 +105,7 @@ usable way to move around it:
 | Tab list — open documents | **Open document tabs** |
 | Region — the notification history panel | **Recent notifications** |
 
-Inside Agent Run there are three further `<section>` landmarks, each labelled by its own heading:
-**Ask**, **Watch**, and **Decide**. They render unconditionally — a region never disappears when its
-contents happen to be empty, so the structure you learned does not change shape mid-run.
+Ask and the editor retain their labelled controls and landmarks.
 
 ### The tool palette is one Tab stop
 
@@ -170,9 +158,7 @@ a screen-reader-only hint reading *Arrow keys switch panels*. One panel is shown
 command palette). They move keyboard focus to the named panel's header in Pro or its selected tab
 in Essentials. Pro expands the requested panel and collapses the other dock panels. The command
 still works when that panel is already selected, and opens the Inspector drawer on narrow screens
-if it is closed. Ordinary Show/Open commands retain their existing reveal behavior. **Focus
-Automation Panel** keeps its separate route to the dedicated Agent workspace; in builds with
-Agent Run disabled, it only reveals Automation and keeps the normal menu focus return.
+if it is closed. Ordinary Show/Open commands retain their existing reveal behavior. **Focus Automation Panel** reveals its current destination and keeps the normal menu focus return.
 
 ### Returning to the work you were inspecting
 
@@ -471,224 +457,9 @@ left to chance.
 
 ---
 
-## Agent Run with assistive technology
+## Ask with assistive technology
 
-Agent Run — the natural-language automation surface — **ships by default in every build**: hosted,
-installed, offline, and static, with its keyless on-device planner. An operator can explicitly
-compile it out with `GIMPSHOP_AGENT_RUNS=0`. The optional Gemini companion is
-local-development-only; the separate `agentic` artifact may additionally expose operator-selected
-BYO-key sources. For the authoritative statement of what it may and may not do, see
-[Capability Matrix](../CAPABILITY_MATRIX.md); this section is only about operating it.
-
-Reach it from the **Ask** button in the top bar (accessible name **Open Ask**) or
-**Window ▸ Panels ▸ Ask…**, then, in Ask, open **More Options** and choose **End Ask & Open
-Agent Run**.
-
-### It fences off the editor keymap, deliberately
-
-The whole Agent Run and Automation surface declares a keymap boundary: the editor's global keymap
-hands the entire keystroke over rather than acting on it. That is what stops a bare letter typed into
-the goal field from switching the editor's tool, and what stops `Cmd/Ctrl+Z` there from undoing the
-document behind the workspace. It also means `Cmd/Ctrl+K` does not open the command palette from
-inside Agent Run.
-
-### The shortcut set
-
-Agent Run has its own small, self-contained set, matched on the *physical* key so an Option chord on
-macOS still works even though it rewrites the produced character:
-
-| Phase | Action | macOS | Other |
-| --- | --- | --- | --- |
-| Before the run | Prepare the exact preview when that is the next step | ⌘↩ | Ctrl+Enter |
-| Before the run | Prepare or refresh the exact local preview | ⌥P | Alt+P |
-| While the run is working | Stop the active run | ⌥S | Alt+S |
-| When a proposal is waiting | Approve the proposal under review | ⌘↩ | Ctrl+Enter |
-| When a proposal is waiting | Start over instead of approving | ⌥R | Alt+R |
-| When a proposal is waiting | Move focus to the reject-with-feedback field | ⌥F | Alt+F |
-| In an open sheet | Return from the open Compare Options sheet | Esc | Esc |
-| Any time | Open this shortcut list | ⌥K | Alt+K |
-
-**Option/Alt+K** — or the **Keyboard Shortcuts** button on the panel — opens **Agent Run Keyboard
-Shortcuts**. Two things about that sheet are worth knowing:
-
-- **Availability is stated in words, not by dimming.** A binding whose gate is closed right now reads
-  **Not available right now** beside its description; one that is live carries a screen-reader-only
-  *"— available right now"*. Dimming alone is not a state you can hear.
-- **The printed chord and the spoken chord are separate.** The `⌘ ⌥ ↩` glyphs are `aria-hidden`,
-  because they are announced as punctuation names or as nothing at all; a spelled-out chord is
-  supplied for assistive technology alongside them.
-
-The sheet's own description states the boundary: *These shortcuts are live only while the Agent Run
-panel has focus, and never while you are typing in a field. Each one stands for a control on this
-panel; none of them approves, consents, or starts anything on its own.* And at the foot: *A shortcut
-whose control is unavailable right now does nothing at all; it never queues an action for later.*
-
-Shortcuts also refuse — always to nothing, never to a guess — while an input-method composition is in
-progress, on an auto-repeat from a held key (so a held key cannot re-approve or re-stop), when focus
-is in a text field, and when focus belongs to a modal.
-
-Note the deliberate layering: `Cmd/Ctrl+Enter` names the *current primary action*. Outside any
-field it appears twice in the table above — it approves while a proposal is waiting, and otherwise
-prepares the exact preview when that is the next step; the two gates can never be open at once, and
-the cheat sheet lists both rows with their own availability. **Inside the goal textarea** the same
-chord is a separate field-owned binding following the same rule: it prepares before a preview
-exists, submits the run once preview and consent are current, and moves focus to a waiting proposal
-review.
-
-### The narration channel
-
-One always-mounted polite region narrates the run. Its vocabulary is closed and local — model text can
-never reach it, because there is no prop through which it could — and identical consecutive messages
-are suppressed so a re-render does not re-announce. The things it says:
-
-- *A proposal is ready for your review. Approve it, start over, or stop.*
-- Stage transitions: *Preparing the exact preview on this device.* · *Exact preview ready. It needs
-  your consent before anything is sent.* · *Waiting for one proposed next action.* · *Applying the
-  change you approved.* · *Paused for your review.* · *Agent Run finished. Review the result.* ·
-  *Agent Run stopped.*
-- The advisory verdict: *Advisory check passed / failed / could not be verified either way.*
-
-The budget meters are a separate `role="progressbar"` per axis with an `aria-valuetext`, but have no
-live region of their own. Budget pressure is announced once through the run narration channel — at
-elevated and critical pressure, with a separate terminal continuation if the budget is exhausted —
-rather than on every meter tick.
-
-### Look findings, and the pins on the photograph
-
-**Look** — the on-device photo check offered in an empty keyless intake — puts at most three
-numbered pins on the canvas, and every one of them has a twin you can reach without a pointer.
-
-- The pins live in their own region named **Look findings**, and each pin is an ordinary ≥ 44 px
-  button whose accessible name carries its ordinal, the measured sentence, the whole-layer scope,
-  and the current verb: *Look finding 1 of 3. Highlights are clipped 9.0% in the upper left.
-  Preview Auto Levels for the whole active photo layer. Press Enter or Space to Approve.*
-- The same three findings are also rows in a **Look findings** region inside the workspace column,
-  in the same rank order. A pin whose anchor is scrolled or panned off the canvas simply is not
-  drawn — the row stays, so nothing becomes unreachable by moving the image.
-- **Focus is the keyboard twin of hover.** Moving focus to a row or a pin previews the correction
-  on the canvas immediately; it changes no document, no revision and no History. Touch never
-  synthesises hover: on a phone the first tap is the preview, and a second tap on the *same* finding
-  is the approval. Neither modality can approve on the first press.
-- **Enter or Space on an already-previewed finding approves it**, and so does the **Approve** button
-  that appears beside the audition. **Escape** clears the audition and returns the committed photo;
-  a second **Escape** cancels Look and puts focus back on the button that opened it.
-- Moving focus between a row and the Approve button beside it does **not** flash the preview off and
-  on again: the region is one shared focus-within boundary.
-- The region carries **one** polite status line — the loading, ready, kept and check sentences all
-  arrive there. The canvas's own five live regions are unchanged; Look's audition is announced
-  through the existing transient-preview channel rather than a sixth region.
-- The tint drawn under an active pin is never the only signal: the state is in `aria-pressed` and
-  in the sentence, and under reduced motion the settling transition is removed.
-- The marks are withheld — pins and tint together — whenever the canvas is showing pixels they were
-  not measured on: a history scrub, a Before/After comparison, or Quick Mask. The rows stay
-  reachable throughout; a mark drawn over unmeasured pixels would be a false statement.
-
-### Try These Options — the refusal fan
-
-When the on-device planner refuses a goal it cannot place, two of its refusals offer a small group
-of shipped Looks beneath the unchanged refusal sentence and its **Show What It Can Do** button.
-
-- The group is a `role="radiogroup"` named **Try These Options**. **Tab** enters it once; **Left**
-  and **Up**, **Right** and **Down** move between the two to four options and preview each one on
-  the canvas as they land; **Home** and **End** go to the first and last. Every option is an
-  ordinary ≥ 44 px control on both axes.
-- **Focus is the keyboard twin of hover**, and neither approves. The option's accessible name says
-  which act the next press performs: *Preview “Clarity Pop” on the canvas* before it is showing,
-  and *Approve “Clarity Pop” as one undoable edit* once it is.
-- **Enter on the option that is already showing approves it**, and so does the **Approve** button
-  beside the group. **Space is never a fan shortcut** — with canvas focus it pans, and here it is
-  only the focused control's own key. On a phone the first tap previews and a second tap on the
-  *same* option approves; tapping a different option starts the pair over.
-- **Escape** clears the preview and restores your document; a second **Escape** closes the group.
-  Moving focus between an option and the **Approve** button beside it does not flash the preview
-  off and on again — the group is one shared focus-within boundary.
-- The audition is announced through the canvas's existing transient-preview channel, so the five
-  live regions stay five. The fan's own sentence ends *“Press Enter to approve it, or Escape to
-  restore.”* — never the look-preset region's *“Enter or Space”*, because Space pans the canvas.
-  It also carries the position and the source: *Previewing “Clarity Pop” on the canvas, 1 of 2,
-  shipped Look. Nothing has been applied.*
-- The group carries **one** polite status line of its own, where the stale, unavailable and kept
-  sentences arrive. After a Look is approved the options retire and the line reads *Kept “Clarity
-  Pop” as one undoable edit.*
-
-### Frame readings, and the Guard on the canvas
-
-Eight deterministic checks measure how pixels moved between two committed states. They speak in two
-places, and neither of them can resolve anything: a reading is copy.
-
-- **On a frame you are auditioning**, at most two readings appear in a region named **Frame
-  suggestions**, a sibling of the frame chip's listbox rather than something nested inside it. The
-  listbox, its options and their roles are unchanged; a reading is attached to its frame with
-  `aria-describedby`, so arrowing through frames reads the measurement with the frame. Where a
-  reading points at a frame you could commit, it does so through one ordinary button whose
-  accessible name states the commit — *Approve frame 2 of 4: Highlight clipping increased 2.4%.* A
-  reading with no frame to point at is plain text, never a disabled control you cannot explain.
-- **On the editor canvas**, the same checks describe a hand edit you just made, in a labelled group
-  named **Guard**. It is an ordinary group, deliberately **not** `role="alert"`: an advisory
-  measurement about an edit you made on purpose must not interrupt you mid-task. Its sentence
-  arrives through the canvas's existing transient-preview channel, so the five live regions stay
-  five.
-
-Guard appears only while this session retains an Agent Run source you explicitly chose as the
-on-device planner. It is never inferred from a missing key, an absent companion, a transport
-failure, or a default; changing the source removes it in the same breath. Its sentence is one of
-four, and they are four different facts:
-
-- a measured clause with the magnitude, when a check found movement — *Guard · Highlight clipping
-  increased 2.4%.*;
-- *Guard · Measured. No check reported a movement.* when the checks ran and found nothing;
-- *Guard · Measured. The readings are below.* when a check found something this release does not yet
-  speak as a headline, so the detail beneath carries it;
-- *Guard · This edit was not measured.* only when no check could run at all.
-
-Every check that could not be measured is stated under the sentence in its own line, once. Under the
-whole group sits the standing scope line: these are measurements of how pixels moved between
-committed states, not of the photograph.
-
-- **The one control this release renders** is **Hide `<condition>` notices for 7 days**, an ordinary
-  button naming the condition rather than a persona. It announces *Highlight clipping Guard notices
-  are hidden for seven days.*, and **Show All Guard Notices** brings them back with *Guard notices
-  are available again.* A suppression expires on its own; pressing it again cannot lengthen a row
-  that is already running.
-- **Corrections are not offered yet.** When a correction becomes available it will be exactly one
-  button per finding, named for the shipped command it would run — *Approve Auto White Balance* —
-  with **Back to Review** beside it. Focus or hover stages the preview and commits nothing; Enter,
-  Space or a click on the staged control commits; **Escape** or **Back to Review** returns the
-  committed canvas. There is deliberately no control labelled *Preview*: the press that resolves a
-  decision carries the action in its name.
-- **The group is one focus-within boundary.** Moving focus among its children does not flash the
-  preview off and on; the committed canvas returns only when focus and pointer have both left, or
-  when Escape is handled. On a phone the first tap auditions and a second tap on the same,
-  still-current control commits — no swipe, fling, drag or long press resolves anything, and a
-  target that has drifted starts again at audition.
-
-### Focus never interrupts typing
-
-Agent Run's focus handoffs — after a dialog closes, after a tab swaps, when a review surface mounts —
-go through one named registry with two rules built in: a handoff **never interrupts typing** (it is
-declined, not deferred and not forced, if you are composing in a field when the moment arrives), and a
-focused target is **never left off-screen** (suppressing the browser's focus scroll implies a
-`block: "nearest"` scroll instead).
-
-The trade-off is deliberate and worth knowing: a run is asynchronous, so a proposal can land while you
-are mid-sentence. Losing your caret is treated as the worse failure. The cost is that a decision can
-be waiting without focus having moved to it — see [Known gaps](#known-gaps).
-
-Closing the Agent Run shortcut sheet returns focus to whatever opened it, whether that was the button
-or a keystroke.
-
-### Stepping through a run without motion
-
-The replay dialog is keyboard-driven and states its own keys in visible copy: *← and → step one frame,
-Home and End jump to the ends, and Page Up and Page Down jump between turns.* Under reduced motion the
-Play button is not rendered and auto-advance is withheld entirely.
-
-Each filmstrip frame is a 24×24 px button with 4 px between neighbours. Its accessible name is
-*Step N of M: <headline>*, and a frame that consumed mutation authority appends *— consumed mutation
-authority* to that name. The colour is therefore not the only channel for "this step changed the
-image", and the pointer target meets WCAG 2.2 SC 2.5.8's 24×24 px floor.
-
----
+Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Commands. Ask labels its controls and reports status as the request progresses. A draft does not change the document; choose **Keep** to apply it and use **Undo** to reverse the kept change. See [Ask](ask.md) for available controls and decisions.
 
 ## Current local workflow additions
 
@@ -715,30 +486,7 @@ progress, but its polite live region swallows ordinary ticks and announces miles
 dialog's separate polite region announces summary counts. Large batches therefore do not enqueue one
 screen-reader announcement per completed target.
 
-**Agent Run attention narration is wired (previously a gap).** The narration channel announces the
-plan-review card, deferred milestone review, repair offer, and continuation reasons as well as
-proposals and stage transitions. Focus still stays where it is when you are typing; the live-region
-announcement is the non-stealing notification path.
 
-**Budget narration is unified (previously a gap).** An earlier version of this entry reported that
-the workspace did not pass budget pressure to the narration channel, leaving its two budget lines
-dead. That was true when written and is not now: the workspace passes the live burndown pressure to
-narration, which announces *Run budget is getting low.* and *Run budget is nearly gone.* from the
-same projection the meters render — so the two surfaces cannot disagree. The meters have no live
-region of their own, avoiding a double announcement.
-
-**Replay and consent targets now meet their documented floors (previously gaps).** Replay frames are
-24×24 px with 4 px gaps. Both plan- and segment-preview consent chips and their **Stop** buttons use a
-44 px minimum height.
-
-**The Agent Run goal's descriptive wiring is complete (previously a gap).** Its preflight verdict,
-at-cap warning, and character counter are all included in the textarea's `aria-describedby` value.
-
-**The streamed "Agent says" text is deliberately not announced.** It is a labelled `aside`, not a live
-region, because it re-renders on roughly 64 deltas per turn and making it live would be a textbook
-flood. The trade-off is the right one, but the consequence is real: there is currently **no on-demand
-way to have the streamed agent message read out**. The finalized text remains in the conversation
-thread once the turn ends.
 
 **Editor chrome icon buttons are 28–36 px.** Toolbar tools and most icon buttons in the editor shell
 are 36×36 px, and the small variant is 28×28 px. That clears WCAG 2.2 SC 2.5.8's 24×24 minimum but not
@@ -816,7 +564,7 @@ deep in a panel, Shift+Tab back to the top or press `Cmd/Ctrl+K` and run a comma
 
 **A single-letter shortcut typed nothing, but the tool changed.**
 You were outside a text field. Single-letter tool shortcuts are live whenever focus is not in an
-editable control and not inside a dialog, menu, listbox, treegrid row, or the Agent Run / Automation
+editable control and not inside a dialog, menu, listbox, treegrid row, or the Ask / Automation
 workspace.
 
 **Arrow keys moved my layer instead of the control I was focused on.**
@@ -825,21 +573,13 @@ is protected from the Move-tool nudge, and the two separators where this used to
 width handle and the Pro split handle) are fixed.
 
 **Cmd/Ctrl+K does nothing.**
-Focus is in an editable control, a dialog, a menu, a listbox, or inside the Agent Run / Automation
+Focus is in an editable control, a dialog, a menu, a listbox, or inside the Ask / Automation
 workspace. Click the canvas or use the palette launcher in the top bar.
 
-**An Agent Run shortcut did nothing.**
-Its gate is closed in the current state. Press **Option/Alt+K** and look for **Not available right
-now** beside that row. Held keys are ignored, as is any keystroke while an IME composition is in
-progress or while focus is in a field or a modal.
 
-**A decision seems to be waiting but focus never moved to it.**
-Expected, if you were typing when it arrived: a focus handoff is declined rather than allowed to steal
-your caret. Move to the **Decide** region — it is a landmark and it is always present — to find it.
 
 **Reduced motion is on but something still animates.**
-Check that it is not one of the three JavaScript-driven cases listed above (marching ants, replay
-auto-advance, budget bars), which are handled individually. An animated element outside those is a
+Check that it is not one of the JavaScript-driven marching ants described above, which are handled individually. An animated element outside those is a
 defect worth reporting — the global CSS rule is supposed to cover everything else.
 
 **The theme did not follow my system setting.**
@@ -861,10 +601,8 @@ is keyboard-contained by design and blocks editing until you choose one of its t
 
 - **Everything here works offline and in every build.** No accessibility feature depends on a hosted
   build, a subscription, a developer flag, or a network call.
-- **Agent Run's UI ships in the default build**, with its keyless on-device planner. The optional
-  Gemini companion is local-development-only, while the separate `agentic` artifact has its own
-  BYO-key consent controls. For what Agent Run may and may not do — authority,
-  budgets, consent, refusals — defer to [Capability Matrix](../CAPABILITY_MATRIX.md).
+- Ask offers an on-device route; optional sharing requires a separate review. See [Ask](ask.md).
+
 - **There is no shortcut rebinding.** Chords are derived from the platform at load time; the published
   map is the whole map.
 - **There is no in-app motion, text-size, or contrast override.** Reduced motion and colour scheme come
@@ -877,6 +615,6 @@ is keyboard-contained by design and blocks editing until you choose one of its t
 
 Related reading: [Shortcuts and the command palette](shortcuts-and-command-palette.md) ·
 [Overview and first run](overview.md) · [The Project Hub](project-hub.md) ·
-[Agent Run](agent-run.md) · [Canvas and view](canvas-and-view.md) ·
+[Ask](ask.md) · [Canvas and view](canvas-and-view.md) ·
 [Layers, groups, and masks](layers.md) ·
 [Colour management](color-management.md) · [Capability Matrix](../CAPABILITY_MATRIX.md)

@@ -10,9 +10,7 @@ out of a photograph.
 Everything described here works in both the **Essentials** and **Pro** workspaces, in a local
 development build and in a hosted or static build, with no sign-in and no network access. Two
 presentation details differ by workspace and are called out where they apply: which tools sit
-directly on the toolbar, and where the on-canvas selection HUD is drawn. Nothing in this chapter is
-gated behind a developer flag except the Agent Run boundary described in
-[What automation may and may not do](#what-automation-may-and-may-not-do).
+directly on the toolbar, and where the on-canvas selection HUD is drawn. The retained editor selection controls work locally.
 
 ## What a selection actually is
 
@@ -459,7 +457,7 @@ identity, slot, coverage and bounds stay intact, and Undo restores the prior nam
 normalized name creates no History entry. Empty or colliding names are refused.
 
 **Review Delete…** shows the exact entry and warns that later entries move down one slot, including
-slots addressed by Automation and Agent Run requests. **Delete This Selection** removes it with one
+slots addressed by older Automation and Agent Run requests. **Delete This Selection** removes it with one
 Undo step; **Keep Selection** returns to the review. The active selection is unchanged. A confirmed
 edit renews the review for the next action. Foreign changes or an uncertain result require explicit
 **Review Current Source**; the last result remains visible. **Done** closes management.
@@ -605,26 +603,7 @@ to confirm which step introduced the selection you want back.
 
 This section describes a boundary, not a feature you need to use.
 
-**Agent Run** — which ships in every build, opt-*out* rather than opt-in; the Gemini companion needs
-a local Vite `serve`, while the separate `agentic` artifact may offer explicitly selected BYO-key
-sources — includes a closed, non-spatial
-selection vocabulary: `select-all`, `clear`, `invert`, `feather`, `grow`, `shrink`, `border`,
-`load-saved-selection`, `color-range`, and `selection-from-geometry`.
-
-The limits that matter to you as an operator:
-
-- **No coordinates cross the boundary.** The agent cannot author a region, a rectangle, a mask, or a
-  pixel sample. It can only re-run algebra on a selection a person made.
-- **Stored selections are addressed by ordinal slot**, never by name — a name is text you wrote, and
-  it does not travel provider-ward. Deleting an earlier stored selection renumbers the ones after
-  it, which is why the Load dialog prints the slot number.
-- **Color Range through the agent** may reference only the foreground colour, the background colour,
-  or the last picked colour. No RGB value, sample, or count crosses the boundary, and a missing
-  last-picked value refuses before any pixels are read.
-- **Geometry sources** are restricted to the observed active layer's bounds or its text outline; a
-  text-outline request refuses unless the active layer is text.
-- Recognised *spatial* requests are routed to the human **Local Region Treatment** lane instead: no
-  provider-selected coordinates, mask, treatment, approval, or execution.
+The older reviewed-run selection workflow is retired. Ask and the retained editor commands use their own checked boundaries; see [Ask](ask.md).
 
 The same Color Range command is also reachable headlessly through `run-editor-command` with the full
 `editor.select.color-range` parameter set. It commits through exactly the same maths as the dialog,

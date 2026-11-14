@@ -18,10 +18,8 @@ dimensions, alt text, and file budgets with `npm run docs:check`.
   assignment compiler admits a one- or two-layer identity raster stack, so the sample project's
   seven layers and editable text layer are refused by contract; that state opens the bundled
   `samples/scene.png` through the ordinary Open input instead, at the fit zoom the app chooses.
-- Project Detail uses three bundled sample images. Agent Run uses its shipped, keyless local planner: its first frame
-  stops before acknowledgement, and its second checks the local-only acknowledgement but stops at exact proposal
-  review before approving the proposed edit. The scenario observes every HTTP request from opening the workspace through both captures
-  and requires zero requests to non-app origins. Neither fixture uses credentials, user files, or hosted state.
+- Project Detail uses three bundled sample images. The fixture uses no credentials, user files, or hosted state.
+
 - No transient toast, tooltip, busy state, browser error, or horizontal viewport overflow.
 - Lowercase kebab-case filenames and a 500 KB maximum per image.
 - Every state is captured to Playwright's output directory first. The canonical files are promoted only after every
@@ -51,8 +49,6 @@ Do not replace these with crops: each image should show the editor state and the
 | `non-destructive-adjustment.jpg` | Pro Inspector after one real Brightness-Contrast node is added to Base gradient plate at Brightness 0.1 and Contrast 0.1; the scenario proves a canvas-pixel delta, native Undo/Redo, and exact pixel restoration before resetting. |
 | `export-for-web.jpg` | Pro mode, **File > Export for Web** in its full form, PNG, Grid preview, **Layer** scope, transparent 474 × 152 source capture. |
 | `pixel-provenance.jpg` | Read-only inspection of a fixed layered-sample texel, with real GPU checkpoint tables visible and no revision/history change. |
-| `agent-run-local-preview.jpg` | 640 px-wide Agent workspace; keyless local planner with a goal and exact preview prepared; the no-network acknowledgement remains unchecked, no edit has run, and the scenario observed no request to a non-app origin. |
-| `agent-run-local-proposal-review.jpg` | The same 640 px-wide keyless run after a reviewed local read-only check, stopped on its Brightness-Contrast proposal decision with the goal, predicted effect, Approve, and Start Over visible; the exact review region is asserted at 0.1/0.1, revision and History remain unchanged, and no request reached a non-app origin. |
 | `history-scrubber.jpg` | Two real edits in History while the earlier opacity state is visually scrubbed; the current revision and undo stack remain unchanged. The visible enlargement blur records the current 112 px preview-cache behavior. |
 | `project-detail.jpg` | Local **Scene Study** project read top to bottom from its header: three bundled images dropped on the project, the import result and the reject's saved result, a color tag, a rating, a pick and a reject in frame. The panel is taller than this viewport, so the **Notes** disclosure sits below the fold; it is asserted open and its saved value asserted, not shown. |
 | `ask-checked-draft.jpg` | Ask beside the canvas on the bundled `samples/scene.png` photo after one whole-photo request settled on the keyless on-device route: the **Ask Draft Preview** label over the canvas, the **Checked Draft** stage line, the request with its **Use as Draft** action and the closed **What I Understood** disclosure, and an enabled **Keep** with its "one editable change … undo it in History" reason; **More Options** stays closed. Nothing is kept: the status bar still reads **No unsaved changes**, revision, History and the effect count are unchanged, and the scenario observed no request to a non-app origin. |
@@ -84,7 +80,7 @@ dated evaluation result; it cannot become a reproducible product-state contract.
 
 Refresh the set whenever the Project Hub, command center, Preferences, workspace toggle, Focus Dock,
 Pro dock, sample document, adjustment Inspector, canvas action strip, Export for Web, provenance,
-Ask, Agent Run review, History, or Project Detail layout changes materially. After capture, inspect
+Ask, History, or Project Detail layout changes materially. After capture, inspect
 every manifest image at full resolution and run:
 
 ```bash

@@ -1,6 +1,6 @@
 # Automation and LLM Tooling
 
-GIMPshop Web's automation layer is built around closed, locally validated contracts. Recipes describe repeatable editor work; Agent Run is one intake whose four consent rungs — a task, a reviewed run, a marked region, a step list — each carry their own review and execution rules ([ADR 0088](adr/0088-one-agent-surface.md)), and the AI Treatment lane adds its own. This reference explains those boundaries for contributors and integrators. It does not establish deployment status, provider availability, or a production-service guarantee; use [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md), the relevant ADR, and current configuration for those decisions.
+GIMPshop Web's automation layer is built around closed, locally validated contracts. Recipes describe repeatable editor work; Ask prepares checked drafts, and AI Treatment has its own review and execution rules ([ADR 0101](adr/0101-ask-only-ai-surface.md)). This reference explains those boundaries for contributors and integrators. It does not establish deployment status, provider availability, or a production-service guarantee; use [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md), the relevant ADR, and current configuration for those decisions.
 
 ## Designer Loops
 
@@ -274,7 +274,9 @@ The companion is development-only, loopback-only, and never included in a static
 
     npm run automation:ai-companion
 
-### Bounded Local Agent Runs (V2 Surface)
+### Historical Reviewed-Run Contracts And Evidence
+
+> **Historical scope:** This section and its subsections through “Direct Spatial Handoff” describe the retired reviewed-run workspace and its former tests. Its commands, UI, authority, recovery and live-browser launcher are no longer current. Dated evidence remains historical. Shared parsers, provider boundaries and other retained workflows do not acquire authority from this record. See [ADR 0101](adr/0101-ask-only-ai-surface.md) and [Ask](manual/ask.md).
 
 **Agent Run** is a shipped workspace for an active editor document, with a keyless on-device planner. It is not a general provider agent, a durable **Jobs** runner, or a way to give a model filesystem or browser access. It may request one bounded export declaration for local review, but cannot encode, mint export authority, request a download, or choose a destination. Its optional Gemini companion route is development-only. To enable that route, use the normal Keychain-backed wrapper rather than placing a key in a command line:
 
@@ -1031,6 +1033,8 @@ For a local-companion plan at **Treatment Plan Ready**, **Review Decision** asks
 
 Gemini GenerateContent rejected the exact required/`ANY` function schema with a 400 for schema complexity during a live probe. The same exact schema succeeded with provider `AUTO`, so AI Treatment uses `AUTO` for transport compatibility while the local closed-outcome gate still requires an exact recipe or capability gap. Generic automation keeps its required-to-`ANY` mapping. See Google’s [function-calling guide](https://ai.google.dev/gemini-api/docs/function-calling).
 
+### Current Project Automation
+
 #### Interactions Transport Canary
 
 The established local transport remains Gemini `generateContent`. An operator may opt into the stateless Interactions REST canary only by setting `GIMPSHOP_GEMINI_TRANSPORT=interactions` before starting the local companion. It POSTs to `/v1beta/interactions` with `store: false` on every round, no `previous_interaction_id`, and no background mode. Stateless continuation replays the required user input, model/thought/function steps, and function result using the exact provider call IDs. The companion accepts one treatment function call only; malformed or multiple calls are rejected before they can be treated as a plan.
@@ -1254,14 +1258,7 @@ A third artifact, `agentic` (ADR 0046, `npm run agentic:build`), adds exactly tw
 
 #### BYO-Key Browser Providers (agentic artifact)
 
-In the agentic artifact only, an operator may paste their own OpenAI or Gemini API key and pick a browser-provider run source; the turn goes from the page straight to the provider, with no backend and no companion. What holds:
-
-- **Storage is not consent.** A stored key only makes a source *selectable*. Each run needs its own arming gesture, which mints a one-use, process-local grant bound to that run, document, and provider, and buys a bounded number of outbound turns. Changing the run, document, or provider revokes the grant rather than merely refusing the call.
-- **`auto` never selects one.** Sending the goal off-device and spending the operator's quota is reachable only by naming the source.
-- **Authority is unchanged.** These proposals carry exactly the authority of a companion or hosted proposal — none. Failures collapse onto the same closed companion failure codes, so every downstream budget, review, consent, witness, and receipt surface is untouched.
-- **Bounded in time, and it still never retries.** One turn gets a 45-second dispatch deadline, the same bound the local-companion and hosted transports apply to a turn; on expiry the page signals cancellation to the in-flight request and the whole turn fails closed as `timeout`, including local response validation after the provider answers. That is client-side cancellation and local settlement only: the app cannot tell whether provider generation or billing stopped. As everywhere else in Agent Run, there is no automatic transport retry; after a failure, the operator must prepare a new exact preview and start a new run.
-- **The key stays local.** It lives in the client-only `gimpshop-library` IndexedDB scope, is never written to a project file, recipe, receipt, export, or Cloud backup, and travels only to the provider the operator pointed it at. Account-level erase and an explicit Forget control both clear it.
-- **The cost, stated plainly.** In this artifact CSP stops being the privacy backstop for those two origins: the app's consent gate is the only enforcement. That is the price of the capability, and it is confined to an artifact a user must choose to run.
+In the `agentic` artifact, Ask can use a user-supplied OpenAI or Gemini key after the person selects the model route and reviews the exact sharing card. A stored key grants no request or publication authority. The key is held in the client-only Library scope, is not written to a project, recipe, receipt, export or Cloud backup, and is sent only to the selected provider. The standalone and hosted artifacts compile these direct browser transports out. See [Ask: Using a model](manual/ask.md#using-a-model).
 
 Browser-agent flow:
 
@@ -1488,21 +1485,9 @@ Example recipe:
       ]
     }
 
-### Agent Saved-Selection Loads
+### Saved-Selection Contracts
 
-`gimpshop.manage_selection` gained `load-saved-selection` after its original seven whole-document algebra operations. It re-applies coverage the person already parked with Select ▸ Save Selection, with the existing `invert` and combine-`mode` options.
-
-Addressing is an **ordinal slot**, 1 through 8, matching the model's own per-document cap. Never a name, never an id. A saved-selection name is user-authored text, and no user-authored text travels provider-ward; the tool also reports nothing back about the stored entry — not its name, not its bounds, and not how many entries exist. The provider therefore cannot discover a slot, only repeat one the person wrote in the run goal, and the goal proof refuses any call whose slot the goal does not state.
-
-An `invert` or a non-`replace` mode the goal never asked for is refused as an invented parameter, and the proof for either is **scoped to the load clause**. A word that belongs to a different instruction is not consent: “Load saved selection 2, then add a drop shadow” does not authorize `mode: "add"`, because the option word must sit inside the same clause as the load and must be followed by wording that names the selection (or `mode`). “Load saved selection 2 and add it to the current selection” and “Load saved selection 2 in add mode” do prove it; so do “Load saved selection 1 inverted” and “Load saved selection 1 and invert it”.
-
-Select ▸ Load Selection… and Select ▸ Delete Saved Selection… label each stored entry with the slot number that addresses it (`Slot 2 · Face — …`), which is where a person reads the number a goal should state. **Known limitation:** slots are positional, so deleting an entry renumbers every entry after it — a number remembered from an earlier session can be stale. The dialog says so next to the number, and the refusal for an unoccupied slot (`saved-selection-empty-slot`) cannot catch the dangerous case, which is a slot that is occupied by a *different* entry than the person had in mind. Re-open the dialog to read the current number before writing a goal.
-
-This is a real document mutation: it takes the same exact-execution path as the rest of the algebra, bumps the revision, writes one History entry, and undoes normally. Its receipt keeps the same five redacted fields as every other selection receipt — operation, the two revisions, and two booleans — with no slot, no colour, and no bounds. An unoccupied slot refuses with `saved-selection-empty-slot`.
-
-Saving and deleting a selection are deliberately **not** agent operations. Both are durable writes to local storage with no document revision to prove, no History entry, and no rollback path, so neither an agent run's own rewind nor the user's Undo could reverse one. They remain human menu commands.
-
-The Agent Run goal composer surfaces this addressing without changing any of it. A collapsed **Point at a Stored Selection** picker below the primary action lists the document's stored selections under the same `Slot N · name — summary` labels as the dialogs, and each row **appends** the canonical sentence for its slot — `Load saved selection N.`, exactly the phrasing the goal proof accepts — to the end of the goal, inserting a sentence boundary when the operator's text does not end at one and never rewriting a byte of it; its Save Current Selection… control only opens the same Select ▸ Save Selection dialog as the menu, because saving and deleting stay human commands per the paragraph above. Inside the goal preflight card, a **binding readout** appears whenever the settled goal names a slot: it asks the real execution policy (never a pattern match) whether the goal as written proves each named load, and re-reads the store to say which stored entry that slot holds *right now* — or that the slot is empty and the run will refuse the load, or that the goal's own surrounding prose (a question mark, a bare "without") makes the policy refuse a sentence that would be accepted on its own. That live re-derivation is the honest answer to the renumbering limitation above: the number in the goal stays put while the name beside it follows the store, and the picker repeats the caveat in its own words. Nothing new crosses the wire and no authority moves: the stored entry's name renders only in the composer's DOM, the provider still sees only the goal text the person reviewed, and the run still refuses any slot the goal does not state.
+Saved-selection data and closed parser contracts remain available to their retained consumers. The former Agent Run goal composer and its slot picker are retired. The person can manage and load saved selections through the editor's Select menu; see [Selections](manual/selections.md#saved-selections).
 
 ### MCP Endpoint On The Local Dev Companion
 
@@ -1525,13 +1510,17 @@ The tool list is generated, never authored: 30 tools from the manifest rows carr
 
 Caps are explicit: request body 2.5 MiB, enqueued command 1 MiB, queue depth 8, pending TTL 10 minutes, parked results 16 × 256 KiB × 10 minutes. Every parse and boundary resolves to a coded refusal from a closed set; an oversized result is refused as `result-too-large` rather than stored as a prefix. Nothing this endpoint carries enters a provider request: the transport is inbound and loopback-only, and the provider-bound surface is byte-identical with the endpoint on or off.
 
-### Agent Assignments (Local Record)
+### Historical Assignment And Run Substrates
+
+> **Historical scope:** The following sections through “The Plan Board” describe the former reviewed-run surface and its planned or unmounted integrations. Their UI, handoffs, run controls and saved-run resume are retired under [ADR 0101](adr/0101-ask-only-ai-surface.md). Any retained record or parser remains a shared contract, not an available workflow. Existing saved data is not deleted or migrated by retirement.
+
+#### Agent Assignments (Local Record)
 
 An **Assignment** is a named, durable record of a project handed to the agent — a title, the operator's brief, optional constraint and success-check prose, a scope reference, and an ordered chain of **segment** references, where each segment is one ordinary Agent Run ([ADR 0058](adr/0058-agent-assignment-record.md)). It exists so multi-session delegated work has an addressable object with a name and a history. It carries **no execution authority**: the record stores a literal `executionAuthority: 'none'` that the parser enforces (any other value fails to parse), it holds no proposal, no preview grant, no session allowlist, no approved plan, and no reusable digest of anything but itself. Starting a segment only drafts the brief into the goal composer and focuses the workspace — the same "publishing a draft starts nothing" contract as every other drafting entry point — and every segment then passes the same preflight, exact-preview, policy, and human-review path as a hand-typed goal. A segment reference is a locally minted id, two timestamps, the witnessed run key, and a terminal status code; a segment whose end was never observed is closed as `segment-unwitnessed`, never invented into an outcome.
 
 Storage scope, stated as the enforceable list: Assignments live **only** in client-side browser storage, under the single `localStorage` key `gimpshop:agentAssignments` — user-authored, local-only text. The brief is **never uploaded** (it is not project metadata and not a snapshot archive, so it sits outside the ADR 0002 Cloud-backup opt-in, and standalone builds have no upload path at all), and it **never enters a receipt, a run-history row, a procedure export, a handoff artifact, a `.gimpshop` archive, the automation manifest, or a job plan**. It is bounded (at most 50 Assignments, 2,000-character briefs, 16 KiB per record; live records are never evicted and a refused write reports itself rather than dropping work) and **deletable**: per-Assignment delete, a clear-all, and Erase Local Data, which removes every `gimpshop:`-prefixed key. The one honest exception: the brief **does** reach a provider when the operator starts a segment — because it is drafted into the goal composer and then travels the ordinary, unchanged goal path, after the operator has seen it in the composer and under the existing review machinery. It never travels from the store directly.
 
-### Project Fan-Out Substrate (Dormant)
+#### Project Fan-Out Substrate (Dormant)
 
 The AX17 project fan-out substrate is an **isolated, unmounted implementation**. It has no reachable entry point in GIMPshop Web yet: no Project Hub control, Assignment control, workspace mount, provider declaration, or background coordinator imports it. A future lane must make the product-level entry and mounting decision before anyone can use the panel or conductor. The source and unit tests exist now so that decision can build on a closed, verified traversal boundary rather than inventing authority while wiring UI.
 
@@ -1539,7 +1528,7 @@ The substrate is interactive only. For an ordered project selection of N documen
 
 The plan names ADR 0060's `project-review-l` profile only as a checked policy description. Both the plan and ledger parse only literal `authority: 'none'`; neither grants `project-l`, session allowlists, consent, a proposal, or any other execution authority. Before opening each document, the dormant conductor re-reads the local Assignment and exact project revision, refuses while a run, pending draft, or occupied composer exists, and writes its local compare-and-swap reservation. Its future Canvas adapter must then prepare the target entirely in scratch state: preparation may not add a tab or change the active document. After that awaited preparation, the conductor re-reads Assignment, project, and exact source currency plus live tab capacity and all three Agent Run locks. Only the conductor may then invoke the prepared operation's synchronous, single-use commit, so no browser task can acquire a run or draft between the final fence and the document switch. The commit must return the exact Library document-reference id it confirmed; a fulfilled `Promise<void>` is not accepted as open evidence, and every abandoned preparation has a scratch-resource discard path. After persisting that confirmed open, the conductor re-reads Assignment and project currency plus a live active-document witness before it may place the Assignment brief byte-for-byte into the ordinary goal-draft mailbox and focus Agent Run. Drafting starts nothing: the person must still prepare and review the ordinary run, and every existing preview, consent, policy, and mutation-review gate remains in force. The local ledger database is covered by Erase Local Data; it stores traversal ids and statuses, not the Assignment brief, pixels, handles, provider output, consent, or receipts. Each compare-and-swap may change at most one target row; a caller cannot combine a review with the next reservation or skip several targets in one write. Once open or run evidence exists, later transitions preserve it byte-for-byte, except that a witnessed result's terminal time may advance monotonically when the operator subsequently marks that target skipped. Pre-run skips retain no invented open or run evidence. Canary review and acceptance are one atomic transition, as are a canary skip, rejection, and closure; no intermediate record can strand the first decision. Stop makes the ledger read-only, so a late run outcome or reload reconciliation cannot alter its receipt. Existing rows are fully parsed and digest-checked before their closed lifecycle may be used for capacity eviction.
 
-### Run Spend Disclosure (Counts, Never Money)
+#### Run Spend Disclosure (Counts, Never Money)
 
 The BYO-key arming card states, before anything is sent, what arming buys in the provider's own unit: the run's request ceiling — the granted turns times the per-turn request cap, so at most 40 settled requests for a default 20-turn run, the same arithmetic the consent boundary above already publishes. The recipient in that sentence derives from the shared ADR 0046 recipient label, never an inline company name, and the sentence closes with the comparison surface's exact vocabulary: these are request counts, **never a cost or a price**.
 
@@ -1547,7 +1536,7 @@ The disclosure is deliberately figure-free, and the absence of a money figure is
 
 A transport failure on a BYO-key run is framed the same honest way — as a setup question, not an agent failure. `provider-unavailable`, `provider-request-failed`, and `timeout` render source-scoped copy that names the provider that actually refused the request and points at the stored key as **the most common cause**, with a Forget-and-repaste path. The copy never claims the key *is* wrong, because it cannot know: a 401, 403, 404, 5xx, and an offline fetch all collapse onto the same closed failure code (ADR 0046 §3 keeps that taxonomy frozen — the reframing is presentation keyed on the locally known run source, exactly like the local planner's own status copy). Companion and local-planner runs keep their shipped sentences byte-for-byte.
 
-### Park And Resume (Close Guards And Goal Redraft)
+#### Park And Resume (Close Guards And Goal Redraft)
 
 Leaving a live run is guarded at both doors. Closing the Agent workspace panel raises the existing
 cost-stating confirm, which now offers **Park Run & Close** beside Keep Working and Close & Discard
@@ -1572,7 +1561,7 @@ draft is not a run: the stage stays idle, nothing is prepared or consented, a mi
 superseded sentence is never restored, and continuing still requires a fresh exact preview and fresh
 consent before any edit.
 
-### Numeric Verification Substrate (ADR 0067, Not Yet Wired)
+#### Numeric Verification Substrate (ADR 0067, Not Yet Wired)
 
 [ADR 0067](adr/0067-numeric-verification-evidence.md) admits a second form of post-mutation
 evidence: a harness-recorded **numeric verification** of the mutation the model itself predicted.
@@ -1597,7 +1586,7 @@ harness-authored, can never discharge the fence, never drives a repair, and feed
 channel. The provider instructions teach the discharge condition already; a run only benefits once
 the workspace wiring lands.
 
-### Segment Handoff (Posture Carry, Never Consent)
+#### Segment Handoff (Posture Carry, Never Consent)
 
 When **Continue in a New Run** starts a new segment, the workspace now carries a second, strictly
 local record beside the goal draft: the **segment handoff**. It holds exactly five things — the run
@@ -1626,7 +1615,7 @@ whatever source is now selected. Dismissing the continuation panel discards the 
 way. The restored source choice is explicit rather than `auto`, so a companion that disconnects
 between segments blocks the run visibly instead of silently rerouting it.
 
-### On-Device Ghost Preview
+#### On-Device Ghost Preview
 
 For a settled goal that the keyless local planner recognizes, the goal composer can show an
 **On-device preview** before the operator continues. The storyboard is the deterministic local
@@ -1660,7 +1649,7 @@ workspace change can display the bytes only after every identity field matches, 
 discard them. The handoff is never persisted, serialized, uploaded, or treated as execution
 evidence.
 
-### The Plan Board: A Tighten-Only Editable Plan, And A Prediction Scorecard
+#### The Plan Board: A Tighten-Only Editable Plan, And A Prediction Scorecard
 
 The plan review card's two gestures, Approve and Decline, are joined by a closed, tighten-only edit
 the operator can make before approving. A plan step can be marked **"Review this step exactly"**,

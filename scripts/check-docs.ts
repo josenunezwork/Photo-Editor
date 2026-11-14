@@ -457,14 +457,14 @@ for (const file of markdownFiles) {
 
 const screenshotDirectory = resolve(root, 'docs/screenshots');
 if (
-  canonicalScreenshotNames.length !== 13 ||
+  canonicalScreenshotNames.length !== 11 ||
   new Set(canonicalScreenshotNames).size !== canonicalScreenshotNames.length ||
   JSON.stringify([...canonicalScreenshotNames].sort()) !== JSON.stringify(canonicalScreenshotNames) ||
   canonicalScreenshotNames.some((name) => !/^[a-z0-9]+(?:-[a-z0-9]+)*\.jpg$/u.test(name)) ||
   JSON.stringify(docsScreenshotManualHomes.map(({ name }) => name)) !==
     JSON.stringify(canonicalScreenshotNames)
 ) {
-  throw new Error('The canonical screenshot manifest must contain exactly 13 unique sorted JPEG mappings.');
+  throw new Error('The canonical screenshot manifest must contain exactly 11 unique sorted JPEG mappings.');
 }
 const screenshotReadme = markdownByFile.get('docs/screenshots/README.md');
 if (!screenshotReadme) {

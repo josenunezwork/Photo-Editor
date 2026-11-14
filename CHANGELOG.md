@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Changed
+
+- Ask is the AI surface. The older reviewed Agent Run workspace, Autopilot and its Steps interface are retired; saved records are not deleted or migrated.
+
 ### Added
 
 - **Drafts directly on the photo.** Ask's on-device starting points act on one click; the photo bar offers **Hold to See Before**, **Discard** and **Keep**, followed by **Kept.** and **Undo** after keeping.

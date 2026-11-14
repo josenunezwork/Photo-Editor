@@ -161,11 +161,7 @@ message:
 - `OpenRaster documents cannot be placed as a single layer. Open the document instead.`
 - `Photoshop documents cannot be placed as a single layer. Open the document instead.`
 
-To combine work from two open tabs without a file on disk, the Agent Run **Output Review** surface
-offers **Place Embedded Document Copy**: choose the source tab, review the local source preview and
-the target, then place it. That embeds a reversible copy in the target document and retains no
-path, handle, or live link to the source tab (see
-[Agent Run](agent-run.md#local-review-tools-for-agent-work)).
+
 
 ### Replace Contents
 

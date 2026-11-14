@@ -28,9 +28,7 @@ reached disk, so the app names the destination in its success message.
 
 Every one of those File-menu items is available in both the **Essentials** and **Pro** workspaces.
 Nothing in this chapter is Pro-only except where explicitly labelled — that means the docked
-**Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Agent Run** is
-not Pro-only: **Window ▸ Panels ▸ Ask…** opens Ask, and Ask's **More Options ▸ End Ask & Open
-Agent Run** opens its own full-height workspace; both leave your workspace mode alone.
+**Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Panels ▸ Ask…** opens Ask without changing workspace mode.
 
 While the **Project Hub** is open, the File menu is trimmed to its four library-relevant items
 (New…, Open…, Open Recent…, Open Folder…). Save, Quick Export, and Export for Web are not offered
@@ -778,39 +776,9 @@ The docked **Project** panel offers the same **Export all documents** batch, and
 builds. It is backup, not sync; file-handle sources and all recovery, history, and analytics data
 stay local.
 
-## Automation and agent exports
+## Automation and exports
 
-**Agent Run itself ships** — since [ADR 0024](../adr/0024-keyless-agent-run-ships.md) the keyless
-local planner is in the normal build, reached from **Window ▸ Panels ▸ Ask…** and then Ask's
-**More Options ▸ End Ask & Open Agent Run** into its own full-height
-workspace — but **no export path in it is autonomous**, and an agent-requested export is still
-provider-only. The shipped keyless planner cannot ask for one at all: *export*, *save*, and
-*download* are refused terms in its lexicon, and its only tools change adjustments and layer
-properties. A `request_export` proposal can therefore arrive only from a provider source — a local
-companion, configured hosted service, or explicitly selected `agentic` BYO-key route where that
-artifact offers one.
-
-Even then, Agent Run can only *request* one bounded export; it cannot perform one. The **Review
-Export Request** card states the boundary in its own words:
-
-> The agent requested one local export. Approving encoding does not request a download; browser
-> destination and persistence stay under your control.
-
-It is a two-stage gate with two separate presses. **Approve Encoding Locally** encodes the exact
-artifact and shows you a preview of it — not a separate sample image. Only then does **Request
-Browser Download** appear, and its confirmation is explicit: *"Browser download requested. Your
-browser controls the destination; this does not prove the file was saved."* **Reject and Remove
-Request** discards it.
-
-A prepared export is one-use and bound to the exact document state it was prepared from; if the
-document changes, it goes stale rather than downloading something you did not review. Uncertain
-browser I/O is never retried automatically — the status reads *"Browser download status is uncertain.
-No automatic retry will occur."* An agent cannot choose a destination, mint its own grant, or prove
-persistence. Deep-colour 16-bit output is human-only and is not exposed to automation at all.
-
-Project batch runs (**Jobs**) export fixed new PNG copies through browser download requests; original
-files are never overwritten, and the job ledger deliberately does not retain source or output bytes.
-A receipt means a job was stored, not that a file reached your disk.
+Ask does not save or export the current photo. Choose an export command yourself. Project batch Jobs can request browser downloads of new PNG copies; a job receipt does not prove the browser saved a file.
 
 ## What is never written into exported pixels
 

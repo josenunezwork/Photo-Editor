@@ -528,22 +528,7 @@ These are stated so you do not go looking:
   file is dropped and the layer renders by its retained offset/size/rotation.
 - **No arbitrary-angle document rotation, and no straighten tool.**
 - **No protect/remove masking for Content-Aware Scale.**
-- **No agent authority to create or edit a perspective.** The local Agent Run surface's
-  `transform_layer` covers non-destructive active-layer rotation, alignment, positioning, centering,
-  the eight non-centre anchor snaps, fit, and fill; `resize_canvas` additionally admits only exact
-  whole-document flips and 90° turns.
-  Agent Run refuses `rotate`, `center`, `align`, `anchor`, `fit`, and `fill` on a layer that already
-  has a perspective quad, rather than silently discarding it; `set-position` is allowed because translating
-  the quad and translating the offset describe the same result. Whole-layer **Flip Horizontal** and
-  **Flip Vertical** are a separate, narrower checked-local action: they apply to the whole active
-  unlocked raster layer, need no active selection, take exact source-and-mask snapshots under fixed
-  64 MiB per-snapshot / 128 MiB retained-memory caps, add one history command, restore Undo/Redo
-  byte-exactly on the current renderer, and each flip then requires a fresh visual review. Crop,
-  destructive raster rotation, merging, mask editing, and painting are outside Agent Run entirely
-  (reviewed-local or manual), and lossy Image Size resampling stays a human decision.
-  Agent Run ships in every build (opt-*out*: `GIMPSHOP_AGENT_RUNS !== '0'`), so a static or hosted
-  build has the workspace and its keyless on-device planner. The Gemini companion needs a local
-  Vite `serve`; the separate `agentic` artifact may offer explicitly selected BYO-key sources.
+- **Perspective editing requires the editor controls.** See [Ask](ask.md) for its supported draft operations.
 
 ---
 

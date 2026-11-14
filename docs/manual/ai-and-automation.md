@@ -59,8 +59,6 @@ If you try to preview before choosing, the blocked button explains itself with *
 treatment before previewing.** Every assistive path in this lane is explicitly non-authoritative:
 
 - The local goal advisory adds *"A local goal advisory is local advice only; choose yourself."*
-- A suggested region carried in from Agent Run is *"display-only advice, not a selection, mask,
-  treatment, approval, or execution authority."*
 - **Optional Region Suggestions** *"never adds, previews, or executes a cleanup itself."*
 - A local segmentation candidate *"cannot select a treatment, approve a result, or send imagery to a
   provider."*
@@ -122,11 +120,7 @@ The dialog is titled **Automate Project**, and it announces on open:
 > Batch Treatment is the primary guided workflow. Freeze a local scope, review a plan, test one
 > photo, then approve new copies.
 
-There is no dedicated keyboard shortcut for this workspace; reach it through the Hub. Agent Run
-does not open it: a spatial goal in Agent Run pauses that run in place into the same
-[Local Region Treatment](#mark-regions-locally--local-region-treatment) lane (see
-[When a goal needs a region](agent-run.md#when-a-goal-needs-a-region)), and nothing about that
-pause enters this dialog.
+There is no dedicated keyboard shortcut for this workspace; reach it through the Hub.
 
 ### Closing it
 
@@ -484,13 +478,7 @@ Read it as a description of movement, never as a verdict:
 - **None of it grants anything.** The record carries no authority of any kind, and it cannot
   reconstitute a consent, a grant, or a choice you made earlier.
 
-The same eight checks also speak on the editor canvas, where they describe a single hand edit rather
-than a batch — see **Guard** in
-[Using GIMPshop Web with assistive technology](accessibility.md#agent-run-with-assistive-technology),
-which documents the whole surface, keyboard first. Guard appears only in a session where you have
-explicitly chosen the on-device planner as the Agent Run source and still have that choice; it is
-never inferred from a missing key, an absent companion, or a default, and a provider seat never
-shows it.
+
 
 ---
 
@@ -743,9 +731,7 @@ previewing.** until every value is valid and committed with Enter or focus loss.
 revision, target, or local source immediately withdraws the approval, download, saved-confirmation,
 and draft-reuse actions. **Skip Target** and **Close Local Treatment** confirm before discarding
 unapproved regions and results; already requested downloads are unchanged, and closing creates no
-resumable job — reopen the lane, reload the source, and review afresh. Inside Agent Run — from
-**Mark a region** at the intake, or when a spatial goal pauses a run — the same lane opens as a
-pause and its settle control reads **Return to This Run** rather than **Return to AI Treatment**.
+resumable job — reopen the lane, reload the source, and review afresh.
 
 Filenames follow the treatment: `…-cleaned.png` for Content-Aware Fill, `…-covered.png` for Opaque
 Cover, `…-blurred.png` for Regional Blur.
@@ -956,11 +942,7 @@ no arbitrary recipe steps — see the *Adaptive Batch Treatment (Project L local
 | **Planning Quality**, **Gemini Request Preflight**, **What Gemini Sees** | Local development only (they describe a provider request) |
 | **Gemini Rule Helper** in Batch Treatment Scope, and sending a Project Intent revision to Gemini | Local development only |
 
-Note that Agent Run is a different surface with different availability — it and its keyless
-on-device planner ship everywhere. Its Gemini companion is development-only; the separate
-`agentic` artifact may offer explicitly selected BYO-key sources. See
-[Agent Run](agent-run.md). `docs/CAPABILITY_MATRIX.md` is authoritative if any table here disagrees
-with it.
+See [Ask](ask.md) for its on-device and optional model routes. The [capability matrix](../CAPABILITY_MATRIX.md) describes current boundaries.
 
 ---
 
@@ -1063,8 +1045,7 @@ where to save" setting, then read the report in **Jobs**.
 
 - [Automation, recipes, and batches](automation-recipes.md) — the reusable-recipe lane, project
   batches, and the **Jobs** ledger this workspace queues into.
-- [Agent Run](agent-run.md) — the one automation intake, whose region pause hosts this same
-  **Local Region Treatment** lane inside a run.
+- [Ask](ask.md) — checked drafts and explicit Keep on the current photo.
 - [Performance, memory, and privacy](performance-and-privacy.md) — what leaves your device in each
   build, and the three payloads fetched on first use rather than at install.
 - [The Project Hub](project-hub.md) — the projects this workspace operates on.

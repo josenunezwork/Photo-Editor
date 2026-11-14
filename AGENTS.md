@@ -117,16 +117,12 @@ src/
       snapshot/      # bounded capture, encoding, hydration, and export-region helpers
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
     automation/      # review, consent, previews, recovery, and operator controls
-      agentRun/       # Agent Run orchestration, review, history, and trust surfaces
+      agentRun/       # Ask, image engine, and shared review controls
         generalImage/ # on-demand paired image-task setup, activity, and review
         workspace/    # shell, composer, cards, copy, types, and focus pieces extracted around the workspace
-        run/          # run regions, controls, telemetry presentation, receipts, and rollback UI
-        plan/         # reviewed plan cards, scorecards, and tighten-only plan editing
-        proposal/     # proposal review controls, confidence, and outcome-memory presentation
         provider/     # browser-provider controls and bounded transport selection
-        autopilot/    # the one-prompt posture's panel, copy, and reviewed pauses
-          regions/    # the region pause: local marking, suggestions, and segmentation review
-          steps/      # the steps pause: intake route, in-run host, shell, V3 runner, role bindings, skill library, provenance, recovery, and procedure export
+        autopilot/    # retained shared regional review controls
+          regions/    # local marking, suggestions, and segmentation review
         creative/     # continuous asking, regional correction, and explicit candidate review
           instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
@@ -139,7 +135,6 @@ src/
             activity/ # factual assignment and durable job outcomes
             demonstration/ # explicit manual-edit interpretation review
             host/     # stable Ask subscription and private canvas-session entry
-        hooks/        # Agent Run policy, keyboard, receipt, rewind, and candidate hooks
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review
       jobs/           # durable automation-job and current-run surfaces
@@ -240,9 +235,7 @@ belonging to one production module.
 hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.ts`.
 `scripts/check-agent-parity.ts`, `scripts/check-command-palette-boundary.ts`, and
 `scripts/check-automation-artifacts.ts` respectively keep `agentCommandParityDecisions.ts`,
-`agentGoalPreflight.ts`, and `agentKit.ts`; the SHA-pinned
-`tests/e2e/agent-run.live-gemini.spec.ts` keeps `agentRunProtocol.ts` and `agentRunBudget.ts`
-exact. `agentRunProtocol.ts` in turn fixes the sibling import paths for `agentAdjustment.ts`,
+`agentGoalPreflight.ts`, and `agentKit.ts`; historical evidence retains its source references. `agentRunProtocol.ts` in turn fixes the sibling import paths for `agentAdjustment.ts`,
 `agentDocumentGraph.ts`, `agentEffect.ts`, `agentExecutionPolicy.ts`, `agentExportRequest.ts`,
 `agentImageInspection.ts`, `agentObservationContractV2.ts`, `agentOutcomeAssertion.ts`,
 `agentPolicyFeedback.ts`, `agentProtocolJson.ts`, `agentRasterTransform.ts`, and
@@ -250,15 +243,7 @@ exact. `agentRunProtocol.ts` in turn fixes the sibling import paths for `agentAd
 `agentCheckpointDiff.ts` fixes `agentCheckpointDiffImage.ts`. `canvasPort.ts` is the intentionally
 root-level injected seam between UI-neutral agent contracts and canvas/runtime hosts.
 
-**Agent Run UI residency.** The root of `src/ui/automation/agentRun/` is the stable surface
-cluster: `AgentRunWorkspace`, the reusable panels, dialogs, and trust dial it composes, and their
-few co-located copy and binding helpers. The main workspace launch path opens eager shell state
-from `AutomationPanel`, `MenuBar`, and `automationRuntime`; `AppShell` then lazy-loads
-`workspace/AgentWorkspaceShell`—the intentional entry-point exception—which mounts
-`AgentRunWorkspace`. `workspace/` otherwise holds shell-, composer-, card-, copy-, type-, and
-focus-related pieces extracted around the workspace; `run/`, `plan/`, `proposal/`, `repair/`,
-`reviewed/`, `provider/`, `ghost/`, and `hooks/` group run-loop topics. These are residency and
-topic labels, not dependency-layer boundaries.
+**Ask UI residency.** `src/ui/automation/agentRun/workspace/AgentWorkspaceShell` hosts Ask. Its `creative/` and `generalImage/` directories present the on-device assistant and optional image engine; provider and source controls remain shared. Historical directory and command names do not imply the retired reviewed-run workspace is available ([ADR 0101](docs/adr/0101-ask-only-ai-surface.md)).
 
 The detailed contributor map and runtime flows live in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Keep this tree aligned with the
@@ -307,19 +292,7 @@ top-level architecture when directories move.
   deliberately unminted (cost disclosure ships figure-free and inverts no guard
   test), and 0063/0064 were released unused. A lane implementing one of these ADRs
   records its deviations in its own `.codex/` spec, never by editing the ADR.
-- **Autopilot (ADR 0087)** is an initial-submit task grant over a new
-  editable output. It permits bounded model-chosen local edits and automatic
-  checks; ordinary Ask, Instant and reviewed-run consent remain unchanged.
-  Persisted Block, exact native execution fences, provider-recipient binding,
-  Stop revocation and fixed budgets remain mandatory. No generic execution,
-  file/export, Cloud backup or unrelated external authority is implied.
-  **ADR 0088 (One Agent Surface)** amends it: the grant carries a declared
-  proof rule (`task`, `each-mutation`, `marked-region`, `checked-local`) derived
-  at the one intake from the pace, a marked region or an admitted step list; a
-  run may pause in place into a reviewed moment that mints its own one-use
-  capability and never widens the grant; reversal renders on every run; the
-  spatial carve-out survives as mode-gated admission, never model-requested
-  autonomy.
+- The reviewed-run workspace and Autopilot task grants are retired under [ADR 0101](docs/adr/0101-ask-only-ai-surface.md). Ask and the image engine retain their existing consent, checked publication, recipient and spending boundaries.
 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Dark pro theme. Define as CSS variables in `src/theme/tokens.css` and map into Tailwind.
@@ -510,7 +483,7 @@ npm run gate                            # scoped landing proof; prints selected 
 npm run dev                             # app boots at the printed localhost URL
 ```
 The scoped gate always runs `verify`, editor unit tests, default browser and Ask/image-engine
-journeys, UI census, and bundle budget. Engine-worker, offline-pipeline, and legacy Agent Run
+journeys, UI census, and bundle budget. Engine-worker and offline-pipeline
 groups run when their sources or dependencies change. The diff uses the merge base with
 `origin/main` through the working tree, including uncommitted and untracked files. If the base is
 unknown or shared test infrastructure changed, it runs every group. The final result states the
@@ -520,8 +493,8 @@ Run `npm run gate:full` before a release tag and after shared test infrastructur
 a partial run is not landing proof. The gate refuses competing gate, Vitest, or Playwright jobs;
 wait or explicitly pass `--allow-concurrent`.
 Historical full unit timing was 680 s on a loaded machine for 26,646 cases in 2,132 files (an older
-quiet measurement was 191 s); default browser took about 4 minutes for 225 cases and Agent Run
-about 12.9 minutes for 285 cases. Fresh scoped and full gate timings are pending.
+quiet measurement was 191 s); default browser took about 4 minutes for 225 cases and the former Agent Run suite
+about 12.9 minutes for 285 cases (historical). Fresh scoped and full gate timings are pending.
 `npm run typecheck` (and the `tsc -b` inside `npm run build`) proves the code is well-typed;
 `npm run lint` proves it is written the way the rest of the repo is written. Both must be clean.
 Manual smoke-test acceptance criteria for closed milestones live in `docs/plan/`; the current
@@ -676,7 +649,7 @@ future agent at once.
 - **A new heavy or optional surface ships on-demand, not eager.** Anything Pro-only, rarely opened,
   or large goes behind an on-demand segment (`PRECACHE_ON_DEMAND_PATH_SEGMENTS`) rather than into
   an eager import with a raised fence; that is how the LiteRT WASM runtime, the segmentation
-  model, and Agent Run ship at zero install-time cost. A graph already behind an `await import()`
+  model, and Ask ship at zero install-time cost. A graph already behind an `await import()`
   still lands in `assets/` — and so in every install — unless a reserved root routes it out; the
   price of routing it out is that a cold *first* use with no network degrades until the browser
   has been online once (the dated evictions are in [`docs/plan/16-agents-md-decision-history.md`](docs/plan/16-agents-md-decision-history.md)). Do NOT exempt a feature category from the

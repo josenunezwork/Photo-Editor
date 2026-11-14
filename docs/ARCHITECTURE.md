@@ -86,7 +86,7 @@ That inert grammar remains separate from the Canvas-owned materializer and trans
 
 `src/ui/creativeStudio/` is a separately lazy full-stage planner over that zero-authority
 grammar. Its eager layout seam only opens and restores focus; while open the editor canvas
-and Agent Run stay mounted but inert. The shell owns local draft text and object URLs for
+and Ask stay mounted but inert. The shell owns local draft text and object URLs for
 PNG/JPEG/WebP reference previews only and requires a person to choose and explicitly approve
 one of three directions. A separate **Create Editable Document** gesture hands the review's
 opaque one-use intent to the lazy Canvas transaction. Under the shared Web Lock and an editor
@@ -532,11 +532,8 @@ residency boundaries; it is checked against the contributor tree.
 src/automationRuntime/                         coordinators, bridges, runtime composition
 src/automationRuntime/creativePartner/          bounded assignment lifecycle and stage scheduling
 src/ui/automation/                             review, consent, previews, operator controls
-src/ui/automation/agentRun/                    run orchestration, review, history, trust
+src/ui/automation/agentRun/                    Ask, image engine and shared review controls
 src/ui/automation/agentRun/workspace/          extracted shell, composer, cards, copy, types, focus
-src/ui/automation/agentRun/run/                run regions, controls, receipts, rollback UI, and the workspace's pure run helpers
-src/ui/automation/agentRun/plan/               reviewed plans, scorecards, tighten-only edits
-src/ui/automation/agentRun/proposal/           proposal review and outcome presentation
 src/ui/automation/agentRun/provider/           browser-provider controls and transports
 src/ui/automation/agentRun/creative/           continuous asking and reviewed correction UI
 src/ui/automation/agentRun/creative/instruments/ bounded treatment controls and retained directions
@@ -551,10 +548,9 @@ src/ui/automation/agentRun/creative/partner/activity/ factual live assignment an
 src/ui/automation/agentRun/creative/partner/demonstration/ explicit manual-edit interpretation review
 src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and private canvas-session entry
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
-src/ui/automation/agentRun/autopilot/           one-prompt panel, copy, and reviewed pauses
-src/ui/automation/agentRun/autopilot/regions/  the region pause: marking, suggestions, segmentation
-src/ui/automation/agentRun/autopilot/steps/    the steps pause: intake route, host, shell, V3 runner, bindings, skill library, provenance, export
-src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
+src/ui/automation/agentRun/autopilot/           retained shared regional review controls
+src/ui/automation/agentRun/autopilot/regions/  shared marking, suggestions, segmentation
+src/ui/automation/agentRun/hooks/              retained shared hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
 src/ui/automation/jobs/                        durable-job and current-run presentation
@@ -617,14 +613,7 @@ implements GPU access, browser IO, transient documents, checked snapshots,
 inspection, and exact resource commands; automation asks only for the typed
 capabilities declared by that port.
 
-The UI directories group operator journeys, not new authority: Agent Brief and Agent Run own
-handoff/review surfaces; Agent Shift, AI Treatment, and jobs own scheduled, planned, and durable
-status; and the local-region, project, procedure, and shared directories hold their named review
-flows and reusable presentation seams. Within Agent Run, `workspace/` owns the extracted shell,
-composer, cards, copy, types, and focus pieces; `run/`, `plan/`, `proposal/`, `repair/`,
-`reviewed/`, `provider/`, `ghost/`, and `hooks/` group the run-loop topics. These directories are
-residency labels rather than dependency layers. `src/ui/creativeStudio/` is separately lazy and
-remains a zero-authority planning surface over the Studio grammar.
+The UI directories group operator journeys, not authority. `agentRun/creative/` presents Ask, `agentRun/generalImage/` presents the optional image engine, and `agentRun/workspace/AgentWorkspaceShell` hosts Ask. Provider and source controls used by Ask remain shared. Agent Shift, AI Treatment and Jobs present their own planned or durable workflows. Creative Studio remains separately lazy and zero-authority.
 
 Within the agent contract, brief/capability/delegation/ghost/local/plan directories prepare bounded
 work; execution/layer/selection/recipe directories admit exact typed mutations; MCP, operation, and
@@ -653,13 +642,13 @@ follow-ups against the last change and unkept step. It admits the native on-devi
 ranges, including black and white through saturation; model-authored values retain their
 narrower bounds (ADR 0099). `assignmentCoordinator.ts` under
 `src/automationRuntime/creativePartner/` owns strength scaling and checked draft preparation.
-The current draft-bar strength slot is empty; runtime support does not imply a visible slider.
+Eligible drafts show More and Less controls in the photo bar.
 `src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts` admits the source in the background
 and owns draft/audition presentation separately from native Keep publication.
 
 ### How big automation actually is, and what that costs
 
-Measured 2026-09-16, non-test and test files together:
+Measured 2026-09-16, non-test and test files together. This predates ADR 0101 and is not the current inventory:
 
 | directory | files | lines |
 |---|---:|---:|
@@ -675,7 +664,7 @@ authority rule are all defending.
 
 Two things follow, and both are enforced rather than advisory:
 
-- **It costs no install-time bytes it has not paid for.** Agent Run ships as an
+- **It costs no install-time bytes it has not paid for.** Ask ships as an
   on-demand segment under its own fence in `scripts/check-bundle-budget.ts`, and
   the entry chunk is forbidden by name from reaching `src/lib/automation/provider/`,
   `src/lib/automation/procedure/`, `src/lib/automation/project/`, and every module of the recipe
@@ -742,94 +731,7 @@ are worth the per-symbol deletion protocol in
 
 ### Execution and authority flow
 
-An automation request follows a one-way, reviewable path:
-
-```text
-UI review / consent
-  → app coordinator
-  → closed recipe, agent, procedure, project, or spatial contract
-  → execution gate + exact current document/revision checks
-  → canvas port or native editor command
-  → history/revision/resource witness
-  → UI receipt, next review, or recovery
-```
-
-Recipes and Agent Run proposals use typed, discoverable command definitions;
-there is no generic command-string, shell, browser, filesystem, or script
-authority. Exact document mutations are admitted through the checked execution
-path and must produce the expected local revision/history evidence. Raster
-operations that need GPU resources take the separate resource-backed route:
-their concrete texture/readback/restore work remains canvas-owned and is
-accepted only with the checked resource result, rather than being treated as an
-ordinary metadata command.
-
-Shared hostile-input parsing, canonical JSON, digesting, source witnesses, and
-budgets live in `core`, so each domain does not reimplement a weaker boundary.
-`recipe` holds the closed catalog, validation, runtime, and execution gate;
-`agent` holds bounded observations and exact local command protocols;
-`spatial` holds local-region drafts and approval/provenance fences. A provider
-may make a bounded suggestion, but it never selects a treatment, region,
-resource, or local target by itself.
-
-The local-review extensions keep their authority in the same layers.
-`src/lib/automation/spatial/localSegmentation.ts`
-loads the bundled, same-origin LiteRT model and produces ephemeral candidate masks; only a local
-human acceptance token may expose the current revision-bound mask to the regional-review path.
-The background complement is private capability state and is admitted only to Regional Blur V4.
-`src/lib/automation/project/parameterCandidates.ts` renders bounded reverted-branch comparisons;
-its opaque selection token is consumed before a fresh checked command applies the chosen value.
-Candidate comparison currently supports active-layer opacity only.
-`src/lib/automation/agent/trust/agentExportAuthority.ts` retains the checked
-one-use export authority contract. The legacy cross-document output workspace is retired.
-
-`src/lib/automation/project/memory/` is a separate local IndexedDB database for parser-admitted Procedure V3 skill
-versions and privacy-safe outcome exemplars. A settled human-accepted procedure skill outcome is
-lineage-bound to its immutable version; a closed eligible Agent Run outcome is recorded only when
-the person keeps it. Stored artifacts carry no live role binding, preview, consent, document, or
-execution capability. A fully finished, settled Agent Run may persist only its recorder's admitted
-V3 document through an atomic next-version transaction; the run ledger, goal/provider text, runtime
-identities, bindings, previews, consent, and authority never cross that boundary. A separate human
-gesture creates an opaque one-use handoff; the Reviewed Procedure receiver reloads and digest-verifies
-the durable version before fresh V3 admission, role binding, preview, activation, and review. Full
-Project may locally rank at most three verified skill versions, then—only
-after the person selects one—request anonymous goal-plus-structural scalar advice and issue a
-one-use handoff for fresh V3 admission.
-`src/lib/automation/project/jobs/interactiveRunCheckpoint.ts` automatically
-writes safe-boundary status through digest compare-and-swap; its optional manual save uses the same
-boundary. It persists only bounded, identity-free recovery metadata with `executionAuthority: none`;
-an explicit resume restores zero authority and requires current-document recheck plus the required
-source-reopen, role-rebind, or preview-review recovery phase. Conversation, trust-dial,
-and capability-gallery components are projections over this local state and existing policies—not
-alternative executors or provider transports.
-
-The legible-run additions (ADR 0009/0010) keep the same layering.
-`src/lib/automation/agent/agentRunProtocol.ts` owns
-the closed turn-stream grammar — bounded NDJSON event kinds, strictly contiguous sequence numbers,
-per-event byte caps — plus the transport bounds for narration (`intent`), expectations, and
-operator feedback; `src/lib/automation/provider/agentCompanion.ts` is the browser trust boundary
-that consumes a stream
-fail-closed and re-validates a streamed envelope byte for byte like the blocking path, while the
-development companion route emits the honest stage/delta/proposal/terminal events (blocking JSON
-stays the default and the fallback).
-`src/lib/automation/agent/operation/agentOperationAllowlist.ts` is the closed,
-catalog-intersected session-allowlist state machine with an injectable clock; the trust-policy
-evaluation in `src/lib/automation/agent/trust/agentTrustPolicy.ts` maps
-`(class, allowlist, dial, scope)` to review-now or defer-to-milestone as one pure function.
-`src/lib/automation/agent/agentOutcomeAssertion.ts` parses and scores the closed
-expectation grammar into a frozen, zero-authority verdict.
-`src/lib/automation/agent/agentCheckpointDiffImage.ts`
-computes bounded alpha-aware diff mask/heatmap rasters, and the `checkpointDiffImage` capability on
-`src/lib/automation/agent/canvasPort.ts` is the canvas-owned seam that captures and encodes them under the same
-identity/revision fences as metric checkpoint diffs.
-`src/automationRuntime/proposalPreviewCoordinator.ts` renders uncommitted proposal
-previews and bounded exact options inside disposable reverted branches through
-the existing checked executors — the transient revision never survives and
-every outcome is literally `committed: false`.
-`src/lib/automation/agent/run/agentRunTelemetry.ts` is a pure, clock-injected budget/latency
-model with no cost fields, and `src/lib/automation/agent/run/agentRunHistoryStore.ts` is a separate client-only IndexedDB
-ledger (bounded LRU, size-capped entries, local-only deletable goal text) whose unavailability can
-never affect a run. `src/ui/automation/agentRun/AgentDiffViewer.tsx` remains a shared comparison renderer.
-The legacy run-history panel is retired; the shared storage contract is unchanged.
+Ask prepares a bounded draft through its coordinator and canvas host. Checked source and revision witnesses bind the draft to the current document. The person chooses Keep before native publication; drafts do not enter History. The image engine has a separate reviewed task and candidate boundary. Shared recipe, Jobs and spatial workflows retain their own checked execution and review gates. No generic command-string, shell, browser or filesystem authority follows from these surfaces.
 
 ### Documents, canvas, and history
 
@@ -843,27 +745,9 @@ tiles where possible, and tile capture/restore validates texture geometry and
 storage before it changes GPU state. Framebuffer-pool and resource cleanup are
 similarly explicit so an edit/undo path does not retain a stale GPU lease.
 
-### Procedures, Jobs, and recovery
+### Jobs and recovery
 
-Reviewed Procedure V1/V2/V3 uses a closed parser and local review path. The V3
-workspace is same-tab: its coordinator retains a settling run through an
-unmount and does not let a remount acquire a second run while a proven native
-publication is resolving. A successful exact recovery/revert can release that
-generation; uncertainty enters recovery-required or quarantine instead of
-silently resuming. Procedure V3 is local execution policy, not durable
-project-scale automation, a provider executor, or spatial authority.
-
-Durable project work belongs under `src/lib/automation/project/jobs/`. Its IndexedDB ledger,
-coordinator, and checked submission/batch contracts carry reviewed metadata and
-receipts, not source/output pixels or provider credentials. Jobs use local
-execution coordination and explicit pause/resume/cancel/review states; a stale
-or uncertain result requires operator recovery rather than automatic replay.
-
-In particular, an interactive Agent Run checkpoint can record digests, bounded counters, an
-integrity-bound journal, and a settlement class, but no source bytes, goal, preview, provider
-transcript, role binding, consent, or unconsumed capability. Safe-boundary writes are digest-CAS
-updates, so a stale tab cannot replace a newer checkpoint. Recovery begins in one of the explicit
-fresh-review phases; `recovery-required` quarantines an uncertain settlement instead of replaying it.
+Durable project work belongs under `src/lib/automation/project/jobs/`. Its IndexedDB ledger, coordinator and checked submission contracts retain reviewed metadata and receipts. Jobs use explicit pause, resume, cancel and review states. Interactive-run checkpoint records remain stored, but the retired reviewed-run workspace cannot resume them. Retirement adds no deletion or migration.
 
 ### Provider, static, and hosted boundaries
 
@@ -872,7 +756,7 @@ protocol types and bounded instruction runner without granting editor authority.
 In `standalone` and `hosted`, provider credentials and transports remain Node-side or
 same-device loopback concerns. The separate `agentic` artifact admits only the two reviewed
 BYO-key browser transports under [ADR 0046](./adr/0046-byo-key-browser-provider-transport.md),
-with explicit source selection and per-run arming; no artifact may contain a compiled-in key.
+with explicit selection and reviewed sharing; no artifact may contain a compiled-in key.
 See [BYO-Key Browser Providers](./AUTOMATION.md#byo-key-browser-providers-agentic-artifact).
 Provider-dependent routes require their own disclosed transfer and
 consent path; their local contract coverage is not a claim of provider quality,
@@ -1160,7 +1044,7 @@ new-tab file opener; it does not overwrite the source or turn the rendered resul
 shadow; unsupported inputs are skipped with reasons. Results put failures first and export passing
 PNGs and a validated report, including skipped inputs. Library snapshots retain straight-alpha
 bytes; the browser uses alpha directly without the CLI's matte refinement. The shared colour-difference
-numerical leaf occupies the same on-demand root without pulling the Agent Run workspace.
+numerical leaf occupies the same on-demand root without pulling the Ask workspace.
 The batch CLI (`scripts/marketplaceBatch/`) does
 decode, segmentation routing, export and reporting, and runs the Python cutout and shadow stage
 (`scripts/generalImageWorker/marketplaceCutout.py` and its child, `marketplaceCutoutChild.py`) as one long-lived child process.
@@ -1205,7 +1089,7 @@ in **Automation Architecture** because they are separately lazy review surfaces.
 - `src/ui/canvas/pixelOps/`: canvas-scoped pixel helpers plus checked whole-layer, bounded-region, and reviewed spatial transactions;
   the implementation-heavy whole-image algorithms remain separately routed under `src/lib/pixelOps/`.
 - `src/ui/canvas/snapshot/`: bounded composite capture, snapshot encoding/hydration, recent-capture tokens, and export-region reads.
-- `src/ui/canvas/agent/`: bounded Agent Run inspection sampling and selection-coverage computation, retained in the on-demand Agent Run chunk.
+- `src/ui/canvas/agent/`: bounded inspection sampling and selection-coverage computation, retained in the on-demand agent chunk.
 - `src/ui/canvas/creativeStudio/`: reviewed Creative Studio artifact preparation, exact witnesses, and synchronous canvas publication.
 - `src/ui/canvas/segmentation-lazy/`: first-use local-segmentation host, dialog, and LiteRT runtime boundary.
 - `src/ui/layout/DocumentTabStrip.tsx`: accessible, horizontally scrolling live-document tabs with dirty state,
@@ -1240,10 +1124,7 @@ file authority. Library photo discovery uses one composed metadata projection fo
 actions, while selected-set actions preserve hidden IDs. Layer match collection uses native
 selection only; its member review explains structural group scope before existing actions.
 
-Ordinary Agent Run review derives one admitted candidate for allowance, preset preview and both
-approval surfaces. Exact-review postures are ephemeral and bound to accepted native state, never
-durable grants. Ask's treatment chooser binds one eligible property to the displayed input context;
-omitted selectors retain existing callers and explicit invalid selectors refuse before work starts.
+Ask's treatment chooser binds one eligible property to the displayed input context; omitted selectors retain existing callers and explicit invalid selectors refuse before work starts.
 
 `src/lib/shell/experienceMode.ts` defines the `essentials | pro` presentation preference. It is deliberately
 outside the Document model: changing it must not create a history command, mark a document dirty, alter
@@ -1449,15 +1330,14 @@ source boundaries are:
 | Saved Sources | `projectSourceDiscoveryModel` composes source kind, snapshot fidelity and recorded-version criteria into the existing query and complete tile-focus key. Whole-project inventory is nine scalar counters, not file/Cloud/snapshot-readability evidence. Clear/reveal resets include every criterion; selected actions preserve hidden IDs and source recovery retains project scope. These satellites stay in the existing Project Detail graph. |
 | Last Delivery | `useExportDeliveryReceipt` retains one detached terminal plan, limited to 8 detailed rows and 65,536 UTF-16 units of metadata. `export-delivery-review-lazy` receives metadata and a close callback, with no live retry record, controller or submission authority. Complete export keeps its primary control mounted as Configure New Delivery and offers Done. Fresh configuration ends live recovery without encoding. Report retention spans dialog visits until replacement, clearing or workspace unload; nothing persists. Keeping the dialog open extends existing preview snapshot/Blob/object-URL lifetime independently of receipt bounds. |
 | Review Return | `useHistoryBookmarkReturnReview` and `history-return-lazy` bind the exact surviving bookmark, native timeline and methods. One page retains at most 50 detached labels in Undo/Redo replay order. Explicit refresh follows the same surviving bookmark; one consumed decision calls the existing native return adapter. Settlement distinguishes refusal, partial/unconfirmed replay and observed arrival; additional document publication within a replay step invalidates confirmation. Current-state reveal owns bounded cancellable focus, without another replay. |
-| Saved Procedure Draft | `useProcedureSkillDraft`, `procedureSkillDraftModel` and `ProcedureSkillDraftReview` hold one exact-artifact draft with at most 16 scalar slots and bounded percentage text. Dirty version changes require an exact re-resolved switch decision. One issued preparation latch survives retirement until settlement, and publication remains generation/host bound. Instantiation verifies saved source, while the host independently re-admits it. Draft assignments affect Load for Review only; exports use original saved source. These modules remain under the existing Agent Run family. |
-| Follow This Edit | `demonstrationWorkspaceController` separates staged, checked and note-origin ranges, each with at most 8 command-ID references. Staging and returning to checked steps do no native capture. Explicit checking retains existing capture/hash limits and one in-flight settlement barrier. One displaced note of at most 2,000 UTF-16 units can be explicitly restored into a fresh empty review on the same live History list, including another range; only words transfer. Host foreground forwarding remains independent of the Ask body, and accepted global Stop calls `retireStagingForStop` synchronously while preserving the native ticket for an issued direction acceptance's stopped classification. Outside gestures retire pending check-focus intent only. These modules remain in the existing Agent Run family. |
+| Follow This Edit | `demonstrationWorkspaceController` separates staged, checked and note-origin ranges, each with at most 8 command-ID references. Staging and returning to checked steps do no native capture. Explicit checking retains existing capture/hash limits and one in-flight settlement barrier. One displaced note of at most 2,000 UTF-16 units can be explicitly restored into a fresh empty review on the same live History list, including another range; only words transfer. Host foreground forwarding remains independent of the Ask body, and accepted global Stop calls `retireStagingForStop` synchronously while preserving the native ticket for an issued direction acceptance's stopped classification. Outside gestures retire pending check-focus intent only. These modules remain in the existing Ask family. |
 
 Five optional review families are configured across `vite.config.ts`, `scripts/chunk-policy.ts`,
 `scripts/sw-build.ts` and `scripts/check-bundle-budget.ts`: `document-close-review-lazy/`,
 `layer-photographic-merge-lazy/`, `effect-settings-reuse-lazy/`, `export-delivery-review-lazy/` and
 `history-return-lazy/`. Configuration assigns separate first-use output roots, excludes them from
 install precache and includes them in the unchanged non-Agent aggregate budget. Resident launchers,
-existing photographic kernels, Project Detail and Agent Run keep their separately declared
+existing photographic kernels, Project Detail and Ask keep their separately declared
 residency. Dynamic import or configured routing alone proves neither emitted placement nor byte
 fit. Cold first use without a cached module can fail offline; presentation failures grant no native
 operation. Final host/source integration, emitted/offline behavior and runtime acceptance require
