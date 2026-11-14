@@ -1,3 +1,5 @@
+import { askOnDeviceGraphV1 } from './askOnDevice';
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -36,4 +38,17 @@ describe('Ask starting point groups', () => {
     expect(screen.queryByText(ASK_COPY.areaStarters)).toBeNull();
     for (const starter of [...ASK_STARTERS, ...ASK_ENGINE_STARTERS]) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
   });
+});
+
+it('offers Enhance for a measured regional correction, and hides unsupported or missing corrections', () => {
+  const pixels = new Uint8Array(400).fill(45);
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+  const graph = askOnDeviceGraphV1('enhance', { documentId: 'photo', width: 10, height: 10 }, analysePhotoStatistics(pixels))!;
+  const mounted = render(<AskStartingPoints area engineStarters={[]} renderStarter={button} measuredEnhance={graph} />);
+  expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
+  const unsupported = { ...graph, operations: [{ kind: 'vignette' as const, vignettePermille: -100, instanceId: 'vignette', scope: { kind: 'whole-photo' as const } }] };
+  mounted.rerender(<AskStartingPoints area engineStarters={[]} renderStarter={button} measuredEnhance={unsupported} />);
+  expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label })).toBeNull();
+  mounted.rerender(<AskStartingPoints area engineStarters={[]} renderStarter={button} />);
+  expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label })).toBeNull();
 });

@@ -3,7 +3,7 @@ import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/pa
 import type { MutableRefObject, ReactNode, Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
-import type { CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 
 /** Bodies the header can navigate between. */
@@ -82,6 +82,7 @@ export interface AskBeforeImage {
 export interface AskPhotoPorts {
   /** Shows the on-device draft for these words over the photo; does nothing when the planner or the photo cannot. */
   readonly audition: (text: string) => void;
+  readonly measuredEnhance?: CreativeAssignmentGraphV1 | null;
   /** Ends any audition, restoring a draft it displaced. */
   readonly endAudition: () => void;
   /** True from an audition's start until its end has settled; Keep waits for it (CP1 §11). */

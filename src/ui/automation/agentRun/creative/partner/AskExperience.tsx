@@ -544,7 +544,7 @@ export function AskExperience(props: AskExperienceProps) {
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
       {simplifiedEmpty && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
-        engineStarters={engineStarters} renderStarter={starterButton} /> : null}
+        engineStarters={engineStarters} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} /> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
         disabledReason={duplicateReason ? null : disabledReason}

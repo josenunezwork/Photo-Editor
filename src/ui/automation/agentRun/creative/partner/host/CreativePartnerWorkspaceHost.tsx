@@ -467,7 +467,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     const photo = photoNow();
     const document = useEditorStore.getState().document;
     if (!live?.audition || !photo || !document) return;
-    const graph = askOnDeviceGraphV1(text, photo);
+    const graph = askOnDeviceGraphV1(text, photo, live.peekPhotoStatistics?.() ?? null);
     if (!graph) return;
     const previous = auditionHandle.current;
     auditionHandle.current = null;
@@ -498,8 +498,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
     const result = await live.captureBeforeImage(signal);
     return result.code === 'captured' ? result : null;
   }, []);
-  const photoPorts = useMemo<AskPhotoPorts | undefined>(() => session ? { audition, endAudition, auditioning, captureBefore } : undefined,
-    [audition, auditioning, captureBefore, endAudition, session]);
+  const currentPhoto = photoNow();
+  const measuredEnhance = currentPhoto ? askOnDeviceGraphV1('enhance', currentPhoto, session?.peekPhotoStatistics?.() ?? null) : null;
+  const photoPorts = useMemo<AskPhotoPorts | undefined>(() => session ? { audition, endAudition, auditioning, captureBefore, measuredEnhance } : undefined,
+    [audition, auditioning, captureBefore, endAudition, session, measuredEnhance]);
   // MAGIC1 A1 item 3: Undo beside "Kept." is the editor's own Undo of the one command the Keep added (MAGIC1 E4's hook).
   const keptUndo = useGeneralImageKeptUndo();
   // After that Undo, Ask continues from the restored photo (Continue From This Photo's own admission) and says so.
