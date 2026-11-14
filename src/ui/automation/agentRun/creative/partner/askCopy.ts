@@ -80,7 +80,7 @@ export const ASK_COPY = Object.freeze({
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
   draftBar: 'Draft on your photo', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
   beforeHeld: 'Showing the photo before this draft. Release to keep it.', beforeShown: 'The photo before this draft',
-  replyDraft: 'Here’s a draft.', replyWorking: 'Working on it…',
+  replyDraft: 'Here’s a draft.', replyUndone: 'Undone. The photo is back to how it was.',
   conversationEmptyBody: `Ask works with ${ASK_TREATMENT_LIST}. It prepares a draft on your photo and checks it; nothing changes your document until you choose Keep.`,
   conversationEmptyExample: 'For example: “warm this up and lift the shadows a little.”',
 });

@@ -746,6 +746,63 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
+  it('MAGIC1 A1 item 3: after Keep, "Kept." with the editor\'s Undo of that one command; Undo restores and Ask continues', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    const listeners = new Set<() => void>();
+    const fixture = sessionFixture();
+    const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      keep: vi.fn(async review => {
+        // The canvas's Keep: one native History command.
+        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        view = { ...checked, viewRevision: checked.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
+        for (const listener of [...listeners]) listener();
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+      }) };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    const layers = useEditorStore.getState().document!.layers.length;
+    await act(async () => { fireEvent.click(keep); });
+    expect(useEditorStore.getState().document!.layers.length).toBe(layers + 1);
+    expect(screen.getByText(ASK_COPY.keptReceipt)).toBeTruthy();
+    const undo = await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+    fixture.admitSource.mockClear();
+    await act(async () => { fireEvent.click(undo); });
+    expect(useEditorStore.getState().document!.layers.length).toBe(layers);
+    expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
+    // Ask continues from the restored photo, as Continue From This Photo would, and says what happened.
+    expect(fixture.admitSource).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(ASK_COPY.replyUndone)).toBeTruthy();
+  });
+
+  it('MAGIC1 A1 item 3: Undo is withdrawn once anything else lands in History', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    const listeners = new Set<() => void>();
+    const fixture = sessionFixture();
+    const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      keep: vi.fn(async review => {
+        useEditorStore.getState().addLayer({ name: 'Ask edit' });
+        view = { ...checked, viewRevision: checked.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
+        for (const listener of [...listeners]) listener();
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+      }) };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    await act(async () => { fireEvent.click(keep); });
+    await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+    act(() => useEditorStore.getState().addLayer({ name: 'Later work' }));
+    expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
+  });
+
   describe('MAGIC1 A1 item 1: a starting point acts', () => {
     const warmer = ASK_STARTERS[0]!;
     async function mount() {

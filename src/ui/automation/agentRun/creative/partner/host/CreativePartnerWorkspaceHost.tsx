@@ -498,6 +498,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     [audition, auditioning, captureBefore, endAudition, session]);
   // MAGIC1 A1 item 3: Undo beside "Kept." is the editor's own Undo of the one command the Keep added (MAGIC1 E4's hook).
   const keptUndo = useGeneralImageKeptUndo();
+  // After that Undo, Ask continues from the restored photo (Continue From This Photo's own admission) and says so.
+  const [undone, setUndone] = useState(false);
 
   // UX10 F1 — with the editor panels shown, the card stands on the canvas only while Ask needs the
   // person or has something to show them (or the person asked to look at the canvas); an idle Ask
@@ -516,6 +518,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     returnToWorkspace();
   };
   const recordMessage = (text: string) => {
+    setUndone(false);
     setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text,
       requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
@@ -770,6 +773,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           const live = sessionRef.current;
           if (!live) return;
           const historyBefore = keptUndo.before();
+          setUndone(false);
           const outcome = await live.keep(review);
           if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
           else if (outcome.code === 'committed' && mounted.current) {
@@ -778,7 +782,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           }
         }}
         photo={active ? photoPorts : undefined}
-        keptUndo={keptUndo.available ? { available: true, onUndo: () => { keptUndo.undo(); } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => {
+          if (!keptUndo.undo()) return;
+          setUndone(true);
+          void admitSource();
+        } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onShowEditorPanels={() => { draftReplacement.retireReview(); showEditorPanels(); }} onRequestReview={requestReview}
         /* R97 — View Photo asks the surface in front of the canvas to step back. The
            shell computes a peek only for its sheet and manual presentations; beside the
