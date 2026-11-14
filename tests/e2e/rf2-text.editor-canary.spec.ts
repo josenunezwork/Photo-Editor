@@ -333,7 +333,9 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   ], true);
   const before = await textState(page);
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: /^Run Save Project\./ }).click();
+  // The Next strip follows the newest edit (a text layer leads to text steps), so Save is taken from the File menu.
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Save Project(?!\s*As)/ }).click();
   const download = await downloadPromise;
   const archivePath = testInfo.outputPath('rf2-styled-text.gimpshop');
   await download.saveAs(archivePath);
