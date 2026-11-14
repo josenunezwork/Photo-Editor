@@ -549,7 +549,8 @@ test('the draft bar fits the canvas with Ask and the editor dock both shown', as
   await openLayeredSample(page);
   const host = await openPublicAsk(page);
   await expect(page.locator('#editor-panel-dock')).toBeVisible();
-  await host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true }).click();
+  // Warmer always drafts; Enhance may honestly answer that the photo is already balanced.
+  await host.getByRole('button', { name: ASK_STARTERS.find(starter => starter.id === 'warmer')!.label, exact: true }).click();
   const bar = page.locator('[data-ask-draft-bar="true"]');
   await expect(bar.locator('[data-ask-keep="bar"]')).toBeEnabled();
   const canvas = await page.locator('#canvas-workspace').boundingBox();
