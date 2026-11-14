@@ -74,7 +74,8 @@ export function analysePhotoStatistics(rgba: Uint8Array | Uint8ClampedArray, cov
 /** Conservative native values; estimates choose amounts, never new execution authority. */
 export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind = 'all'): readonly CreativeAssignmentOperationValueV1[] {
   const operations: CreativeAssignmentOperationValueV1[] = [];
-  if (stats.sampleCount < 1 || !Object.values(stats).flat().every(Number.isFinite)) return operations;
+  const { colorRangeFractions: _colors, ...correctionStatistics } = stats;
+  if (stats.sampleCount < 1 || !Object.values(correctionStatistics).flat().every(Number.isFinite)) return operations;
   if (kind !== 'colour') {
     const mid = stats.medianLuminance;
     const wanted = mid > 0 && mid < 0.12 ? Math.log2(0.18 / mid) : mid > 0.32 ? Math.log2(0.25 / mid) : 0;

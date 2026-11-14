@@ -120,3 +120,13 @@ it('requires enough neutral evidence and finite statistics for a colour correcti
   expect(autoCorrection({ ...sparse, medianLuminance: Number.NaN })).toEqual([]);
   expect(autoCorrection({ ...sparse, sampleCount: 0 })).toEqual([]);
 });
+
+
+it('keeps optional colour-range metadata independent from automatic correction', () => {
+  const stats = analysePhotoStatistics(ramp(15, 100))!;
+  const expected = autoCorrection(stats);
+  expect(expected.length).toBeGreaterThan(0);
+  expect(autoCorrection({ ...stats, colorRangeFractions: undefined })).toEqual(expected);
+  expect(autoCorrection({ ...stats, colorRangeFractions: [NaN] })).toEqual(expected);
+  expect(autoCorrection({ ...stats, medianLuminance: NaN })).toEqual([]);
+});
