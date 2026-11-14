@@ -862,8 +862,12 @@ async function runContext(browser, key, config, report) {
       await page.waitForTimeout(1_500);
       await settle(page);
       R.editor.ask = await probe('editor-ask');
-      await page.getByRole('button', { name: 'Show Editor Panels', exact: true }).first().click();
-      await page.locator('[data-agent-workspace-modal-layer="backdrop"]').waitFor({ state: 'hidden', timeout: 10_000 });
+      // From 1440 px Ask shares the row with the panel dock and nothing needs putting back.
+      const showPanels = page.getByRole('button', { name: 'Show Editor Panels', exact: true }).first();
+      if (await showPanels.count()) {
+        await showPanels.click();
+        await page.locator('[data-agent-workspace-modal-layer="backdrop"]').waitFor({ state: 'hidden', timeout: 10_000 });
+      }
     }
     const projectHub = page.getByRole('button', { name: /open the Project Hub/ }).first();
     await projectHub.waitFor({ state: 'visible', timeout: 10_000 });
