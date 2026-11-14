@@ -473,7 +473,7 @@ caveats around `public/_headers`.
 
 ### Ask
 
-Open **Ask** and try “too dark”, “noir with vignette” or “fix the colours”. **Enhance** reads the photo’s light and colour on the device; supported subject/background requests can isolate a clear subject. Press Enter to send, Shift+Enter for a new line, and Up arrow in an empty composer to recall a request. Steer the draft with Strength or more/less, hold Before to compare, and Discard to drop the whole draft. Nothing changes the document until **Keep**; native **Undo** reverses the kept change. On-device drafts upload nothing. Most drafts support photos up to 3 MP; the manual describes the restricted 24 MP path. The optional image engine and the separately built `agentic` artifact have their own explicit sharing and consent controls. See [Ask](./docs/manual/ask.md) and the [Capability Matrix](./docs/CAPABILITY_MATRIX.md). The earlier reviewed-run workspace and Autopilot are retired ([ADR 0101](./docs/adr/0101-ask-only-ai-surface.md)).
+**Ask** opens beside imported photos on eligible wide desktops. **Close Ask** retains the session and draft; **Show Ask when a photo opens** in Preferences controls automatic opening. Try “too dark”, “noir with vignette” or “fix the colours”. **Enhance** reads the photo’s light and colour on the device; supported subject/background requests can isolate a clear subject. Press Enter to send, Shift+Enter for a new line, and Up arrow in an empty composer to recall a request. Steer the draft with Strength or more/less, hold Before to compare, and Discard to drop the whole draft. Nothing changes the document until **Keep**; native **Undo** reverses the kept change. On-device drafts upload nothing. Most drafts support photos up to 3 MP; the manual describes the restricted 24 MP path. The optional image engine and the separately built `agentic` artifact have their own explicit sharing and consent controls. See [Ask](./docs/manual/ask.md) and the [Capability Matrix](./docs/CAPABILITY_MATRIX.md). The earlier reviewed-run workspace and Autopilot are retired ([ADR 0101](./docs/adr/0101-ask-only-ai-surface.md)).
 
 For local image batches, **File → Prepare Image Sizes…** and the Project Hub
 open the same workflow for supported JPEG and PNG sources, named dimensions and
@@ -499,7 +499,7 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `npm run studio:assets` · `npm run studio:proof` | Trim and pad transparent artwork, watermark photo sets or collect the original files a client approved. Clients can also mark areas to revise and return instructions for each. See [Studio Assets](docs/STUDIO_ASSETS.md), [Client Selects](docs/CLIENT_SELECTS.md) and [Client Retouch Requests](docs/CLIENT_RETOUCH.md). |
 | `npm run graphics:prepare` and `npm run graphics:pack` | Export an approved folder, checked CSV batch or verified catalog run to named PNG sizes. See [bulk graphics](docs/BULK_GRAPHICS.md). |
 | `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
-| `npm run verify:quick` | The per-commit fast tier: `typecheck`, cached `lint`, and `test:fast` (the unit tests attributed to your uncommitted changes). Run after each coherent change; it proves your change only |
+| `npm run verify:quick` | The per-commit fast tier: app and scripts `typecheck`, cached `lint`, and `test:fast` (the unit tests attributed to your uncommitted changes). Run after each coherent change; it proves your change only |
 | `npm run test:fast` | Run only the unit tests Vitest attributes to the uncommitted changes |
 | `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
@@ -587,14 +587,12 @@ Owner-provided prior times were about 80 s static, 520–550 s units, 250 s defa
 [baseline playbook](docs/agents/verify-baseline.md). Ask and census overlap with two Ask workers after three passing trials; unit and default
 browser remain serial.
 
-Use `npm run verify:full` for integrated local acceptance. It runs `verify`, the full Vitest
-suite with coverage, both default and Ask/image-engine browser suites, then standalone privacy and bundle
-checks in sequence, stopping at the first failing command. The coverage run supplies full unit
-acceptance and enforces the existing coverage floors, so a second ordinary full-suite run is
-unnecessary for this gate. Keep `npm test` for focused diagnosis and uninstrumented performance
-comparisons. This avoids duplicated local execution; CI already runs the unit suite once with
-coverage. Artifact-specific, live-provider, Edge Function and database gates remain separate and
-must still run when required by the changed boundary.
+Run `npm run verify:quick` after each coherent change and before committing, then the focused
+suites that exercise it. The integration owner runs `npm run gate` once on the combined,
+frozen tree. Use `npm run gate:full` for the complete release-tag proof; nightly also runs the
+full corpus. `npm run verify:full` remains a separate static/build, coverage, browser, privacy
+and bundle sequence that stops at its first failure. Artifact-specific, live-provider, Edge
+Function and database checks remain separate and run when required by the changed boundary.
 
 - `npm run typecheck` covers `src/` and `vite.config.ts`; `npm run typecheck:scripts` covers `scripts/`, `tests/`, and the Playwright/Vitest configs; `npm run verify` runs both plus every other static/build gate, while Vitest and Playwright remain separate runs.
 - **1,497 Vitest files** (counted 2026-09-16 from the three `include` globs in `vitest.config.ts`; the
