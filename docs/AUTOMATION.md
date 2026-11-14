@@ -1694,6 +1694,45 @@ also retain their `notChecked` list. A numerical pass is not customer approval. 
 synthetic regression coverage; real-photo quality remains unverified when no real photographs are
 available. The on-screen Ask cutout keeps its separate browser-model admission and publication flow.
 
+### Synthetic Catalogue Measurement (2026-11-14)
+
+The CLI survey's generated 20 listings contain 24 valid images and one corrupt PNG, including one
+12 MP source. The comparison uses the same inputs and `--profile shopify --sam none --format png
+--concurrency 2`, with final 2048-square candidates. No real photographs exist under the fixture path
+in this checkout. Source-grid IoU uses masks reconstructed from the generator's drawing geometry,
+not human annotations; badge extensions and clutter are outside that proxy reference. The baseline
+matte capture uses the previous cutout helper with production JS-decoded pixels and the survey's
+recorded final route. The measurements cannot qualify real products or semantic preservation.
+
+| Observation, 24 valid images | Survey baseline | Local separation |
+| --- | ---: | ---: |
+| Mean silhouette IoU, source grid | 0.9106 | 0.9304 |
+| IoU tenth percentile | 0.7455 | 0.7487 |
+| Mean output inner-fringe ΔE2000 | 3.3420 | 1.2124 |
+| Mean source exterior residual proxy, 0–255 | 18.5196 | 11.2564 |
+| Pass / warning / failure outputs | 1 / 16 / 7 | 0 / 6 / 18 |
+| Corrupt-source errors, continued | 1 | 1 |
+| First full CLI wall seconds | 94.923 | 55.719 |
+| Repeated full CLI wall seconds | 74.016 | 45.523 |
+| Median reported segmentation + cutout milliseconds | 2823.85 | 161.4 |
+
+Output fringe is the existing checker's inner-band comparison against the nearest opaque core colour,
+measured after decoding the exported PNG. The source exterior proxy is the mean of per-image maximum
+RGB-channel distances from white within three pixels outside the reference silhouette, using an sRGB
+over-white diagnostic composite; clutter crossing that band raises it, and it is not a colorimetric
+score. Report-stage timings overlap under concurrency. CLI wall times include saved mattes/foregrounds
+and reports; other machine activity was not controlled, so these are observations rather than an SLA.
+Across two final runs, all 72 saved image artifacts match byte for byte (24 candidates, 24 mattes and
+24 foregrounds). Per-image routes, status, reasons, evidence, output metrics and verdicts also match;
+only creation time and measured stage times are excluded from that comparison.
+
+The former sole pass, SKU-018, still has visible clutter and now fails with an explicit uncertainty
+reason. SKU-003, SKU-008 and SKU-013 also retain substantial clutter and fail. Handle interiors improve;
+badges and watermark remain. More failures reflect stronger review requirements, not automatic customer
+acceptance. Chromium at 1440 × 900 displayed the saved candidates, including the 12 MP-source result
+and former false pass, with no page errors or external requests. The two-test marketplace browser spec
+passed. Native SAM inference and real-photo quality were not exercised.
+
 ## Browser Boundaries
 
 Browser automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.
