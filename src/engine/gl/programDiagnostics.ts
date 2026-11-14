@@ -18,6 +18,7 @@ export const programDiagnostics = {
   enabled: false,
   programs: [] as ProgramTiming[],
   frames: [] as FrameTiming[],
+  warmup: null as { queued: number; pending: boolean; programs: ReadonlyArray<{ key: string; state: string }> } | null,
 };
 
 export function startProgramTiming(key: string): ProgramTiming | undefined {
