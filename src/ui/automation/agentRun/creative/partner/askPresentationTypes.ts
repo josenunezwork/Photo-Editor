@@ -1,3 +1,4 @@
+import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { MutableRefObject, ReactNode, Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
@@ -86,6 +87,7 @@ export interface AskPhotoPorts {
 }
 
 export interface AskSlots {
+  readonly selectedAreaAction?: ReactNode;
   /** Standing state about the photo that must stay in view above the box (a held protection and its prompts). */
   readonly sourceActions?: ReactNode;
   /**
@@ -108,6 +110,7 @@ export interface AskSlots {
 
 export interface AskExperienceProps {
   readonly view: CreativeAssignmentViewV1;
+  readonly selectedArea?: CreativePartnerSelectedAreaControlsV1;
   readonly draft: AskDraft;
   readonly onDraftChange: (draft: AskDraft) => void;
   readonly onInput: (input: CreativeAssignmentInputV1) => CreativeAssignmentDispatchResultV1 | void;
@@ -123,10 +126,6 @@ export interface AskExperienceProps {
   readonly onClose?: () => void;
   readonly onOpenPhoto?: () => void;
   readonly onCreateDocument?: () => void;
-  /** How many layers the open document has; Ask's on-device edits serve exactly one. */
-  readonly documentLayerCount?: number;
-  /** Merges the open document's layers, as the editor's own undoable Flatten Image. */
-  readonly onFlattenImage?: () => void;
   /** Present while the image engine is connected: sends these words to it instead of the on-device edits. */
   readonly onSendToEngine?: (text: string) => void;
   /**

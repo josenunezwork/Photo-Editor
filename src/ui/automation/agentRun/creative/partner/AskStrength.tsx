@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -132,4 +132,18 @@ export function AskStrengthControlView({ control }: Readonly<{ control: AskStren
       disabled={!enabled || value >= ASK_STRENGTH_MAX} onClick={() => set(up, true)}>+</button>
     <span aria-hidden="true" data-ask-strength-value="true" className="w-11 shrink-0 text-right text-[11px] tabular-nums text-secondary">{ASK_COPY.strengthValue(value)}</span>
   </div>;
+}
+
+
+/** Reports pending strength before paint so every Keep control waits for the same value. */
+export function AskDraftStrength({ view, dispatch, onPending }: {
+  view: CreativeAssignmentViewV1;
+  dispatch: AskStrengthDispatch;
+  onPending: (pending: boolean) => void;
+}) {
+  const control = useAskStrength(view, dispatch);
+  const pending = control?.pending ?? false;
+  useLayoutEffect(() => { onPending(pending); }, [onPending, pending]);
+  useEffect(() => () => onPending(false), [onPending]);
+  return control ? <AskStrengthControlView control={control} /> : null;
 }

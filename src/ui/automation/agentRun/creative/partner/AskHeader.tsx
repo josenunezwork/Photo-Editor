@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { PanelsLeftRight } from 'lucide-react';
 import type { AskBody, AskExperienceProps } from './askPresentationTypes';
 import { AskInvolvementControl } from './AskInvolvementControl';
@@ -24,7 +25,7 @@ import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
  */
 const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
 
-export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {
+export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selectedArea' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {
   readonly titleId: string;
   /** Before a first request the scope and photo name are kept for assistive technology only. */
   readonly simplifiedEmpty?: boolean;
@@ -67,8 +68,8 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'onInp
  * with them: making 1440 × 700 a modal sheet is a far larger product change than the
  * fit problem asks for.
  */
-export function AskHeader({ view, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, simplifiedEmpty = false, taskWorkspaceActive = false }: AskHeaderProps) {
-  const scopeLabel = !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto;
+export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, simplifiedEmpty = false, taskWorkspaceActive = false }: AskHeaderProps) {
+  const scopeLabel = selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto;
   const escapes = <>
     {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
     <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} />
@@ -113,8 +114,11 @@ export function AskHeader({ view, onInput, onShowEditorPanels, onRequestPeek, on
  * it is never behind a disclosure and never wraps below the band a short viewport can show.
  */
 function AskEditorPanelsButton({ onShowEditorPanels }: Pick<AskExperienceProps, 'onShowEditorPanels'>) {
-  return <button type="button" data-ask-editor-panels="true" className={ASK_CONTROL_CLASS} aria-label={ASK_COPY.showEditorPanels}
-    title={ASK_COPY.showEditorPanels} onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button>;
+  const shared = useAgentWorkspaceStore(state => state.sharedRowAvailable);
+  const shown = useAgentWorkspaceStore(state => state.dockBesideAsk);
+  const label = shared ? shown ? ASK_COPY.hidePanels : ASK_COPY.showPanels : ASK_COPY.showEditorPanels;
+  return <button type="button" data-ask-editor-panels="true" className={ASK_CONTROL_CLASS} aria-label={label} aria-pressed={shared ? shown : undefined}
+    title={label} onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button>;
 }
 
 export interface AskHeaderOptionsProps extends Pick<AskExperienceProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput'> {

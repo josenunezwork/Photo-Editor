@@ -97,35 +97,15 @@ describe('Ask controlled continuity and admission', () => {
     expect(labels()).toEqual(ASK_STARTERS.map(starter => starter.label));
   });
 
-  it('answers a request on a layered document with why quick edits cannot take it and Flatten, never before one', () => {
-    const onFlattenImage = vi.fn();
+  it('consults admission without a panel-side layer refusal or destructive conversion', () => {
     const onInput = vi.fn();
-    // An open photo Ask has not captured yet, as the host reports it: admission happens on send.
-    const layered = noSource();
-    const view = render(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, canAdmitCurrentPhoto: true })} />);
-    // Blockers answer a request; before one the first screen is the starters and the box.
-    expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
-    expect(screen.queryByRole('button', { name: ASK_COPY.flattenImage })).toBeNull();
-    expect(screen.getByRole('group', { name: ASK_COPY.starters })).toBeTruthy();
-    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, onInput, canAdmitCurrentPhoto: true, draft: { text: ASK_STARTERS[0]!.text, context: layered.inputContext } })} />);
+    const unbound = noSource();
+    render(<AskExperience {...props({ view: unbound, onInput, canAdmitCurrentPhoto: true,
+      draft: { text: ASK_STARTERS[0]!.text, context: null } })} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[0]!.text, context: null });
-    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, canAdmitCurrentPhoto: true })} />);
-    const help = screen.getByRole('region', { name: ASK_COPY.help });
-    // In the conversation area, with its one button.
-    expect(help.closest('[data-ask-conversation-scroll="true"]')).not.toBeNull();
-    expect(within(help).getAllByRole('button')).toHaveLength(1);
-    expect(within(help).getByText(ASK_COPY.quickEditsNeedOneLayer(7))).toBeTruthy();
-    fireEvent.click(within(help).getByRole('button', { name: ASK_COPY.flattenImage }));
-    expect(onFlattenImage).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
-    // One layer, or the engine connected, and the ordinary starters are back with no notice.
-    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 1, onFlattenImage, canAdmitCurrentPhoto: true })} />);
-    expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
-    expect(screen.getByRole('group', { name: ASK_COPY.starters })).toBeTruthy();
-    view.rerender(<AskExperience {...props({ view: layered, documentLayerCount: 7, onFlattenImage, canAdmitCurrentPhoto: true, onSendToEngine: vi.fn() })} />);
-    expect(screen.queryByRole('region', { name: ASK_COPY.help })).toBeNull();
-    expect(within(screen.getByRole('group', { name: ASK_COPY.starters })).getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label })).toBeTruthy();
+    expect(document.querySelector('[data-ask-help="layers"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
   });
 
   it('withdraws the starters once the composer holds words', () => {
@@ -139,7 +119,7 @@ describe('Ask controlled continuity and admission', () => {
     const onDraftChange = vi.fn();
     const onInput = vi.fn();
     const onShowEditorPanels = vi.fn();
-    render(<AskExperience {...props({ view, sourceLabel: 'Portrait', onDraftChange, onInput, onShowEditorPanels, documentLayerCount: 7, onFlattenImage: vi.fn(),
+    render(<AskExperience {...props({ view, sourceLabel: 'Portrait', onDraftChange, onInput, onShowEditorPanels, 
       photoPreviewUrl: 'data:image/png;base64,AAAA', slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section>,
         workspaceSwitch: <section aria-label="Engine entry"><button type="button">Set Up</button></section>, advanced: <p>Advanced Ask</p> } })} />);
     // The photo name stays for assistive technology; the photo itself is on the canvas beside the column.
@@ -167,7 +147,7 @@ describe('Ask controlled continuity and admission', () => {
     fireEvent.click(escape);
     expect(onShowEditorPanels).toHaveBeenCalledOnce();
     // No blocker precedes a request: the layer notice and the engine entry wait for a send.
-    expect(screen.queryByRole('button', { name: ASK_COPY.flattenImage })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
     expect(screen.getByRole('region', { hidden: true, name: 'Engine entry' }).closest('[hidden]')).not.toBeNull();
     // An empty box offers nothing to clear.
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();

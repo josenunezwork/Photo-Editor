@@ -45,6 +45,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     const view = await drafted();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     render(<AskExperience {...props(view, { onInput })} />);
+    await screen.findByRole('slider');
     const seat = bar().querySelector('[data-ask-strength-seat="true"]')!;
     expect(within(seat as HTMLElement).getByRole('group', { name: ASK_COPY.strength })).not.toBeNull();
     expect(slider().getAttribute('aria-label')).toBe(ASK_COPY.strength);
@@ -61,6 +62,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     const view = await drafted();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     render(<AskExperience {...props(view, { onInput })} />);
+    await screen.findByRole('slider');
     for (const key of ['ArrowRight', 'ArrowLeft', 'PageUp', 'PageDown', 'End', 'Home']) {
       fireEvent.keyDown(slider(), { key });
     }
@@ -88,6 +90,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     expect(bar().querySelector('[data-ask-strength]')).toBeNull();
     const busy = await drafted({ actions: { ...view.actions, 'set-strength': { enabled: false, reason: 'busy' } } });
     rendered.rerender(<AskExperience {...props(busy)} />);
+    await screen.findByRole('slider');
     expect((slider() as HTMLElement).getAttribute('aria-disabled') ?? (slider().closest('[data-disabled]') ? 'true' : null)).toBe('true');
     expect((within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }) as HTMLButtonElement).disabled).toBe(true);
   });

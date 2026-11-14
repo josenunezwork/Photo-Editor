@@ -1,3 +1,4 @@
+import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -21,18 +22,19 @@ const ASK_TREATMENT_LIST = `${ASK_TREATMENTS.slice(0, -1).join(', ')}, and ${ASK
 export const ASK_COPY = Object.freeze({
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
+  selectedArea: 'Selected Area',
+  keepToSelectedArea: 'Keep It to This Area',
   wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
   useWholePhoto: 'Use Whole Photo',
+  showPanels: 'Show Panels', hidePanels: 'Hide Panels',
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
   dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
   starters: 'Starting points',
   quickEditsCan: `Ask’s quick edits can change ${ASK_TREATMENT_LIST}. Try one of these, or reword your request.`,
-  quickEditsNeedOneLayer: (layers: number) => `Ask’s quick edits work on a single-layer photo, and this document has ${countNoun(layers, 'layer')}.`,
   // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
   quickEditsNeedOpaque: 'Ask’s quick edits work on a photo with no transparent areas; put a filled layer beneath this one and choose Flatten Image, then ask again.',
-  flattenImage: 'Flatten Image', flattenMeaning: 'Flattening merges the layers into one. Undo restores them.',
   sendToEngine: 'Send to the Engine', engineCanMeaning: 'The engine works on the whole document as you see it.',
   engineReply: 'Ask’s quick edits can’t make this change, but the image engine can, starting from your words.',
   openInEngine: 'Open in the Engine',
@@ -279,3 +281,24 @@ export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'place-in-scene', label: 'Place in a Scene…', text: 'Place the product in ' }),
   Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ' }),
 ]);
+
+
+const ASK_LAYER_REASON_COPY = {
+  'layer-count': 'more layers than quick edits can handle',
+  'layer-topology': 'a layer structure quick edits cannot handle',
+  geometry: 'a layer transform quick edits cannot handle',
+  'base-coverage': 'a base layer that does not cover the photo',
+  'effect-count': 'more effects than quick edits can handle',
+  'effect-type': 'an effect quick edits cannot handle',
+  'effect-parameters': 'effect settings quick edits cannot handle',
+} as const;
+
+/** Admission names the unsupported part; layer count alone never refuses a request. */
+export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusalV1 } & Partial<CreativePartnerSourceRefusalDetailV1>): string {
+  if (result.source === 'translucent') return ASK_COPY.quickEditsNeedOpaque;
+  if (result.source !== 'layered') return ASK_REFUSAL_COPY[result.reason];
+  const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : 'a layer structure quick edits cannot handle';
+  const count = result.layers === undefined ? '' : ` with ${countNoun(result.layers, 'layer')}`;
+  const editable = result.editableLayers ? ` Its ${countNoun(result.editableLayers, 'editable layer')} would lose editability if flattened.` : '';
+  return `This document${count} has ${reason}.${editable}`;
+}

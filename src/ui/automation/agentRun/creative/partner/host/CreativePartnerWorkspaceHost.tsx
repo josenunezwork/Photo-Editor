@@ -6,11 +6,12 @@ import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentRefusalV1, ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { useAskWorkspaceDraftStore, consumeAskWorkspaceDraft, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
+import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
 import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
@@ -19,7 +20,7 @@ import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/acti
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -45,6 +46,7 @@ import { createAskPhotoPreviewUrl } from '@/ui/automation/agentRun/creative/part
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
+import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest } from './useAskInitialRequest';
 import { useAskDraftReplacement } from './useAskDraftReplacement';
 import { AskDraftReplacementReview } from './AskDraftReplacementReview';
@@ -154,7 +156,6 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   actionsRef.current = actions;
   const currentDocumentName = useEditorStore(state => state.document?.name ?? null);
   const currentDocumentId = useEditorStore(state => state.document?.id ?? null);
-  const currentDocumentLayerCount = useEditorStore(state => state.document?.layers.length);
   // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal.
   const currentDocumentRevision = useEditorStore(state => state.document);
   const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
@@ -206,16 +207,6 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   // Observe occupation releases so rendered reuse eligibility follows the live guard.
   useAskWorkspaceDraftStore(state => state.composerOccupied);
   useEffect(() => () => setAskWorkspaceComposerOccupied(false), []);
-  useEffect(() => {
-    if (!active || draft.text.trim() || !pendingDraft) return;
-    const text = consumeAskWorkspaceDraft(pendingDraft.sequence);
-    if (text !== null) {
-      editDraft();
-      setAskWorkspaceComposerOccupied(true);
-      const next = { text, context: null };
-      publishDraft(next);
-    }
-  }, [active, draft.text, editDraft, pendingDraft, publishDraft]);
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [generalImageOpen, setGeneralImageOpen] = useState(false);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
@@ -463,8 +454,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     const live = sessionRef.current;
     const photo = photoNow();
     const document = useEditorStore.getState().document;
-    // A layered document is not one Ask's quick edits serve; nothing is shown for it.
-    if (!live?.audition || !photo || !document || document.layers.length !== 1) return;
+    if (!live?.audition || !photo || !document) return;
     const graph = askOnDeviceGraphV1(text, photo);
     if (!graph) return;
     const previous = auditionHandle.current;
@@ -552,7 +542,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     try {
       const result = await live.admitSource(document);
       if (!mounted.current || sessionRef.current !== live) return false;
-      if (result.code !== 'admitted') { setFailure(result.source === 'translucent' ? ASK_COPY.quickEditsNeedOpaque : ASK_REFUSAL_COPY[result.reason]); return false; }
+      if (result.code !== 'admitted') { setFailure(askSourceRefusalCopy(result)); return false; }
       sourceLabel.current = document.name;
       publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
       return true;
@@ -569,8 +559,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     if (input.type === 'submit' && !live.client.getView().source) {
       const request = initialRequest.begin(live, input.text);
       if (!request) return { code: 'refused' as const, reason: 'busy' as const };
+      const requestedDocument = useEditorStore.getState().document;
       void admitSource().then(admitted => {
-        if (!initialRequest.settle(request, sessionRef.current, admitted)) return;
+        if (!initialRequest.settle(request, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) return;
         const rebound = { type: 'submit' as const, text: request.text, context: live.client.getView().inputContext };
         const result = live.client.dispatch(rebound);
         if (result.code === 'refused') setFailure(ASK_REFUSAL_COPY[result.reason]);
@@ -603,14 +594,20 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     }
     return result;
   };
+  useAskWorkspaceIngress({ active, pending: pendingDraft, document: currentDocumentRevision, session,
+    occupied: draft.text.trim().length > 0, onInput, onDraft: text => {
+      editDraft();
+      setAskWorkspaceComposerOccupied(true);
+      publishDraft({ text, context: null });
+    } });
   // ASK2: once this person has set up one engine task in this page session, a first request from Ask's own box
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
   // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
-  // cannot serve whole (any part unsupported, needing an area or an answer, or a layered document) goes to the engine.
+  // cannot serve whole (any part unsupported, needing an area or an answer) goes to the engine.
   const onDeviceServes = (text: string): boolean => {
     const document = useEditorStore.getState().document;
     const photo = photoNow();
-    return document !== null && document.layers.length === 1 && photo !== null && askOnDeviceGraphV1(text, photo) !== null;
+    return document !== null && photo !== null && askOnDeviceGraphV1(text, photo) !== null;
   };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && generalImageSessionSetup.get() !== null
@@ -761,7 +758,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           <p id={`${askIds}-pending-request-meaning`} className="text-[11px] leading-4 text-secondary">{COPY.pendingRequestMeaning}</p>
         </> : null}
       </div> : null}
-      <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={askInput}
+      <AskExperience view={view} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === view.viewRevision ? draftReplacement.state.notice : null,
@@ -794,7 +791,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             if (mounted.current && useEditorStore.getState().document === document) void admitSource();
           }, UNDO_ADMISSION_DELAY_MS);
         } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
-        onShowEditorPanels={() => { draftReplacement.retireReview(); showEditorPanels(); }} onRequestReview={requestReview}
+        onShowEditorPanels={() => {
+          if (!useAgentWorkspaceStore.getState().sharedRowAvailable) draftReplacement.retireReview();
+          showEditorPanels();
+        }} onRequestReview={requestReview}
         /* R97 — View Photo asks the surface in front of the canvas to step back. The
            shell computes a peek only for its sheet and manual presentations; beside the
            column the photo is already in view and the request reaches nothing, so the
@@ -809,9 +809,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
            measured as already over-subscribed. The prop stays optional on
            `AskExperienceProps` for a host that really does close. */
         onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
-        onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
-        photoPreviewUrl={photoPreviewUrl} documentLayerCount={currentDocumentLayerCount}
-        onFlattenImage={actions?.flattenImage ? () => { actionsRef.current?.flattenImage(); } : undefined}
+        onCreateDocument={actions?.openNewDocumentSetup ? () => {
+          if (!useAgentWorkspaceStore.getState().sharedRowAvailable) showEditorPanels();
+          actionsRef.current?.openNewDocumentSetup?.();
+        } : undefined}
+        photoPreviewUrl={photoPreviewUrl}
         engineImageServiceAllowed={engineSetup?.allowImageServices === true}
         onOpenEngine={engineOffered ? openEngine : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
@@ -819,7 +821,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample().then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
+        slots={{ selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name }) => ({ id, name }))} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}</>, legacySwitch: <>{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
           <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
           {view.publication === 'committing' || view.publication === 'uncertain' ? <p id={`${askIds}-legacy-reason`} className="text-[11px] leading-4 text-secondary">
             {view.publication === 'uncertain' ? COPY.legacyUncertain : COPY.legacyUnavailable}

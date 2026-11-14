@@ -13,7 +13,7 @@ import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
-import { ASK_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askSourceRefusalCopy, ASK_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -562,7 +562,8 @@ describe('Ask production workspace host', () => {
    * hidden, `sr-only`, or inside a closed disclosure other than its summary.
    */
   it('shows the header, starters, the box and its send before a first request, and the blockers after one', async () => {
-    sessionFixture();
+    const fixture = sessionFixture();
+    fixture.admitSource.mockResolvedValue({ code: 'refused', reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' });
     Object.assign(actions, { flattenImage: vi.fn() });
     const base = createBlankDocument(9, 5, 'Sample');
     useEditorStore.setState({ document: { ...base, layers: Array.from({ length: 7 }, (_, index) => ({ ...base.layers[0]!, id: `layer-${index.toString()}` })) } });
@@ -584,9 +585,10 @@ describe('Ask production workspace host', () => {
       // Sent: the request is answered with the layer notice and the engine's status line, each with its one button.
       fireEvent.change(composer, { target: { value: 'Put it on white' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-      expect(await screen.findByRole('button', { name: ASK_COPY.flattenImage })).toBeTruthy();
+      expect(await screen.findByText(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' }))).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
       expect(screen.getByText(GENERAL_IMAGE_SETUP_COPY.engineNotRunning)).toBeTruthy();
-      expect(screen.getByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
     } finally { delete (actions as { flattenImage?: unknown }).flattenImage; }
   });
 
@@ -731,7 +733,7 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
-  it('MAGIC1 addition A: a layered document still goes to a kept engine (the quick edits serve one layer)', async () => {
+  it('consults native admission for a supported layered request even with an engine setup', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch } = sessionFixture();
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
@@ -741,8 +743,8 @@ describe('Ask production workspace host', () => {
       act(() => { useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') }); useEditorStore.getState().addLayer({ name: 'Second' }); });
       fireEvent.change(composer, { target: { value: 'Warmer' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-      expect((await screen.findByTestId('engine-task')).textContent).toBe('Warmer');
-      expect(dispatch).not.toHaveBeenCalled();
+      await waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'Warmer' })));
+      expect(screen.queryByTestId('engine-task')).toBeNull();
     } finally { generalImageSessionSetup.clear(); }
   });
 
@@ -1075,4 +1077,38 @@ describe('CP02 displayed progressive preview, mounted on the real Ask surface', 
     await screen.findByRole('textbox', { name: ASK_COPY.correctionLabel });
     expect(screen.queryByText(ASK_COPY.draftPreview)).toBeNull();
   });
+});
+
+describe('Ask document setup seating', () => {
+  it.each([true, false])('preserves a shared dock and restores a replaced dock (shared=%s)', async sharedRowAvailable => {
+    sessionFixture();
+    const openNewDocumentSetup = vi.fn();
+    Object.assign(actions, { openNewDocumentSetup });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', sharedRowAvailable, dockBesideAsk: true, editorPanelsVisible: false });
+    try {
+      render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+      fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.createDocument }));
+      expect(openNewDocumentSetup).toHaveBeenCalledOnce();
+      expect(useAgentWorkspaceStore.getState().dockBesideAsk).toBe(true);
+      expect(useAgentWorkspaceStore.getState().editorPanelsVisible).toBe(!sharedRowAvailable);
+    } finally {
+      delete (actions as { openNewDocumentSetup?: unknown }).openNewDocumentSetup;
+      useAgentWorkspaceStore.setState({ sharedRowAvailable: false, dockBesideAsk: true });
+    }
+  });
+});
+
+it('drops a queued submit when its document changes during admission', async () => {
+  const { admitSource, dispatch } = sessionFixture();
+  let finish!: (value: { code: 'admitted' }) => void;
+  admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'First') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: 'Make it warmer' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(admitSource).toHaveBeenCalledOnce());
+  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Second') }));
+  await act(async () => { finish({ code: 'admitted' }); });
+  expect(dispatch).not.toHaveBeenCalled();
 });

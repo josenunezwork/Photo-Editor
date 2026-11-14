@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { AskSelectedAreaAction } from './AskSelectedAreaAction';
+import { ASK_COPY } from './askCopy';
+
+afterEach(cleanup);
+function fixture(status = 'available', code = 'accepted') {
+  const view = creativeAssignmentViewFixtureV1();
+  const region = { regionId: 'selected' };
+  const accept = vi.fn(async () => ({ code, region }));
+  const session = { selectedArea: { getView: () => ({ status }), accept }, client: { getView: () => view } } as unknown as CreativePartnerCanvasSessionV1;
+  const onInput = vi.fn();
+  return { session, accept, region, view, onInput, isCurrent: () => true };
+}
+describe('Ask selection decision', () => {
+  it('does nothing until the person clicks, then accepts with the latest context without keeping', async () => {
+    const input = fixture();
+    render(<AskSelectedAreaAction {...input} />);
+    expect(input.accept).not.toHaveBeenCalled();
+    expect(input.onInput).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.keepToSelectedArea }));
+    await waitFor(() => expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'accept-region', region: input.region, context: input.view.inputContext }));
+  });
+  it('does not offer an unavailable selection', () => {
+    const input = fixture('none');
+    render(<AskSelectedAreaAction {...input} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(input.accept).not.toHaveBeenCalled();
+  });
+  it('does not dispatch a refused acceptance', async () => {
+    const input = fixture('available', 'refused');
+    render(<AskSelectedAreaAction {...input} />);
+    fireEvent.click(screen.getByRole('button'));
+    await waitFor(() => expect(screen.getByRole('button').hasAttribute('disabled')).toBe(false));
+    expect(input.onInput).not.toHaveBeenCalled();
+  });
+  it('drops an acceptance after its session changes', async () => {
+    const input = fixture();
+    let current = true;
+    input.accept.mockImplementation(async () => { current = false; return { code: 'accepted', region: input.region }; });
+    render(<AskSelectedAreaAction {...input} isCurrent={() => current} />);
+    fireEvent.click(screen.getByRole('button'));
+    await waitFor(() => expect(screen.getByRole('button').hasAttribute('disabled')).toBe(false));
+    expect(input.onInput).not.toHaveBeenCalled();
+  });
+});
+
+it('does not dispatch acceptance without a fresh input context', async () => {
+  const input = fixture();
+  input.session.client.getView = () => ({ ...input.view, inputContext: null });
+  render(<AskSelectedAreaAction {...input} />);
+  fireEvent.click(screen.getByRole('button'));
+  await waitFor(() => expect(screen.getByRole('button').hasAttribute('disabled')).toBe(false));
+  expect(input.accept).toHaveBeenCalledOnce();
+  expect(input.onInput).not.toHaveBeenCalled();
+});

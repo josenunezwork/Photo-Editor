@@ -213,6 +213,7 @@ async function attachSeriesBody(workspace: Locator, testInfo: TestInfo, name: st
 }
 
 test('CP14/CP15 public series: Prepare writes no Library version and the exact selected subset does', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1366, height: 1000 });
   const errors = collectBrowserErrors(page);
   await openFreshEditor(page);
   const project = await libraryApi(page).createProject(PROJECT_NAME);

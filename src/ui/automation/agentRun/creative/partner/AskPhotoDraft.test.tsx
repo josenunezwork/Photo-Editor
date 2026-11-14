@@ -45,6 +45,8 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     // Lane A2's seat: present, empty, before Hold to See Before so Keep's place never moves.
     const seat = bar()!.querySelector('[data-ask-strength-seat="true"]')!;
     expect(seat.childElementCount).toBe(0);
+    expect(seat.className).toContain('h-11');
+    expect(seat.className).toContain('w-[228px]');
     expect(seat.compareDocumentPosition(within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(barKeep().disabled).toBe(false);
     expect(panelKeep().disabled).toBe(false);
@@ -53,6 +55,17 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     // One gesture: the panel's Keep is the same pending action, not a second one.
     fireEvent.click(panelKeep());
     expect(onKeep).toHaveBeenCalledTimes(1);
+  });
+
+  it('defers before-image work until a first draft exists', async () => {
+    const photo = ports();
+    const live = creativeAssignmentViewFixtureV1();
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const rendered = render(<AskExperience {...props(live, { photo })} />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    expect(photo.captureBefore).not.toHaveBeenCalled();
+    rendered.rerender(<AskExperience {...props(checked, { photo })} />);
+    await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
   });
 
   it('keeps Keep disabled in a quiet checking state, in the same place, until the check finishes', async () => {
@@ -78,7 +91,7 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     await waitFor(() => expect(hold.disabled).toBe(false));
     fireEvent.pointerDown(hold, { button: 0, pointerId: 1 });
     expect(hold.getAttribute('aria-pressed')).toBe('true');
-    expect(workspace.querySelector('[data-ask-before-layer="hold"]')).not.toBeNull();
+    await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="hold"]')).not.toBeNull());
     expect(barKeep().disabled).toBe(true);
     expect(panelKeep().disabled).toBe(true);
     fireEvent.click(barKeep()); fireEvent.click(panelKeep());
@@ -101,21 +114,27 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
       const checked = await creativeAssignmentCheckedViewFixtureV1();
       const live = creativeAssignmentViewFixtureV1();
       const rendered = render(<AskExperience {...props(live)} />);
-      // The picture is read ahead, while there is no draft.
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
-      rendered.rerender(<AskExperience {...props(checked)} />);
+      const photo = ports();
+      rendered.rerender(<AskExperience {...props(checked, { photo })} />);
+      await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
+      await waitFor(() => expect((within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement).disabled).toBe(false));
+      expect(animate).not.toHaveBeenCalled();
+      const next = { ...checked, currentDraft: { ...checked.currentDraft!, graphDigest: 'next' },
+        displayedFrame: { ...checked.displayedFrame!, graphDigest: 'next' } };
+      rendered.rerender(<AskExperience {...props(next, { photo })} />);
+      await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="wipe"]')).not.toBeNull());
       const layer = workspace.querySelector<HTMLElement>('[data-ask-before-layer="wipe"]')!;
       expect(layer).not.toBeNull();
       expect(layer.className).toContain('pointer-events-none');
       expect(layer.querySelector('canvas')!.className).toContain('pointer-events-none');
-      expect(animate).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
       expect(animate.mock.calls[0]).toEqual([[{ clipPath: 'inset(0 0 0 0)' }, { clipPath: 'inset(0 0 0 100%)' }], expect.objectContaining({ duration: 400 })]);
       act(() => finish[0]!());
       expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
       // The same draft again (for example, restored after an audition) does not wipe twice.
       rendered.rerender(<AskExperience {...props(live)} />);
-      rendered.rerender(<AskExperience {...props(checked)} />);
-      expect(animate).toHaveBeenCalledTimes(1);
+      rendered.rerender(<AskExperience {...props(next, { photo })} />);
+      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
     } finally { delete (HTMLCanvasElement.prototype as { animate?: unknown }).animate; }
   });
 

@@ -327,7 +327,7 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     // send, because the compacted chrome is only an improvement if they stay pressable.
     const options = host.locator('details[data-ask-header-options="true"] > summary');
     const switcher = host.getByRole('button', { name: ASK_COPY.context, exact: true });
-    const panels = host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true });
+    const panels = host.locator('[data-ask-editor-panels="true"]');
     // After a request the switcher is not on the first screen; the closed disclosure holds it.
     await expect(switcher, `${layout.label} switcher waits inside More Options`).toHaveCount(0);
     reach[layout.label] = {
@@ -441,7 +441,7 @@ test('the Ask canvas card shows only when Ask needs the person, states the truth
   const restingLift = await canvasBottomLift(page);
   expect(restingLift, 'the canvas bottom controls should have a layout box').not.toBeNull();
   const host = await openPublicAsk(page);
-  const showPanels = host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true });
+  const showPanels = host.locator('[data-ask-editor-panels="true"]');
   const topBarAsk = page.locator('[data-agent-run-topbar-shortcut]');
   const card = askCanvasStatus(page);
 
@@ -513,3 +513,31 @@ test('the Ask canvas card shows only when Ask needs the person, states the truth
  * the common 812 px phone sheet on compact chrome, where spending a secondary meaning
  * line would otherwise reduce room for the composer.
  */
+
+
+test('Ask and the dock share a row while the panel button toggles only the dock', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFreshEditor(page);
+  await importCcFixture(page, 'Ask beside panels');
+  const host = await openPublicAsk(page);
+  const dock = page.locator('#editor-panel-dock');
+  const hide = host.getByRole('button', { name: ASK_COPY.hidePanels, exact: true });
+  await expect(hide).toHaveAttribute('aria-pressed', 'true');
+  await expect(dock).toBeVisible();
+  const askBox = await host.boundingBox();
+  const dockBox = await dock.boundingBox();
+  expect(askBox).not.toBeNull(); expect(dockBox).not.toBeNull();
+  expect(Math.abs(askBox!.y - dockBox!.y)).toBeLessThan(4);
+  expect(askBox!.x + askBox!.width).toBeLessThanOrEqual(dockBox!.x + 2);
+  const composer = host.locator('[data-ask-composer="true"]');
+  await composer.fill('Keep these words');
+  await hide.click();
+  await expect(dock).toBeHidden();
+  await expect(host).toBeVisible();
+  const show = host.getByRole('button', { name: ASK_COPY.showPanels, exact: true });
+  await expect(show).toHaveAttribute('aria-pressed', 'false');
+  await show.click();
+  await expect(dock).toBeVisible();
+  await expect(host).toBeVisible();
+  await expect(composer).toHaveValue('Keep these words');
+});
