@@ -4,7 +4,7 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { SERIES_COPY, seriesKeepCopy, seriesTargetLabel } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
-import { RECOVERY_REVIEW_COPY, RECOVERY_SELECTED_DELETE_COPY } from '@/ui/canvas/recoverySessionCopy';
+import { RECOVERY_REVIEW_COPY, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 import { ccSourceFixture, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, libraryApi, openFreshEditor, revealAskOptions } from './helpers';
@@ -342,13 +342,16 @@ test('CP14/CP15 public series: Prepare writes no Library version and the exact s
   await expect.poll(recoveryCount, { message: 'the dirty photo has checkpointed', timeout: 30_000 }).toBe(1);
   await page.reload();
   await expect(page.locator('#project-hub')).toBeVisible();
-  // After the reload no tab is open, so that checkpoint is offered for review: at startup, or from
-  // the hub's button when the startup read still saw the previous page holding it. The review is
-  // unrelated to the series, and the saved review must return without restoring any tab, so the
-  // person deletes the checkpoint through the review's own controls and closes it.
+  // After the reload no tab is open, so that checkpoint is told: as the Hub's startup notice, or
+  // as the hub's button when the startup read still saw the previous page holding it. Startup never
+  // opens the review. The review is unrelated to the series, and the saved review must return
+  // without restoring any tab, so the person dismisses the notice (its Restore would restore the one
+  // checkpoint), opens the review from the hub, deletes the checkpoint there and closes it.
   const checkpointReview = page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label });
   const reviewRecovery = page.getByRole('button', { name: RECOVERY_REVIEW_COPY.label, exact: true });
+  const startupNotice = page.getByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region });
   await expect(async () => {
+    if (await startupNotice.isVisible()) await startupNotice.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.dismiss, exact: true }).click({ timeout: 2_000 });
     if (!await checkpointReview.isVisible()) await reviewRecovery.click({ timeout: 2_000 });
     await expect(checkpointReview).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
