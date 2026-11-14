@@ -14,7 +14,10 @@ describe('ordinary resource publication verification', () => {
       { resourceReplayRecovery: { compensateUndo, compensateRedo,
         verifyPublishedUndo: () => { if (pixels !== 'before') throw new Error('Undo verification failed'); },
         verifyPublishedRedo: () => { if (pixels !== 'after') throw new Error('Redo verification failed'); } } });
-    if (direction === 'redo') useEditorStore.getState().undo();
+    if (direction === 'redo') {
+      useEditorStore.getState().markDocumentSaved();
+      useEditorStore.getState().undo();
+    }
     const sourceHistory = useEditorStore.getState().history;
     const unsubscribe = useEditorStore.subscribe((state, previous) => {
       if (state.document !== previous.document) pixels = 'corrupt';
@@ -22,6 +25,7 @@ describe('ordinary resource publication verification', () => {
     try { expect(() => useEditorStore.getState()[direction]()).toThrow('resource verification failed'); } finally { unsubscribe(); }
     expect(useEditorStore.getState().document?.name).toBe(direction === 'undo' ? before.name : 'After');
     expect(useEditorStore.getState().history).toBe(sourceHistory);
+    expect(useEditorStore.getState().dirty).toBe(true);
     expect(compensateUndo).not.toHaveBeenCalled(); expect(compensateRedo).not.toHaveBeenCalled();
     expect(useEditorStore.getState().automationIsolationQuarantine).toEqual({ documentId: before.id, reason: 'restore-integrity-failed' });
     expect(() => useEditorStore.getState().previewDocument({ ...before, name: 'Blocked' })).toThrow('recovery is required');

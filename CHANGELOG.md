@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Undo and Redo now track the exact opened or saved state for the unsaved mark, including trimmed and coalesced History.
+
 - New effect-parameter History entries name the effect and edited control, including slider drags.
 
 - Hub photo drops and image pastes open a visible document while canvas imports still place a layer.
