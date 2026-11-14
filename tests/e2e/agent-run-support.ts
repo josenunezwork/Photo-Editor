@@ -245,9 +245,6 @@ export async function prepareAgentRunEditor(
         width: 128,
       });
     }, name);
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible())
-    await restore.getByRole('button', { name: 'Discard' }).click();
   if (!layered) await page.getByText(name, { exact: true }).click();
 }
 

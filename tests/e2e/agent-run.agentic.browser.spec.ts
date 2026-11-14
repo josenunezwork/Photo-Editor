@@ -1000,6 +1000,7 @@ test('CP18 agentic Ask: a correction needs revised coverage and spends the same 
   // R67: that second review is correlated against the words this submission actually sent, so the
   // model's verdict settles the correction's own clause. Discarding it left the clause unjudged and
   // the draft partial, from a review the person had already paid a request for.
+  await revealAgenticAskOptions(host);
   await host.getByText(ASK_COPY.interpretation, { exact: true }).click();
   const settled = host.getByText(`${ASK_SUPPORT_COPY.executable} · ${ASK_ASSESSMENT_COPY['visually-supported']}`, { exact: true });
   await expect(settled).toHaveCount(1);
@@ -1190,7 +1191,7 @@ test('CP3 §12 Search Commands in the agentic artifact: honest labels, real exec
 
   // The explicit Ask handoff drafts words; with no key stored and no arming
   // gesture it cannot reach a provider, and nothing is sent.
-  const goal = 'make the whole photo warmer';
+  const goal = 'make the whole photo feel like a quiet autumn morning';
   await agenticSearchLauncher(page).click();
   await agenticSearchDialog(page).getByRole('combobox').fill(goal);
   const offer = agenticSearchDialog(page).locator('[data-command-palette-agent-offer="true"]');
@@ -1638,18 +1639,9 @@ async function revealAgenticAskOptions(host: Locator): Promise<void> {
   }
 }
 
-/**
- * A reload can land on the recovery prompt when the previous tab was dirty. It
- * is an ordinary Radix dialog, so everything behind it goes `aria-hidden` and
- * the hub's own controls resolve to empty accessible names.
- */
+/** Startup recovery leaves the hub usable without opening its review dialog. */
 async function dismissAgenticRecoveryPrompt(page: Page): Promise<void> {
-  // Not Now keeps the checkpoints and closes the review without restoring a tab over the hub.
-  const review = page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label });
-  if (await review.isVisible()) {
-    await review.getByRole('button', { name: RECOVERY_REVIEW_COPY.notNow, exact: true }).click();
-    await expect(review).toHaveCount(0);
-  }
+  await expect(page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label })).toHaveCount(0);
 }
 
 /** Idempotent: the standing-brief disclosure is a toggle, never click it blindly. */

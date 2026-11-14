@@ -88,24 +88,27 @@ async function importTierFixture(page: Page, name: string, width: number, height
 type AskSample = Readonly<{ draftPreview: boolean; keep: 'absent' | 'disabled' | 'enabled' }>;
 interface SampleBridge { readonly cpRecordTierSample: (sample: AskSample) => void }
 
-/** Sample every mutation of the Ask host, so the invariant holds over every frame a person saw. */
+/** Observe both Ask surfaces because the draft bar is portaled into the canvas. */
 async function recordAskSamples(page: Page): Promise<AskSample[]> {
   const samples: AskSample[] = [];
   await page.exposeFunction('cpRecordTierSample', (sample: AskSample) => { samples.push(sample); });
   await page.evaluate(keepName => {
     const host = document.querySelector('[data-creative-partner-host="true"]');
-    if (!host) throw new Error('cp-tiers: the Ask host is not mounted');
+    const canvas = document.getElementById('canvas-workspace');
+    if (!host || !canvas) throw new Error('cp-tiers: the Ask surfaces are not mounted');
     const record = () => {
-      const keep = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.trim() === keepName);
+      const keeps = [...host.querySelectorAll('button'), ...canvas.querySelectorAll<HTMLButtonElement>('[data-ask-keep]')]
+        .filter(button => button.textContent?.trim() === keepName);
       (window as unknown as SampleBridge).cpRecordTierSample({
-        // MAGIC1 A1: beside the canvas the draft is marked by the bar over the photo, checking until the exact frame.
         draftPreview: document.querySelector('[data-ask-draft-bar="true"] [data-ask-draft-status="checking"]') !== null,
-        keep: !keep ? 'absent' : keep.disabled ? 'disabled' : 'enabled',
+        keep: keeps.length === 0 ? 'absent' : keeps.some(button => !button.disabled) ? 'enabled' : 'disabled',
       });
     };
     record();
-    // MAGIC1 A2: the bar is outside the host (a portal over the photo); watch both.
-    new MutationObserver(record).observe(document.body, { attributes: true, characterData: true, childList: true, subtree: true });
+    const observer = new MutationObserver(record);
+    const options = { attributes: true, characterData: true, childList: true, subtree: true };
+    observer.observe(host, options);
+    observer.observe(canvas, options);
   }, ASK_COPY.keep);
   return samples;
 }

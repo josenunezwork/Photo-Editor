@@ -115,8 +115,6 @@ async function openCircleItEditor(page: Page): Promise<Locator> {
     // toolbar's contract, not this feature's.
     editor.useEditorStore.getState().setActiveTool('lasso');
   });
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible()) await restore.getByRole('button', { name: 'Discard' }).click();
   await openLegacyAgentRunWorkspace(page);
   const workspace = agentRunWorkspace(page);
   await expect(workspace).toBeVisible();

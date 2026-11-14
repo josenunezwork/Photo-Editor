@@ -189,9 +189,6 @@ async function openAgentRunOnLayeredSample(page: Page): Promise<Locator> {
     const editor = await import('/src/state/editorStore.ts');
     editor.useEditorStore.getState().setExperienceMode('pro');
   });
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible())
-    await restore.getByRole('button', { name: 'Discard' }).click();
   const workspace = await openLegacyAgentRunWorkspace(page);
   await expect(workspace).toHaveCount(1);
   return workspace;
@@ -1824,8 +1821,6 @@ test.describe('the Circle Region tool option', () => {
       // option's; what this scenario owns is the mode toggle beside it.
       editor.useEditorStore.getState().setActiveTool('lasso');
     });
-    const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-    if (await restore.isVisible()) await restore.getByRole('button', { name: 'Discard' }).click();
 
     // A radio inside the options bar's `Lasso mode` group — the same shape
     // `Free` and `Poly` have always had, which is the point: the ring is a

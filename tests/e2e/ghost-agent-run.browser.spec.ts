@@ -33,9 +33,6 @@ async function openGhostComposer(
     if (!api) throw new Error('Automation bridge unavailable.');
     await api.createBlankDocument(input);
   }, document);
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible())
-    await restore.getByRole('button', { name: 'Discard' }).click();
   await page.getByText(document.name, { exact: true }).click();
   const workspace = await openLegacyAgentRunWorkspace(page);
   const source = workspace.getByTestId('agent-run-source-disclosure');

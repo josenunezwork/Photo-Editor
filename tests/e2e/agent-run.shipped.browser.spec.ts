@@ -793,7 +793,7 @@ test('ships Search Commands with honest labels, real execution, and the explicit
 
   // 5. The explicit Ask handoff: an outcome sentence is offered to Ask as a
   //    DRAFT, and taking it opens Ask with those exact words and starts nothing.
-  const goal = 'make the whole photo warmer';
+  const goal = 'make the whole photo feel like a quiet autumn morning';
   await searchCommandsLauncher(page).click();
   await searchCommandsDialog(page).getByRole('combobox').fill(goal);
   const offer = searchCommandsDialog(page).locator('[data-command-palette-agent-offer="true"]');
@@ -1113,19 +1113,9 @@ function shippedBriefGoalBlock(): string {
   return inspection.text;
 }
 
-/**
- * A reload can land on the recovery prompt when the previous tab was dirty.
- * It is an ordinary Radix dialog, so everything behind it goes `aria-hidden`
- * and the hub's own controls resolve to empty accessible names. Answer it only
- * when it is actually there.
- */
+/** Startup recovery leaves the hub usable without opening its review dialog. */
 async function dismissShippedRecoveryPrompt(page: Page): Promise<void> {
-  // Not Now keeps the checkpoints and closes the review without restoring a tab over the hub.
-  const review = page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label });
-  if (await review.isVisible()) {
-    await review.getByRole('button', { name: RECOVERY_REVIEW_COPY.notNow, exact: true }).click();
-    await expect(review).toHaveCount(0);
-  }
+  await expect(page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label })).toHaveCount(0);
 }
 
 /** Idempotent: the standing-brief disclosure is a toggle, never click it blindly. */
