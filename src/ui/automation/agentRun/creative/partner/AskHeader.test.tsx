@@ -1,12 +1,13 @@
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskHeader, AskHeaderOptions, type AskHeaderOptionsProps, type AskHeaderProps } from './AskHeader';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_COPY } from './askCopy';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); useAgentWorkspaceStore.setState({ sharedRowAvailable: false, dockBesideAsk: true }); });
 
 /**
  * R94. jsdom has no layout and evaluates no media query, so what the header can
@@ -158,5 +159,18 @@ describe('Ask selected area label', () => {
     rendered.rerender(<AskHeader {...props()} />);
     expect(screen.queryByText(ASK_COPY.selectedArea)).toBeNull();
     expect(screen.getByText(ASK_COPY.wholePhoto)).toBeTruthy();
+  });
+});
+
+
+describe('Ask shared-row dock control', () => {
+  it('names the current toggle and announces its pressed state only in the shared row', () => {
+    useAgentWorkspaceStore.setState({ sharedRowAvailable: true, dockBesideAsk: true });
+    render(<AskHeader {...props()} />);
+    expect(screen.getByRole('button', { name: ASK_COPY.hidePanels }).getAttribute('aria-pressed')).toBe('true');
+    act(() => useAgentWorkspaceStore.setState({ dockBesideAsk: false }));
+    expect(screen.getByRole('button', { name: ASK_COPY.showPanels }).getAttribute('aria-pressed')).toBe('false');
+    act(() => useAgentWorkspaceStore.setState({ sharedRowAvailable: false }));
+    expect(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }).hasAttribute('aria-pressed')).toBe(false);
   });
 });

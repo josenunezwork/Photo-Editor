@@ -26,6 +26,7 @@ export const ASK_COPY = Object.freeze({
   keepToSelectedArea: 'Keep It to This Area',
   wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
   useWholePhoto: 'Use Whole Photo',
+  showPanels: 'Show Panels', hidePanels: 'Hide Panels',
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',

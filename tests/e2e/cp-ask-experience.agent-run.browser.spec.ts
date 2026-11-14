@@ -60,6 +60,7 @@ test('CP18 public Ask: reviewed local Keep survives later global Keep and native
 });
 
 test('CP18 public Ask: no-photo words and the same composer survive editor panels and explicit import', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1366, height: 1000 });
   const sourceRequests: string[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
@@ -153,6 +154,7 @@ test('CP18 public Ask: a partial draft retains Keep Supported Changes after Stop
 });
 
 test('CP18 public Ask: imported-photo words and caret survive Context and editor panels', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1366, height: 1000 });
   await openFreshEditor(page);
   const source = await importCcFixture(page, 'CP18 manual panels continuity');
   const host = await openPublicAsk(page);

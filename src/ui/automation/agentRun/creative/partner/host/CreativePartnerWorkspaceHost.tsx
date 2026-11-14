@@ -791,7 +791,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             if (mounted.current && useEditorStore.getState().document === document) void admitSource();
           }, UNDO_ADMISSION_DELAY_MS);
         } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
-        onShowEditorPanels={() => { draftReplacement.retireReview(); showEditorPanels(); }} onRequestReview={requestReview}
+        onShowEditorPanels={() => {
+          if (!useAgentWorkspaceStore.getState().sharedRowAvailable) draftReplacement.retireReview();
+          showEditorPanels();
+        }} onRequestReview={requestReview}
         /* R97 — View Photo asks the surface in front of the canvas to step back. The
            shell computes a peek only for its sheet and manual presentations; beside the
            column the photo is already in view and the request reaches nothing, so the
@@ -806,7 +809,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
            measured as already over-subscribed. The prop stays optional on
            `AskExperienceProps` for a host that really does close. */
         onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
-        onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
+        onCreateDocument={actions?.openNewDocumentSetup ? () => {
+          if (!useAgentWorkspaceStore.getState().sharedRowAvailable) showEditorPanels();
+          actionsRef.current?.openNewDocumentSetup?.();
+        } : undefined}
         photoPreviewUrl={photoPreviewUrl}
         engineImageServiceAllowed={engineSetup?.allowImageServices === true}
         onOpenEngine={engineOffered ? openEngine : undefined}

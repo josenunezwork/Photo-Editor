@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { PanelsLeftRight } from 'lucide-react';
 import type { AskBody, AskExperienceProps } from './askPresentationTypes';
 import { AskInvolvementControl } from './AskInvolvementControl';
@@ -113,8 +114,11 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
  * it is never behind a disclosure and never wraps below the band a short viewport can show.
  */
 function AskEditorPanelsButton({ onShowEditorPanels }: Pick<AskExperienceProps, 'onShowEditorPanels'>) {
-  return <button type="button" data-ask-editor-panels="true" className={ASK_CONTROL_CLASS} aria-label={ASK_COPY.showEditorPanels}
-    title={ASK_COPY.showEditorPanels} onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button>;
+  const shared = useAgentWorkspaceStore(state => state.sharedRowAvailable);
+  const shown = useAgentWorkspaceStore(state => state.dockBesideAsk);
+  const label = shared ? shown ? ASK_COPY.hidePanels : ASK_COPY.showPanels : ASK_COPY.showEditorPanels;
+  return <button type="button" data-ask-editor-panels="true" className={ASK_CONTROL_CLASS} aria-label={label} aria-pressed={shared ? shown : undefined}
+    title={label} onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button>;
 }
 
 export interface AskHeaderOptionsProps extends Pick<AskExperienceProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput'> {
