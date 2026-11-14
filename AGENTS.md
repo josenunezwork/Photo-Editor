@@ -15,9 +15,64 @@ pixels or project files.
 > full milestone history is archived under `docs/plan/` (indexed at the top of `PLAN.md`).
 
 ## Product north star
-A pro-grade, *real-time* editor that feels like Photoshop/GIMP in the browser, with an
-**amazing, polished UI**: dark pro theme, dockable panels, fast canvas, fluid interactions.
-Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
+The best-feeling photo editor that integrates AI: a person says what they want, the photo answers at once, they
+steer it, and nothing changes until they keep it. Underneath is a pro-grade, *real-time*, non-destructive editor
+modeled on GIMP 2.10+/3.0's GEGL pipeline, with a polished dark UI, dockable panels and a fast canvas.
+
+It is used in two ways, and both are first-class:
+
+- **At the screen.** One photo, Ask beside it, drafts on the photo, Keep and Undo.
+- **From the command line, at scale.** A coding agent drives the editor's closed automation surface and the offline
+  pipelines under `scripts/` across many images — for example, bringing a catalogue of product images into one
+  consistent presentation (background, framing, size, colour, marks) from scraped listings and their metadata. Cost
+  per image and unattended reliability matter here as much as feel matters at the screen. A change that improves the
+  screen must not break or slow the batch path; a capability worth having at the screen is usually worth exposing to
+  the batch path through the command manifest.
+
+## What comes first (rules rewritten 2026-11-14)
+
+The owner asked for the rules to be rewritten where they were holding back the AI experience or the speed of work.
+Where an older sentence in this file, a playbook, an ADR or a `.codex/` specification disagrees with this section,
+**this section wins**, and the older text should be corrected when next touched.
+
+**Kept, because they are the product.** Nothing changes the document without the person's own action on the thing that
+changes it; a preview writes no History; one Keep is one History command and one Undo removes it. On-device work
+uploads nothing. Sending a photo or words to a provider needs the person's explicit, visible choice, inside their
+spending limit. A model may not exceed what a person may do, and never proposes outside its own limits. Credentials
+never ship in a bundle and never appear in logs. Adjustments stay non-destructive nodes. Command ids, shortcuts and
+persisted formats do not change by accident.
+
+**Changed.**
+
+1. **A draft previews; Keep applies at full size** ([ADR 0106](docs/adr/0106-drafts-preview-keep-applies.md)). The
+   promise of a draft is its operations, not the bytes of its preview. No megapixel policy limit applies to an edit
+   that maps to native non-destructive effects; a photograph of any ordinary size is served. Do not add a
+   byte-equality proof between a preview and a kept result, and do not refuse a photo to make a proof affordable.
+2. **An engine result is keepable when it arrives** ([ADR 0107](docs/adr/0107-engine-result-is-keepable-on-arrival.md)).
+   A model's review of its own result is advice shown beside it, not a gate in front of Keep.
+3. **Decide, record, continue.** A product, design or architecture decision that an older rule blocks is taken by the
+   planning session under the owner's delegation: write a short ADR in the same change (the next free number; say who
+   decided), and proceed. An ADR is a record, not a permit. Pushing, deleting a person's stored data, changing what
+   leaves the device by default, and spending the owner's money remain the owner's word.
+4. **A lane owns a path, not a file list.** Work is assigned as "everything from this trigger to that result". A lane
+   edits whatever file lies on that path and says so; it does not stop at a boundary and hand back half a feature.
+   Two lanes in the same file at once is a planning mistake to avoid with separate blocks and an early merge, not a
+   reason for either to stop.
+5. **Proof is scaled to risk.** Every change has a test that would fail without it. Deliberately breaking a guard to
+   watch its test fail is required only for guards on consent, spending, recipients, credentials, publication to the
+   document, and stored data; elsewhere it is optional. A real-browser look is required for anything a person sees,
+   at one desktop size unless layout changed. Do not measure, screenshot or repeat what the change could not have
+   affected.
+6. **Judge on real photographs.** A capability that changes how a photo looks is not finished until it has been seen
+   on real photographs of ordinary size (a portrait, a landscape, a product shot, 12 MP or more). Procedural images
+   are for tests, not for judgement.
+7. **The gate proves a batch.** Refresh the mechanical pins (`npm run pins`) before a gate, not after it fails. Gate
+   once per two or three waves of merged lanes. After a red step, fix it, rerun that step and whatever had not run;
+   a proof assembled that way is acceptable for unpushed work and is reported as what it is. `npm run gate:full` is
+   for a release tag and before a push to a shared branch.
+
+**Open, and the owner's to decide:** whether the engine sends photos to an image model by default, and whether a
+hosted engine should exist so no local worker is needed.
 
 ## Tech stack (do NOT change without updating this file)
 - **Build/dev:** Vite + React 18 + TypeScript (strict). Production JavaScript uses pinned
@@ -558,15 +613,14 @@ npm run hosted:test:db    # pinned supabase CLI (2.109.1); needs a running local
 - **Never weaken a fail-closed test to make it pass.** Tests asserting
   `provider-unavailable`, consent, budget, witness, or quarantine behavior are the safety
   contract; if one blocks you, the fix is in your change, or you must stop and flag it.
-- **New agent authority requires an ADR first** (export, network, filesystem, spatial,
-  cross-document, or any consent-model change) — follow the ADR 0004–0008 pattern:
-  closed grammar, invariant proof, receipt. An ADR number is taken from its
-  program's ADR schedule, never chosen by scanning `docs/adr/`; restate the
-  assignment in the ADR's Status section and stop if a sibling claims the number. Every new
-  record also needs a row in `docs/adr/README.md` (`docs:check` gates it); numbering gaps listed
-  there are declined numbers and must never be reused.
-- **Index every `.codex/` spec.** Every new `.codex/<id>-<slug>.md` needs a row in
-  `.codex/README.md` under its series (`docs:check` gates it). `I<N>` improvement items and
+- **New authority is recorded in an ADR in the same change** (export, network, filesystem, spatial,
+  cross-document, or any consent-model change): what may now happen, what still may not, and how it is
+  bounded. Take the next free number in `docs/adr/`, say in Status who decided, and add its row to
+  `docs/adr/README.md` (`docs:check` gates it); numbering gaps listed there are declined numbers and are
+  never reused. Changing what leaves the device by default, or what is spent, is the owner's decision.
+- **A `.codex/` spec is for work that needs one** — a source move, a new subsystem, or a round whose lanes must
+  agree on a contract. A lane's brief, its commits and its tests are otherwise the record. A spec that is written
+  needs a row in `.codex/README.md` under its series (`docs:check` gates it). `I<N>` improvement items and
   `IMP<N>`/`imp<N>-*` rounds are different series.
 - **Regenerate, don't hand-edit** `docs/generated/*` and `automation-agent-kit/*`
   (`npm run automation:manifest && npm run automation:agent-kit`).

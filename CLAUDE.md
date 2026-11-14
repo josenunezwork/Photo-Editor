@@ -32,26 +32,25 @@ Read these additional documents when the change touches their subject:
 `I15` is a PLAN improvement item; `IMP15` and `imp15-*` identify Agent Run work. They
 are separate numbering schemes.
 
-## Worktree and verification practice
+## Worktree and working practice
 
-- Assign one writer to each checkout. Use a separate worktree for parallel lanes and give each
-  lane an explicit file-ownership boundary.
-- Do not symlink `node_modules` between worktrees that may run a dev server. Vite's shared
-  dependency cache can load two React instances. Copy dependencies into the worktree instead;
-  [AGENTS.md](AGENTS.md#session-hygiene-binding-for-every-coding-agent--codex-claude-or-other) has the required command and rationale.
-- Review a lane's report against the implementation and its receipts. Audit new guards by
-  mutation: deliberately break the relevant behavior, require the regression test to fail,
-  then restore the source byte-identically. If the lane already supplied those mutation
-  receipts, do not repeat them solely for acceptance. Refactor reviews also compare hook
-  ordering, strings, roles, labels, and test IDs where they carry behavior.
-- Run one milestone at a time. Independent lanes may work in separate worktrees within a
-  milestone; integrate their commits serially, with no source edits during a gate run.
-- Write a `.codex/` specification before implementation when the work is a milestone, a
-  multi-lane round, new agent authority (which also needs an ADR), a new subsystem, or a source
-  move; index it in `.codex/README.md`. A bounded fix — a handful of files, an existing or added
-  covering test, no new authority or contract — needs no spec: its commit message and its test are
-  the record. The integration owner updates PLAN and the changelog after reviewing the combined
-  work.
+[AGENTS.md § What comes first](AGENTS.md#what-comes-first-rules-rewritten-2026-11-14) is the short list of what is
+kept, what changed on 2026-11-14 and what is the owner's to decide. It wins over older text anywhere in the repository.
+
+- One writer per checkout; parallel lanes get their own worktrees. Do not symlink `node_modules` between worktrees
+  that may run a dev server; copy it
+  ([why](AGENTS.md#session-hygiene-binding-for-every-coding-agent--codex-claude-or-other)).
+- Give a lane a path to own — "from this trigger to that result" — and every file on it. A lane that needs one more
+  file edits it and says so.
+- Proof is scaled to risk: a test that fails without the change; a deliberate break-and-restore only for guards on
+  consent, spending, recipients, credentials, document publication and stored data; a real-browser look for anything
+  a person sees. Review a lane's report against its diff, not against its own description.
+- A change to how a photo looks is judged on real photographs of ordinary size before it is called finished.
+- Decide, record, continue: a decision an older rule blocks is taken, written as a short ADR in the same change, and
+  reported after. Pushing, deleting stored data, changing what leaves the device by default, and spending money are
+  the owner's word.
+- Write a `.codex/` specification only for a source move, a new subsystem, or a round whose lanes must share a
+  contract. The integration owner updates PLAN and the changelog after reviewing the combined work.
 
 ## Verify while working
 
@@ -104,7 +103,9 @@ reasoning. The binding completion and safety requirements remain in [AGENTS.md](
 
 ## Product boundaries
 
-Keep the default editor offline-first and client-side. Do not introduce a general backend,
-Electron, native dependencies, canvas-2D compositing, or destructive adjustment baking. Provider,
-upload, hosted-control-plane, and Cloud-backup boundaries are defined in [AGENTS.md](AGENTS.md) and
-the linked ADRs; follow them before changing any related behavior.
+The editor is used at the screen (Ask beside a photo) and from the command line at scale (a coding agent driving the
+automation surface and the pipelines under `scripts/` across many images); both are first-class. Keep the default
+editor offline-first and client-side: no general backend, Electron, native dependencies, canvas-2D compositing, or
+destructive adjustment baking. Provider, upload, hosted-control-plane and Cloud-backup boundaries are in
+[AGENTS.md](AGENTS.md) and the linked ADRs. Whether the engine sends photos to an image model by default, and whether
+a hosted engine exists, are open and the owner's to decide.
