@@ -1,3 +1,4 @@
+import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import { describe, expect, it } from 'vitest';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentViewFixtureV1 } from './assignmentFixtures';
@@ -276,5 +277,22 @@ describe('MAGIC1 L2: strength scales the request’s own values', () => {
     for (const percent of [-1, 201, 1000, 50.5, '50', Number.NaN]) expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent, context })).toBeNull();
     expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent: 50 })).toBeNull();
     expect(parseCreativeAssignmentInputV1({ type: 'set-strength', percent: 50, context, graph: EMPTY })).toBeNull();
+  });
+});
+
+describe('private background blur intensity follow-ups', () => {
+  it.each(['strong', 'a lot'])('doubles the named blur for %s and retains the person’s wording', text => {
+    const region = creativeAssignmentRegionFixtureV1();
+    const capability = issueSubjectBackgroundCapabilityV1(creativeAssignmentAttemptFixtureV1(), [region])!;
+    const graph: CreativeAssignmentGraphV1 = { ...EMPTY, regions: [region], operations: [{ kind: 'gaussian-blur', stdDevMilliPixels: 8000, instanceId: 'blur', scope: { kind: 'region', regionId: region.regionId } }] };
+    const conversation = { lastChange: { before: EMPTY, after: graph, wordings: ['blur the background'] }, lastStep: { before: EMPTY, after: graph } };
+    const input = { ...request(text, graph, undefined, 2, conversation), subjectBackgroundCapability: capability };
+    const result = interpret(input);
+    expect(result.graph.operations[0]).toMatchObject({ stdDevMilliPixels: 16000 });
+    expect(result.brief.clauses[0]).toMatchObject({ wording: text, support: 'executable' });
+    expect(interpret({ ...input, subjectBackgroundCapability: undefined }).graph).toEqual(graph);
+    expect(interpret({ ...input, attempt: { ...input.attempt, origin: 'model' } }).graph).toEqual(graph);
+    expect(interpret({ ...input, conversation: { ...conversation, lastChange: { ...conversation.lastChange, wordings: ['blur the photo'] } } }).graph).toEqual(graph);
+    expect(interpret({ ...input, graph: { ...graph, operations: [] } }).graph.operations).toEqual([]);
   });
 });

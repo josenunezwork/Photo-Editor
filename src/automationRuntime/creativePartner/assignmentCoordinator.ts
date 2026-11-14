@@ -35,7 +35,7 @@ import {
 import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import {
-  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentGraphsLookAlikeV1, creativeAssignmentSubmittedClauseIdsV1, scaleCreativeAssignmentChangeV1,
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1, creativeAssignmentSubmittedClauseIdsV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
@@ -873,7 +873,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           if (creativeAssignmentFieldChangesV1(startGraph, settledGraph).length > 0) {
             const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
             // "A bit less" corrects the request before it; "less" after it still means less of that quality.
-            const followed = creativeAssignmentFollowUpV1(input.text) !== null && talk.lastChange !== null;
+            const followed = creativeAssignmentContextualFollowUpV1(input.text, request) !== null && talk.lastChange !== null;
             const basis = followed ? talk.lastChange! : Object.freeze({ before: startGraph, after: settledGraph, wordings });
             steps.push(Object.freeze({ basis, before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }

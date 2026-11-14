@@ -1,3 +1,5 @@
+import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
+import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { autoCorrection, autoCorrectionKind, type PhotoStatistics } from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
@@ -381,6 +383,19 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
   return { kind: more ? 'more' : 'less', small };
 }
 
+/** Interpret intensity words only for the private background blur they continue. */
+export function creativeAssignmentContextualFollowUpV1(wording: string, request: InterpretInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
+  const ordinary = creativeAssignmentFollowUpV1(wording);
+  if (ordinary) return ordinary;
+  if (request.attempt.origin !== 'local' || !/^(?:strong|a lot)$/u.test(wording.trim().toLowerCase().replace(/[.!?]+$/u, ''))) return null;
+  const last = request.conversation?.lastChange;
+  if (!last || !last.wordings.some(words => readSubjectBackgroundRequest(words, 'local')?.some(item => item.target === 'background' && item.operations.some(operation => operation.kind === 'gaussian-blur')))) return null;
+  const changes = creativeAssignmentFieldChangesV1(last.before, last.after);
+  if (!changes.some(change => change.kind === 'gaussian-blur' && change.scope.kind === 'region' && request.graph.operations.some(operation => operation.kind === 'gaussian-blur' && sameScope(operation.scope, change.scope))
+    && subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, request.graph.regions.find(region => change.scope.kind === 'region' && region.regionId === change.scope.regionId)))) return null;
+  return { kind: 'double', small: false };
+}
+
 type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>> }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
 
@@ -481,7 +496,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   // CP1 § 5: "keep" is a wish about the photo, never the Keep gesture; it stays guided.
   if (/\b(?:keep|protect|preserve|unchanged|remove|erase|replace|crop|rotate|straighten)\b/u.test(text)) return failure('guided');
   if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
-  const follow = creativeAssignmentFollowUpV1(wording);
+  const follow = creativeAssignmentContextualFollowUpV1(wording, request);
   if (follow) {
     if (!request.conversation?.lastChange && /^(?:tone it down)$/u.test(text)) return parseClause('muted', request);
     return followUp(follow.kind, follow.small, request, scope);
