@@ -212,16 +212,17 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   // the profile's 3 MP resource qualification; every other tier is unchanged.
   const streamed = profile.streamedTierQualification;
   const tierQualified = creativeAssignmentStreamedTierAdmitsV1(streamed, source, scope);
-  const maximumPixels = tierQualified ? streamed!.qualifiedPixels
+  const localNative = input.attemptOrigin === 'local' && graph.protection === null;
+  const maximumPixels = localNative ? Number.MAX_SAFE_INTEGER : tierQualified ? streamed!.qualifiedPixels
     : Math.min(profile.maximumPolicyPixels, profile.resourceQualifiedPixels ?? profile.maximumPolicyPixels);
   // S1 exists on this profile only so its streamed row can be reached; it has no qualification of its
   // own anywhere else. The profile's 3 MP `resourceQualifiedPixels` was measured on S0/S2/S3 native
   // evidence, so an S1 source the streamed envelope does not admit stays guided rather than borrowing
   // another tier's receipts.
-  if (source.sourceTier === 'S1' && !tierQualified) return 'guided';
-  if (!profile.sourceTiers.includes(source.sourceTier) || source.width * source.height > maximumPixels
+  if (source.sourceTier === 'S1' && !tierQualified && !localNative) return 'guided';
+  if (!(profile.sourceTiers.includes(source.sourceTier) || localNative && source.sourceTier === 'S1') || source.width * source.height > maximumPixels
     || (graph.protection === null ? 0 : 1) > profile.maximumProtectedAppearances || graph.regions.length > profile.maximumRegionBindings) return 'guided';
-  const operations = tierQualified ? streamed!.operations
+  const operations = localNative ? scope.kind === 'whole-photo' ? CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 : profile.localOperations : tierQualified ? streamed!.operations
     : scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
   const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
   const privateOperation = privateRegion && ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'gaussian-blur'].includes(operation.kind);
@@ -243,7 +244,7 @@ export function creativeAssignmentGraphSupportV1(input: Readonly<{
   const profileId = input.profileId ?? (privateGraph ? 'masked-pointwise-v1' : graph ? creativeAssignmentDefaultReleaseProfileV1(graph) : 'w1-local-v1');
   if (!graph || !source) return { support: 'unsupported', profileId, nativeProofRequired: true };
   // Even an empty graph must meet the source, region, protection and profile envelope.
-  const probe = creativeAssignmentOperationSupportV1({ operation: { kind: 'exposure', exposureMilliEv: 0 }, scope: { kind: 'whole-photo' }, graph, source, profileId });
+  const probe = creativeAssignmentOperationSupportV1({ operation: { kind: 'exposure', exposureMilliEv: 0 }, scope: { kind: 'whole-photo' }, graph, source, profileId, attemptOrigin: input.attemptOrigin, subjectBackgroundCapability: input.subjectBackgroundCapability });
   if (probe !== 'executable') return { support: probe, profileId, nativeProofRequired: true };
   for (const operation of graph.operations) {
     const { instanceId: _instance, scope, ...value } = operation;

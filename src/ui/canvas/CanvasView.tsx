@@ -2227,7 +2227,9 @@ export function CanvasView() {
       const sampled = readPixelOnlyDocumentOutput(
         'agent-observation-preview',
         renderedDocument,
-        (target) => (pending.scope === 'rect' && pending.rect
+        (target) => preview.presentation.previewAtViewport
+          ? compositor.captureDraftPreviewSample(pending.maxEdge, pending.scope === 'rect' ? pending.rect ?? undefined : undefined)
+          : (pending.scope === 'rect' && pending.rect
           ? compositor.captureCompositeRectSample(target, pending.rect, 65_536)
           : compositor.captureCompositeSample(target, pending.maxEdge)),
       );
@@ -3451,7 +3453,8 @@ export function CanvasView() {
                 && renderDocumentWithPreviews === presentedPreview.previewDocument
                 ? presentedPreview
                 : null;
-              compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+              if (presenting?.presentation.previewAtViewport) compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
+              else compositor.render(renderDocument, latest.viewport, latest.canvasSize);
               // …and act on it immediately after `render` returns, before this
               // callback yields: the accumulator that was just presented is
               // necessarily still the matching cache entry.

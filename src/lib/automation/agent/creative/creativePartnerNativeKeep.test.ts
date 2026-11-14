@@ -174,3 +174,17 @@ describe('structural document models at Keep', () => {
     expect(h.ports.onPublication).not.toHaveBeenCalled();
   });
 });
+
+
+it('closes publication while a non-awaiting context leaves kept verification pending', async () => {
+  let finish!: (value: boolean) => void;
+  const verified = new Promise<boolean>(resolve => { finish = resolve; });
+  const verifyKept = vi.fn(() => verified);
+  const h = await harness({ verifyKept, withPublication(_preparation, action) { void action(); } });
+  expect((await h.keep(h.ticket)).code).toBe('refused');
+  expect(verifyKept).toHaveBeenCalledOnce();
+  finish(true); await verified; await Promise.resolve();
+  expect(h.ports.onPublication).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(h.document);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});

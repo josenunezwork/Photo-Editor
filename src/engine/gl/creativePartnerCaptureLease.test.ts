@@ -23,6 +23,20 @@ describe('private captured framebuffer ownership', () => {
     for (let i = 0; i < 4; i += 1) expect(h.registry.retain({ ...h.native, texture: { ...h.texture, handle: {} }, destroy: vi.fn() } as unknown as Framebuffer, h.options)).not.toBeNull();
     expect(h.registry.retain(h.native, h.options)).toBeNull(); expect(h.registry.canRetain(513 * 1024 * 1024, 1024 * 1024 * 1024)).toBe(false); h.registry.dispose();
   });
+  it('admits two large local captures only within their explicit shared budget', () => {
+    const h = setup();
+    const texture = { ...h.texture, width: 8064, height: 6048 };
+    const bytes = texture.width * texture.height * 8;
+    const options = { ...h.options, maxRetainedBytes: bytes * 2 };
+    const frame = () => ({ texture: { ...texture, handle: {} }, destroy: vi.fn() }) as unknown as Framebuffer;
+    expect(h.registry.retain(frame(), options)).not.toBeNull();
+    expect(h.registry.retain(frame(), options)).toBeNull();
+    h.registry.revokeAll();
+    expect(h.registry.retain(frame(), { ...options, localPreview: true })).not.toBeNull();
+    expect(h.registry.retain(frame(), { ...options, localPreview: true })).not.toBeNull();
+    expect(h.registry.retain(frame(), { ...options, localPreview: true })).toBeNull();
+    h.registry.dispose();
+  });
   it('rechecks capture admission after a reentrant currentness callback', () => {
     const h = setup();
     expect(h.registry.retain(h.native, { ...h.options, isCurrent: () => {

@@ -29,3 +29,11 @@ describe('complete bounded native tile coverage', () => {
     for (const [width, height] of [[0, 1], [1.1, 3], [6001, 4000], [65537, 1], [Infinity, 1]]) expect(createCreativePartnerTileCoverageV1(width!, height!)).toBeNull();
   });
 });
+
+it('keeps legacy extent limits while a trusted local stream covers a phone photograph', () => {
+  expect(createCreativePartnerTileCoverageV1(8064, 6048)).toBeNull();
+  const coverage = createCreativePartnerTileCoverageV1(8064, 6048, 8064 * 6048)!;
+  while (coverage.next()) expect(coverage.accept(coverage.next())).toBe(true);
+  expect(coverage.complete()).toBe(true);
+  expect(coverage.examinedPixels()).toBe(8064 * 6048);
+});

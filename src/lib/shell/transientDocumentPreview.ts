@@ -24,6 +24,8 @@ export type TransientDocumentPreviewClearReason =
   | 'renderer-unavailable';
 
 export interface TransientDocumentPreviewPresentation {
+  /** Native operations may render on a viewport grid without changing document units. */
+  readonly previewAtViewport?: boolean;
   /** Announced once when the lease ends. */
   readonly announceCleared: string;
   /** Announced once when the lease is admitted. */
@@ -150,6 +152,7 @@ export function createTransientDocumentPreview(
       previewDocument: { ...preview, revision: renderRevision },
       affectedEffectNodeIds,
       presentation: Object.freeze({
+        previewAtViewport: presentation.previewAtViewport,
         announceCleared: presentation.announceCleared,
         announceShown: presentation.announceShown,
         visualLabel: presentation.visualLabel,

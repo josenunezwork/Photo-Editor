@@ -105,3 +105,38 @@ describe('source-bound subject preparation', () => {
     expect(f.capture).not.toHaveBeenCalled();
   });
 });
+
+describe('large source subject preparation', () => {
+  it('infers once on a preview and captures full pixels only for Keep', async () => {
+    const source: SubjectBackgroundSource = { identity: {}, width: 40, height: 20, revision: 1, sourceTier: 'S1' };
+    const capture = vi.fn(() => new Uint8Array(40 * 20 * 4).fill(255));
+    const capturePreview = vi.fn(() => ({ width: 20, height: 10, data: new Uint8Array(20 * 10 * 4).fill(255) }));
+    const cutout = vi.fn(async () => Uint8Array.from({ length: 200 }, (_, i) => i % 20 < 10 ? 0 : 255));
+    const refineFull = vi.fn(async () => Uint8Array.from({ length: 800 }, (_, i) => i % 40 < 20 ? 0 : 255));
+    const cache = createSubjectBackgroundPreparation({ read: () => source, capture, capturePreview, cutout, refineFull });
+    const draft = cache.get('subject', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect((await draft)?.length).toBe(800);
+    expect(capture).not.toHaveBeenCalled();
+    const kept = cache.forKeep('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect((await kept)?.slice(0, 2)).toEqual(new Uint8Array([255, 255]));
+    expect(capture).toHaveBeenCalledOnce(); expect(cutout).toHaveBeenCalledOnce(); expect(refineFull).toHaveBeenCalledOnce();
+    expect(await cache.forKeep('subject', 'model', new AbortController().signal)).toBeNull();
+  });
+  it('discards a full refinement if the source changes', async () => {
+    let source: SubjectBackgroundSource = { identity: {}, width: 40, height: 20, revision: 1, sourceTier: 'S1' };
+    let finish!: (value: Uint8Array) => void;
+    const cache = createSubjectBackgroundPreparation({ read: () => source,
+      capture: () => new Uint8Array(3200).fill(255),
+      capturePreview: () => ({ width: 20, height: 10, data: new Uint8Array(800).fill(255) }),
+      cutout: async () => Uint8Array.from({ length: 200 }, (_, i) => i % 20 < 10 ? 0 : 255),
+      refineFull: () => new Promise(resolve => { finish = resolve; }),
+    });
+    const draft = cache.get('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync(); await draft;
+    const kept = cache.forKeep('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync();
+    source = { ...source, revision: 2 };
+    finish(Uint8Array.from({ length: 800 }, (_, i) => i % 40 < 20 ? 0 : 255));
+    expect(await kept).toBeNull();
+  });
+});

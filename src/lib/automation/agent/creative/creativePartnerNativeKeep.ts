@@ -24,6 +24,7 @@ export interface CreativePartnerNativeKeepPortsV1 {
   readonly releasePreview: (preparation: CreativePartnerKeepPreparationV1) => boolean;
   /** Null means this exact transition needs no native allocation/deletion. */
   readonly resources: (preparation: CreativePartnerKeepPreparationV1, compiled: CreativeAssignmentCompiledV1) => CreativePartnerResourceOwnerV1 | null;
+  readonly verifyKept?: (preparation: CreativePartnerKeepPreparationV1, compiled: CreativeAssignmentCompiledV1) => Promise<boolean>;
   readonly onRecovery: () => void;
   readonly onPublication: (preparation: CreativePartnerKeepPreparationV1, publication: ExactAgentPublication) => void;
   /** Runs the final synchronous command inside the candidate's already-held context transaction. */
@@ -94,6 +95,7 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
               // No old mask is removed while asynchronous project-context validation is pending.
               if (owner && !owner.prepare() || reentered) return undefined;
               resourcesPrepared = true;
+              if (ports.verifyKept) return ports.verifyKept(p, built).then(verified => verified && open && active() && !reentered ? action() : undefined);
               return action();
             };
             try {

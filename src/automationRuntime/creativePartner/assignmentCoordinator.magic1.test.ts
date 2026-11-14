@@ -27,7 +27,7 @@ function prepared(request: CreativeAssignmentStageRequestV1 & { draft: CreativeA
   const evidence: CreativeAssignmentEvidenceV1 = { evidenceId: `proof-${request.attempt.attemptId}`,
     binding: { attempt: request.attempt, branchId: frame.branchId, graphDigest: frame.graphDigest, frameId: frame.frameId,
       renderGeneration: frame.renderGeneration, quality: 'exact', contextManifestDigest: null },
-    clauseIds: [], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null };
+    clauseIds: [], channel: 'mechanical', kind: request.attempt.origin === 'local' ? 'native-operations' : 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null };
   return { code: 'draft-ready', draft: request.draft, frame, evidence: [evidence] };
 }
 

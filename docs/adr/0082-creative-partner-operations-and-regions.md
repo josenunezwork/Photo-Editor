@@ -28,3 +28,11 @@ grammar, exact Keep and its proof are unchanged.
 ## Evidence and rollout
 
 The [CP execution ledger](../../.codex/cp-execution-ledger.md) records exact implementation, native, mounted, artifact and quality evidence separately. [CP4](../../.codex/cp4-execution-and-verification.md) defines packet ownership and blocking joins. Preserve legacy behavior until each new path qualifies; the existence of this record does not make an unmounted feature complete.
+
+
+## Draft-size amendment
+
+[ADR 0106](0106-drafts-preview-keep-applies.md) supersedes this decision's on-device megapixel policy and
+preview-versus-kept pixel-equality requirements. Local drafts promise the same native operations and values at full
+size; kept-result alpha, regional preservation, one-command publication and exact Undo remain required. Historical
+qualification measurements above describe their original implementations. Model-origin limits remain unchanged.

@@ -95,3 +95,11 @@ three-plus "more" steps ending on the limit; black-and-white phrases; the model 
 origin-blind ranges, the provider's CP2 parser, either coordinator check, or the carried-value exemption — fails a
 test. A real-browser pass on the mounted editor walked "make it warmer" → "more" ×3 → "less" and "black and white" →
 Keep → Undo (recorded in the MAGIC1 L3 lane report).
+
+
+## Draft-size amendment
+
+[ADR 0106](0106-drafts-preview-keep-applies.md) supersedes this decision's on-device megapixel policy and
+preview-versus-kept pixel-equality requirements. Local drafts promise the same native operations and values at full
+size; kept-result alpha, regional preservation, one-command publication and exact Undo remain required. Historical
+qualification measurements above describe their original implementations. Model-origin limits remain unchanged.

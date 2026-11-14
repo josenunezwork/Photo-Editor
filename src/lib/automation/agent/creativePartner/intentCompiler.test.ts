@@ -243,11 +243,11 @@ describe('inert model or template operation application', () => {
     const streamed = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1['whole-photo-seven-v1'].streamedTierQualification!;
     for (const source of [{ sourceTier: 'S1' as const, width: streamed.maximumDimension + 1, height: 1 },
       { sourceTier: 'S1' as const, width: streamed.maximumDimension, height: streamed.qualifiedPixels / streamed.maximumDimension + 1 }]) {
-      expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, ...source } } }, [value], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
+      expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, origin: 'model', source: { ...input.attempt.source, ...source } } }, [value], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
     }
     // The tier carries the pointwise family only; a spatial operation on an S1 source is refused at
     // every size, because nothing above 3 MP was measured for its halo and seam behaviour.
-    expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, source: { ...input.attempt.source, sourceTier: 'S1',
+    expect(applyCreativeAssignmentOperationValuesV1({ ...input, attempt: { ...input.attempt, origin: 'model', source: { ...input.attempt.source, sourceTier: 'S1',
       width: streamed.maximumDimension, height: streamed.qualifiedPixels / streamed.maximumDimension } } },
       [{ kind: 'clarity', amountPermille: 100, radiusPixels: 8 }], ['new'])).toEqual({ code: 'refused', reason: 'unsupported' });
   });

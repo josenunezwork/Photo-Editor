@@ -1,0 +1,113 @@
+import type { Compositor } from '@/engine/Compositor';
+import type { Document } from '@/model/Document';
+import type { CreativePartnerAcceptedMaskV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
+import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import { createCreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
+import { createCreativePartnerTileCoverageV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1 } from '@/lib/automation/agent/creativePartner/resources/tileCoverage';
+
+/** Proves alpha and the unedited complement on the actual installed regional graph. */
+export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
+  renderer: Compositor; compiled: CreativeAssignmentCompiledV1; masks: readonly CreativePartnerAcceptedMaskV1[];
+  baselineDocument?: Document; isCurrent: () => boolean; signal: AbortSignal;
+}>): Promise<boolean> {
+  const { renderer, compiled, masks, signal } = input;
+  const { document } = compiled;
+  const { width, height } = document;
+  const pool = createCreativePartnerProofBufferPoolV1();
+  const current = () => { try { return !signal.aborted && input.isCurrent() && !signal.aborted; } catch { return false; } };
+  if (!pool || !current() || !Number.isSafeInteger(width * height) || width < 1 || height < 1
+    || compiled.proofStages.length > 3 || compiled.resourcePlan.length !== compiled.proofStages.length) return false;
+  const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
+  const bytesPerPixel = storage === 'rgba8' ? 4 : 8;
+  const maximumRetainedBytes = width * height * bytesPerPixel * 2;
+  const maxTilePixels = Math.min(width, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1) * Math.min(height, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1);
+  const lease = pool.reserve(maxTilePixels * (storage === 'rgba8' ? 8 : 32));
+  if (!lease) { pool.dispose(); return false; }
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  let previousIndex = -1;
+  try {
+    const first = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
+    const second = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
+    const selection = compiled.proofStages.length === 0 ? document.selection : null;
+    const stageCount = selection ? 1 : compiled.proofStages.length;
+    for (let stageIndex = 0; stageIndex < stageCount; stageIndex += 1) {
+      let beforeDocument: Document;
+      let afterDocument: Document;
+      let coverageValues: Uint8Array | Float32Array;
+      if (selection) {
+        if (!input.baselineDocument || input.baselineDocument.width !== width || input.baselineDocument.height !== height
+          || selection.width !== width || selection.height !== height || !(selection.data instanceof Float32Array)
+          || selection.data.length !== width * height) return false;
+        beforeDocument = input.baselineDocument;
+        afterDocument = document;
+        coverageValues = selection.data;
+      } else {
+        const stage = compiled.proofStages[stageIndex]!;
+        const resource = compiled.resourcePlan[stageIndex];
+        const mask = masks.find(value => value.region.regionId === stage.regionId);
+        const index = document.layers.findIndex(layer => layer.id === stage.adjustmentLayerId);
+        const layer = document.layers[index];
+        const nativeMask = renderer.resources.getMask(stage.adjustmentLayerId);
+        if (!current() || !mask || mask.region.polarity !== 'edit-inside' || mask.region.width !== width || mask.region.height !== height
+          || !(mask.alpha8 instanceof Uint8Array) || mask.alpha8.length !== width * height
+          || resource?.kind !== 'mask-only' || resource.targetLayerId !== stage.adjustmentLayerId || resource.regionId !== stage.regionId
+          || index <= previousIndex || index < 1 || !layer || layer.type !== 'adjustment' || !layer.hasMask || !layer.maskEnabled
+          || layer.opacity !== 1 || layer.adjustmentScope !== 'backdrop' || !nativeMask || nativeMask.width !== width || nativeMask.height !== height) return false;
+        previousIndex = index;
+        beforeDocument = { ...document, layers: document.layers.slice(0, index) };
+        afterDocument = { ...document, layers: document.layers.slice(0, index + 1) };
+        coverageValues = mask.alpha8;
+      }
+      const coverage = createCreativePartnerTileCoverageV1(width, height, width * height);
+      if (!coverage) return false;
+      let before: Awaited<ReturnType<Compositor['openCreativeNativeCapture']>> = null;
+      let after: Awaited<ReturnType<Compositor['openCreativeNativeCapture']>> = null;
+      try {
+        renderer.invalidate();
+        before = await renderer.openCreativeNativeCapture(beforeDocument,
+          { signal: controller.signal, isCurrent: current, maxRetainedBytes: maximumRetainedBytes, localPreview: true });
+        if (!before || !current()) return false;
+        after = await renderer.openCreativeNativeCapture(afterDocument,
+          { signal: controller.signal, isCurrent: current, maxRetainedBytes: maximumRetainedBytes, localPreview: true });
+        if (!after || !current() || before.width !== width || before.height !== height || after.width !== width || after.height !== height
+          || before.storage !== storage || after.storage !== storage) return false;
+        const valid = () => current() && renderer.creativeNativeCaptureIsCurrent(before!) && renderer.creativeNativeCaptureIsCurrent(after!);
+        let deadline = performance.now() + 8;
+        for (let tile = coverage.next(); tile; tile = coverage.next()) {
+          if (!valid()) return false;
+          const pixels = tile.width * tile.height;
+          const a = first.subarray(0, pixels * 4);
+          const b = second.subarray(0, pixels * 4);
+          const baseCount = await renderer.readCreativeNativeCaptureTileInto(before, { tile, target: a, pool, lease, signal: controller.signal, isCurrent: valid, localPreview: true });
+          const resultCount = await renderer.readCreativeNativeCaptureTileInto(after, { tile, target: b, pool, lease, signal: controller.signal, isCurrent: valid, localPreview: true });
+          if (baseCount !== pixels || resultCount !== pixels || !valid()) return false;
+          for (let y = 0; y < tile.height; y += 1) for (let x = 0; x < tile.width; x += 1) {
+            const maskOffset = (height - 1 - (tile.glY + y)) * width + tile.x + x;
+            const offset = (y * tile.width + x) * 4;
+            const selected = coverageValues[maskOffset]!;
+            if (!Number.isFinite(selected) || selected < 0 || (selection && selected > 1)) return false;
+            for (let channel = 0; channel < 4; channel += 1) {
+              const left = a[offset + channel]!, right = b[offset + channel]!;
+              if (!Number.isFinite(left) || !Number.isFinite(right)
+                || (channel === 3 || selected === 0) && left !== right) return false;
+            }
+          }
+          if (!coverage.accept(tile)) return false;
+          if (performance.now() >= deadline) {
+            await new Promise<void>(resolve => setTimeout(resolve, 0));
+            if (!valid()) return false;
+            deadline = performance.now() + 8;
+          }
+        }
+        if (!coverage.complete() || !valid()) return false;
+      } finally {
+        if (after) renderer.releaseCreativeNativeCapture(after);
+        if (before) renderer.releaseCreativeNativeCapture(before);
+      }
+    }
+    return current();
+  } catch { return false; }
+  finally { signal.removeEventListener('abort', abort); controller.abort(); pool.release(lease); pool.dispose(); renderer.invalidate(); }
+}

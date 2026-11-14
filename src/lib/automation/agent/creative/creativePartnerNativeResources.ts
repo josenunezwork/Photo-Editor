@@ -161,7 +161,8 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
   const snapshot = creativePartnerRegionSnapshotV1(input.mask);
   const { width, height } = snapshot.binding;
   const supplied = input.layer;
-  if (!creativeAcceptedRegionIsValidV1(snapshot) || !supplied.id
+  const maximumPixels = input.mask.localPreview ? Number.MAX_SAFE_INTEGER : undefined;
+  if (!creativeAcceptedRegionIsValidV1(snapshot, maximumPixels) || !supplied.id
     || (referenceInput === null ? input.mask.region.polarity !== 'edit-inside' || supplied.type !== 'adjustment' || supplied.adjustmentScope !== 'backdrop'
       : supplied.type !== 'raster' || supplied.effects.length !== 0 || !creativeSourcePixelsAreOpaqueV1(referenceInput)
         || referenceInput.width !== width || referenceInput.height !== height
@@ -196,10 +197,10 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     bridge.createMask(layer, 0);
     if (!safe(sourceCurrent)) throw new Error('cp-mask-source-changed');
     const currentMask = { binding, resourceGeneration, approvedAlpha8: bytes };
-    const upload = buildCreativeRegionMaskResourceV1(currentMask, id);
+    const upload = buildCreativeRegionMaskResourceV1(currentMask, id, maximumPixels);
     if (!upload) throw new Error('cp-mask-upload-unavailable');
     bridge.uploadMask(id, width, height, upload.data);
-    if (!safe(sourceCurrent) || !bridge.readMaskPixels || !creativeMaskReadbackMatchesRegionV1(currentMask, bridge.readMaskPixels(layer))
+    if (!safe(sourceCurrent) || !bridge.readMaskPixels || !creativeMaskReadbackMatchesRegionV1(currentMask, bridge.readMaskPixels(layer), maximumPixels)
       || !safe(sourceCurrent)) throw new Error('cp-mask-readback-mismatch');
     witness = renderer.captureLayerResourceWitness(id, width, height);
     if (!witness || !safe(() => sourceCurrent() && renderer.layerResourceWitnessMatches(witness!))) throw new Error('cp-mask-witness-unavailable');

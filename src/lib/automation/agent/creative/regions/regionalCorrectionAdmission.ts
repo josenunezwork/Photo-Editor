@@ -59,8 +59,8 @@ export function creativeInitialSourceShapeIsEligibleV1(document: Document): bool
  * 3 MP must be recognised as the pristine S0-shaped source it is instead of being reconstructed from
  * an already-edited `S2` topology, while every full-frame caller keeps refusing at 3 MP.
  */
-export function creativeStreamedSourceShapeIsEligibleV1(document: Document): boolean {
-  return pristineSourceShape(document, CREATIVE_STREAMED_SOURCE_PIXELS_V1);
+export function creativeStreamedSourceShapeIsEligibleV1(document: Document, maximumPixels = CREATIVE_STREAMED_SOURCE_PIXELS_V1): boolean {
+  return pristineSourceShape(document, maximumPixels);
 }
 
 export function admitCreativeInitialSourceV1(document: Document, sourcePixels: RawTextureSnapshot | null): CreativeRefusalCodeV1 | null {

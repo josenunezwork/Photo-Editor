@@ -28,6 +28,7 @@ export interface CreativePartnerResourceOwnerV1 {
 export interface CreativePartnerAcceptedMaskV1 {
   readonly region: CreativeAssignmentRegionV1;
   readonly alpha8: Uint8Array;
+  readonly localPreview?: boolean;
 }
 
 /** Opaque by identity; only an adapter-private registry can resolve or consume this ticket. */

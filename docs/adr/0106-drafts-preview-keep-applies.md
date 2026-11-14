@@ -3,9 +3,8 @@
 ## Status
 
 Accepted 2026-11-14, decided by the planning session under the owner's delegation, after the owner asked for the
-project's rules to be rewritten where they stand in the way of the best AI photo-editing experience. Not yet
-implemented: the 3 MP policy envelope in `capabilityRelease.ts` and the proofs that depend on it are still in force in
-code until the implementing lane lands. It **amends** [0082](0082-creative-partner-operations-and-regions.md), [0099](0099-on-device-ask-uses-native-ranges.md)
+project's rules to be rewritten where they stand in the way of the best AI photo-editing experience. Implemented for on-device native drafts in the accompanying change. Model-origin release qualifications retain
+their existing envelopes; native source identity, kept-result alpha and regional complement checks remain exhaustive. It **amends** [0082](0082-creative-partner-operations-and-regions.md), [0099](0099-on-device-ask-uses-native-ranges.md)
 and [0102](0102-on-device-ask-finishing-operations.md) where they keep "explicit Keep on the exact frame shown" and its
 megapixel qualification, and the CP specifications under `.codex/` that state the same.
 
@@ -38,3 +37,27 @@ a property nobody asked for at the price of the feature not working on real phot
 
 A draft on a large photo can differ from the kept result by resampling. That is accepted; a difference a person would
 notice at fit-to-window is a defect to fix in the operation's scaling, not a reason to refuse the photo.
+
+
+## Implementation
+
+On-device draft rendering uses an isolated, GPU-resampled document graph. Native nodes retain document pixel
+units based on a 1500 px reference edge; normalized vignette parameters retain their native meaning. The host retains
+operation unit provenance across steering, and changed model values retain the original model pixel bounds.
+The local draft receipt names `native-operations`; it claims node and value correspondence, rather than pixel equality.
+The existing exact-frame proof remains reachable by model and series paths and is not orphaned machinery.
+
+Large subject masks infer and refine against a bounded preview. Keep refines the same inferred seed against the
+full source in a worker and waits before publication. The region descriptor retains the proposed seed's identity;
+the private native resource independently binds the refined mask's actual bytes. Refinement does not grant a new
+semantic target. Full refined masks are retained with their admitted region for subsequent Keeps and exact Undo.
+
+Keep recompiles the same operations and values, verifies native resource ownership and the installed mask bytes,
+streams the actual kept graph to verify alpha, and compares every regional zero-coverage pixel against its preceding
+native stage. These checks run after the explicit Keep action and before the one History command. They never compare
+preview pixels with kept pixels. Native captures retain actual SHA-256 source identities; they do not substitute an
+operations hash for a native-pixel digest. Provider transport limits, budgets, recipients and model proposal ranges
+are unchanged.
+
+Verification and measured limits are recorded in the accompanying implementation report. Procedural fixtures alone
+do not qualify photographic or natural-hair quality.

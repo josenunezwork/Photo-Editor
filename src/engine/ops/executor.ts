@@ -1488,7 +1488,7 @@ export class OpExecutor {
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     program.setUniform('uResolution', [width, height]);
     program.setUniform('uIntensity', numberParam(node, 'intensity', 0.15));
-    program.setUniform('uSize', Math.max(0.5, numberParam(node, 'size', 1)));
+    program.setUniform('uSize', Math.max(0.001, numberParam(node, 'size', 1)));
     program.setUniform('uSeed', numberParam(node, 'seed', 0));
     program.setUniform('uMono', { kind: 'int', value: booleanParam(node, 'monochrome', true) ? 1 : 0 });
     this.quad.drawFullscreen(program);

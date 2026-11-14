@@ -10,18 +10,18 @@ export function regionSourcesMatchV1(a: CreativeAssignmentSourceV1, b: CreativeA
     && a.sourceDigest === b.sourceDigest && a.sourceDigestAlgorithm === b.sourceDigestAlgorithm && a.sourceTier === b.sourceTier;
 }
 
-export function regionMaskIsAdmittedV1(mask: Uint8Array, width: number, height: number): boolean {
-  if (!regionGridIsAdmittedV1(width, height) || !(mask instanceof Uint8Array) || mask.length !== width * height
+export function regionMaskIsAdmittedV1(mask: Uint8Array, width: number, height: number, maximumPixels?: number): boolean {
+  if (!regionGridIsAdmittedV1(width, height, maximumPixels) || !(mask instanceof Uint8Array) || mask.length !== width * height
     || (typeof SharedArrayBuffer !== 'undefined' && mask.buffer instanceof SharedArrayBuffer)) return false;
   const support = regionMaskSupportV1(mask);
   return support.edited > 0 && support.protected > 0;
 }
 
-export function regionDescriptorMatchesMaskV1(region: CreativeAssignmentRegionV1, mask: Uint8Array, frame: CreativeAssignmentFrameV1): boolean {
+export function regionDescriptorMatchesMaskV1(region: CreativeAssignmentRegionV1, mask: Uint8Array, frame: CreativeAssignmentFrameV1, maximumPixels?: number): boolean {
   return frame.quality === 'exact' && region.mapping === 'identity-v1' && region.polarity === 'edit-inside'
     && region.width === region.source.width && region.height === region.source.height
     && regionSourcesMatchV1(region.source, frame.attempt.source)
     && region.referenceBranchId === frame.branchId && region.referenceFrameId === frame.frameId
-    && regionMaskIsAdmittedV1(mask, region.width, region.height)
+    && regionMaskIsAdmittedV1(mask, region.width, region.height, maximumPixels)
     && reviewedSelectionAlpha8DigestV1(region.width, region.height, mask) === region.maskDigest;
 }

@@ -77,3 +77,11 @@ Real mouse clicks also verified draft → Keep → Undo at 1280 × 720 and 1440 
 seven baseline layers before Keep, eight afterwards, one History command, seven
 again after Undo, text still editable, and no page errors. The layered refusal
 and Flatten offer disappear on successful admission without a panel change.
+
+
+## Draft-size amendment
+
+[ADR 0106](0106-drafts-preview-keep-applies.md) supersedes this decision's on-device megapixel policy and
+preview-versus-kept pixel-equality requirements. Local drafts promise the same native operations and values at full
+size; kept-result alpha, regional preservation, one-command publication and exact Undo remain required. Historical
+qualification measurements above describe their original implementations. Model-origin limits remain unchanged.

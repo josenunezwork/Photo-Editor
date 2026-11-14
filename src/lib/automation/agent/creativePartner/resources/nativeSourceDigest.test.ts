@@ -285,3 +285,12 @@ describe('float channel validation on bit patterns', () => {
     expect(result?.sourceDigest).toBe(createHash('sha256').update(new Uint8Array(h.raw.buffer)).digest('hex'));
   });
 });
+
+it('respects explicit bounded hash lengths independently of the legacy default', () => {
+  const hash = createCreativePartnerRawSha256V1(3);
+  expect(hash.update(new Uint8Array([1, 2, 3]))).toBe(true);
+  expect(hash.finish()).toBe(createHash('sha256').update(new Uint8Array([1, 2, 3])).digest('hex'));
+  const overflow = createCreativePartnerRawSha256V1(2);
+  expect(overflow.update(new Uint8Array([1, 2, 3]))).toBe(false);
+  expect(overflow.finish()).toBeNull();
+});

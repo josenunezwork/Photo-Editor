@@ -8,8 +8,9 @@ import { creativeAcceptedRegionIsValidV1 } from './reviewedRegion';
 export function buildCreativeRegionMaskResourceV1(
   region: CreativeAcceptedRegionSnapshotV1,
   targetLayerId: string,
+  maximumPixels?: number,
 ): Extract<TransientLayerResourceRequestV1, { kind: 'mask' }> | null {
-  if (!creativeAcceptedRegionIsValidV1(region) || typeof targetLayerId !== 'string' || !targetLayerId) return null;
+  if (!creativeAcceptedRegionIsValidV1(region, maximumPixels) || typeof targetLayerId !== 'string' || !targetLayerId) return null;
   const { width, height } = region.binding;
   const data = new Float32Array(width * height);
   for (let y = 0; y < height; y += 1) {
@@ -19,8 +20,8 @@ export function buildCreativeRegionMaskResourceV1(
 }
 
 /** Reuse the reviewed RGBA decoder, then map native rows back to canonical rows. */
-export function creativeMaskReadbackMatchesRegionV1(region: CreativeAcceptedRegionSnapshotV1, readback: ReadbackPixels | null): boolean {
-  if (!creativeAcceptedRegionIsValidV1(region) || !readback) return false;
+export function creativeMaskReadbackMatchesRegionV1(region: CreativeAcceptedRegionSnapshotV1, readback: ReadbackPixels | null, maximumPixels?: number): boolean {
+  if (!creativeAcceptedRegionIsValidV1(region, maximumPixels) || !readback) return false;
   const { width, height } = region.binding;
   if (readback.width !== width || readback.height !== height) return false;
   const native = reviewedMaskReadbackAlpha8V1(readback);

@@ -96,6 +96,30 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
 afterEach(() => useEditorStore.getState().setDocument(null));
 
 describe('Creative Partner private native candidate correlation', () => {
+  it.each(['local', 'model'] as const)('retains %s spatial units through local steering and freezes them for each candidate', async origin => {
+    const h = await harness();
+    const show = async (n: number, route: 'local' | 'model', value: number) => {
+      const r = await h.request(n);
+      const draft = (await createCreativeAssignmentDraftV1({ assignmentId: r.draft.assignmentId, branchId: r.draft.branchId,
+        parentBranchId: r.draft.parentBranchId, intentRevision: r.draft.intentRevision, graph: { ...r.draft.graph, operations: [
+        { instanceId: 'blur', kind: 'gaussian-blur', stdDevMilliPixels: value, scope: { kind: 'whole-photo' } },
+      ] } }))!;
+      const attempt = { ...r.attempt, origin: route };
+      const pending = h.adapter.native.prepare(attempt, draft, r.controller.signal);
+      await vi.waitFor(() => expect(h.waits.size).toBe(n)); h.present();
+      expect((await pending).code).toBe('draft-ready');
+      const shown = vi.mocked(h.ports.previewTransientDocument).mock.calls.map(([request]) => request)
+        .filter(request => request.kind === 'show').at(-1)!;
+      if (shown.kind !== 'show') throw new Error('show');
+      return shown.previewDocument.layers[0]!.effects[0]!.params.stdDevX;
+    };
+    const factor = origin === 'local' ? 2 / 1500 : 1;
+    expect(await show(1, origin, 2000)).toBeCloseTo(2 * factor);
+    expect(await show(2, 'local', 4000)).toBeCloseTo(4 * factor);
+    expect(await show(3, 'model', 6000)).toBeCloseTo(6);
+    h.adapter.dispose();
+  });
+
   it('adopts only a current local subject mask with both edited and protected pixels', async () => {
     const h = await harness(); const r = await h.request(1);
     const input = { attempt: r.attempt, target: 'background' as const, alpha8: new Uint8Array([0, 64, 192, 255]) };
@@ -425,7 +449,7 @@ describe('candidate-held context publication closure', () => {
     const order: string[] = []; const digest = 'd'.repeat(64); let bindings = 0;
     const h = await harness({ capturePublicationContext: () => { bindings++; return { manifestDigest: digest, isCurrent: () => true,
       async withPublication(action) { order.push('context-active'); const before = useEditorStore.getState().history.undoStack.length;
-        action(); expect(useEditorStore.getState().history.undoStack).toHaveLength(before + 1); order.push('native-committed'); throw new Error('Late context transaction failure'); } }; } });
+        await action(); expect(useEditorStore.getState().history.undoStack).toHaveLength(before + 1); order.push('native-committed'); throw new Error('Late context transaction failure'); } }; } });
     const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
     await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
@@ -478,13 +502,16 @@ describe('streamed native source and whole-photo candidate', () => {
     expect(h.captures.opened).toBe(1); expect(h.captures.released).toBe(1); expect(h.captures.live.size).toBe(0);
     h.adapter.dispose();
   });
-  it('streams whole-photo candidate evidence and releases every lease it opened', async () => {
+  it('proves local operations without a full-frame draft read and streams the kept result', async () => {
     const h = await harness(); const opened = h.captures.opened;
     const r = await h.request(1);
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
     await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
     const result = await pending; if (result.code !== 'draft-ready') throw new Error(result.reason);
-    expect(result.evidence.map(value => value.channel === 'mechanical' ? value.kind : value.channel)).toEqual(['whole-photo-exact']);
+    expect(result.evidence.map(value => value.channel === 'mechanical' ? value.kind : value.channel)).toEqual(['native-operations']);
+    expect(h.captures.opened).toBe(opened);
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep(review)).code).toBe('committed');
     expect(h.captures.opened).toBe(opened + 1);
     expect(h.captures.released).toBe(h.captures.opened); expect(h.captures.live.size).toBe(0);
     h.adapter.dispose();
@@ -500,8 +527,8 @@ describe('render-only audition', () => {
   const graph = (sourceDigest: string, temperaturePermille = 300, scope: { kind: 'whole-photo' } | { kind: 'region'; regionId: string } = { kind: 'whole-photo' }) =>
     ({ version: 'creative-assignment-graph-v1' as const, sourceDigest, regions: [], protection: null,
       operations: [{ instanceId: 'audition-temperature', scope, kind: 'temperature' as const, temperaturePermille, tintPermille: 0 }] });
-  const proven = async (h: Awaited<ReturnType<typeof harness>>, n = 1) => {
-    const r = await h.request(n); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+  const proven = async (h: Awaited<ReturnType<typeof harness>>, n = 1, origin: 'local' | 'model' = 'local') => {
+    const original = await h.request(n); const r = { ...original, attempt: { ...original.attempt, origin } }; const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
     await vi.waitFor(() => expect(h.waits.size).toBe(n)); h.present(); const result = await pending;
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
@@ -548,8 +575,8 @@ describe('render-only audition', () => {
     const restoring = audition.clear();
     await vi.waitFor(() => expect(h.waits.size).toBe(2)); h.present();
     expect(await restoring).toBe('restored');
-    // The proof ran again on the restored display, and the same frame and review are live again.
-    expect(h.captures.opened).toBe(opened + 1);
+    // Restoring a local draft revalidates its operations and display without reading a full frame.
+    expect(h.captures.opened).toBe(opened);
     expect(h.adapter.isFrameCurrent(result.frame)).toBe(true);
     expect((await h.adapter.keep(review)).code).toBe('committed');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
@@ -565,8 +592,8 @@ describe('render-only audition', () => {
     h.adapter.dispose();
   });
 
-  it('a restored display that does not reproduce the proof digest is cleared, never kept', async () => {
-    const h = await harness(); const { result, review } = await proven(h);
+  it('a restored model display that does not reproduce its native proof is cleared, never kept', async () => {
+    const h = await harness(); const { result, review } = await proven(h, 1, 'model');
     const audition = h.adapter.audition(graph(h.adapter.getSource().sourceDigest));
     if (audition.code !== 'auditioning') throw new Error(audition.reason);
     h.raw.data[0] = 51; // the renderer now produces different bytes for the same graph

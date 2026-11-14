@@ -52,7 +52,7 @@ export function projectCreativeAssignmentCompletenessV1(brief: CreativeAssignmen
     // Native hosts prove graph content, not natural language. A closed mechanical clause may
     // be linked to that proof only by exact operation+scope matching in the proved graph.
     const mechanical = evidence?.mechanical.filter(row => row.clauseIds.includes(clause.clauseId)
-      || operationMatched && row.kind === 'whole-photo-exact') ?? [];
+      || operationMatched && (row.kind === 'whole-photo-exact' || row.kind === 'native-operations')) ?? [];
     const semantic = evidence?.semantic.filter(row => row.clauseIds.includes(clause.clauseId)) ?? [];
     const human = evidence?.human.filter(row => row.clauseIds.includes(clause.clauseId)) ?? [];
     let assessment: CreativeAssignmentAssessmentV1 = 'unattempted';

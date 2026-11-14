@@ -456,7 +456,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const alpha8 = await preparation.resolve(target.target, signal);
             if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
-            const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: target.target, alpha8 }, signal);
+            const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: target.target, alpha8, forKeep: keepSignal => preparation.forKeep(target.target, keepSignal) }, signal);
             if (admitted.code !== 'accepted') return admitted;
             region = admitted.region; subjectBackgroundRegions.set(target.target, region);
           }
@@ -823,7 +823,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       && !!coverage && coverage.edited > 0 && coverage.protected > 0;
     const status: CreativePartnerSelectedAreaViewV1['status'] = !document || !document.selection || !coverage ? 'none'
       : coverage.edited === 0 ? 'covers-nothing' : coverage.protected === 0 ? 'covers-everything'
-        : !regionGridIsAdmittedV1(document.width, document.height) ? 'too-large'
+        : !regionGridIsAdmittedV1(document.width, document.height, provider.controls.getView().route === 'local' ? Number.MAX_SAFE_INTEGER : undefined) ? 'too-large'
           : disposed || recovering || publishing || currentRegion || preparingReview ? 'busy'
             : !native || !environmentCurrent() || !rawFrameFor(view.displayedFrame) || view.execution !== 'idle'
               || !view.actions['accept-region'].enabled ? 'needs-draft' : 'available';
@@ -839,7 +839,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         : status === 'needs-draft' ? 'stale-frame' : 'needs-target');
       const live = read();
       const document = live?.document ?? null;
-      const alpha8 = document ? regionSelectionMaskV1(document.selection, document.width, document.height) : null;
+      const alpha8 = document ? regionSelectionMaskV1(document.selection, document.width, document.height, provider.controls.getView().route === 'local' ? Number.MAX_SAFE_INTEGER : undefined) : null;
       if (!document || !alpha8) return refused('needs-target');
       const review = session.createRegionReview();
       if (!review) return refused('busy');
@@ -865,10 +865,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       capture: source => {
         if (!bound || !environmentCurrent() || bound.document !== source.identity) return null;
         const storage = bound.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
-        if (!creativePreservationAllocationBudgetV1(source.width, source.height, storage, 32 * 1024 * 1024, 'bounded-sample-capture').allowed) return null;
+        if (source.width * source.height <= CREATIVE_MAX_SOURCE_PIXELS_V1 && !creativePreservationAllocationBudgetV1(source.width, source.height, storage, 32 * 1024 * 1024, 'bounded-sample-capture').allowed) return null;
         const sample = bound.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(bound.document), Math.max(source.width, source.height));
         ports.markDirty();
         return sample.width === source.width && sample.height === source.height ? sample.data : null;
+      },
+      capturePreview: source => {
+        if (!bound || !environmentCurrent() || bound.document !== source.identity) return null;
+        const sample = bound.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(bound.document), 1500);
+        ports.markDirty();
+        return sample;
       },
       cutout: async (source, rgba, signal) => {
         const documentId = bound?.document.id ?? '';

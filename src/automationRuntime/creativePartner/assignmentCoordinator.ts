@@ -441,7 +441,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       && assignmentAttemptsMatchV1(item.binding.attempt, frame.attempt)
       && item.binding.contextManifestDigest === (state.view.brief?.context?.manifestDigest ?? null))
       && evidence.some((item) => item.channel === 'mechanical' && item.status === 'proven'
-        && (item.kind === 'whole-photo-exact' || item.kind === 'preserve-complement'))
+        && (item.kind === 'whole-photo-exact' || item.kind === 'preserve-complement' || frame.attempt.origin === 'local' && item.kind === 'native-operations'))
       && !evidence.some((item) => item.channel === 'mechanical' && item.status !== 'proven')
       && (!draft.graph.protection || evidence.some((item) => item.channel === 'mechanical' && item.kind === 'protected-reference' && item.status === 'proven'));
   }

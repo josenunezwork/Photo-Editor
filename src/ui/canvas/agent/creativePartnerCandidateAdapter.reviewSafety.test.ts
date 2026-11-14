@@ -90,14 +90,15 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
 afterEach(() => useEditorStore.getState().setDocument(null));
 
 describe('candidate publication safety', () => {
-  it('refuses a candidate whose native proof read fails, releases the capture, and leaves the source and history intact', async () => {
+  it('shows a local draft but refuses Keep when the kept-result read fails, leaving history intact', async () => {
     const h = await harness(); const r = await h.request(1);
     const before = useEditorStore.getState().document; const source = h.adapter.getSource();
     h.captures.failRead = true;
     const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
     await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
-    expect(await pending).toMatchObject({ code: 'refused', reason: 'proof-unavailable' });
-    expect(h.adapter.preparePublicationReview(r.attempt, r.draft.branchId)).toMatchObject({ code: 'refused' });
+    expect(await pending).toMatchObject({ code: 'draft-ready' });
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect(await h.adapter.keep(review)).toMatchObject({ code: 'refused' });
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(h.adapter.getSource()).toBe(source);
@@ -152,7 +153,7 @@ describe('candidate publication safety', () => {
     await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
     const ready = await pending; if (ready.code !== 'draft-ready') throw new Error(ready.reason);
     expect(ready.evidence).toHaveLength(1);
-    expect(ready.evidence[0]).toMatchObject({ channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', binding: { graphDigest: r.draft.graphDigest, frameId: ready.frame.frameId } });
+    expect(ready.evidence[0]).toMatchObject({ channel: 'mechanical', kind: 'native-operations', status: 'proven', binding: { graphDigest: r.draft.graphDigest, frameId: ready.frame.frameId } });
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     expect((await h.adapter.keep(review)).code).toBe('committed');
     const after = useEditorStore.getState().document!; const kept = h.adapter.readOnlyKeptGraph();

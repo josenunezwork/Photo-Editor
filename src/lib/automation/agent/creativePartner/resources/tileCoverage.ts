@@ -21,9 +21,9 @@ export interface CreativePartnerTileCoverageV1 {
   invalidate(): void;
   examinedPixels(): number;
 }
-export function creativePartnerProofExtentIsValidV1(width: number, height: number): boolean {
+export function creativePartnerProofExtentIsValidV1(width: number, height: number, maximumPixels = CREATIVE_PARTNER_MAX_PROOF_PIXELS_V1): boolean {
   return Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0
-    && width <= 65_536 && height <= 65_536 && width * height <= CREATIVE_PARTNER_MAX_PROOF_PIXELS_V1;
+    && width <= 65_536 && height <= 65_536 && width * height <= maximumPixels;
 }
 export function creativePartnerTileMatchesV1(value: unknown, expected: CreativePartnerTileRectV1): boolean {
   try {
@@ -32,8 +32,8 @@ export function creativePartnerTileMatchesV1(value: unknown, expected: CreativeP
   } catch { return false; }
 }
 /** Strict row-major coverage. A rejected, repeated or omitted tile cannot be repaired in place. */
-export function createCreativePartnerTileCoverageV1(width: number, height: number): CreativePartnerTileCoverageV1 | null {
-  if (!creativePartnerProofExtentIsValidV1(width, height)) return null;
+export function createCreativePartnerTileCoverageV1(width: number, height: number, maximumPixels = CREATIVE_PARTNER_MAX_PROOF_PIXELS_V1): CreativePartnerTileCoverageV1 | null {
+  if (!creativePartnerProofExtentIsValidV1(width, height, maximumPixels)) return null;
   const edge = CREATIVE_PARTNER_PROOF_TILE_EDGE_V1;
   const columns = Math.ceil(width / edge), rows = Math.ceil(height / edge);
   const tileCount = columns * rows;
