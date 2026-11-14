@@ -228,6 +228,22 @@ on-demand Agent family fell from 758 kB to 334 kB gzip; budgets are unchanged an
 pipelines under `scripts/` were audited and kept: every one had feature work through 2026-11-06. The pre-retirement
 commit is tagged `before-retire1` locally.
 
+**MAGIC3 — Ask drafts far more on the device (2026-11-14).** Twenty Codex lanes in four waves. On the device Ask now
+drafts everyday words and complaint forms, eight more moods, vignette, grain, sepia, glow, invert and
+shadows/highlights (ADR 0102), a photo-aware Enhance from the photo's own statistics (ADR 0103), combined requests, and
+subject/background requests such as "blur the background" through the shared on-device cutout (ADR 0104); a model is
+still held to the seven CP2 operations. Requests Ask cannot draft offer the editor's tool (crop presets, rotate, flip,
+export), from the alias table Search Commands uses. Ask's first screen leads with Enhance and chips for fixes, moods and
+finishing touches; Enter sends; the draft bar no longer covers the photo; Ask and the dock share the row from 1280 px;
+Discard drops the whole unkept draft. Also: a native Shadows-Highlights effect (GEGL), crop preset commands, retryable
+lazy surfaces with a checkpoint-confirmed reload, a plain-background cutout for marketplace images, idle and menu-open
+shader preparation, and the Agent-family bundle budget repriced to 375 kB. Full gate GREEN on the merged tree: unit
+corpus 24,299 tests, default browser 237, Ask and engine 61, census, bundle (entry 279.5, boot 651.7, install-precache
+1458.3 of 1466, Agent 348.4 of 375, non-Agent 537.5 of 543 kB gzip). Open: background blur has only synthetic-image
+evidence (no portrait fixture in the repo); follow-up "more"/"less" replies drop the Background/Subject name; the two
+tight budgets need either a recorded raise or real eviction (a lane found no dead code worth 40 kB); finishing and
+regional drafts are qualified to 3 MP on opaque sources.
+
 **Scoped landing gate (2026-11-13).** `npm run gate` runs what a change can break — static checks, editor unit tests,
 the default browser suite, the Ask and engine journeys, the census and the bundle budget — and adds the engine-worker
 and offline-pipeline unit tests only when their source paths changed; unknown base or changed test infrastructure
