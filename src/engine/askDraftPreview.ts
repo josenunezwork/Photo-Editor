@@ -45,7 +45,7 @@ export function scaleAskDraftDocument(document: Document, scale: number): Docume
         data[y * width + x] = selection.data[sourceY * selection.width + sourceX] ?? 0;
       }
     }
-    scaledSelection = { ...selection, id: `${selection.id}:${width}x${height}`, width, height, data,
+    scaledSelection = { ...selection, id: `${selection.id}:${width}:${height}`, width, height, data,
       bounds: selection.bounds ? { x: selection.bounds.x * scale, y: selection.bounds.y * scale, w: selection.bounds.w * scale, h: selection.bounds.h * scale } : null,
       feather: selection.feather * scale };
   }
