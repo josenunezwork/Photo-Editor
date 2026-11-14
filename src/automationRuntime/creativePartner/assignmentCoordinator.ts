@@ -41,6 +41,21 @@ import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/crea
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import { decideCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDraftV1, seekCreativeAssignmentRevisionV1 } from '@/lib/automation/agent/creativePartner/assignmentRevisionPolicy';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Options and Run Types           — The coordinator's ports, run modes and retained-candidate shapes.
+//   2. Coordinator State and View      — Lifecycle state, draft steps and the one view update every path publishes through.
+//   3. Boundaries and Candidate Checks — Currentness, coverage, sharing and the draft/frame/evidence matches, including ADR 0099's origin bounds.
+//   4. Retained Candidates             — Bounded retained drafts, favourites and showing one again.
+//   5. Assignment Run                  — Observe, interpret, propose, render, evaluate and revise one submission.
+//   6. Taste Experiments               — Paired probes around one coordinate, shown and chosen.
+//   7. Starting and Draining Work      — Attempts for text, strength and demonstration runs, and the queue between them.
+//   8. Source and Context              — Source invalidation and project-context installation.
+//   9. Client Dispatch                 — Every person input, validated against the current context.
+//  10. Host Events                     — Publication, coverage, source and context events from the host.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Options and Run Types ─────────────────────────────────────────────────────────────────────
 export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly sessionId: string;
   readonly assignmentId: string;
@@ -118,6 +133,7 @@ interface RetainedCandidate {
  * Bounded assignment scheduler. Native publication stays outside these ports; explicit host
  * routing chooses model work, and a local refusal never changes that routing.
  */
+// ── 2. Coordinator State and View ────────────────────────────────────────────────────────────────
 export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmentCoordinatorOptionsV1): CreativeAssignmentControllerV1 {
   const source = parseCreativeAssignmentSourceV1(options.source);
   const graph = parseCreativeAssignmentGraphV1(options.graph);
@@ -268,6 +284,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     options.stages.dismissPreview();
     update({ presentation: 'live-document', ...withdrawAssignmentPublicationReviewV1(state.view.publication) });
   }
+  // ── 3. Boundaries and Candidate Checks ─────────────────────────────────────────────────────────
   function current(attempt: CreativeAssignmentAttemptV1): boolean {
     return !state.disposed && state.workEpoch === attempt.workEpoch
       && state.view.sourceStatus === 'current' && state.view.source !== null
@@ -379,6 +396,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       && !evidence.some((item) => item.channel === 'mechanical' && item.status !== 'proven')
       && (!draft.graph.protection || evidence.some((item) => item.channel === 'mechanical' && item.kind === 'protected-reference' && item.status === 'proven'));
   }
+  // ── 4. Retained Candidates ─────────────────────────────────────────────────────────────────────
   function retain(candidate: RetainedCandidate): void {
     retained.set(candidate.draft.branchId, candidate);
     while (retained.size > 3) {
@@ -451,6 +469,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     } catch { if (current(candidate.attempt)) stageRefused('proof-unavailable'); }
     finally { interruption.settle(candidate.attempt); drain(); }
   }
+  // ── 5. Assignment Run ──────────────────────────────────────────────────────────────────────────
   async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN): Promise<void> {
     const workAttempts: CreativeAssignmentAttemptV1[] = [attempt];
     let keptResources = false;
@@ -848,6 +867,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
     }
   }
+  // ── 6. Taste Experiments ───────────────────────────────────────────────────────────────────────
   async function runTaste(base: RetainedCandidate, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, instanceId: string): Promise<void> {
     let favorite = base;
     let preferred = false;
@@ -1028,6 +1048,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     void runTaste(base, attempt, signal, operation.instanceId);
     return Object.freeze({ code: 'accepted' });
   }
+  // ── 7. Starting and Draining Work ──────────────────────────────────────────────────────────────
   function start(input: AssignmentWorkInputV1, directGraph: CreativeAssignmentGraphV1 | null = null, directParent: string | null = null, mode: RunModeV1 = TEXT_RUN): void {
     if (state.disposed || interruption.hasPending() || state.publicationAttempt || !state.view.source || !state.graph) return;
     if (!state.contextCurrent) return;
@@ -1100,6 +1121,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     start(input);
     return Object.freeze({ code: 'accepted' });
   }
+  // ── 8. Source and Context ──────────────────────────────────────────────────────────────────────
   function sourceChanged(next: CreativeAssignmentSourceV1 | null): void {
     if (state.publicationAttempt) {
       // Expected publication changes and unrelated human changes are reconciled against its proven outcome.
@@ -1188,6 +1210,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       successor: null, decision: partial, ...withdrawAssignmentPublicationReviewV1(state.view.publication), allowance: options.coverage.getSnapshot(),
       refusal: 'cancelled', announcement: announce('stopped') }, { workEpoch: state.workEpoch + 1, pendingInput: null });
   }
+  // ── 9. Client Dispatch ─────────────────────────────────────────────────────────────────────────
   function dispatch(raw: CreativeAssignmentInputV1): CreativeAssignmentDispatchResultV1 {
     const input = parseCreativeAssignmentInputV1(raw);
     if (!input) return refused('invalid-input');
@@ -1366,6 +1389,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     }
     return Object.freeze({ code: 'accepted' });
   }
+  // ── 10. Host Events ────────────────────────────────────────────────────────────────────────────
   function notify(event: CreativeAssignmentHostEventV1): void {
     if (state.disposed && !(event.type === 'publication-settled' && state.publicationAttempt)) return;
     switch (event.type) {
