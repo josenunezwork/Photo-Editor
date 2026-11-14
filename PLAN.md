@@ -192,6 +192,33 @@ the full suites, the census, the build-backed suites. Open: two storage collecto
 wired, so memory exemplars and spatial masks are never pruned; the PSD capability report ships 1.39 kB that only a
 contract test reads.
 
+**MAGIC1 — the photo answers (2026-11-13, [spec](.codex/magic1-20261113-the-photo-answers.md)).** Owner direction: make the
+AI side feel magical, on desktop. Landed: the photo is admitted in the background and the Keep check runs under
+120 ms; a starting point drafts on one click and auditions on hover; a bar over the photo carries strength (− / slider
+/ +), **Hold to See Before**, **Discard** and **Keep**, then "Kept." with **Undo**; Ask writes a reply line and offers
+**A bit more / A bit less / Undo that**; relative follow-ups resolve; on-device requests use the editor's native ranges
+and black and white ([ADR 0099](docs/adr/0099-on-device-ask-uses-native-ranges.md)); Ask works with a selection and can
+keep a draft to the selected area; on-device whole-photo requests are admitted on layered documents as one adjustment
+layer above the stack ([ADR 0100](docs/adr/0100-on-device-ask-layered-backdrop.md), decided by the planning session,
+not individually reviewed by the owner). Engine: one send card, regions shown on the photo during the wait, Kept + Undo,
+low reasoning effort for routine planning and review (recolour 43.5 s → 28.6 s; background change did not improve),
+local pre-warm of later photos after a kept sharing choice. Open: the unmet-work card and refusal sentence stay beside
+the reply line (CP1 §13.4, R27, R70/R102 pin them); region batching needs a protocol change; warming before the first
+send is forbidden by ADR 0097. Lanes proved their own surfaces; the full suites, census and bundle budget on the
+combined tree are the checkpoint that follows this entry.
+
+**MAGIC2 — asking, wherever you are (2026-11-13, [spec](.codex/magic2-20261113-ask-everywhere.md)).** Landed: the Next
+strip reads the newest change, previews on hover, offers **Ask…**, and suggests what follows; instant operations and
+multi-effect looks get a **Less / More / Undo** pill (not for Inspector-origin additions); menu items that add an
+effect audition on hover and apply exactly what was shown; Search Commands serves on-device requests and gained
+aliases; File > Make Marketplace-Ready Images starts from the open photo, offers an on-device cutout (portrait model:
+other subjects may return an empty mask) and **Open Result**; from 1440 px Ask sits beside the panel dock. Also the
+same day, as bounded fixes: offline no longer requests on-demand chunks it cannot have; Ask's load failure offers
+**Try Again** (an in-place retry cannot recover once the browser's own script request has failed — pinned in the
+shipped spec); Pro Layers shows whole rows; expired Ask exemplars and orphaned region masks are reclaimed. Open: menu
+preview first-hover cost is shader linking inside the engine (no asynchronous program preparation exists); other lazy
+surfaces in `AppShell.tsx` still cache a failed load.
+
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
 price and internal SKU literally and encodes the SKU as ordinary Code 128.
