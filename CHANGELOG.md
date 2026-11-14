@@ -16,6 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **The engine's result is what you see.** A finished result shows in full on the photo with hold-to-see **Before** and an optional **Compare** divider; the panel shows the stage, the time and one short description, with everything else under **Details**; **Keep** and **Discard** return to Ask.
 - Ask is the AI surface. The older reviewed Agent Run workspace, Autopilot and its Steps interface are retired; saved records are not deleted or migrated.
 
 ### Added

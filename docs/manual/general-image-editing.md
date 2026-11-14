@@ -52,8 +52,9 @@ carries on within the remaining limits.
 
 ### The result
 
-When a result is ready it appears over your photo in the canvas area. Drag the slider to compare: your photo is on
-the left and the result on the right. The card under it says how far review got and offers **Keep**, **Try Again**
+When a result is ready the whole result shows over your photo in the canvas area. Hold **Before** (or hold Space or
+Enter on it) to see your own photo; **Compare** adds a divider that starts at the edge and can be dragged or moved
+with the arrow keys. The card under it says how far review got and offers **Keep**, **Try Again**
 and **Discard**. **Try Again** there shows one-tap reasons — rough edges, colour off, too strong, too subtle, changed
 too much — and sends the one you choose as a correction; you can still type your own in the panel. **Discard** stops
 the request and takes the result off the photo. Where the result cannot show over the photo (another document is
@@ -62,8 +63,9 @@ open), the panel shows it with **Side by Side**, **Swipe**, **Toggle**, **Change
 Choose **Keep** on the photo when satisfied (**Keep This Result** in the panel fallback). If model review is absent or does not accept the result, **Keep — I’ve
 Checked It** asks for your own review. A result that fails the browser's checks cannot be kept. Nothing is added to
 your document until you keep it; Undo reverses a kept result, and **View Photo** shows kept layers and Undo history.
-After **Keep**, the panel says **Kept.** and offers **Undo** while that Keep remains the newest
-History command. Comparison and attempt details move into **Details**. **Do the Same to Other
+After **Keep** or **Discard** the panel returns to Ask with the composer ready and says **Kept.** (with **Undo**
+while that Keep remains the newest History command) or **Discarded.** Earlier requests stay reachable through
+**Engine Options**. **Do the Same to Other
 Photos** opens the request as a collection; **Continue Request** follows up on the current photo
 within the remaining limits.
 
