@@ -6,7 +6,7 @@ import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation'
 
 /** Retained W1 release qualification; mapper availability alone never promotes a scope. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
-export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 = Object.freeze(['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain'] as const);
+export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 = Object.freeze(['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia'] as const);
 
 /**
  * Maps an admitted semantic value to one actual native node, never an accumulated
@@ -26,6 +26,10 @@ export function mapCreativeAssignmentTreatmentV1(
   let type: AdjustmentNode['type'];
   let params: AdjustmentNode['params'];
   switch (admitted.kind) {
+    case 'sepia':
+      type = 'sepia';
+      params = { amount: admitted.sepiaPermille / 1000 };
+      break;
     case 'film-grain':
       type = 'film-grain';
       params = { intensity: admitted.grainPermille / 1000, size: 1, monochrome: true };

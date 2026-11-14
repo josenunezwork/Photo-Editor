@@ -34,7 +34,7 @@ export function creativeAssignmentSubmittedClauseIdsV1(value: unknown): readonly
 }
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
-const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain'];
+const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia'];
 
 /**
  * MAGIC1 L1: what the conversation has done so far, as the coordinator records it, carried on the
@@ -54,7 +54,7 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string
 
 /** The qualities a person can name. Each moves one or more fields of the seven native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
-  | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome' | 'vignette' | 'grain';
+  | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome' | 'vignette' | 'grain' | 'sepia';
 type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
 /** `absolute`: the steps are values to set, not amounts to add — "black and white" is a place, not a direction. */
 type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev' | 'pixels' | 'none'; label: string | null; absolute?: true }>;
@@ -67,6 +67,7 @@ type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev
  * native graph cannot express.
  */
 export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPropertyV1, PropertySpec>> = Object.freeze({
+  sepia: { steps: [['sepia', 'sepiaPermille', 700, 230]], numbers: 'permille', label: null },
   grain: { steps: [['film-grain', 'grainPermille', 200, 70]], numbers: 'permille', label: null },
   vignette: { steps: [['vignette', 'vignettePermille', -350, -120]], numbers: 'permille', label: null },
   temperature: { steps: [['temperature', 'temperaturePermille', 480, 160]], numbers: 'permille', label: null },
@@ -100,6 +101,7 @@ type Implied = 1 | -1 | 0;
  */
 export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   adjectives: Object.freeze<Record<string, readonly [CreativeAssignmentPropertyV1, Implied]>>({
+    sepia: ['sepia', 1],
     grain: ['grain', 1], grainy: ['grain', 1],
     vignette: ['vignette', 1], 'white-vignette': ['vignette', -1],
     warm: ['temperature', 1], warmer: ['temperature', 1], warmth: ['temperature', 1], warming: ['temperature', 1], warmed: ['temperature', 1],
@@ -159,7 +161,7 @@ export const CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1 = Object.freeze({ more: 0.5,
 export type CreativeAssignmentFollowUpKindV1 = 'undo' | 'half' | 'double' | 'more' | 'less';
 /** Neutral values for a kind: an operation present at these values changes nothing it amounts to. */
 const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>> = Object.freeze({
-  vignette: { vignettePermille: 0 }, 'film-grain': { grainPermille: 0 },
+  vignette: { vignettePermille: 0 }, 'film-grain': { grainPermille: 0 }, sepia: { sepiaPermille: 0 },
   exposure: { exposureMilliEv: 0 }, temperature: { temperaturePermille: 0, tintPermille: 0 },
   'brightness-contrast': { brightnessPermille: 0, contrastPermille: 0 }, vibrance: { vibrancePermille: 0, saturationPermille: 0 },
   clarity: { amountPermille: 0, radiusPixels: 8 }, 'gaussian-blur': { stdDevMilliPixels: 0 },
@@ -170,7 +172,7 @@ const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>>
 });
 /** The fields that say how much an operation does; the others (radius, threshold) only shape it. */
 export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1: Readonly<Record<OperationKind, readonly string[]>> = Object.freeze({
-  vignette: ['vignettePermille'], 'film-grain': ['grainPermille'],
+  vignette: ['vignettePermille'], 'film-grain': ['grainPermille'], sepia: ['sepiaPermille'],
   exposure: ['exposureMilliEv'], temperature: ['temperaturePermille', 'tintPermille'], 'brightness-contrast': ['brightnessPermille', 'contrastPermille'],
   vibrance: ['vibrancePermille', 'saturationPermille'], clarity: ['amountPermille'], 'gaussian-blur': ['stdDevMilliPixels'], sharpen: ['scalePermille'],
 });
@@ -423,7 +425,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (properties.size === 0) return failure('unsupported');
   const [property, implied] = [...properties.entries()][0]!;
   const spec = CREATIVE_ASSIGNMENT_STEPS_V1[property];
-  if (strong && !['vignette', 'grain'].includes(property)) return failure('unsupported');
+  if (strong && !['vignette', 'grain', 'sepia'].includes(property)) return failure('unsupported');
   // "A vintage film look" is a different look, not the vintage recipe with a word left over.
   if (unknown && properties.size === 1 && spec.label !== null) return failure('unsupported');
   if (properties.size > 1 || unknown || reading.numbers.length > 1 || increase && (decrease || down && !adjective)) return failure('needs-clarification');

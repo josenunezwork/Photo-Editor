@@ -17,6 +17,29 @@ function draft(text: string, graph = empty) {
   return result;
 }
 describe('on-device finishing operations', () => {
+  it.each(['sepia', 'sepia tone'])('drafts %s with the native amount', text => {
+    const result = draft(text);
+    const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
+    expect(value).toEqual({ kind: 'sepia', sepiaPermille: 700 });
+    expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'sepia', params: { amount: .7 } });
+    expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
+    expect(interpretCreativeAssignmentForModelV1(input(text, empty, 'model'))).toMatchObject({ graph: empty });
+    expect(parseCreativeAssignmentCp2OperationValueV1(value)).toBeNull();
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(result.graph, empty)).toBe(false);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(result.graph, result.graph)).toBe(true);
+  });
+  it('bounds sepia and supports strength in both directions', () => {
+    expect(getOpDefinition('sepia').params[0]).toMatchObject({ min: 0, max: 1 });
+    expect(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1.sepia).toEqual([['sepiaPermille', 0, 1000]]);
+    for (const amount of [0, 1000]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'sepia', sepiaPermille: amount })).not.toBeNull();
+    for (const amount of [-1, 1001, .5]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'sepia', sepiaPermille: amount })).toBeNull();
+    const graph = draft('sepia').graph;
+    expect(draft('less sepia', graph).graph.operations[0]).toMatchObject({ sepiaPermille: 470 });
+    expect(draft('a little sepia').graph.operations[0]).toMatchObject({ sepiaPermille: 230 });
+    expect(draft('strong sepia').graph.operations[0]).toMatchObject({ sepiaPermille: 1000 });
+    expect(scaleCreativeAssignmentChangeV1(input('sepia', graph), { before: empty, reference: graph }, 0)).toMatchObject({ operations: [{ sepiaPermille: 0 }] });
+  });
+
   it.each(['add grain', 'film grain', 'grainy'])('drafts %s with deterministic native grain parameters', text => {
     const result = draft(text);
     const operation = result.graph.operations[0]!;
