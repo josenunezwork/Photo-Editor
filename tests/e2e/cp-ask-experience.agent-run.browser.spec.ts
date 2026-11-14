@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { PNG } from 'pngjs';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
@@ -61,7 +63,7 @@ test('CP18 public Ask: reviewed local Keep survives later global Keep and native
 });
 
 test('CP18 public Ask: no-photo words and the same composer survive editor panels and explicit import', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1366, height: 1000 });
+  await page.setViewportSize({ width: 1279, height: 1000 });
   const sourceRequests: string[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
@@ -155,7 +157,7 @@ test('CP18 public Ask: a partial draft retains Keep Supported Changes after Stop
 });
 
 test('CP18 public Ask: imported-photo words and caret survive Context and editor panels', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1366, height: 1000 });
+  await page.setViewportSize({ width: 1279, height: 1000 });
   await openFreshEditor(page);
   const source = await importCcFixture(page, 'CP18 manual panels continuity');
   const host = await openPublicAsk(page);
@@ -604,11 +606,48 @@ test('Ask auditions a starter and restores the photo without a request or Histor
   expect(await readCcDocument(page)).toEqual(source);
 });
 
-/** The floating draft bar can cast its shadow into the short desktop canvas crop. */
+/** Compare the whole document at a fixed scale; Keep changes fitted framing. */
 async function subjectCanvasArtifact(page: Page, testInfo: TestInfo, name: string) {
-  const style = await page.addStyleTag({ content: '[data-ask-draft-bar] { visibility: hidden !important; }' });
-  try { return await canvasArtifact(page, testInfo, name); }
-  finally { await style.evaluate(element => element.remove()); }
+  const saved = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const saved = { viewport: state.viewport, viewportFollowsCanvas: state.viewportFollowsCanvas };
+    state.setViewport({ zoom: 0.5, panX: 0, panY: 0 });
+    return saved;
+  });
+  const style = await page.addStyleTag({ content: '[data-ask-draft-bar], [data-canvas-toast-stack], #canvas-workspace > canvas.pointer-events-none { visibility: hidden !important; }' });
+  try {
+    const box = await page.locator('#canvas-workspace').boundingBox();
+    if (!box) throw new Error('The canvas has no layout box.');
+    const geometry = await page.evaluate(async () => {
+      const state = (await import('/src/state/editorStore.ts')).useEditorStore.getState();
+      return { viewport: state.viewport, width: state.document!.width, height: state.document!.height };
+    });
+    const { viewport } = geometry;
+    const clip = { x: box.x + viewport.panX, y: box.y + viewport.panY,
+      width: geometry.width * viewport.zoom, height: geometry.height * viewport.zoom };
+    const capture = async () => {
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      const bytes = await page.screenshot({ clip, animations: 'disabled' });
+      return { bytes, hash: createHash('sha256').update(PNG.sync.read(bytes).data).digest('hex') };
+    };
+    let artifact = await capture();
+    let stable = 0;
+    await expect.poll(async () => {
+      const current = await capture();
+      stable = current.hash === artifact.hash ? stable + 1 : 0;
+      artifact = current;
+      return stable;
+    }).toBe(2);
+    await attachCpEvidence(testInfo, `${name}.png`, artifact.bytes, 'image/png');
+    return artifact;
+  } finally {
+    await style.evaluate(element => element.parentNode?.removeChild(element));
+    await page.evaluate(async saved => {
+      const { useEditorStore } = await import('/src/state/editorStore.ts');
+      useEditorStore.setState(saved);
+    }, saved);
+  }
 }
 
 /** LiteRT writes informational backend diagnostics to stderr; retain them without calling them app errors. */
