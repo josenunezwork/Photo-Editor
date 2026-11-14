@@ -16,10 +16,19 @@ import type { Document } from '@/model/Document';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
+import type { SubjectBackgroundStatus } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 
 export interface CreativePartnerRegionReviewV1 {
   readonly decisionId: string;
   readonly controller: RegionReviewControllerV1;
+}
+
+export interface CreativePartnerSubjectBackgroundControls {
+  /** Schedules local inference; never accepts a region or changes the document. */
+  prepare(): Promise<SubjectBackgroundStatus>;
+  /** Stages the computed coverage in the existing visible region review. */
+  propose(target: 'subject' | 'background'): Promise<Readonly<{ code: 'proposed'; review: CreativePartnerRegionReviewV1 }>
+    | Readonly<{ code: 'refused'; message: string; reason: 'no-subject' | 'too-large' | 'unsupported' | 'unavailable' | 'needs-draft' | 'stale-source' }>>;
 }
 
 /**
@@ -201,6 +210,7 @@ export type CreativePartnerSourceRefusalDetailV1 =
  * source witness, execution grant or general document mutation function.
  */
 export interface CreativePartnerCanvasSessionV1 {
+  readonly subjectBackground?: CreativePartnerSubjectBackgroundControls;
   readonly reviewedAreas: ReviewedAreasControlsV1;
   readonly client: CreativeAssignmentClientV1;
   readonly provider: CreativePartnerProviderControlsV1;

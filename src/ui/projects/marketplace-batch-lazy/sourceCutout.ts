@@ -3,6 +3,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { COPY } from './marketplaceBatchCopy';
+import { computeSubjectCutout } from './subjectCutout';
 import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
 
 export function needsSourceCutout(route: MarketplaceInputRoute): boolean {
@@ -78,8 +79,9 @@ export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal:
   const pixels = await decodeSource(loaded);
   checkCancelled(signal);
   progress(COPY.cutoutLoading);
-  const { computeSubjectCutout } = await import('@/ui/canvas/segmentation-lazy/subjectCutout');
-  const chosen = await computeSubjectCutout({ ...pixels, documentId: item.id }, signal, () => progress(COPY.cutoutWorking(item.name)));
+  let chosen: Awaited<ReturnType<typeof computeSubjectCutout>> = null;
+  try { chosen = await computeSubjectCutout({ ...pixels, documentId: item.id }, signal, () => progress(COPY.cutoutWorking(item.name))); }
+  catch { checkCancelled(signal); }
   if (!chosen) {
     const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: pixels.rgba });
     checkCancelled(signal);

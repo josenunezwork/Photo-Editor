@@ -1,3 +1,4 @@
+import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -14,12 +15,14 @@ import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasType
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
+const subjectCutout = vi.hoisted(() => ({ compute: vi.fn() }));
+vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({ computeSubjectCutout: subjectCutout.compute }));
 const sessions: CreativePartnerCanvasSessionV1[] = [];
 afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); vi.clearAllMocks(); });
 
-function fixture() {
-  const document = createBlankDocument(9, 5);
-  const source = { ...creativeAssignmentSourceFixtureV1(), documentId: document.id, revision: document.revision };
+function fixture(width = 9, height = 5) {
+  const document = createBlankDocument(width, height);
+  const source = { ...creativeAssignmentSourceFixtureV1(), documentId: document.id, revision: document.revision, width, height };
   let candidateDeps: CreativePartnerCandidateAdapterDependenciesV1 | null = null;
   let frame: CreativeAssignmentFrameV1 | null = null;
   let originalReview: CreativeAssignmentPublicationReviewV1 | null = null;
@@ -76,8 +79,38 @@ function fixture() {
     await vi.waitFor(() => expect(session.client.getView().publicationReview).not.toBeNull());
     return session.client.getView().publicationReview!;
   };
-  return { session, adapter, document, environment, ready, deps: () => candidateDeps, setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; }, originalReview: () => originalReview };
+  return { session, adapter, document, environment, ready, ports, deps: () => candidateDeps, setAdmissionAvailable: (value: boolean) => { admissionAvailable = value; }, originalReview: () => originalReview };
 }
+
+describe('source-bound subject proposals through the canvas host', () => {
+  it('shows a detached background mask with no selection, document or History change', async () => {
+    const f = fixture(30, 20);
+    const rgba = new Uint8Array(2400).fill(255);
+    const alpha = Uint8Array.from({ length: 600 }, (_, i) => i % 30 >= 10 && i % 30 < 20 && i >= 150 && i < 450 ? 255 : 0);
+    const capture = vi.fn(() => ({ width: 30, height: 20, data: rgba }));
+    f.environment.renderer = { captureCompositeSample: capture, deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    await f.ready();
+    const before = useEditorStore.getState();
+    expect(await f.session.subjectBackground!.prepare()).toBe('ready');
+    const result = await f.session.subjectBackground!.propose('background');
+    expect(result.code).toBe('proposed');
+    expect(f.ports.previewRegion).toHaveBeenLastCalledWith(expect.objectContaining({ width: 30, height: 20 }));
+    expect(f.adapter.adoptRegion).not.toHaveBeenCalled(); expect(f.adapter.keep).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document); expect(useEditorStore.getState().history).toBe(before.history);
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+    expect(subjectCutout.compute).toHaveBeenCalledOnce();
+  });
+  it('does not load inference for the model route or read pixels without source admission', async () => {
+    const f = fixture();
+    expect(await f.session.subjectBackground!.prepare()).toBe('idle');
+    expect(subjectCutout.compute).not.toHaveBeenCalled();
+    f.session.provider.setRoute('model');
+    expect(await f.session.subjectBackground!.prepare()).toBe('unsupported');
+    expect(await f.session.subjectBackground!.propose('subject')).toEqual({ code: 'refused', reason: 'unsupported', message: SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported });
+    expect(subjectCutout.compute).not.toHaveBeenCalled();
+  });
+});
 
 describe('private Creative Partner host boundaries (mock native adapter)', () => {
   // UX14 A: a photo with transparent pixels was answered as an unsupported request. The refusal still refuses; it

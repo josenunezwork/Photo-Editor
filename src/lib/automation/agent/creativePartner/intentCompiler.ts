@@ -6,6 +6,7 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 import { creativeAssignmentLookV1, type CreativeAssignmentLookV1 } from './treatmentMapping';
+export { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 
 type Result = Awaited<ReturnType<CreativeAssignmentStagePortsV1['interpret']>>;
 type OperationKind = CreativeAssignmentOperationValueV1['kind'];
