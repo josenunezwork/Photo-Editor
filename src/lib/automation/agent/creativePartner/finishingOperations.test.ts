@@ -33,10 +33,6 @@ describe('on-device finishing operations', () => {
     expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'vignette', support: 'guided', operation: { kind: 'vignette', vignettePermille: -350 } }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.vignetteWholePhoto);
   });
 
-  it.each(['lift the shadows', 'brighten the shadows', 'open the shadows', 'deepen the shadows', 'darken the shadows', 'recover the highlights', 'darken the highlights', 'tame the highlights', 'brighter highlights'])('does not approximate unsupported tone regions: %s', text => {
-    expect(draft(text).graph.operations).toHaveLength(0);
-  });
-
   it.each(['invert', 'invert the colors', 'negative'])('toggles %s with no invented amount', text => {
     const result = draft(text);
     const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;

@@ -35,7 +35,7 @@ export function creativeAssignmentSubmittedClauseIdsV1(value: unknown): readonly
 }
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
-const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert'];
+const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights'];
 
 /**
  * MAGIC1 L1: what the conversation has done so far, as the coordinator records it, carried on the
@@ -57,7 +57,7 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
   | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
   | 'tint' | 'goldenHour' | 'winter' | 'autumn' | 'pastel' | 'night' | 'highKey' | 'lowKey' | 'noir'
-  | 'vignette' | 'grain' | 'sepia' | 'glow' | 'dreamy';
+  | 'vignette' | 'grain' | 'sepia' | 'glow' | 'dreamy' | 'shadows' | 'highlights' | 'dynamicRange';
 type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
 /** `absolute`: the steps are values to set, not amounts to add — "black and white" is a place, not a direction. */
 type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev' | 'pixels' | 'none'; label: string | null; absolute?: true }>;
@@ -70,6 +70,9 @@ type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev
  * native graph cannot express.
  */
 export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPropertyV1, PropertySpec>> = Object.freeze({
+  shadows: { steps: [['shadows-highlights', 'shadowsPermille', 350, 120]], numbers: 'permille', label: null },
+  highlights: { steps: [['shadows-highlights', 'highlightsPermille', 350, 120]], numbers: 'permille', label: null },
+  dynamicRange: { steps: [['shadows-highlights', 'shadowsPermille', 350, 120], ['shadows-highlights', 'highlightsPermille', -350, -120]], numbers: 'none', label: 'Lifted shadows and recovered highlights' },
   glow: { steps: [['glow', 'glowPermille', 500, 170]], numbers: 'permille', label: null },
   dreamy: { steps: [['glow', 'glowPermille', 170, 60]], numbers: 'permille', label: null },
   sepia: { steps: [['sepia', 'sepiaPermille', 700, 230]], numbers: 'permille', label: null },
@@ -116,6 +119,9 @@ type Implied = 1 | -1 | 0;
  */
 export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   adjectives: Object.freeze<Record<string, readonly [CreativeAssignmentPropertyV1, Implied]>>({
+    'lifted-shadows': ['shadows', 1], 'deepened-shadows': ['shadows', -1],
+    'recovered-highlights': ['highlights', -1], 'brighter-highlights': ['highlights', 1],
+    hdr: ['dynamicRange', 1],
     glow: ['glow', 1], dreamy: ['dreamy', 1],
     sepia: ['sepia', 1],
     grain: ['grain', 1], grainy: ['grain', 1],
@@ -145,6 +151,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     night: ['night', 1], highkey: ['highKey', 1], lowkey: ['lowKey', 1], noir: ['noir', 1],
   }),
   nouns: Object.freeze<Record<string, readonly [CreativeAssignmentPropertyV1, Implied]>>({
+    shadows: ['shadows', 1], highlights: ['highlights', -1],
     temperature: ['temperature', 0], exposure: ['exposure', 0], brightness: ['brightness', 1], contrast: ['contrast', 1],
     vibrance: ['vibrance', 1], saturation: ['saturation', 1], clarity: ['clarity', 1], sharpness: ['sharpen', 1],
     // "More colour" after black and white brings saturation back; on its own it is more saturation.
@@ -161,6 +168,19 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     'tone', 'turn', 'bring', 'get', 'can', 'you', 'could', 'would', 'ev', 'stop', 'stops', 'px', 'pixels', 'way', 'lot', 'lots', 'very', 'really', 'bit', 'of', 'more']),
   /** Several words read as one before anything else, so "black and white" is not split on its "and". */
   phrases: Object.freeze<Record<string, string>>({
+    'lift the shadows': 'lifted-shadows', 'lift shadows': 'lifted-shadows', 'lifted shadows': 'lifted-shadows',
+    'brighten the shadows': 'lifted-shadows', 'brighten shadows': 'lifted-shadows',
+    'open the shadows': 'lifted-shadows', 'open shadows': 'lifted-shadows', 'more shadow detail': 'lifted-shadows',
+    'deepen the shadows': 'deepened-shadows', 'deepen shadows': 'deepened-shadows',
+    'darken the shadows': 'deepened-shadows', 'darken shadows': 'deepened-shadows',
+    'crush the shadows': 'deepened-shadows', 'crush shadows': 'deepened-shadows',
+    'recover the highlights': 'recovered-highlights', 'recover highlights': 'recovered-highlights',
+    'darken the highlights': 'recovered-highlights', 'darken highlights': 'recovered-highlights',
+    'tame the highlights': 'recovered-highlights', 'tame highlights': 'recovered-highlights',
+    'pull back the highlights': 'recovered-highlights', 'pull back highlights': 'recovered-highlights',
+    'save the highlights': 'recovered-highlights', 'save highlights': 'recovered-highlights',
+    'the sky is blown out': 'recovered-highlights', 'too bright in the highlights': 'recovered-highlights',
+    'brighter highlights': 'brighter-highlights', 'more dynamic range': 'hdr', 'dynamic range': 'hdr',
     'film grain': 'grain',
     'darken the edges': 'vignette', 'darken the corners': 'vignette', 'white vignette': 'white-vignette',
     'black and white': 'monochrome', 'black & white': 'monochrome', 'b&w': 'monochrome', 'b & w': 'monochrome', 'teal and orange': 'teal-orange', 'teal & orange': 'teal-orange',
@@ -194,6 +214,7 @@ export const CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1 = Object.freeze({ more: 0.5,
 export type CreativeAssignmentFollowUpKindV1 = 'undo' | 'half' | 'double' | 'more' | 'less';
 /** Neutral values for a kind: an operation present at these values changes nothing it amounts to. */
 const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>> = Object.freeze({
+  'shadows-highlights': { shadowsPermille: 0, highlightsPermille: 0 },
   vignette: { vignettePermille: 0 }, 'film-grain': { grainPermille: 0 }, sepia: { sepiaPermille: 0 }, glow: { glowPermille: 0 }, invert: {},
   exposure: { exposureMilliEv: 0 }, temperature: { temperaturePermille: 0, tintPermille: 0 },
   'brightness-contrast': { brightnessPermille: 0, contrastPermille: 0 }, vibrance: { vibrancePermille: 0, saturationPermille: 0 },
@@ -205,6 +226,7 @@ const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>>
 });
 /** The fields that say how much an operation does; the others (radius, threshold) only shape it. */
 export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1: Readonly<Record<OperationKind, readonly string[]>> = Object.freeze({
+  'shadows-highlights': ['shadowsPermille', 'highlightsPermille'],
   vignette: ['vignettePermille'], 'film-grain': ['grainPermille'], sepia: ['sepiaPermille'], glow: ['glowPermille'], invert: [],
   exposure: ['exposureMilliEv'], temperature: ['temperaturePermille', 'tintPermille'], 'brightness-contrast': ['brightnessPermille', 'contrastPermille'],
   vibrance: ['vibrancePermille', 'saturationPermille'], clarity: ['amountPermille'], 'gaussian-blur': ['stdDevMilliPixels'], sharpen: ['scalePermille'],
@@ -358,7 +380,7 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
   return { kind: more ? 'more' : 'less', small };
 }
 
-type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean }>;
+type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>> }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
 
 /** A follow-up applied to the last change: every field it moved, moved again by a fraction of that move. */
@@ -509,7 +531,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (properties.size === 0) return failure('unsupported');
   const [property, implied] = [...properties.entries()][0]!;
   const spec = CREATIVE_ASSIGNMENT_STEPS_V1[property];
-  if (strong && !['vignette', 'grain', 'sepia', 'glow', 'dreamy'].includes(property)) return failure('unsupported');
+  if (strong && !['vignette', 'grain', 'sepia', 'glow', 'dreamy', 'shadows', 'highlights', 'dynamicRange'].includes(property)) return failure('unsupported');
   // "A vintage film look" is a different look, not the vintage recipe with a word left over.
   if (unknown && properties.size === 1 && spec.label !== null) return failure('unsupported');
   if (properties.size > 1 || unknown || reading.numbers.length > 1 || increase && (decrease || down && !adjective)) return failure('needs-clarification');
@@ -532,10 +554,10 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     if (!Number.isSafeInteger(amount) || Object.is(amount, -0)) return failure('needs-clarification');
     const [kind, field] = steps[0]!;
     const entry = values.get(kind)!;
-    const sign = (implied === -1 ? -1 : 1) * (kind === 'vignette' ? -1 : 1);
-    const unsignedVignette = kind === 'vignette' && !/^[+-]/u.test(numeric);
-    entry[field] = relative ? (entry[field] ?? 0) + amount * sign * (decrease || down && !adjective ? -1 : 1)
-      : unsignedVignette ? amount * sign : amount;
+    const sign = kind === 'shadows-highlights' ? direction : (implied === -1 ? -1 : 1) * (kind === 'vignette' ? -1 : 1);
+    const unsignedDirectionalAmount = (kind === 'vignette' || kind === 'shadows-highlights') && !/^[+-]/u.test(numeric);
+    entry[field] = relative ? (entry[field] ?? 0) + amount * sign * (kind !== 'shadows-highlights' && (decrease || down && !adjective) ? -1 : 1)
+      : unsignedDirectionalAmount ? amount * sign : amount;
     // An explicit value is the person's own number: out of range asks, it is never clamped.
     const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');
@@ -563,7 +585,8 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   for (const [kind, entry] of values) {
     const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');
-    items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+    items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }),
+      ...(kind === 'shadows-highlights' ? { requestedDirections: Object.fromEntries(steps.map(([, field, step]) => [field, step * direction])) } : {}) });
   }
   return items;
 }
@@ -641,6 +664,7 @@ function combineClauses(words: readonly string[], request: InterpretInput): read
       const deltas = group.map(item => (valuesOf(item.operation)![field] ?? 0) - (baseline[field] ?? 0));
       const directions = deltas.map((delta, index) => {
         if (delta !== 0) return delta;
+        if (group[index]!.requestedDirections) return group[index]!.requestedDirections![field] ?? 0;
         const tokens = read(group[index]!.wording).tokens;
         for (const token of tokens) {
           const known = CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token] ?? CREATIVE_ASSIGNMENT_VOCABULARY_V1.nouns[token];

@@ -54,3 +54,23 @@ bounds, provider exclusion and immutable model carry. The native browser parity
 pattern compares displayed draft, kept native effect and exact Undo on RGBA16F
 and RGBA8. Qualification evidence and any unshipped kinds are recorded in the
 implementation report; this decision alone is not a runtime release receipt.
+
+## Amendment — 2026-11-14
+
+Accepted 2026-11-14, decided by the planning session under the owner's delegation.
+The native `shadows-highlights` operation now exists, superseding the deferral
+above. On-device Ask admits signed integer shadows and highlights amounts in
+−1000…1000, mapped to native −1…1, with radius always 0 (automatic). Positive
+shadows lift; negative highlights recover tone without reconstructing clipped
+detail. Bare requests use ±0.35, small requests ±0.12, and HDR combines shadow
+lift with highlight recovery. The model retains only unchanged carried nodes;
+it cannot propose, edit, remove or move this kind. Whole-photo and reviewed
+region admission stay within the existing 3 MP envelope: regional proof uses
+the full native luminance-neighbourhood result, then the reviewed mask, with
+exact complement and alpha preservation. Local photo correction under ADR 0103
+prefers this operation over global exposure when the 1st-percentile linear
+luminance is at most 0.003 with a healthy median of 0.12…0.32, or when the
+99th-percentile luminance is at least 0.9 with a dark but nonzero median below
+0.12. Automatic tone amounts stay at or below 0.35; existing exposure, contrast
+and colour caps remain. Drafts write no History; only explicit Keep publishes
+one command, and Undo restores the source.

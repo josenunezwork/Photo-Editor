@@ -9,6 +9,9 @@ import { describeCreativeAssignmentDraftReplyV1 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 const cases = [
+  [['shadows', 'lift the shadows', 'shadows up'], ['shadows-highlights.shadowsPermille:1']],
+  [['highlights', 'recover the highlights', 'highlights down'], ['shadows-highlights.highlightsPermille:-1']],
+  [['hdr', 'hdr look', 'more dynamic range'], ['shadows-highlights.shadowsPermille:1', 'shadows-highlights.highlightsPermille:-1']],
   [['desaturate a bit', 'tone it down', 'too saturated', 'muted', 'more muted', 'make it muted'], ['vibrance.saturationPermille:-1']],
   [['more dramatic', 'deeper blacks', 'more punch'], ['brightness-contrast.contrastPermille:1']],
   [['less harsh', 'softer light', 'softer'], ['brightness-contrast.contrastPermille:-1', 'clarity.amountPermille:-1']],
@@ -35,7 +38,7 @@ const cases = [
 ] as const;
 const served = cases.flatMap(([texts, signs]) => texts.map(text => ({ text, signs })));
 const refused = [
-  'shadows', 'highlights', 'dehaze', 'noise', 'hdr', 'duotone', 'neon',
+  'dehaze', 'noise', 'duotone', 'neon',
   'crop', 'rotate', 'straighten', 'flip', 'remove a person', 'whiten teeth', 'smooth skin', 'blur the background',
   'make the sky bluer', 'make the grass greener', 'enhance', 'fix the lighting', 'auto', 'make it better', 'kodak', 'polaroid',
   'make it look like film', 'vintage film look', 'pastel sky',
@@ -205,6 +208,20 @@ const autoWords = ['enhance', 'auto enhance', 'auto', 'auto fix', 'fix it', 'fix
 const measured = (r: number, g: number, b: number) => analysePhotoStatistics(new Uint8Array(Array.from({ length: 100 }, () => [r, g, b, 255]).flat()))!;
 
 describe('photo-aware corrections remain local and optional', () => {
+  it('prefers local tone correction and leaves colour-only requests independent', () => {
+    const stats = { ...measured(125, 125, 125), lowLuminance: 0.001 };
+    for (const text of ['enhance', 'fix the lighting']) {
+      const result = interpretCreativeAssignmentLocallyV1({ ...request(text), photoStatistics: stats });
+      expect(result).toMatchObject({ code: 'interpreted', graph: { operations: [{ kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: 0 }] } });
+      const model = interpretCreativeAssignmentForModelV1({ ...request(text, EMPTY, 'model'), photoStatistics: stats });
+      expect(model).toMatchObject({ graph: EMPTY });
+    }
+    expect(interpretCreativeAssignmentLocallyV1({ ...request('fix the colors'), photoStatistics: stats })).toMatchObject({ graph: EMPTY });
+    const region = creativeAssignmentRegionFixtureV1();
+    const graph = { ...EMPTY, regions: [region] };
+    expect(interpretCreativeAssignmentLocallyV1({ ...request('fix the lighting', graph), photoStatistics: measured(125, 125, 125), regionPhotoStatistics: stats,
+      scope: { kind: 'region', regionId: region.regionId } })).toMatchObject({ graph: { operations: [{ kind: 'shadows-highlights', scope: { kind: 'region', regionId: region.regionId } }] } });
+  });
   it.each(autoWords)('keeps %s unserved without statistics and on the model route even with statistics', text => {
     expect(run(text).graph).toEqual(EMPTY);
     expect(run(text).brief.clauses.every(clause => clause.support !== 'executable')).toBe(true);

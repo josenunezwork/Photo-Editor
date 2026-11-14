@@ -15,6 +15,7 @@ export const ASK_PRIMARY_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items
 export const ASK_TREATMENT_COPY: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], string>> = {
   exposure: 'exposure', temperature: 'warmth and tint', 'brightness-contrast': 'brightness and contrast',
   vibrance: 'vibrance and saturation', clarity: 'clarity', 'gaussian-blur': 'blur', sharpen: 'sharpening',
+  'shadows-highlights': 'shadows and highlights',
   vignette: 'vignette', 'film-grain': 'film grain', sepia: 'sepia', glow: 'glow', invert: 'inversion',
 };
 const ASK_TREATMENTS = Object.values(ASK_TREATMENT_COPY);

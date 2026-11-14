@@ -74,14 +74,20 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const ceiling = stats.highlightChannel > 0 ? -Math.log2(linear(stats.highlightChannel)) : 1;
     // Round toward safety so quantisation cannot exceed the sampled highlight ceiling.
     const exposure = Math.floor(clamp(Math.min(wanted, ceiling), -1, 1) * 1000);
-    const appliedExposure = Math.abs(exposure) >= 80 ? exposure : 0;
+    const liftShadows = stats.lowLuminance <= 0.003 && mid >= 0.12 && mid <= 0.32;
+    const recoverHighlights = stats.highLuminance >= 0.9 && mid > 0 && mid < 0.12;
+    const toneCorrection = liftShadows || recoverHighlights;
+    if (toneCorrection) operations.push({ kind: 'shadows-highlights',
+      shadowsPermille: liftShadows ? 350 : stats.lowLuminance <= 0.03 ? 250 : 0,
+      highlightsPermille: recoverHighlights ? -350 : 0 });
+    const appliedExposure = !toneCorrection && Math.abs(exposure) >= 80 ? exposure : 0;
     if (appliedExposure !== 0) operations.push({ kind: 'exposure', exposureMilliEv: appliedExposure });
     const gain = 2 ** (appliedExposure / 1000);
     const low = srgb(stats.lowLuminance * gain), high = srgb(stats.highLuminance * gain);
     const range = high - low;
     // A contrast stretch around grey would swallow a lift while the midtones remain dark.
     const correctedMidtone = srgb(mid * gain);
-    if (range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
+    if (!toneCorrection && range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
       const head = srgb(linear(stats.highlightChannel) * gain);
       const safeSlope = head > 0.5 ? 0.5 / Math.max(0.001, head - 0.5) : 2;
       const slope = Math.min(0.7 / range, safeSlope);
