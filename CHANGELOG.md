@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Blend modes explain empty results.** Modes that blend only over content below explain the checkerboard and point to adding content below or choosing Normal, without changing blend math.
+
 - **Inspector puts effect parameters first.** A compact Effect actions disclosure holds management and settings reuse, while available Undo stays beside the result and unavailable Undo and Reveal controls take no space.
 
 - **Grouping speaks in layer names.** Group Selection leads with the group name and included layers; structural identifiers and placement facts stay under Details, with relevant relationship changes shown before creation.
