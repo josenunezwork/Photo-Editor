@@ -417,7 +417,7 @@ function effectiveLiveRunGuard(
 
 export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) => ({
   open: false,
-  surface: 'legacy',
+  surface: 'ask',
   editorPanelsVisible: false,
   width: loadAgentWorkspaceWidth(),
   sharedWidth: loadAgentWorkspaceSharedWidth(),
@@ -521,33 +521,11 @@ export function acquireAgentAutopilotPreparationV1(): () => void {
   };
 }
 
-/**
- * Open the dedicated Agent workspace, and change nothing else: no
- * `setExperienceMode`, no `togglePanels`, no `setAllPanelsCollapsed`, no toast
- * announcing a mode the person did not ask for. Closing the workspace hands the
- * right column straight back to whatever dock was already there.
- *
- * ── OAS M4 (ADR 0088, decision 5 of the milestone) — THE ONE DOOR ────────────
- *
- * There were two: this one, which reset `agentRunPosture` to `'reviewed'`, and
- * `openAutopilotWorkspace()`, which set it to `'autopilot'`. The posture chose
- * between two whole surfaces, so which door a person used decided what they
- * could do — and "Focus Automation Panel" silently took one of them away by
- * calling this function. There is one surface now, so there is one door, and
- * it grants, starts and stops nothing (ADR 0088 invariant 5: the door reuses
- * `editor.window.agent-run`; no command id is added or removed).
- *
- * It answers whether the workspace is now open: `false` only when a live Ask
- * assignment refused to navigate. Every existing caller ignores the value and
- * behaves exactly as before; Ask's own door reads it, because it is the one
- * caller that has a refusal sentence to show.
- */
+/** Open Ask without changing the editor's dock or starting work. */
 export function openAgentWorkspace(): boolean {
   const state = useAgentWorkspaceStore.getState();
-  if (state.surface === 'ask' && state.askLegacyNavigation && !state.askLegacyNavigation()) return false;
-  const next = useAgentWorkspaceStore.getState();
-  if (next.surface !== 'legacy') next.setSurface('legacy');
-  next.openWorkspace();
+  if (state.surface !== 'ask') state.setSurface('ask');
+  useAgentWorkspaceStore.getState().openWorkspace();
   return true;
 }
 

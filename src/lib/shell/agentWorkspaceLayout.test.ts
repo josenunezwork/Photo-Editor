@@ -30,7 +30,7 @@ beforeEach(() => {
     ledgerHost: null,
     ledgerOpen: false,
     open: false,
-    surface: 'legacy',
+    surface: 'ask',
     editorPanelsVisible: false,
     parkable: false,
     parkRun: null,
@@ -170,12 +170,9 @@ describe('opening the agent workspace', () => {
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', editorPanelsVisible: false, parkRun, focusRequest: focus + 1 });
   });
 
-  it('does not collapse the legacy workspace or open a closed workspace through manual-panel presentation', () => {
+  it('does not open Ask when showing editor panels while closed', () => {
     useAgentWorkspaceStore.getState().showEditorPanels();
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, editorPanelsVisible: false });
-    openAgentWorkspace();
-    useAgentWorkspaceStore.getState().showEditorPanels();
-    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'legacy', editorPanelsVisible: false });
   });
 
   it('opens without rewriting the experience mode or the panel dock', () => {
@@ -202,41 +199,15 @@ describe('opening the agent workspace', () => {
     expect(useAgentWorkspaceStore.getState().open).toBe(true);
   });
 
-  it('selects the legacy recipient only after the mounted Ask host safely exits', () => {
+  it('opens Ask without disposing its active session, including from an old surface state', () => {
     const exit = vi.fn(() => false);
     useAgentWorkspaceStore.setState({ surface: 'ask', open: true, askLegacyNavigation: exit });
-    const focus = useAgentWorkspaceStore.getState().focusRequest;
-    // OAS M4 — the one door answers whether it opened, so Ask's own exit can
-    // say why it did not. Every other caller ignores the value.
-    expect(openAgentWorkspace()).toBe(false);
-    expect(exit).toHaveBeenCalledOnce();
-    expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
-    expect(useAgentWorkspaceStore.getState().focusRequest).toBe(focus);
-    exit.mockReturnValue(true);
     expect(openAgentWorkspace()).toBe(true);
-    expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
-    expect(useAgentWorkspaceStore.getState().open).toBe(true);
-  });
-
-  it('has one door, and no posture behind it', () => {
-    /*
-     * OAS M4 (ADR 0088, decision 5 of the milestone). There were two doors —
-     * this one, which reset `agentRunPosture` to `'reviewed'`, and
-     * `openAutopilotWorkspace()`, which set it to `'autopilot'` — and the
-     * posture chose between two whole surfaces, so WHICH DOOR a person used
-     * decided what they could do. "Focus Automation Panel" silently took one
-     * of them away by calling this function, without saying so.
-     *
-     * The field is gone from the store, so this asserts its absence as a
-     * property of the state rather than of any one caller's discipline.
-     */
-    openAgentWorkspace();
-    const state = useAgentWorkspaceStore.getState();
-    const keys = Object.keys(state as object);
-    expect(keys).not.toContain('agentRunPosture');
-    expect(keys).not.toContain('setAgentRunPosture');
-    expect(state.open).toBe(true);
-    expect(state.surface).toBe('legacy');
+    expect(exit).not.toHaveBeenCalled();
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ surface: 'ask', open: true });
+    useAgentWorkspaceStore.setState({ surface: 'legacy', open: false });
+    expect(openAgentWorkspace()).toBe(true);
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ surface: 'ask', open: true });
   });
 
   it('closes back to whatever dock was already there', () => {
