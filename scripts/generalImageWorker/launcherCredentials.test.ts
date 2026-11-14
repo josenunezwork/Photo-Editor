@@ -62,6 +62,18 @@ describe('General Image launcher credential source', () => {
     expect(inherited).toEqual({ OPENAI_API_KEY: 'fixture-inherited' });
   });
 
+  it('names the check that refused, never what it read', async () => {
+    const cases = [
+      [async () => { throw new Error('fixture-private-detail'); }, 'client-import'],
+      [async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: async () => { throw new Error('fixture-private-detail'); } }), 'cache-lookup'],
+      [async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: async () => ({ openai: 'fixture private-detail' }) }), 'response-shape'],
+    ] as const;
+    for (const [load, check] of cases) {
+      const error = await generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {}, load).then(() => null, (caught: unknown) => caught as Error);
+      expect(error?.message).toBe(`${launcherCredentialErrors.unavailable} (failed check: ${check})`);
+    }
+  });
+
   it.each([null, {}, { openai: '' }, { openai: ' padded ' }, { openai: 'line\nbreak' }, { openai: 'x'.repeat(16385) }, { openai: 'fixture', gemini: 'unexpected' }])('refuses malformed responses %j', async response => {
     await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {}, async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: async () => response }))).rejects.toThrow(launcherCredentialErrors.unavailable);
   });

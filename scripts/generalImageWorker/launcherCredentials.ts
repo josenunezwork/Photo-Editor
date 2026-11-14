@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 import { isRecord } from '@/lib/guards';
 import { generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 
@@ -27,21 +27,30 @@ export function generalImageLauncherCredentialSource(args: readonly string[]): G
 
 async function loadInstalledSessionClient(): Promise<unknown> {
   const uid = process.getuid?.();
-  if (uid === undefined) throw new Error(launcherCredentialErrors.unavailable);
+  if (uid === undefined) throw new CredentialCheckFailure('install-metadata');
   const home = homedir();
   const directory = join(home, '.config', 'ai-keys', 'session');
   const paths = [home, join(home, '.config'), join(home, '.config', 'ai-keys'), directory];
+  const metadata = (path: string) => lstat(path).catch(() => { throw new CredentialCheckFailure('install-metadata'); });
   for (const path of paths) {
-    const stat = await lstat(path);
-    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== uid || (stat.mode & 0o022) !== 0) throw new Error(launcherCredentialErrors.unavailable);
+    const stat = await metadata(path);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== uid || (stat.mode & 0o022) !== 0) throw new CredentialCheckFailure('install-metadata');
   }
   // client.mjs imports these fixed siblings; validating only the entry would leave its dependencies replaceable.
   for (const name of ['client.mjs', 'server.mjs', 'credentials.mjs']) {
-    const stat = await lstat(join(directory, name));
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.uid !== uid || (stat.mode & 0o022) !== 0) throw new Error(launcherCredentialErrors.unavailable);
+    const stat = await metadata(join(directory, name));
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.uid !== uid || (stat.mode & 0o022) !== 0) throw new CredentialCheckFailure('install-metadata');
   }
-  return import(pathToFileURL(join(directory, 'client.mjs')).href);
+  // Node's own loader, not `import()`: under vite-node (`npm run engine`) a dynamic import is routed through the Vite
+  // module runner, which cannot load a file outside the project and made every session start report "unavailable".
+  try { return createRequire(import.meta.url)(join(directory, 'client.mjs')) as unknown; }
+  catch { throw new CredentialCheckFailure('client-import'); }
 }
+
+/** Which check refused, never what it read: the failure names a step so a refusal can be diagnosed without credentials. */
+type CredentialCheck = 'install-metadata' | 'client-import' | 'cache-lookup' | 'response-shape';
+class CredentialCheckFailure extends Error { constructor(readonly check: CredentialCheck) { super(check); } }
+function unavailable(check: CredentialCheck): Error { return new Error(`${launcherCredentialErrors.unavailable} (failed check: ${check})`); }
 
 /** Session selection never consults inherited provider keys; the returned object belongs only to the Node backend. */
 export async function generalImageLauncherCredentials(
@@ -62,19 +71,20 @@ export async function generalImageLauncherCredentials(
     const client = await loadClient();
     // The legacy get API can start Keychain access; a separate versioned method must refuse cold and pending entries atomically.
     if (!isRecord(client) || client.SESSION_CACHE_ONLY_PROTOCOL !== 'ready-only-v1' || typeof client.getCachedSessionCredentials !== 'function') throw protocolError;
-    const values: unknown = await client.getCachedSessionCredentials({ profile: 'photo-editor', aliases });
-    if (!isRecord(values) || Object.keys(values).length !== aliases.length) throw new Error();
+    const values: unknown = await Promise.resolve().then(() => (client.getCachedSessionCredentials as (request: unknown) => unknown)({ profile: 'photo-editor', aliases }))
+      .catch(() => { throw new CredentialCheckFailure('cache-lookup'); });
+    if (!isRecord(values) || Object.keys(values).length !== aliases.length) throw new CredentialCheckFailure('response-shape');
     const result: { OPENAI_API_KEY?: string; GEMINI_API_KEY?: string } = {};
     for (const alias of aliases) {
       const descriptor = Object.getOwnPropertyDescriptor(values, alias);
       const value: unknown = descriptor && 'value' in descriptor ? descriptor.value : undefined;
-      if (typeof value !== 'string' || !value.trim() || value !== value.trim() || Buffer.byteLength(value) > 16_384 || /[\x00-\x20\x7f]/.test(value)) throw new Error();
+      if (typeof value !== 'string' || !value.trim() || value !== value.trim() || Buffer.byteLength(value) > 16_384 || /[\x00-\x20\x7f]/.test(value)) throw new CredentialCheckFailure('response-shape');
       if (alias === 'openai') result.OPENAI_API_KEY = value;
       else result.GEMINI_API_KEY = value;
     }
     return Object.freeze(result);
   } catch (error) {
     if (error === protocolError) throw protocolError;
-    throw new Error(launcherCredentialErrors.unavailable);
+    throw unavailable(error instanceof CredentialCheckFailure ? error.check : 'client-import');
   }
 }
