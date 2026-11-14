@@ -1,4 +1,4 @@
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, X } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -112,15 +112,15 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </button>
     </div>
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
-    <div className="flex h-8 items-center justify-between gap-2">
-      {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
-      <div className="ml-auto flex gap-2">
-        {/* Offered only while there are words to clear; an empty box has nothing to undo. */}
-        {text.length > 0 ? <button className="focus-ring inline-flex h-8 items-center rounded px-2 text-[12px] text-secondary hover:bg-hover disabled:opacity-50" type="button" disabled={compositionActive}
-          onClick={event => { if (!composing.current) onClear(event.currentTarget); }}>{ASK_COPY.clearUnsentWords}</button> : null}
+    <div className="flex h-8 items-center gap-2">
+      <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
+        className="min-h-[1.5em] min-w-0 flex-1 text-[11px] leading-4 text-muted">{showHint ? ASK_COPY.shortcut : null}</p>
+      {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric shrink-0 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
+      <div className="h-8 w-8 shrink-0">
+        {text.length > 0 ? <button className="focus-ring inline-flex h-8 w-8 items-center justify-center rounded text-secondary hover:bg-hover disabled:opacity-50"
+          type="button" aria-label={ASK_COPY.clearUnsentWords} title={ASK_COPY.clearUnsentWords} disabled={compositionActive}
+          onClick={event => { if (!composing.current) onClear(event.currentTarget); }}><X size={14} aria-hidden="true" /></button> : null}
       </div>
     </div>
-    <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
-      className="min-h-[1.5em] text-[11px] leading-normal text-muted">{showHint ? ASK_COPY.shortcut : null}</p>
   </form>;
 }

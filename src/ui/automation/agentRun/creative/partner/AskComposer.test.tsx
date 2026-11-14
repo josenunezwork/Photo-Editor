@@ -268,7 +268,7 @@ describe('AskComposer compact presentation', () => {
     expect(send.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     const tools = field.parentElement!.nextElementSibling!;
     expect(tools.className).toContain('h-8');
-    expect(tools.childElementCount).toBe(1);
+    expect(tools.childElementCount).toBe(2);
     mounted.rerender(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
     expect(screen.getByRole('button', { name: ASK_COPY.submit })).toBe(send);
     expect(tools.className).toContain('h-8');
