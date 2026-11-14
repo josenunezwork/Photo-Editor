@@ -148,7 +148,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   if (!generalImagePlannerUsesCli(planner.plannerProvider) && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) throw new Error('An API planner needs its key in the environment; a CLI planner needs none.');
   await mkdir(options.out, { recursive: true });
   // The timeline clock starts now; steps before the task (status, warmup) have negative times.
-  const timeline: LiveTimelineEvent[] = [];
+  const timeline: LiveTimelineEvent[] = [], providerOutputs: { startMs: number; text: string }[] = [];
   let timelineZero = Date.now();
   const ms = (): number => Date.now() - timelineZero;
   const original = globalThis.fetch;
@@ -167,6 +167,8 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const text = await response.clone().text().catch(() => '');
     const route = worker ? (url.split('/v1/')[1] ?? url).split('?')[0] : new URL(url).pathname;
     timeline.push({ kind: worker ? 'worker' : 'provider', route, startMs, headersMs, endMs: ms(), status: response.status, requestBytes, responseBytes: Buffer.byteLength(text), ...asked, ...(worker ? {} : providerUsage(text) ?? {}) });
+    // What the model answered, kept beside the timeline: a refused proposal otherwise shows only as a failed turn.
+    if (!worker && route === '/v1/responses') { try { const output = (JSON.parse(text) as { output_text?: unknown; output?: { content?: { type?: string; text?: string }[] }[] }); providerOutputs.push({ startMs, text: typeof output.output_text === 'string' ? output.output_text : (output.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('') }); } catch { /* not JSON */ } }
     if (worker && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route, status: response.status, body: text.slice(0, 200), asked: refusedRequest(init?.body) });
     return response;
   }) as typeof fetch;
@@ -247,6 +249,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     };
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
     const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
+    await writeFile(join(options.out, 'model-outputs.json'), JSON.stringify(providerOutputs, null, 2) + '\n');
     await writeFile(join(options.out, 'timeline.json'), JSON.stringify({ wallMs, ...liveTimelineGaps(inTask, wallMs), events: inTask }, null, 2) + '\n');
     process.stdout.write(JSON.stringify({ ...receipt, steps: steps.length }) + '\n');
     controller.dispose();
