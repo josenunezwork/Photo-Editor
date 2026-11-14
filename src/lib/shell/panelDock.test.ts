@@ -16,6 +16,9 @@ import {
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   PANEL_DOCK_PANEL_IDS,
   clampPanelDockWidth,
+  defaultProPanelDockStackHeight,
+  wholeLayerListHeight,
+  hasSavedProPanelDockSplit,
   clampProPanelDockSplitPercent,
   dispatchAutomationPanelCommand,
   essentialPanelDockPanelLabel,
@@ -586,5 +589,37 @@ describe('panelDockBadgeMeta', () => {
       tone: 'muted',
       tooltip: 'Minimap of the composite; click or drag to recenter the view',
     });
+  });
+});
+
+
+describe('whole-row default dock sizing', () => {
+  it('rounds down fractional row space without claiming the remainder', () => {
+    expect(wholeLayerListHeight(170, 52.5)).toBe(157.5);
+    expect(wholeLayerListHeight(157.5, 52.5)).toBe(157.5);
+    expect(wholeLayerListHeight(52, 52.5)).toBe(0);
+    expect(wholeLayerListHeight(-1, 52.5)).toBe(0);
+    expect(wholeLayerListHeight(100, 0)).toBe(0);
+    expect(wholeLayerListHeight(Infinity, 53)).toBe(0);
+  });
+
+  it('snaps every default dock height, keeping the two-row floor and its Inspector cap', () => {
+    for (let height = 560; height <= 1000; height += 0.5) {
+      const stack = defaultProPanelDockStackHeight(height, 24, 208, 52.5);
+      expect((stack - 208) % 52.5).toBe(0);
+      expect(stack).toBeGreaterThanOrEqual(313);
+      expect(stack).toBeLessThanOrEqual(Math.max(313, (height - 24) * 0.63));
+    }
+    expect(defaultProPanelDockStackHeight(400, 24, 208, 52.5)).toBe(216);
+    expect(defaultProPanelDockStackHeight(612, 24, 208, 52.5)).toBe(365.5);
+  });
+
+  it('distinguishes a saved default-valued drag from an unsaved default', () => {
+    for (const value of ['63', '57']) {
+      withStorageMock(createStorageMock(() => value, () => undefined), () => expect(hasSavedProPanelDockSplit()).toBe(true));
+    }
+    for (const value of [null, '', 'invalid']) {
+      withStorageMock(createStorageMock(() => value, () => undefined), () => expect(hasSavedProPanelDockSplit()).toBe(false));
+    }
   });
 });

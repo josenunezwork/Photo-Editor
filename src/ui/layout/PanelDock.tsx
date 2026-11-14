@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -44,6 +45,8 @@ import {
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   clampProPanelDockSplitPercent,
+  defaultProPanelDockStackHeight,
+  hasSavedProPanelDockSplit,
   essentialPanelDockPanelLabel,
   isAutomationPanelCommandEventDetail,
   isEssentialPanelDockPanelId,
@@ -248,7 +251,32 @@ export function PanelDock({
   const [proSplitPercent, setProSplitPercent] = useState(
     loadProPanelDockSplitPercent,
   );
+  const [customProSplit, setCustomProSplit] = useState(hasSavedProPanelDockSplit);
+  const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   const proDockRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const dock = proDockRef.current;
+    if (!dock || customProSplit || collapsedPanels.layers) return;
+    const measure = () => {
+      const list = dock.querySelector<HTMLElement>('[role="treegrid"][aria-label="Layers"]');
+      const row = list?.querySelector<HTMLElement>('[data-layer-id]');
+      const panel = list?.closest<HTMLElement>('[data-layer-search-query]');
+      const footer = panel?.querySelector<HTMLElement>('.sticky.bottom-0');
+      const viewport = list?.closest<HTMLElement>('[data-pro-dock-scroll]');
+      if (!list || !row || !panel || !footer || !viewport) return;
+      const chrome = list.parentElement!.getBoundingClientRect().top + 1 - dock.getBoundingClientRect().top
+        + viewport.scrollTop + footer.getBoundingClientRect().height
+        + parseFloat(getComputedStyle(panel).rowGap) + 1;
+      const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
+      setDefaultStackHeight(defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, row.getBoundingClientRect().height));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    const panel = dock.querySelector<HTMLElement>('[data-layer-search-query]');
+    if (panel) observer.observe(panel);
+    return () => observer.disconnect();
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
   const essentialPanelTabRefs = useRef<Partial<Record<EssentialPanelDockPanelId, HTMLButtonElement | null>>>({});
   const proSplitDragRef = useRef<{
@@ -314,6 +342,7 @@ export function PanelDock({
   const updateProSplitPercent = (percent: number) => {
     const next = clampProPanelDockSplitPercent(percent);
     setProSplitPercent(next);
+    setCustomProSplit(true);
     persistProPanelDockSplitPercent(next);
   };
   const handleProSplitPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -376,6 +405,7 @@ export function PanelDock({
     const resetAuxiliaryLayout = () => {
       setAutomationCollapsed(true);
       setProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+      setCustomProSplit(false);
     };
     window.addEventListener(
       PANEL_DOCK_AUXILIARY_RESET_EVENT,
@@ -552,6 +582,7 @@ export function PanelDock({
       className="grid min-h-0 min-w-0 w-full overflow-hidden border-l border-strong bg-panel [--pro-dock-split-handle-size:24px] [@media(pointer:coarse)]:[--pro-dock-split-handle-size:44px]"
       data-experience-mode={experienceMode}
       data-pro-panel-dock="split"
+      data-pro-dock-custom-split={customProSplit}
       id="editor-panel-dock"
       ref={proDockRef}
       tabIndex={-1}
@@ -565,6 +596,8 @@ export function PanelDock({
           : collapsedPanels.properties && automationCollapsed && collapsedPanels.scopes
             && collapsedPanels.navigator && collapsedPanels.channels && collapsedPanels.project
             ? 'minmax(0, 1fr) var(--pro-dock-split-handle-size) auto'
+            : !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers
+              ? `${defaultStackHeight}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : `minmax(${
               collapsedPanels.layers ? '0px' : PRO_DOCK_STACK_MIN_TRACK
             }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,

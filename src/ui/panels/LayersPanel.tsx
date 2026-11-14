@@ -1,3 +1,5 @@
+import { wholeLayerListHeight } from '@/lib/shell/panelDock';
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
@@ -1011,6 +1013,31 @@ export function LayersPanel() {
   const selectionAnchorRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const list = layerListRef.current;
+    const box = list?.parentElement;
+    const viewport = panel?.closest<HTMLElement>('[data-pro-dock-scroll], [data-essential-panel-scroll]');
+    const footer = panel?.querySelector<HTMLElement>('.sticky.bottom-0');
+    if (!panel || !list || !box || !viewport || !footer) return;
+    const measure = () => {
+      const row = list.querySelector<HTMLElement>('[data-layer-id]');
+      if (!row || viewport.clientHeight === 0) return;
+      const style = getComputedStyle(panel);
+      const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
+        - footer.getBoundingClientRect().height - parseFloat(style.rowGap) - 2;
+      const custom = panel.closest('[data-pro-dock-custom-split="true"]');
+      box.style.maxHeight = `${2 + (custom ? Math.max(0, available) : wholeLayerListHeight(available, row.getBoundingClientRect().height))}px`;
+      box.style.flexShrink = '0';
+      box.style.scrollSnapType = custom ? '' : 'y mandatory';
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(panel);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [document?.id, layerFilterKey]);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
   const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
   const clippingWorkflow = useLayerClippingWorkflow(panelRef);
@@ -2880,7 +2907,7 @@ function LayerRow({
             // zero width and hands it to the name, which is the row's actual content.
             //
             // `group` is load-bearing for the rename button below — do not remove it.
-            'group focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0',
+            'group focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left ',
             'transition-colors duration-150 ease-pro hover:bg-hover',
             // The active row is what every command acts on, so it takes the loud
             // accent fill and the wider inset; the rest of a multi-selection takes
@@ -2891,6 +2918,7 @@ function LayerRow({
             matchedSearch && !selected && 'bg-accent-surface',
             dragging && 'opacity-45',
           )}
+          style={{ scrollSnapAlign: 'start' }}
           data-layer-id={layer.id}
           data-layer-name={layer.name}
           draggable={canDrag}
