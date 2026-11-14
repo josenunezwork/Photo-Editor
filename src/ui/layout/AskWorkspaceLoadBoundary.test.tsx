@@ -2,11 +2,19 @@
 import { Component, Suspense, useRef, useState, type ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AskWorkspaceLoadBoundary, retryableLazy, ASK_WORKSPACE_RETRY_COPY as COPY } from './AskWorkspaceLoadBoundary';
+import { AskWorkspaceLoadBoundary, namedLazyModule, retryableLazy, ASK_WORKSPACE_RETRY_COPY as COPY } from './AskWorkspaceLoadBoundary';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Ask optional workspace load recovery', () => {
+  it('selects direct and bundled component exports and refuses missing or malformed ones', () => {
+    const component = () => <p>Workspace</p>;
+    expect(namedLazyModule({ AgentWorkspaceShell: component }, 'AgentWorkspaceShell').default).toBe(component);
+    expect(namedLazyModule({ a: { AgentWorkspaceShell: component }, b: () => null }, 'AgentWorkspaceShell').default).toBe(component);
+    expect(() => namedLazyModule({ a: {} }, 'AgentWorkspaceShell')).toThrow('missing component export');
+    expect(() => namedLazyModule({ AgentWorkspaceShell: 'not a component' }, 'AgentWorkspaceShell')).toThrow('missing component export');
+  });
+
   it('preserves an existing editor and unsaved words after a real lazy rejection, then restores focus', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const FailedWorkspace = retryableLazy<object>(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /agent-lazy/missing.js')));

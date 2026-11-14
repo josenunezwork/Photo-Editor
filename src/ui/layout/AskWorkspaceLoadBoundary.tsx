@@ -1,4 +1,5 @@
 import { Component, createContext, createElement, lazy, useContext, useEffect, useRef, useState, type Attributes, type ComponentType, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { isRecord } from '@/lib/guards';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { ASK_WORKSPACE_LOAD_COPY } from './askWorkspaceLoadCopy';
 
@@ -22,6 +23,14 @@ export interface AskWorkspaceLoadBoundaryProps {
 }
 
 const LoadComplete = createContext<() => void>(() => undefined);
+
+/** Rollup may expose a named module through a namespace export in a shared chunk. */
+export function namedLazyModule<Props extends object>(module: Record<string, unknown>, name: string): { default: ComponentType<Props> } {
+  const namespace = Object.values(module).find((value) => isRecord(value) && name in value);
+  const component = module[name] ?? (isRecord(namespace) ? namespace[name] : undefined);
+  if (typeof component !== 'function') throw new TypeError('Failed to fetch dynamically imported module: missing component export');
+  return { default: component as ComponentType<Props> };
+}
 
 /** Reset only the lazy identity; the editor and its history remain mounted. */
 export function retryableLazy<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>, recover?: (url: string) => Promise<{ default: ComponentType<Props> }>) {
