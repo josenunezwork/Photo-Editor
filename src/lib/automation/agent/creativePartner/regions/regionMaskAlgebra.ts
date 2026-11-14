@@ -25,6 +25,18 @@ export function regionRectangleMaskV1(rect: RectShape, width: number, height: nu
   return alpha8(rasterizeRectangle(rect, { width, height, antialias: true }));
 }
 
+/**
+ * MAGIC1 T. A detached alpha8 copy of the person's ordinary selection, feathered exactly as the
+ * selection is (its coverage, rounded to 8 bits). It reads the selection and never changes it.
+ * Null when the selection is not on this grid or the grid is outside region admission (3 MP).
+ */
+export function regionSelectionMaskV1(selection: Selection | null, width: number, height: number): Uint8Array | null {
+  if (!selection || !regionGridIsAdmittedV1(width, height) || selection.width !== width || selection.height !== height
+    || !(selection.data instanceof Float32Array) || selection.data.length !== width * height) return null;
+  for (const value of selection.data) if (!Number.isFinite(value)) return null;
+  return alpha8(selection);
+}
+
 export function regionMaskSupportV1(mask: Uint8Array): Readonly<{ edited: number; protected: number; feathered: number }> {
   let edited = 0; let protectedPixels = 0; let feathered = 0;
   for (const value of mask) {

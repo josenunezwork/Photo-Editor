@@ -124,3 +124,23 @@ describe('one-area detached review lifecycle', () => {
     expect(f.adoptRegion.mock.calls[0]![0].alpha8).toEqual(refined);
   });
 });
+
+describe('MAGIC1 T staging an existing mask (the person\'s selection)', () => {
+  const area = () => Uint8Array.from({ length: 12 }, (_, index) => index % 4 < 2 ? (index < 4 ? 128 : 255) : 0);
+  it('stages a detached copy and accepts it only through the explicit accept()', async () => {
+    const f = fixture(); const mask = area();
+    expect(f.controller.stageMask(mask)).toBe(true);
+    mask.fill(0);
+    expect(f.adoptRegion).not.toHaveBeenCalled();
+    const region = await f.controller.accept();
+    expect(region).toMatchObject({ polarity: 'edit-inside', provenance: 'drawn', referenceFrameId: 'frame' });
+    expect([...f.adoptRegion.mock.calls[0]![0].alpha8]).toEqual([...area()]);
+  });
+  it('refuses a mask that covers nothing, everything, or another grid', () => {
+    const f = fixture();
+    expect(f.controller.stageMask(new Uint8Array(12))).toBe(false);
+    expect(f.controller.stageMask(new Uint8Array(12).fill(255))).toBe(false);
+    expect(f.controller.stageMask(new Uint8Array(11).fill(255))).toBe(false);
+    expect(f.controller.getView().canAccept).toBe(false);
+  });
+});

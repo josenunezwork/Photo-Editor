@@ -5,6 +5,7 @@ import type {
   CreativeAssignmentPublicationReviewV1,
   CreativeAssignmentRefusedV1,
   CreativeAssignmentRefusalV1,
+  CreativeAssignmentRegionV1,
   CreativeAssignmentAllowanceV1, ProjectContextManifestV1, ContextDependencyV1,
 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerProviderV1, CreativePartnerSharingScopeV1, CreativePartnerProviderImageV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
@@ -151,6 +152,50 @@ export interface CreativePartnerBeforeImageV1 {
 }
 
 /**
+ * MAGIC1 T — the person's ordinary selection as Ask's target.
+ *
+ * Two honest things, read from the live canvas, never from the words:
+ *
+ * - `clipsDraft`: the bound photo has a selection, so the editor's own selection clip (the same one
+ *   that confines the Inspector's adjustments) confines every whole-photo draft to it, feathered as
+ *   the selection is. The draft shown, its check and its one Keep command all carry that selection
+ *   unchanged. Like an Inspector adjustment, the kept change follows the selection while it exists.
+ * - `accept()`: copies the selection, once, into the request as a reviewed area — the same binding
+ *   **Use This Area** produces from a marked rectangle or lasso (ADR 0082: one explicit acceptance;
+ *   the ordinary selection is neither mutated nor cleared). It needs a shown, checked draft, exactly
+ *   as Mark Area does. The caller dispatches `accept-region` with the returned region, as the region
+ *   review panel's `onAccepted` does. A draft made in that area is a masked adjustment that keeps
+ *   to the area after the selection is gone.
+ *
+ * `target` is what Ask's scope label can say: `selected-area` while the scope is the area accepted
+ * from the selection, or while a whole-photo draft is confined by a live selection; `null` otherwise
+ * (the panel keeps its own label).
+ */
+export type CreativePartnerSelectedAreaStatusV1 =
+  | 'none' | 'available' | 'covers-nothing' | 'covers-everything' | 'too-large' | 'needs-draft' | 'busy';
+export interface CreativePartnerSelectedAreaViewV1 {
+  readonly status: CreativePartnerSelectedAreaStatusV1;
+  readonly clipsDraft: boolean;
+  readonly regionId: string | null;
+  readonly target: 'selected-area' | null;
+}
+export interface CreativePartnerSelectedAreaControlsV1 {
+  getView(): CreativePartnerSelectedAreaViewV1;
+  accept(): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1 }> | CreativeAssignmentRefusedV1>;
+}
+
+/**
+ * MAGIC1 T — why the photo, not the request, was refused. `translucent`: transparent pixels the
+ * on-device proof cannot cover. `layered`: more than the one or two plain raster layers Ask's quick
+ * edits can add a change to; `editableLayers` counts the text, vector, adjustment, group and smart
+ * layers a flatten would destroy, and `layerReason` is the first unsupported part found.
+ */
+export type CreativePartnerSourceRefusalDetailV1 =
+  | Readonly<{ source: 'translucent' }>
+  | Readonly<{ source: 'layered'; layers: number; editableLayers: number;
+    layerReason: 'layer-count' | 'layer-topology' | 'geometry' | 'base-coverage' | 'effect-count' | 'effect-type' | 'effect-parameters' }>;
+
+/**
  * The Canvas owns admission, native frames and the one Keep closure. The Ask
  * host can request these specific actions but never receives a resource bridge,
  * source witness, execution grant or general document mutation function.
@@ -173,10 +218,11 @@ export interface CreativePartnerCanvasSessionV1 {
    * is prepared in the background while Ask is open on a photo (on open and after each photo change),
    * so this call normally only binds. A call while that preparation is in flight awaits it instead of
    * starting a second; a preparation for a photo that has since changed is discarded, never bound.
-   * `source: 'translucent'` says the photo, not the request, was refused: it has transparent pixels the
-   * on-device proof cannot cover.
+   * `source` says the photo, not the request, was refused (see `CreativePartnerSourceRefusalDetailV1`).
    */
-  admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | Readonly<CreativeAssignmentRefusedV1 & { source?: 'translucent' }>>;
+  admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | Readonly<CreativeAssignmentRefusedV1 & Partial<CreativePartnerSourceRefusalDetailV1>>>;
+  /** MAGIC1 T — see `CreativePartnerSelectedAreaControlsV1`. Optional only for fakes; the canvas host always provides it. */
+  readonly selectedArea?: CreativePartnerSelectedAreaControlsV1;
   /**
    * MAGIC1 S3 — see `CreativePartnerAuditionV1`. Only whole-photo graphs; anything else refuses
    * `unsupported`. Optional only so existing session fakes outside the canvas still type-check; the
