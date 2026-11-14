@@ -1,0 +1,157 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, LEGACY_AGENT_SPECS, assertClassified, changedFiles,
+  classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
+  listFiles, parseOptions, planGroups, testSteps,
+} from './gate.mjs';
+
+const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
+const temporary: string[] = [];
+afterEach(() => { for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true }); });
+function temporaryRoot() {
+  const root = mkdtempSync(resolve(tmpdir(), 'gate-test-'));
+  temporary.push(root);
+  return root;
+}
+
+describe('gate scope', () => {
+  it('runs editor and active browser coverage for an editor-only change', () => {
+    expect(selected(['src/tools/brush.ts'])).toEqual(['editor-unit', 'default-browser', 'ask-engine']);
+    expect(selected([])).toEqual(selected(['src/tools/brush.ts']));
+  });
+  it.each(['campaignEditions', 'campaignLocations', 'webDelivery', 'photoCrops', 'marketplaceBatch', 'featureAnnotate', 'cameraIntake', 'featureProjects'])(
+    'includes offline coverage for changes under %s', folder => {
+      expect(selected([`scripts/${folder}/changed.ts`])).toContain('offline-pipelines');
+      expect(selected([`src/ui/${folder}.tsx`])).not.toContain('offline-pipelines');
+    },
+  );
+  it('includes the offline root CLI without including similarly named editor files', () => {
+    expect(selected(['scripts/ai-treatment-run.ts'])).toContain('offline-pipelines');
+    expect(selected(['scripts/ai-treatment-run-other.ts'])).not.toContain('offline-pipelines');
+  });
+  it.each(['scripts/generalImageWorker/provider.ts', 'src/lib/automation/generalImage/types.ts', 'src/automationRuntime/generalImage/run.ts'])(
+    'includes the worker for %s', path => {
+      expect(selected([path])).toContain('engine-worker');
+      expect(selected(['src/tools/brush.ts'])).not.toContain('engine-worker');
+    },
+  );
+  it('includes imported contracts outside a group folder', () => {
+    const dependencies = new Map([['engine-worker', new Set(['src/lib/guards.ts'])]]);
+    expect(planGroups({}, ['src/lib/guards.ts'], dependencies).find(group => group.id === 'engine-worker')?.selected).toBe(true);
+    expect(planGroups({}, ['src/lib/unrelated.ts'], dependencies).find(group => group.id === 'engine-worker')?.selected).toBe(false);
+  });
+  it('includes legacy journeys for their driven source and not an unrelated tool', () => {
+    expect(selected(['src/ui/automation/agentRun/ghost/Preview.tsx'])).toContain('legacy-agent-run');
+    expect(selected(['src/tools/brush.ts'])).not.toContain('legacy-agent-run');
+  });
+  it('fails open when the base cannot be read', () => {
+    expect(selected(null)).toHaveLength(TEST_GROUPS.length);
+    expect(selected([])).not.toHaveLength(TEST_GROUPS.length);
+  });
+  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts', 'tests/e2e/helpers-new.ts'])(
+    'fails open for infrastructure %s', path => {
+      expect(isInfrastructure(path)).toBe(true);
+      expect(selected([path])).toHaveLength(TEST_GROUPS.length);
+      expect(isInfrastructure(`docs/${path}`)).toBe(false);
+    },
+  );
+  it('supports full and explicit group runs and rejects ambiguous or unknown flags', () => {
+    expect(selected([], parseOptions(['--full']))).toHaveLength(TEST_GROUPS.length);
+    for (const group of TEST_GROUPS) {
+      expect(selected(null, parseOptions(['--only', group.id]))).toEqual([group.id]);
+    }
+    expect(parseOptions(['--allow-concurrent', '--plan'])).toMatchObject({ allowConcurrent: true, plan: true });
+    for (const args of [['--full', '--only', 'editor-unit'], ['--only'], ['--only', 'missing'], ['--typo']]) {
+      expect(() => parseOptions(args)).toThrow();
+    }
+  });
+});
+
+describe('test inventory', () => {
+  it('classifies every script test and refuses a new unclassified file', () => {
+    expect(() => assertClassified(listFiles())).not.toThrow();
+    expect(() => assertClassified(['scripts/new-test.test.ts'])).toThrow('Unclassified');
+    expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
+  });
+  it('assigns each existing unit test once, preserving the full union', () => {
+    const files = [...listFiles().filter(file => file.endsWith('.test.ts')), ...listFiles(undefined, 'src').filter(file => /\.test\.tsx?$/.test(file)), 'tests/e2e/agent-run-live-score.test.ts'];
+    const groups = TEST_GROUPS.filter(group => group.kind === 'unit').map(group => group.id);
+    const partitions = groups.map(id => files.filter(file => classifyUnitTest(file) === id));
+    expect(new Set(partitions.flat()).size).toBe(files.length);
+    expect(partitions.flat().length).toBe(files.length);
+    expect(excludedUnitTests(groups, listFiles())).toEqual([]);
+    expect(excludedUnitTests(['editor-unit'], listFiles())).toContain('scripts/generalImageWorker/provider.test.ts');
+    expect(excludedUnitTests(['offline-pipelines'], ['src/ui/App.test.tsx'])).toContain('src/ui/App.test.tsx');
+    expect(excludedUnitTests(['editor-unit'], listFiles())).not.toContain('scripts/check-docs.test.ts');
+  });
+  it('keeps the legacy and active agent spec sets disjoint and their union identical', () => {
+    const files = listFiles(undefined, 'tests/e2e').filter(file => AGENT_SPEC_PATTERN.test(file));
+    const legacy = files.filter(file => LEGACY_AGENT_SPECS.includes(file.split('/').at(-1)!));
+    expect(legacy).toHaveLength(LEGACY_AGENT_SPECS.length);
+    const active = files.filter(file => !legacy.includes(file));
+    expect(new Set([...active, ...legacy]).size).toBe(files.length);
+    expect(active.some(file => /cp-|general-image/.test(file))).toBe(true);
+  });
+  it('uses one unit invocation and the exact selected browser projects', () => {
+    const full = testSteps(TEST_GROUPS.map(group => group.id));
+    expect(full).toHaveLength(3);
+    expect(full[0].env.GATE_UNIT_GROUPS).toBe('editor-unit,engine-worker,offline-pipelines');
+    expect(full[2].args).toContain('--project=chromium-agent-run-legacy');
+    const scoped = testSteps(['editor-unit', 'ask-engine']);
+    expect(scoped).toHaveLength(2);
+    expect(scoped[1].args).not.toContain('--project=chromium-agent-run-legacy');
+  });
+});
+
+it('reads transitive local imports and retains deleted dependencies', () => {
+  const root = temporaryRoot();
+  mkdirSync(resolve(root, 'src'), { recursive: true });
+  writeFileSync(resolve(root, 'src/a.ts'), "import './b'; import './deleted';");
+  writeFileSync(resolve(root, 'src/b.ts'), "export { x } from '@/c';");
+  writeFileSync(resolve(root, 'src/c.ts'), 'export const x = 1;');
+  const dependencies = importedFiles(['src/a.ts'], root);
+  expect(dependencies.has('src/c.ts')).toBe(true);
+  expect(dependencies.has('src/deleted.ts')).toBe(true);
+  expect(dependencies.has('src/unrelated.ts')).toBe(false);
+});
+
+it('collects branch, staged, unstaged, deleted and untracked changes against the merge base', () => {
+  const root = temporaryRoot();
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  expect(changedFiles(root)).toBeNull();
+  git('init', '-b', 'main');
+  git('config', 'user.email', 'fixture@example.com'); git('config', 'user.name', 'Fixture');
+  for (const file of ['staged', 'unstaged', 'deleted']) writeFileSync(resolve(root, file), 'base');
+  git('add', '.'); git('commit', '-m', 'base'); git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  writeFileSync(resolve(root, 'branch'), 'branch'); git('add', 'branch'); git('commit', '-m', 'branch');
+  writeFileSync(resolve(root, 'staged'), 'new'); git('add', 'staged');
+  writeFileSync(resolve(root, 'unstaged'), 'new'); rmSync(resolve(root, 'deleted'));
+  writeFileSync(resolve(root, 'untracked'), 'new');
+  expect(changedFiles(root)).toEqual(['branch', 'deleted', 'staged', 'unstaged', 'untracked']);
+});
+
+it('detects competing processes without mistaking ancestor wrappers or prompt text for jobs', () => {
+  const table = [
+    '10 1 npm run gate', '11 10 node scripts/gate.mjs',
+    '20 1 node /repo/node_modules/.bin/vitest run', '21 1 node /repo/node_modules/.bin/playwright test --config=p.ts',
+    '22 1 node /repo/scripts/gate.mjs', '23 1 codex exec please run playwright test',
+    '24 1 node /repo/node_modules/.bin/vite', '26 1 node /repo/codex exec prompt playwright test --workers=3', '25 1 node /repo/vitest.mjs run',
+  ].join('\n');
+  expect(competingJobs(table, 11).map(row => row.pid)).toEqual([20, 21, 22, 25]);
+  expect(competingJobs('11 1 node scripts/gate.mjs\n23 1 codex exec vitest run', 11)).toEqual([]);
+});
+
+
+it('uses the qualified browser default and rejects unqualified capacities', () => {
+  expect(process.versions.node).toBe('24.20.0');
+  expect(browserWorkers(3, {})).toBe(3);
+  expect(browserWorkers(3, { E2E_WORKERS: '2' })).toBe(2);
+  expect(browserWorkers(4, { E2E_WORKERS: '4' })).toBe(4);
+  for (const count of ['0', '5', '6', 'no', '1.5']) {
+    expect(() => browserWorkers(3, { E2E_WORKERS: count })).toThrow();
+  }
+});

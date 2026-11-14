@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { browserWorkers } from './scripts/gate.mjs';
 
 import { resolveE2EPorts } from './playwright.ports.mjs';
 
@@ -73,5 +74,5 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   // Each slot owns both kinds; project routing selects its matching environment.
-  workers: singleWorkerMode ? 1 : 3,
+  workers: singleWorkerMode ? 1 : browserWorkers(3),
 });

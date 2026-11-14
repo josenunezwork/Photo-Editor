@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
+import { AGENT_SPEC_PATTERN, LEGACY_AGENT_SPECS, browserWorkers } from './scripts/gate.mjs';
+
 import { resolveE2EPorts } from './playwright.ports.mjs';
 
 // Playwright reloads this config after assigning the worker's stable slot.
@@ -26,8 +28,13 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-agent-run',
-      testMatch:
-        /(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts$/,
+      testMatch: AGENT_SPEC_PATTERN,
+      testIgnore: LEGACY_AGENT_SPECS.map(name => `**/${name}`),
+      use: { viewport: { height: 1000, width: 1440 } },
+    },
+    {
+      name: 'chromium-agent-run-legacy',
+      testMatch: LEGACY_AGENT_SPECS.map(name => `**/${name}`),
       use: { viewport: { height: 1000, width: 1440 } },
     },
   ],
@@ -45,5 +52,5 @@ export default defineConfig({
   },
   // The setup helper reads the resolved count (including --workers) and starts
   // that many independent Vite/MCP processes, private caches and strict ports.
-  workers: singleWorkerMode ? 1 : 3,
+  workers: singleWorkerMode ? 1 : browserWorkers(4),
 });
