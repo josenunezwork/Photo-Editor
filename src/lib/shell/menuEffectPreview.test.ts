@@ -174,3 +174,28 @@ it('does not prepare without a document or while another draft owns the canvas',
   expect(render).not.toHaveBeenCalled();
   expect(useEditorStore.getState().history).toBe(before.history);
 });
+
+
+it('keeps the normal click handler when values were prepared without an audition', () => {
+  const fallback = vi.fn();
+  const before = useEditorStore.getState();
+  const binding = menuEffectPreviewBinding({ type: 'film-grain' }, 'Film Grain', () => true, fallback);
+  expect(binding.preview.prepare()).toBe(true);
+  binding.onSelect();
+  expect(fallback).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+});
+
+it('requires a new audition before applying newly prepared values after source drift', () => {
+  const fallback = vi.fn();
+  const before = useEditorStore.getState();
+  const binding = menuEffectPreviewBinding({ type: 'film-grain' }, 'Film Grain', () => true, fallback);
+  expect(binding.preview.show()).toBe(true);
+  binding.preview.hide();
+  useEditorStore.setState({ documentReplacementEpoch: before.documentReplacementEpoch + 1 });
+  expect(binding.preview.prepare()).toBe(true);
+  binding.onSelect();
+  expect(fallback).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().history).toBe(before.history);
+});

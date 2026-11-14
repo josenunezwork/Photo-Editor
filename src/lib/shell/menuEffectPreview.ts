@@ -55,6 +55,7 @@ export function menuEffectPreviewBinding(
 ) {
   let prepared: { state: ReturnType<typeof useEditorStore.getState>; preset: OpPreset; layerId: string } | null = null;
   let shown = false;
+  let auditionRequested = false;
   const current = () => {
     if (!prepared) return false;
     const state = useEditorStore.getState();
@@ -72,6 +73,7 @@ export function menuEffectPreviewBinding(
       const preset = menuEffectPreviewPreset(source, label, () => captureHistogram ? captureHistogram(state) : state.resourceBridge?.captureHistogram(layer));
       if (!preset) return false;
       prepared = { state, preset, layerId: layer.id };
+      auditionRequested = false;
     }
     return current();
   };
@@ -80,6 +82,7 @@ export function menuEffectPreviewBinding(
       prepare,
       show: () => {
         if (!prepare() || !prepared) return false;
+        auditionRequested = true;
         shown = preview({ kind: 'show', layerId: prepared.layerId, preset: prepared.preset });
         return shown;
       },
@@ -87,7 +90,7 @@ export function menuEffectPreviewBinding(
     },
     onSelect: () => {
       hide();
-      if (!prepared) return fallback();
+      if (!prepared || !auditionRequested) return fallback();
       if (!current()) return;
       const { state, preset, layerId } = prepared;
       const before = state.document!;
