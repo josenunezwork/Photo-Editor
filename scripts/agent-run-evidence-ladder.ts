@@ -248,18 +248,10 @@ export async function evaluateAgentRunEvidenceLadder(options: EvidenceLadderOpti
 const MOUNTED_EVIDENCE_FLAG = '--mounted-evidence=';
 
 /**
- * Reads the correlator's artifact into the `mountedArtifact` /
- * `mountedCorrelation` options this module has always parsed but never had a
- * CLI path into.
- *
- * The correlation is taken from the artifact's own `sourceDigest` /
- * `specDigest`, which makes `parseMountedEvidenceArtifactV1`'s cross-check
- * self-satisfied here. Be clear about what that does and does not buy: the
- * artifact's self-digest is still verified, so an edited artifact is refused —
- * but freshness against the working tree is NOT proven by this flag. That
- * remains `run-agent-ladder-mounted-evidence.ts`'s job, which snapshots the
- * source before and after its Playwright run and fails on drift. This flag
- * reports evidence the correlator already produced; it does not re-earn it.
+ * Reads an existing artifact using its own source and spec digests as the
+ * correlation inputs. The parser verifies its self-digest, so changed content
+ * is refused; it does not compare the artifact with the current working tree
+ * or establish fresh browser evidence.
  */
 async function readMountedEvidence(path: string): Promise<{ mountedArtifact: unknown; mountedCorrelation: Readonly<{ sourceDigest: string; specDigest: string }> } | null> {
   const { readFile } = await import('node:fs/promises');

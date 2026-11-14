@@ -21,7 +21,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 |---|---|---|
 | *(aggregate)* | `verify` | Runs the ordered type, lint, documentation, UI, automation, hosted, and build gates; the orchestrator runs test suites separately. |
 | *(full acceptance)* | `verify:full` | Runs `verify`, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks; stops at the first failure. |
-| `gate.mjs` | `gate`, `gate:full` | The landing gate. `gate` is path-scoped: it always runs `verify`, the editor unit tests, `test:e2e`, the Ask and engine agent-run journeys, `ui:census` and the bundle budget, and adds the engine-worker tests, the offline-pipeline tests and the legacy Agent Run journeys only when their source paths changed; it runs everything when the base is unknown or shared test infrastructure changed. `gate:full` runs every group (required before a release tag; also nightly). Stops at the first red, prints each step's wall time and ends with `GATE_RESULT=GREEN scope=…` or `GATE_RESULT=RED:<step>`. |
+| `gate.mjs` | `gate`, `gate:full` | The landing gate. `gate` is path-scoped: it always runs `verify`, the editor unit tests, `test:e2e`, the Ask and engine agent-run journeys, `ui:census` and the bundle budget, and adds the engine-worker tests and the offline-pipeline tests only when their source paths changed; it runs everything when the base is unknown or shared test infrastructure changed. `gate:full` runs every group (required before a release tag; also nightly). Stops at the first red, prints each step's wall time and ends with `GATE_RESULT=GREEN scope=…` or `GATE_RESULT=RED:<step>`. |
 | *(per-commit fast tier)* | `verify:quick` | Runs `typecheck`, `typecheck:scripts`, `lint:cached`, and `test:fast`: the gate for every coherent change and every commit. It proves the uncommitted change only; the complete corpus and browser suites run once at the landing gate. |
 | *(Vite)* | `dev`, `dev:engine`, `build`, `preview` | Starts Vite (`dev:engine` with the image engine entry enabled on 127.0.0.1), creates the production artifact, or previews that artifact. |
 | *(TypeScript)* | `typecheck`, `typecheck:scripts` | Checks the application project or the strict scripts-and-tests companion project. |
@@ -29,12 +29,12 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | *(Vitest)* | `test`, `test:watch`, `test:coverage`, `test:fast` | Runs the unit suite, watch mode, serialized coverage, or changed-file fast path. |
 | *(qualified Vitest concurrency)* | `test:parallel` | Runs the complete corpus with the qualified fresh-source-worker count from `tests/runner/dependency-qualification.json` and exclusive process-boundary tests, with unchanged test discovery. Coverage can be requested through the same CLI, but has no newly accepted speed claim. |
 | `tests/runner/qualify.mjs` | `test:runner:qualify` | Checks fresh Node/DOM worker isolation and native-load refusal for a candidate runner runtime (add `-- --two-source-workers` for the concurrent isolation probe); does not replace full-suite or coverage acceptance. |
-| *(Playwright)* | `test:e2e`, `test:e2e:agent-run`, `test:e2e:agent-run:shipped`, `test:e2e:agent-run:live`, `test:e2e:agent-run:agentic`, `test:e2e:install` | Runs the selected browser project, the admission-gated live evaluator, or installs Chromium. |
+| *(Playwright)* | `test:e2e`, `test:e2e:agent-run`, `test:e2e:agent-run:shipped`, `test:e2e:agent-run:agentic`, `test:e2e:install` | Runs the selected browser project or installs Chromium. |
 | *(Playwright)* | `docs:screenshots` | Runs the documentation screenshot project. |
 | *(build compositions)* | `hosted:build`, `agentic:build` | Creates the hosted or agentic artifact with its required boundary checks. |
 | *(external tools)* | `hosted:functions:verify`, `hosted:test:db`, `hosted:test:capacity` | Verifies Edge Functions or runs the Supabase database and admission-capacity checks. |
 | *(Windows wrappers)* | `automation:planning-contracts:win`, `automation:ai-companion:win`, `automation:agent-companion:win`, `automation:mcp-companion:win` | Supplies the Windows environment-variable spelling for the matching base alias. |
-| *(credential wrappers)* | `automation:agent-gemini-eval:live`, `automation:agent-gemini-browser-eval:live`, `automation:gemini-edit:live`, `automation:ai-companion:live`, `automation:agent-companion:live` | Loads the operator’s local key wrapper before invoking the matching opt-in live alias. |
+| *(credential wrappers)* | `automation:agent-gemini-eval:live`, `automation:gemini-edit:live`, `automation:ai-companion:live`, `automation:agent-companion:live` | Loads the operator’s local key wrapper before invoking the matching opt-in live alias. |
 
 ## Build, verify, and release gates
 
@@ -120,7 +120,6 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 |---|---|---|
 | `local-ai-companion-plugin.ts` | `automation:ai-companion`, `automation:agent-companion`, `automation:mcp-companion` (+`:win`, +`:live`) | The Vite plugin that adds the loopback AI, Agent Run, and MCP routes. |
 | `mcp-companion.ts` | *(via `automation:mcp-companion`)* | Hand-rolled MCP subset over the loopback companion (ADR 0015). |
-| `agent-run-live-admission.ts` | *(imported)* | Title-bound, short-lived admission file for the billed live eval. |
 
 ## Automation: canaries and evaluations
 
@@ -128,18 +127,14 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 |---|---|---|
 | `cc5-creative-planner-eval.ts` | *(direct `vite-node`, replay only)* | Evaluates declared creative-planner replay evidence without network or key access; replay never establishes live model quality. |
 | `agent-run-evidence-ladder.ts` | `automation:agent-eval-ladder` | Deterministic, provider-free R1–R5 evidence. |
-| `run-agent-ladder-mounted-evidence.ts` | `automation:agent-eval-ladder:mounted` | Provider-free mounted-editor evidence; emits `{status, digest}` only. |
 | `run-agent-ladder-cassette-evidence.ts` | `automation:agent-eval-ladder:cassettes` | Replays the recorded cassette corpus through the ladder. |
 | `run-cassette-replay-canaries.ts` | `automation:cassette-replay` | CI entry point for cassette replay. |
-| `run-agent-colocation-canary.mjs` | *(direct Node)* | Builds an isolated Agentic artifact, starts its preview, runs the five workflow canaries, and stops the server. |
-| `agent-colocation-output.mjs` | *(imported by the canary runner)* | Validates the output directory before any build process starts; rejects source paths, redirected paths, and stale external outputs. |
 | `agent-run-mounted-evidence.ts` | *(imported)* | Mounted-evidence helpers. |
 | `agent-run-gemini-canary.ts` | `automation:agent-gemini-canary` | One-turn, key-backed compatibility canary. |
 | `agent-run-gemini-replay-canary.ts` | `automation:agent-gemini-replay-canary` | Text-only continuation canary. |
 | `agent-invariant-gemini-canary.ts` | `automation:agent-invariant-gemini-canary` | Proposal-only invariant canaries (`--scenario=layer-opacity` / `effect-disable`). |
 | `agent-run-local-planner-canary.ts` | `automation:agent-local-planner-canary` | Keyless local-planner canary. |
 | `agent-run-gemini-eval.ts` | `automation:agent-gemini-eval` (+`:live`) | Small external Agent Run evaluator; no browser or editor. |
-| `agent-run-live-browser-eval.ts` | `automation:agent-gemini-browser-eval` = `test:e2e:agent-run:live` (+`:live`) | The billed, admission-gated live browser evaluation. The two aliases are identical. |
 | `gemini-workflow-canary.ts` | `automation:gemini-workflow-canary` | Companion workflow compatibility canary. |
 | `gemini-work-judge.ts`, `gemini-work-judge-cli.ts` | `automation:gemini-work-judge` | Opt-in reviewer for engineering evidence. |
 | `project-analysis-gemini-canary.ts`, `project-analysis-gemini-canary-cli.ts` | `automation:project-analysis-gemini-canary` | Adaptive Project Analysis transport canary. |
@@ -148,7 +143,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 ## Playwright configurations (at the repo root)
 
-The seven `playwright*.config.ts` files stay at the root because Playwright discovers the default
+The `playwright*.config.ts` files stay at the root because Playwright discovers the default
 one there and the npm aliases forward `--port`/`--strictPort` to the others. Which config runs
 which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 

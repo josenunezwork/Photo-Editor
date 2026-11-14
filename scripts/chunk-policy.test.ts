@@ -51,23 +51,18 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'agent-run',
       'agent-reviewed-areas',
-      'agent-request-composer',
       'agent-ask-draft',
-  'agent-image-task',
+      'agent-image-task',
       'agent-run-contracts',
       'interactiveRunCheckpoint',
-      'agentGoalPreflight',
     ]);
     expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-run-contracts')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-reviewed-areas')).toBe(true);
-    expect(isAgentRunOnDemandChunkName('agent-request-composer')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-ask-draft')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agentRunReplay')).toBe(false);
     expect(isAgentRunOnDemandChunkName('interactiveRunCheckpoint')).toBe(true);
-    // Its only static importers are the two Agent Run roots above; the Command
-    // Palette reaches it through a debounced await import().
-    expect(isAgentRunOnDemandChunkName('agentGoalPreflight')).toBe(true);
+    expect(isAgentRunOnDemandChunkName('agent-image-task')).toBe(true);
   });
 
   it('fails closed for shared or future agent-like names', () => {
@@ -75,9 +70,7 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect(isAgentRunOnDemandChunkName('agentRunFutureFeature')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-run-extra')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-reviewed-areas-extra')).toBe(false);
-    expect(isAgentRunOnDemandChunkName('agent-request-composer-extra')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-ask-draft-extra')).toBe(false);
-    expect(isAgentRunOnDemandChunkName('agentGoalPreflightExtra')).toBe(false);
   });
 });
 

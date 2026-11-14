@@ -380,33 +380,11 @@ jobs:
             .artifacts/playwright-report
             .artifacts/test-results
 
-  # The Agent Run suite (`playwright.agent.config.ts`): 255 tests in 38 files,
-  # never yet timed on Linux because the serial job failed before reaching it.
-  # Sized from the Mac's 6.8 min on three workers (≈ 20 worker-minutes) times the
-  # ≈ 1.7× Linux software-GL factor the default suite shows per test → ≈ 34 min
-  # on one worker. `agent-run.browser.spec.ts` alone holds 84 of the tests, so
-  # it gets the same treatment as editor-canary above: a lane by path, and the
-  # other 37 files (171 tests) in four file-level shards of 38–45 tests — about
-  # 11 min for the dedicated lane and 6 min per shard if the estimate holds,
-  # with room for it to be wrong by half. CI11 moved the matrix here from
-  # ci.yml unchanged, like `browser` above.
+  # The retained Ask and image-engine journeys share the existing agent project.
+  # A single collection avoids hard-coded shards pointing at absent specs.
   agent-run:
     if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'agent-run'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: agent-run-spec
-            args: "tests/e2e/agent-run.browser.spec.ts"
-          - name: rest-1
-            args: "--grep-invert '(^|[\\s/])agent-run\\.browser\\.spec\\.ts' --shard=1/4"
-          - name: rest-2
-            args: "--grep-invert '(^|[\\s/])agent-run\\.browser\\.spec\\.ts' --shard=2/4"
-          - name: rest-3
-            args: "--grep-invert '(^|[\\s/])agent-run\\.browser\\.spec\\.ts' --shard=3/4"
-          - name: rest-4
-            args: "--grep-invert '(^|[\\s/])agent-run\\.browser\\.spec\\.ts' --shard=4/4"
     steps:
       - uses: actions/checkout@v4
 
@@ -434,14 +412,14 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
 
-      - name: Agent Run browser canary (${{ matrix.name }})
-        run: npm run test:e2e:agent-run -- --project=chromium-agent-run ${{ matrix.args }}
+      - name: Ask and image-engine browser canaries
+        run: npm run test:e2e:agent-run -- --project=chromium-agent-run
 
-      - name: Upload Agent Run diagnostics
+      - name: Upload Ask and image-engine diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           if-no-files-found: ignore
-          name: agent-run-diagnostics-${{ matrix.name }}
+          name: agent-run-diagnostics
           include-hidden-files: true
           path: .artifacts/test-results

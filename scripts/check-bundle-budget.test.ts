@@ -1250,11 +1250,10 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
   const shell = ['./', './index.html'];
 
   it('allows a precached chunk to DYNAMICALLY import a first-use root', () => {
-    // This is the intended mechanism, not a violation: the palette reaches the
-    // Agent Run goal-preflight graph behind a debounced await import().
+    // The shell can load an Ask draft on demand without caching it at install.
     const errors = evaluatePrecacheStaticImportBoundary(
       {
-        'assets/CommandPalette-abc.js': 'const f=()=>import("../agent-lazy/agentGoalPreflight-xyz.js");',
+        'assets/CommandPalette-abc.js': 'const f=()=>import("../agent-lazy/agent-ask-draft-xyz.js");',
       },
       { offlineArtifact: true, urls: [...shell, './assets/CommandPalette-abc.js'] },
       precachePolicy,
@@ -1269,14 +1268,14 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
     // modulepreload), while breaking the first offline use of the palette.
     const errors = evaluatePrecacheStaticImportBoundary(
       {
-        'assets/CommandPalette-abc.js': 'import{a}from"../agent-lazy/agentGoalPreflight-xyz.js";',
+        'assets/CommandPalette-abc.js': 'import{a}from"../agent-lazy/agent-ask-draft-xyz.js";',
       },
       { offlineArtifact: true, urls: [...shell, './assets/CommandPalette-abc.js'] },
       precachePolicy,
     );
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('assets/CommandPalette-abc.js');
-    expect(errors[0]).toContain('agent-lazy/agentGoalPreflight-xyz.js');
+    expect(errors[0]).toContain('agent-lazy/agent-ask-draft-xyz.js');
     expect(errors[0]).toContain('never warmed at install');
   });
 

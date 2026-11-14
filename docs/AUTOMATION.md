@@ -323,8 +323,8 @@ print provider text, identifiers, requests, paths, or errors. It is deliberately
 not a substitute for the dedicated Project Analysis, Project Target Criteria, or
 Agent Run canaries. It establishes neither visual quality, price/quota,
 availability, hosted/deployment behavior, user-image behavior, nor a mounted
-editor mutation. Use the separate live browser evaluator below when mounted
-editor proof is required.
+editor mutation. The retired live-browser evaluator does not establish current
+mounted-editor behavior.
 
 The opt-in text-only replay canary has a passing live transport observation: three provider dispatches, two correlated continuation replays, and a final continuation-vault count of zero. It intentionally has zero editor mutations, file operations, and image inputs. It verifies replay transport only; it does not establish image quality, editor behavior, provider availability, cost, deployment, or general Gemini performance.
 
@@ -550,76 +550,32 @@ is provider-free unit/integration evidence; no live correction-round replay
 canary was run. This evidence does not prove pixels or editor execution, durable
 state, image quality, cost, availability, or deployment.
 
-#### Opt-In Live Gemini Browser Evaluation
+#### Retired Live Gemini Browser Evaluation
 
-> **IMP31R integration hold (2026-08-31):** do not run this billed command from the current branch.
-> Exact-title discovery still works, but the restored one-use descriptor and atomic evidence
-> publisher cannot be wired without three integration files omitted from IMP31R's binding ownership.
-> The historical 2026-08-12 evidence remains a dated observation, not proof of current wiring. See
-> [the live-evaluation playbook](agents/agent-run-live-gemini-evaluation.md).
+The legacy mounted-browser evaluator and its billed CLI were retired under
+[ADR 0101](adr/0101-ask-only-ai-surface.md). Earlier runs and their bounded claims
+remain in the [historical playbook](agents/agent-run-live-gemini-evaluation.md).
+They do not establish current Ask behavior or provider availability.
 
-Use the following development-only command when the question is whether a real
-Gemini proposal can pass the mounted browser/editor boundary. It starts an
-isolated loopback Agent Run companion and runs the dedicated Chromium suite;
-both literal flags and the exact allowlisted full-title selector are required
-before the wrapper resolves the Keychain-backed credential or launches Playwright:
-
-    ~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"
-
-This is intentionally narrower than a general browser agent. The wrapper
-requires that exact allowlisted full-title `--grep`; a selectorless, partial, or
-other-title invocation fails before it resolves credentials or launches the
-suite. The suite supplies its own in-memory fixture, prepares the visible exact
-preview, sends one consented Gemini turn through the local companion, and checks
-the resulting editor state and privacy-safe local receipt. It never gives Gemini browser,
-filesystem, export, project, or **Jobs** authority. The billed configuration
-starts a fresh strict-port server, accepts only the two exact evaluator routes,
-admits each named scenario once, caps upstream Gemini dispatches at two, blocks
-service workers and all other browser network destinations, and retains no
-screenshots, videos, traces, or Playwright output. Passing output means only
-that scenario completed in that local browser run.
-
-Keep evidence classes distinct when reporting this work:
-
-- **Provider/protocol evidence** covers bounded transport, schema, parsing, and
-  local-policy tests. It can show that requests and proposals are handled
-  safely, but not that a provider or browser performed an edit.
-- **Synthetic evidence** uses deterministic responders or fixed observations. It
-  proves local control flow only, not provider behavior or pixels.
-- **External Gemini review evidence** is a separately opt-in review of a
-  sanitized implementation or design packet. It is supplementary feedback,
-  not a repository test, browser run, or proof of a provider-backed edit.
-- **Real editor/browser evidence** is this live browser command. It is the only
-  one of these four categories that exercises a provider-backed turn against a
-  mounted editor, but it remains scenario-specific.
+Provider/protocol tests prove transport and parsing contracts; synthetic evidence
+proves local control flow. Neither establishes browser pixels or a provider-backed
+edit. Supplementary external review remains advisory, and real browser evidence
+must identify the exact current scenario it exercises.
 
 #### Evidence Ladder
 
 The default `npm run automation:agent-eval-ladder` CLI is deterministic and
-provider-free: it produces R1–R5 local evidence only. It makes no
-provider, browser, file, or native/visual-mutation call. The separate
-provider-free mounted-evidence wrapper,
-`npx vite-node scripts/run-agent-ladder-mounted-evidence.ts`, validates a
-transient, unique-temp source/spec-digest-bound artifact for its exact local
-browser scenario and emits only `{ "status", "digest" }`; it neither exposes nor
-persists the artifact path. The evaluator's injected-responder mode is an
+provider-free: it produces R1–R5 local evidence only. It makes no provider,
+browser, file, or native/visual-mutation call. Its injected-responder mode is an
 untrusted API/test evidence class, not a default CLI result. Live provider
 proposal or replay canaries are separate commands and evidence lanes, excluded
-from the ladder; provider and deployment claims remain unavailable unless
-separately evidenced. The deterministic ladder has no browser credit, and neither
-lane proves a provider result or broad model or image quality, cost, quota,
-retention, availability, compatibility, or hosted/deployment behavior.
+from the ladder. No rung proves a provider result or broad model or image
+quality, cost, quota, retention, availability, compatibility, or hosted behavior.
 
-The mounted-evidence correlator now has a command of its own,
-`npm run automation:agent-eval-ladder:mounted`, and the ladder can ingest the
-artifact it produces via `automation:agent-eval-ladder -- --mounted-evidence=<path>`.
-The flag verifies the artifact's self-digest, so an edited artifact is refused,
-and reports its digests in the ladder's existing `mountedEvidence` block; it
-changes no rung, score, exclusion, or report version. It does **not** re-prove
-freshness against the working tree — the correlator does that by snapshotting
-the source before and after its own run and failing on drift. The correlator
-stays out of CI deliberately: it spawns a full Playwright run, which is an
-owner-level cost decision.
+The mounted-editor launcher was retired with the legacy workspace under
+[ADR 0101](adr/0101-ask-only-ai-surface.md). The retained ladder can read existing
+artifacts with `--mounted-evidence=<path>` and validates their self-digest; that
+validation does not establish freshness against the current tree or qualify Ask.
 
 #### Recorded Provider Cassettes
 
