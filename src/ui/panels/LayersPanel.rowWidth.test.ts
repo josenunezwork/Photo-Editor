@@ -212,3 +212,28 @@ describe('the rename affordance does not spend name width', () => {
     expect((chevron as RegExpExecArray)[1]).not.toContain('opacity-0');
   });
 });
+
+
+describe('layer list overlay scrollbar', () => {
+  it('uses a Radix viewport so overflow does not subtract a native gutter', () => {
+    expect(SOURCE).toContain('data-layer-list-scroll="true"');
+    expect(SOURCE).toContain('<ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none p-0.5"');
+    expect(SOURCE).not.toContain('flex-1 overflow-y-auto overscroll-contain');
+  });
+
+  it('shows a scrollbar only while the list overflows', () => {
+    const root = SOURCE.slice(SOURCE.indexOf('<ScrollArea.Root'), SOURCE.indexOf('<ScrollArea.Viewport'));
+    expect(root).toContain('type="auto"');
+    expect(root).not.toContain('type="always"');
+    expect(SOURCE).toContain("box.style.flex = '0 0 auto'");
+  });
+});
+
+
+it('lets row metadata use the trailing grid gap while preserving its left inset', () => {
+  const metadata = /className=\{clsx\('([^']+)'[^\n]+>\{rowMeta\}/.exec(SOURCE);
+  expect(metadata).not.toBeNull();
+  expect(metadata![1]).toContain('-mr-2');
+  expect(metadata![1]).toContain('pl-1');
+  expect(metadata![1]).not.toContain('px-1');
+});

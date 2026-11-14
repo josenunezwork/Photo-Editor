@@ -356,10 +356,10 @@ describe('LayersPanel document and row presentation', () => {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(384);
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-layer-search-query') ? 0
-        : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-y-auto') ? 128 : 0;
+        : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-hidden') ? 128 : 0;
       const height = this.hasAttribute('data-layer-id') ? 53
         : this.hasAttribute('data-layer-search-query') ? 553
-          : this.classList.contains('overflow-y-auto') ? 371 : 384;
+          : this.classList.contains('overflow-hidden') ? 371 : 384;
       return { x: 0, y: top, top, bottom: top + height, left: 0, right: 270, width: 270, height, toJSON: () => ({}) };
     });
     render(<CanvasActionsProvider><TooltipProvider>
@@ -368,9 +368,10 @@ describe('LayersPanel document and row presentation', () => {
         <LayersPanel />
       </div>
     </TooltipProvider></CanvasActionsProvider>);
-    const box = screen.getByRole('treegrid', { name: 'Layers' }).parentElement!;
+    const scroll = screen.getByRole('treegrid', { name: 'Layers' }).closest<HTMLElement>('[data-layer-list-scroll]')!;
+    const box = scroll.parentElement!;
     expect(box.style.maxHeight).toBe('161px');
-    expect(box.style.scrollSnapType).toBe('y mandatory');
+    expect(scroll.style.scrollSnapType).toBe('y mandatory');
     expect(box.style.flexShrink).toBe('0');
     expect(box.style.maxHeight).not.toBe('214px');
   });

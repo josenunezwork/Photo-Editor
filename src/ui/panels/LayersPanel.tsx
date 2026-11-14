@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { clsx } from 'clsx';
 import {
   ArrowDown,
@@ -1013,14 +1014,16 @@ export function LayersPanel() {
   const selectionAnchorRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
+  const layerScrollRef = useRef<HTMLDivElement | null>(null);
   const initialRevealRef = useRef({ documentId: document?.id, pending: true });
   useLayoutEffect(() => {
     const panel = panelRef.current;
     const list = layerListRef.current;
-    const box = list?.parentElement;
+    const scroll = layerScrollRef.current;
+    const box = scroll?.parentElement;
     const viewport = panel?.closest<HTMLElement>('[data-pro-dock-scroll], [data-essential-panel-scroll]');
     const footer = panel?.querySelector<HTMLElement>('.sticky.bottom-0');
-    if (!panel || !list || !box || !viewport || !footer) return;
+    if (!panel || !list || !scroll || !box || !viewport || !footer) return;
     if (initialRevealRef.current.documentId !== document?.id) {
       initialRevealRef.current = { documentId: document?.id, pending: true };
     }
@@ -1031,8 +1034,9 @@ export function LayersPanel() {
       const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
         - (panel.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom) - 2;
       box.style.maxHeight = `${2 + wholeLayerListHeight(available, row.getBoundingClientRect().height)}px`;
-      box.style.flexShrink = '0';
-      box.style.scrollSnapType = 'y mandatory';
+      box.style.height = `${2 + Math.min(list.getBoundingClientRect().height, wholeLayerListHeight(available, row.getBoundingClientRect().height))}px`;
+      box.style.flex = '0 0 auto';
+      scroll.style.scrollSnapType = 'y mandatory';
       // The default split and this list settle in separate resize observations.
       // Reveal once after both have laid out, without following later manual scrolling.
       if (initialRevealRef.current.pending) {
@@ -2397,22 +2401,21 @@ export function LayersPanel() {
       </details>
       </div>
 
-      <div
+      <ScrollArea.Root
         className={clsx(
-          // `overflow-y-auto`, not `overflow-hidden`. With `hidden` this container had no scroller of
-          // its own, so whenever the dock gave it less height than the stack needed the extra rows were
-          // simply CLIPPED — unreachable, with no scrollbar to say so. That is why a seven-layer
-          // document showed one row in the Pro dock: not compression, clipping. The dock now also
-          // reserves a two-row floor for this section (PRO_DOCK_STACK_CHROME_PX in PanelDock counts the
-          // chrome above the list and the sticky footer below it), but the floor sets a minimum and this
-          // makes the panel correct at ANY height, including short windows where the floor cannot fit.
-          'relative min-h-0 flex-1 overflow-y-auto overscroll-contain rounded border bg-input transition-colors duration-150 ease-pro',
+          'relative min-h-0 flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
           fileDragActive ? 'border-accent bg-accent-surface' : 'border-border',
         )}
         onDragLeave={handleFileListDragLeave}
         onDragOver={handleFileListDragOver}
         onDrop={handleFileListDrop}
+        type="auto"
       >
+        <ScrollArea.Viewport
+          className="h-full w-full overscroll-contain [&>div]:!block [&>div]:w-full"
+          data-layer-list-scroll="true"
+          ref={layerScrollRef}
+        >
         {fileDragActive ? (
           <div
             aria-hidden="true"
@@ -2559,7 +2562,11 @@ export function LayersPanel() {
             ))}
           </div>
         )}
-      </div>
+        </ScrollArea.Viewport>
+        <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none p-0.5" orientation="vertical">
+          <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
+        </ScrollArea.Scrollbar>
+      </ScrollArea.Root>
 
       <div className="relative">
         <p
@@ -3167,7 +3174,7 @@ function LayerRow({
                 `bg-active`); a resting row takes `text-secondary` (6.24 on
                 panel, 5.11 on hover).
               */}
-              <div className={clsx('mt-0.5 truncate px-1 text-[10px]', !active && !selected && 'text-secondary')}>{rowMeta}</div>
+              <div className={clsx('mt-0.5 -mr-2 truncate pl-1 text-[10px]', !active && !selected && 'text-secondary')}>{rowMeta}</div>
             </Tooltip>
           </div>
           <span className="grid place-items-center" role="gridcell">
