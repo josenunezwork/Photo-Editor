@@ -52,6 +52,8 @@ import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
 
 /** Bounded metadata sweep. Reading saved records never decodes a photo or resumes work. */
 const SAVED_SERIES_PROJECT_LIMIT = 24;
+/** MAGIC1 A1: how long after Ask's own Undo the restored photo is admitted again (Continue From This Photo's path). */
+const UNDO_ADMISSION_DELAY_MS = 250;
 const generalImageTasksAvailable = typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__;
 
 type CancelledWrittenIntentionNotice = Readonly<{
@@ -785,7 +787,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => {
           if (!keptUndo.undo()) return;
           setUndone(true);
-          void admitSource();
+          // After the restored photo has rendered: an admission read in the same task as the Undo was refused in the
+          // browser (it read the photo mid-change), while the same admission a moment later binds it.
+          const document = useEditorStore.getState().document;
+          window.setTimeout(() => {
+            if (mounted.current && useEditorStore.getState().document === document) void admitSource();
+          }, UNDO_ADMISSION_DELAY_MS);
         } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onShowEditorPanels={() => { draftReplacement.retireReview(); showEditorPanels(); }} onRequestReview={requestReview}
         /* R97 — View Photo asks the surface in front of the canvas to step back. The

@@ -775,7 +775,7 @@ describe('Ask production workspace host', () => {
     expect(useEditorStore.getState().document!.layers.length).toBe(layers);
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
     // Ask continues from the restored photo, as Continue From This Photo would, and says what happened.
-    expect(fixture.admitSource).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fixture.admitSource).toHaveBeenCalledTimes(1));
     expect(screen.getByText(ASK_COPY.replyUndone)).toBeTruthy();
   });
 
