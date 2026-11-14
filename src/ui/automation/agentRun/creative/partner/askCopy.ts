@@ -89,6 +89,7 @@ export const ASK_COPY = Object.freeze({
   staleDraft: 'These words refer to an earlier view. Review their context before sending.',
   useCurrentDraft: 'Use on Current Draft',
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
+  draftMoreParts: (count: number) => `…and ${count.toString()} more`,
   draftBar: 'Draft on your photo', before: 'Before', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
   beforeHeld: 'Showing the photo before this draft. Release to keep it.', beforeShown: 'The photo before this draft',
   replyUndone: 'Undone. The photo is back to how it was.',

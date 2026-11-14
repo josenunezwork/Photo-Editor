@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AskDraftBar, askDraftBarLayout, type AskDraftBarProps } from './AskPhotoDraft';
+import { AskDraftBar, askDraftBarLayout, askDraftBarReply, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskStrengthControlView } from './AskStrength';
 import { ASK_COPY } from './askCopy';
 
@@ -10,20 +10,19 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); docume
 describe('canvas width steps', () => {
   it.each([
     ['secondary', 1000, false, true],
-    ['truncateName', 960, true, false],
+    ['stacked', 760, true, false],
     ['shortBefore', 800, true, false],
     ['percent', 740, false, true],
     ['slider', 700, 96, 128],
-    ['fitted', 640, false, true],
   ] as const)('%s changes at %s in both directions', (field, edge, below, above) => {
     expect(askDraftBarLayout(edge)[field]).toBe(above);
     expect(askDraftBarLayout(edge - 1)[field]).toBe(below);
     expect(askDraftBarLayout(edge)[field]).toBe(above);
   });
 
-  it('retains the original narrow layout and the full wide layout', () => {
-    expect(askDraftBarLayout(639)).toEqual({ fitted: false, secondary: true, truncateName: false, shortBefore: false, percent: true, slider: 96 });
-    expect(askDraftBarLayout(1100)).toEqual({ fitted: true, secondary: true, truncateName: false, shortBefore: false, percent: true, slider: 128 });
+  it('gives narrow canvases a full reply row and keeps wide controls beside it', () => {
+    expect(askDraftBarLayout(639)).toEqual({ stacked: true, secondary: false, shortBefore: true, percent: false, slider: 96 });
+    expect(askDraftBarLayout(1100)).toEqual({ stacked: false, secondary: true, shortBefore: false, percent: true, slider: 128 });
   });
 });
 
@@ -59,7 +58,8 @@ it('measures the portal container, restores labels as it grows, and retains acce
   expect(within(bar).getByRole('slider').getAttribute('aria-valuetext')).toBe(ASK_COPY.strengthValue(100));
   expect(bar.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('A long name that must stay available in full');
   expect(bar.querySelector('[data-ask-draft-status]')?.className).toBe('sr-only');
-  expect(bar.querySelector('[data-ask-name-truncated]')?.className).toContain('min-w-0');
+  expect(bar.querySelector('[data-ask-draft-name]')?.className).toContain('line-clamp-2');
+  expect(bar.querySelector('[data-ask-draft-name]')?.querySelector('.sr-only')).toBeNull();
   const keep = within(bar).getByRole('button', { name: ASK_COPY.keep });
   const discard = within(bar).getByRole('button', { name: ASK_COPY.discard });
   for (const button of [keep, discard]) {
@@ -67,17 +67,18 @@ it('measures the portal container, restores labels as it grows, and retains acce
   }
   resize(1100);
   expect(before.textContent).toBe(ASK_COPY.holdBefore);
-  expect(bar.querySelector('[data-ask-draft-name]')?.parentElement?.className).toContain('min-w-[13rem]');
+  expect(bar.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
   expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('block');
   expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('128px');
   expect(bar.querySelector('[data-ask-draft-status]')?.className).not.toBe('sr-only');
   expect(within(bar).getByRole('button', { name: ASK_COPY.keep })).toBe(keep);
   resize(639);
-  expect(bar.style.width).toBe('');
-  expect(before.className).not.toContain('whitespace-nowrap');
-  expect(keep.className).not.toContain('shrink-0');
-  expect(discard.className).not.toContain('shrink-0');
-  expect(before.textContent).toBe(ASK_COPY.holdBefore);
+  expect(bar.style.width).toBe('calc(100% - 32px)');
+  expect(bar.className).toContain('grid-cols-1');
+  expect(before.className).toContain('whitespace-nowrap');
+  expect(keep.className).toContain('shrink-0');
+  expect(discard.className).toContain('shrink-0');
+  expect(before.textContent).toBe(ASK_COPY.before);
   resize(640);
   expect(before.textContent).toBe(ASK_COPY.before);
 });
@@ -108,4 +109,35 @@ it('retains checking, before and no-change explanations when the draft subtitle 
   }
   rendered.rerender(<AskDraftBar {...props} />);
   expect(bar.querySelector('[data-ask-draft-status]')?.className).toBe('sr-only');
+});
+
+it('shortens only overflowing multi-clause replies, at a clause boundary', () => {
+  const clauses = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'];
+  const full = clauses.join(', ');
+  expect(askDraftBarReply(full, false)).toBe(full);
+  expect(askDraftBarReply(full, true)).toBe(`${clauses[0]} ${ASK_COPY.draftMoreParts(2)}`);
+  expect(askDraftBarReply(clauses[0]!, true)).toBe(clauses[0]);
+});
+
+it('remeasures the full reply and keeps it available when the visible summary fits', () => {
+  const { bar, props, rendered, resize } = mountBar(572);
+  const name = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'].join(', ');
+  rendered.rerender(<AskDraftBar {...props} name={name} />);
+  const full = bar.querySelector<HTMLElement>('[data-ask-full-draft-name]')!;
+  const visible = bar.querySelector<HTMLElement>('[data-ask-draft-name]')!;
+  Object.defineProperty(full, 'scrollHeight', { configurable: true, value: 48 });
+  resize(764);
+  expect(visible.firstElementChild?.textContent).toBe(askDraftBarReply(name, true));
+  expect(visible.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+  expect(visible.parentElement?.getAttribute('data-ask-name-truncated')).toBe('true');
+  expect(visible.title).toBe(name);
+  expect(visible.querySelector('.sr-only')?.textContent).toBe(name);
+  expect(full.getAttribute('aria-hidden')).toBe('true');
+  Object.defineProperty(full, 'scrollHeight', { configurable: true, value: 32 });
+  resize(572);
+  expect(visible.textContent).toBe(name);
+  expect(visible.querySelector('.sr-only')).toBeNull();
+  expect(visible.firstElementChild?.hasAttribute('aria-hidden')).toBe(false);
+  expect(visible.parentElement?.hasAttribute('data-ask-name-truncated')).toBe(false);
+  expect(visible.title).toBe(name);
 });

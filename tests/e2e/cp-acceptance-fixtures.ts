@@ -110,7 +110,9 @@ export async function submitPublicAsk(page: Page, text: string, expectedReview: 
 }
 
 export async function keepPublicAsk(page: Page, undo: number) {
-  const keep = page.locator('[data-creative-partner-host="true"]').getByRole('button', { name: ASK_COPY.keep, exact: true });
+  const barKeep = page.locator('[data-ask-keep="bar"]');
+  const keep = await barKeep.isVisible() ? barKeep
+    : page.locator('[data-creative-partner-host="true"]').getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expectCcHitTarget(keep);
   await keep.click();
   await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(undo);
