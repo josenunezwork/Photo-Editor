@@ -696,20 +696,20 @@ describe('recent file clearing', () => {
 });
 
 describe('menu load recovery controls', () => {
-  it('uses a neutral explicit risk label for a reload without confirmed recovery', () => {
+  it('uses a neutral explicit risk label for a reload without confirmed recovery', async () => {
     render(<LazySurfaceFailure name="Search Commands" offerReload onClose={() => undefined} />);
-    const reload = screen.getByRole('button', { name: LAZY_SURFACE_COPY.unsafeReload });
+    const reload = await screen.findByRole('button', { name: LAZY_SURFACE_COPY.unsafeReload });
     expect(reload.className.split(' ')).toContain('focus-ring');
     expect(reload.className.split(' ')).not.toContain('bg-danger-action');
     expect(screen.getByText(LAZY_SURFACE_COPY.loss)).toBeTruthy();
   });
 
-  it('keeps a non-destructive close control alongside reload', () => {
+  it('keeps a non-destructive close control alongside reload', async () => {
     render(<LazySurfaceFailure name="Search Commands" offerReload onClose={() => undefined} />);
     const close = screen.getByRole('button', { name: LAZY_SURFACE_COPY.close });
     expect(close.className.split(' ')).toContain('focus-ring');
     expect(close.className.split(' ')).not.toContain('bg-danger-action');
-    expect(screen.getByRole('button', { name: LAZY_SURFACE_COPY.unsafeReload })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: LAZY_SURFACE_COPY.unsafeReload })).toBeTruthy();
   });
 });
 

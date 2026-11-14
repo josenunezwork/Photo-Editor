@@ -17,7 +17,7 @@ describe('InlineTextEditor bundle boundary', () => {
   it('loads the React editing surface only when a text edit begins', () => {
     expect(CANVAS_VIEW).not.toContain("import { InlineTextEditor } from './overlay/InlineTextEditor';");
     expect(CANVAS_VIEW).not.toContain('@/lib/text/textGeometry');
-    expect(CANVAS_VIEW).toContain("lazy(() => import('./overlay/InlineTextEditorPlane')");
+    expect(CANVAS_VIEW).toContain("retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane'))");
     expect(CANVAS_VIEW).toMatch(/<Suspense fallback=\{null\}>\s*<InlineTextEditorPlaneLazy/);
     expect(INLINE_TEXT_PLANE).toContain("import { InlineTextEditor } from './InlineTextEditor';");
     expect(INLINE_TEXT_PLANE).toContain('@/lib/text/textGeometry');

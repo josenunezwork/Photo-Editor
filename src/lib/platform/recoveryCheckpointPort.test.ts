@@ -22,6 +22,14 @@ describe('recovery checkpoint port', () => {
     expect(writer).toHaveBeenCalledOnce();
     unregister();
   });
+  it('does not confirm a canvas that unmounts during the write', async () => {
+    let settle!: (value: { ok: boolean; saved: number; failed: string[] }) => void;
+    const unregister = registerRecoveryCheckpointWriter(() => new Promise(resolve => { settle = resolve; }));
+    const pending = flushRecoveryCheckpoint();
+    unregister();
+    settle({ ok: true, saved: 1, failed: [] });
+    expect((await pending).ok).toBe(false);
+  });
   it('does not let an old canvas unregister its replacement', async () => {
     const old = registerRecoveryCheckpointWriter(async () => ({ ok: false, saved: 0, failed: ['Old'] }));
     const current = registerRecoveryCheckpointWriter(async () => ({ ok: true, saved: 1, failed: [] }));

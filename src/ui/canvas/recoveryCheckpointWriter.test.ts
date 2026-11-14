@@ -45,6 +45,19 @@ describe('per-tab checkpoint confirmation', () => {
     });
     expect(await run(tabs)).toEqual({ ok: false, saved: 0, failed: ['First'] });
   });
+  it('rejects changed saved selections without changing document history', async () => {
+    const tabs = [tab('First')];
+    const document = tabs[0]!.session!.document!;
+    const history = tabs[0]!.session!.history;
+    vi.mocked(saveTiledRecoverySession).mockImplementationOnce(async options => {
+      expect(options.isCurrent?.()).toBe(true);
+      useEditorStore.setState({ savedSelections: { [document.id]: [] } });
+      expect(options.isCurrent?.()).toBe(false);
+      return status('saved');
+    });
+    expect(await run(tabs)).toEqual({ ok: false, saved: 0, failed: ['First'] });
+    expect(tabs[0]!.session!.history).toBe(history);
+  });
   it('refuses a dirty tab opened during the write', async () => {
     const tabs = [tab('First')];
     vi.mocked(saveTiledRecoverySession).mockImplementationOnce(async () => {

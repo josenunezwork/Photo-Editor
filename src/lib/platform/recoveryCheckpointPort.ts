@@ -15,7 +15,9 @@ export function registerRecoveryCheckpointWriter(next: Writer): () => void {
 
 export async function flushRecoveryCheckpoint(): Promise<RecoveryCheckpointResult> {
   try {
-    return await writer?.() ?? { ok: false, saved: 0, failed: [] };
+    const current = writer;
+    const result = await current?.();
+    return current === writer && result ? result : { ok: false, saved: 0, failed: [] };
   } catch {
     return { ok: false, saved: 0, failed: [] };
   }

@@ -23,7 +23,7 @@ import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePa
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { fitViewport } from '@/state/slices/viewportSlice';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { Component, Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
@@ -90,6 +90,7 @@ import {
   type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
 import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { autosaveProtectionMeta, autosaveProtectionSnapshot, subscribeAutosaveProtection } from '@/lib/platform/autosaveStatus';
@@ -512,17 +513,17 @@ interface SamSelectionFirstUseProps {
 }
 
 function SamSelectionFirstUse(props: SamSelectionFirstUseProps): ReactNode {
-  const Host = useMemo(() => lazy<ComponentType<SamSelectionFirstUseProps>>(() => __AGENTIC_PROVIDERS__ ? import('./segmentation-lazy/SamSelectionHost').then((module) => ({ default: module.SamSelectionHost })) : Promise.resolve({ default: () => null })), []);
-  return <Suspense fallback={null}><Host {...props} /></Suspense>;
+  const Host = useMemo(() => retryableSurface<SamSelectionFirstUseProps>(() => __AGENTIC_PROVIDERS__ ? import('./segmentation-lazy/SamSelectionHost').then((module) => ({ default: module.SamSelectionHost })) : Promise.resolve({ default: () => null }), 'Local Selection', 'inline'), []);
+  return <Suspense fallback={null}><Host {...props} onLoadClose={props.onClose} /></Suspense>;
 }
 
 function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): ReactNode {
   const [attempt, setAttempt] = useState(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `attempt` must create a fresh lazy payload so Try Again can retry a rejected dynamic import.
-  const Host = useMemo(() => lazy(() => import('./segmentation-lazy/LocalSegmentationSelectionHost').then((module) => ({ default: module.LocalSegmentationSelectionHost }))), [attempt]);
+  const Host = useMemo(() => retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).LocalSegmentationSelectionHost }), 'Local Selection', 'inline'), [attempt]);
   return (
     <LocalSegmentationFirstUseBoundary onDismiss={props.onClose} onRetry={() => setAttempt((value) => value + 1)} resetKey={attempt}>
-      <Suspense fallback={null}><Host {...props} /></Suspense>
+      <Suspense fallback={null}><Host {...props} onLoadClose={props.onClose} /></Suspense>
     </LocalSegmentationFirstUseBoundary>
   );
 }
@@ -558,13 +559,14 @@ interface CircleItReviewMountProps {
   readonly announce?: (sentence: string) => void;
 }
 
-const CircleItCandidateHostLazy = lazy(() => import('./segmentation-lazy/LocalSegmentationSelectionHost').then((module) => ({ default: module.CircleItCandidateHost })));
+const CircleItCandidateHostLazy = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CircleItCandidateHost }), 'Local Selection', 'inline');
 
 function CircleItReviewMount(props: CircleItReviewMountProps): ReactNode {
   const { region } = props;
   return (
     <Suspense fallback={null}>
       <CircleItCandidateHostLazy
+        onLoadClose={props.onCancel}
         announce={props.announce}
         captureSource={props.captureSource}
         fromRing={region.points !== null}
@@ -592,10 +594,10 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 // Inline source-to-viewport projection and its editor surface are deferred
 // together until a person opens a text layer, while remaining precached for
 // cold offline document editing.
-const InlineTextEditorPlaneLazy = lazy(() => import('./overlay/InlineTextEditorPlane').then((module) => ({ default: module.InlineTextEditorPlane })));
-const ProjectArchiveResultDialogLazy = lazy(() => import('@/ui/projects/ProjectArchiveResultDialog').then((module) => ({ default: module.ProjectArchiveResultDialog })));
-const AnnotationOverlayLazy = lazy(() => import('./overlay/AnnotationOverlay').then((module) => ({ default: module.AnnotationOverlay })));
-const NotificationCenterLazy = lazy(() => import('./overlay/NotificationCenter').then((module) => ({ default: module.NotificationCenter })));
+const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
+const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
+const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'inline');
+const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'inline');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
  *
@@ -605,7 +607,7 @@ const NotificationCenterLazy = lazy(() => import('./overlay/NotificationCenter')
  * retained AND a committed history target exists. The eager cost in this file
  * is the loader plus one hook read; everything the Guard is lives behind it.
  */
-const EditorGuardSurfaceLazy = lazy(() => import('./editor-coach-lazy/EditorGuardSurface').then((module) => ({ default: module.EditorGuardSurface })));
+const EditorGuardSurfaceLazy = retryableSurface(async () => ({ default: (await import('./editor-coach-lazy/EditorGuardSurface')).EditorGuardSurface }), 'Editor Guide', 'inline');
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 // Autopilot output preparation is reached only after its explicit lazy Agent
 // workspace has started, so keep its native clone and publication logic off boot.
@@ -9714,6 +9716,7 @@ export function CanvasView() {
         >
           <Suspense fallback={null}>
             <InlineTextEditorPlaneLazy
+              onLoadClose={cancelInlineTextEdit}
               ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
               containerRef={containerRef}
               fallbackHeight={inlineTextEdit.bounds.h}
