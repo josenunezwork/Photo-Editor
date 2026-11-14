@@ -42,6 +42,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
 type Words = Readonly<{ quality: string; more: string; less: string; lessOfMore: string; lessOfLess: string }>;
 /** The words for each amount field, in the direction its value moves. Tint has no words of its own. */
 const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
+  glowPermille: { quality: 'glow', more: 'Glow', less: 'Less glow', lessOfMore: 'less glow', lessOfLess: 'more glow' },
   sepiaPermille: { quality: 'sepia', more: 'Sepia', less: 'Less sepia', lessOfMore: 'less sepia', lessOfLess: 'more sepia' },
   grainPermille: { quality: 'grain', more: 'Film grain', less: 'Less grain', lessOfMore: 'less grain', lessOfLess: 'more grain' },
   vignettePermille: { quality: 'vignette', more: 'White vignette', less: 'Vignette', lessOfMore: 'less white vignette', lessOfLess: 'less vignette' },
@@ -67,7 +68,7 @@ const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slic
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
 /** Rough amount in the slider's own terms: per-cent of its range, EV, or pixels. */
 function amount(change: CreativeAssignmentFieldChangeV1): string {
-  if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia')) return `${Math.round(Math.abs(change.to) / 10)} %`;
+  if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow')) return `${Math.round(Math.abs(change.to) / 10)} %`;
   if (change.field === 'exposureMilliEv') return `${signed(change.to / 1000, 2).replace(/(\.\d)0$/u, '$1')} EV`;
   if (change.kind === 'gaussian-blur') return `${(change.to / 1000).toFixed(1).replace(/\.0$/u, '')} px`;
   return `${signed(Math.round(change.to / 10), 0)} %`;

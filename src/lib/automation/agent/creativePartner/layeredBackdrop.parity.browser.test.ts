@@ -4,6 +4,7 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Native S4 proof binds every baseline resource, the exact frame and the one Keep command. */
 const CASES: readonly { label: string; operation: CreativeAssignmentOperationValueV1 }[] = [
+  { label: 'glow', operation: { kind: 'glow', glowPermille: 500 } },
   { label: 'sepia', operation: { kind: 'sepia', sepiaPermille: 700 } },
   { label: 'grain', operation: { kind: 'film-grain', grainPermille: 200 } },
   { label: 'vignette', operation: { kind: 'vignette', vignettePermille: -350 } },
@@ -132,8 +133,8 @@ describe('ADR 0100: layered backdrop native qualification', () => {
           adapter.dispose();
         }
         return out;
-      }, { fallback: config.fallback, selected: config.selected, dimensions: config, cases: config.width > 24 ? CASES.slice(0, 1) : CASES });
-      expect(results.map(item => item.label)).toEqual((config.width > 24 ? CASES.slice(0, 1) : CASES).map(item => item.label));
+      }, { fallback: config.fallback, selected: config.selected, dimensions: config, cases: config.width > 24 ? CASES.filter(item => ['temperature', 'vignette', 'grain', 'sepia', 'glow'].includes(item.label)) : CASES });
+      expect(results.map(item => item.label)).toEqual((config.width > 24 ? CASES.filter(item => ['temperature', 'vignette', 'grain', 'sepia', 'glow'].includes(item.label)) : CASES).map(item => item.label));
       for (const result of results) {
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
           keptEqualsDraft: true, changed: true, undoneExact: true, undoneExactLayers: true, baselineUnchanged: true, resourcesUnchanged: true, sourceTier: 'S4', outsideSelectionUnchanged: true });

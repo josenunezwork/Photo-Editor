@@ -17,6 +17,28 @@ function draft(text: string, graph = empty) {
   return result;
 }
 describe('on-device finishing operations', () => {
+  it.each(['add glow', 'glow', 'dreamy'])('drafts %s with fixed native glow shape', text => {
+    const result = draft(text);
+    const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
+    expect(value).toEqual({ kind: 'glow', glowPermille: text === 'dreamy' ? 170 : 500 });
+    expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'glow', params: { strength: text === 'dreamy' ? .17 : .5, radius: 8, threshold: .4 } });
+    expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
+    expect(interpretCreativeAssignmentForModelV1(input(text, empty, 'model'))).toMatchObject({ graph: empty });
+    expect(parseCreativeAssignmentCp2OperationValueV1(value)).toBeNull();
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(result.graph, empty)).toBe(false);
+    expect(creativeAssignmentGraphWithinCp2BoundsV1(result.graph, result.graph)).toBe(true);
+  });
+  it('uses glow’s native range and scales it without changing radius or threshold', () => {
+    expect(getOpDefinition('glow').params.find(spec => spec.name === 'strength')).toMatchObject({ min: 0, max: 2 });
+    expect(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1.glow).toEqual([['glowPermille', 0, 2000]]);
+    for (const amount of [0, 2000]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'glow', glowPermille: amount })).not.toBeNull();
+    for (const amount of [-1, 2001, .5]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'glow', glowPermille: amount })).toBeNull();
+    const graph = draft('glow').graph;
+    expect(draft('less glow', graph).graph.operations[0]).toMatchObject({ glowPermille: 330 });
+    expect(draft('strong glow').graph.operations[0]).toMatchObject({ glowPermille: 1000 });
+    expect(scaleCreativeAssignmentChangeV1(input('glow', graph), { before: empty, reference: graph }, 200)).toMatchObject({ operations: [{ glowPermille: 1000 }] });
+  });
+
   it.each(['sepia', 'sepia tone'])('drafts %s with the native amount', text => {
     const result = draft(text);
     const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
