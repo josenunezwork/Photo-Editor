@@ -1,15 +1,58 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeSubjectCutout } from './subjectCutout';
+import { assessCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { subjectCutoutGrid, refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 
-const runtime = vi.hoisted(() => ({ initialize: vi.fn(), segmentSelectionSet: vi.fn(), dispose: vi.fn() }));
+const runtime = vi.hoisted(() => ({ initialize: vi.fn(), segmentSelectionSet: vi.fn(), dispose: vi.fn(), alpha: null as Uint8Array | null }));
 vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({ LocalSegmentationRuntime: class {
   initialize = runtime.initialize; segmentSelectionSet = runtime.segmentSelectionSet; dispose = runtime.dispose;
 } }));
+vi.mock('@/lib/automation/spatial/localSegmentation', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/spatial/localSegmentation')>(),
+  readLocalSegmentationSelectionCandidateAlpha8: () => runtime.alpha,
+}));
 const source = { documentId: 'photo', width: 20, height: 20,
   rgba: Uint8Array.from({ length: 1600 }, (_, i) => i % 4 === 3 ? 255 : (Math.floor(i / 4) % 2) * 255) };
-beforeEach(() => { vi.clearAllMocks(); runtime.initialize.mockResolvedValue(undefined); runtime.segmentSelectionSet.mockResolvedValue([]); });
+beforeEach(() => { vi.clearAllMocks(); runtime.alpha = null; runtime.initialize.mockResolvedValue(undefined); runtime.segmentSelectionSet.mockResolvedValue([]); });
 
 describe('shared subject inference outcomes', () => {
+  it('refines an admitted model mask but leaves plain-background fallback on its own path', async () => {
+    const alpha = Uint8Array.from({ length: 400 }, (_, i) => i % 20 >= 6 && i % 20 < 14 && i >= 100 && i < 300 ? 255 : 0);
+    runtime.alpha = alpha;
+    runtime.segmentSelectionSet.mockResolvedValueOnce([{ candidate: {} }]);
+    const selected = await computeSubjectCutout(source, new AbortController().signal);
+    expect(selected?.method).toBe('portrait');
+    expect(selected?.alpha).toEqual(refineSubjectCutout(source, alpha));
+    expect(selected?.alpha).toEqual(alpha);
+    expect(alpha.every(value => value === 0 || value === 255)).toBe(true);
+    runtime.alpha = null;
+    const plain = { ...source, rgba: new Uint8Array(1600).fill(255) };
+    for (let y = 5; y < 15; y++) for (let x = 6; x < 14; x++) plain.rgba.set([0, 0, 0, 255], (y * 20 + x) * 4);
+    expect((await computeSubjectCutout(plain, new AbortController().signal))?.method).toBe('plain-background');
+  });
+  it('rechecks refined edges against the unchanged cutout validity rules', async () => {
+    const width = 3000, height = 1000, grid = subjectCutoutGrid(width, height);
+    const alpha = new Uint8Array(width * height), rgba = new Uint8Array(width * height * 4);
+    const centers = new Uint8Array(alpha.length);
+    for (let y = 0; y < grid.height; y++) for (let x = 0; x < grid.width; x++) {
+      centers[Math.floor((y + 0.5) * height / grid.height) * width + Math.floor((x + 0.5) * width / grid.width)] = 1;
+    }
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x, inside = x >= 1480 && x < 1520 && y >= 50 && y < 950;
+      alpha[i] = inside ? 255 : 0;
+      const near = (Math.min(Math.abs(x - 1480), Math.abs(x - 1520)) < 15 && y >= 35 && y < 965)
+        || (Math.min(Math.abs(y - 50), Math.abs(y - 950)) < 15 && x >= 1465 && x < 1535);
+      const subject = near && !centers[i] ? Math.floor(x / 4) % 2 === Math.floor(y / 4) % 2 : inside;
+      rgba.set(subject ? [0, 0, 0, 255] : [255, 255, 255, 255], i * 4);
+    }
+    for (let x = 0; x < width; x++) { const value = x % 2 ? 255 : 0; rgba.set([value, value, value, 255], x * 4); }
+    const source = { documentId: 'fragmented-edge', width, height, rgba };
+    expect(assessCutout(alpha, width, height).valid).toBe(true);
+    expect(assessCutout(refineSubjectCutout(source, alpha), width, height).valid).toBe(false);
+    runtime.alpha = alpha;
+    runtime.segmentSelectionSet.mockResolvedValueOnce([{ candidate: {} }]);
+    await expect(computeSubjectCutout(source, new AbortController().signal)).resolves.toBeNull();
+  });
   it('distinguishes successful empty inference from temporary model failure', async () => {
     await expect(computeSubjectCutout(source, new AbortController().signal)).resolves.toBeNull();
     expect(runtime.segmentSelectionSet).toHaveBeenCalledWith(expect.objectContaining({ kinds: ['subject'] }));

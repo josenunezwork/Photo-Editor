@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { srgbToLinearChannel, linearToSrgbChannel } from '@/lib/color/color';
+import { featherSubjectCutout, refineSubjectCutout, subjectCutoutGrid } from './subjectCutoutRefinement';
+
+function edge(aligned: boolean, boundary = 43) {
+  const width = 96, height = 64;
+  const rgba = new Uint8Array(width * height * 4);
+  const coarse = new Uint8Array(12 * 8);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const value = aligned ? x < boundary ? 25 : 220 : 128;
+    rgba.set([value, value, value, 255], (y * width + x) * 4);
+  }
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 12; x++) coarse[y * 12 + x] = x < 5 ? 255 : 0;
+  return { source: { width, height, rgba }, coarse, grid: { width: 12, height: 8 }, boundary };
+}
+
+describe('portrait grid refinement', () => {
+  it('uses the image edge inside the interpolation band, preserving exact interiors', () => {
+    const f = edge(true), refined = refineSubjectCutout(f.source, f.coarse, f.grid);
+    const flat = edge(false), smooth = refineSubjectCutout(flat.source, flat.coarse, flat.grid);
+    const index = 32 * 96;
+    expect(refined[index + 41]).toBeGreaterThan(smooth[index + 41]!);
+    const inset = edge(true, 37), insetAlpha = refineSubjectCutout(inset.source, inset.coarse, inset.grid);
+    expect(insetAlpha[index + 39]).toBeLessThan(smooth[index + 39]!);
+    expect(refined[index + 10]).toBe(255);
+    expect(refined[index + 80]).toBe(0);
+    expect(refined.some(value => value > 0 && value < 255)).toBe(true);
+  });
+  it('estimates partial coverage instead of forcing mixed edge pixels into a class', () => {
+    const f = edge(true);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++) {
+      const alpha = Math.max(0, Math.min(1, (44 - x) / 8));
+      const value = Math.round(255 * linearToSrgbChannel(srgbToLinearChannel(25 / 255) * alpha + srgbToLinearChannel(220 / 255) * (1 - alpha)));
+      f.source.rgba.set([value, value, value, 255], (y * 96 + x) * 4);
+    }
+    const refined = refineSubjectCutout(f.source, f.coarse, f.grid);
+    expect(refined[32 * 96 + 42]).toBeGreaterThan(40);
+    expect(refined[32 * 96 + 42]).toBeLessThan(90);
+    const flat = edge(false), lowContrast = refineSubjectCutout(flat.source, flat.coarse, flat.grid);
+    expect(lowContrast[32 * 96 + 40]).toBeGreaterThan(20);
+    expect(lowContrast[32 * 96 + 40]).toBeLessThan(230);
+  });
+  it('copies native-size masks without softening existing cutouts', () => {
+    const source = { width: 2, height: 1, rgba: Uint8Array.of(20, 30, 40, 255, 60, 70, 80, 255) };
+    const mask = Uint8Array.of(255, 0), copy = refineSubjectCutout(source, mask);
+    expect(copy).toEqual(mask);
+    expect(copy).not.toBe(mask);
+    copy[0] = 0;
+    expect(mask[0]).toBe(255);
+  });
+  it('does not manufacture opposite-class weight near an opaque dark edge', () => {
+    const f = edge(true);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++) {
+      const alpha = x <= 36 ? 1 : x >= 44 ? 0 : 0.97;
+      const value = Math.round(255 * linearToSrgbChannel(1 - alpha));
+      f.source.rgba.set([value, value, value, 255], (y * 96 + x) * 4);
+    }
+    const refined = refineSubjectCutout(f.source, f.coarse, f.grid);
+    for (const x of [39, 40, 41]) {
+      expect(refined[32 * 96 + x]).toBeGreaterThanOrEqual(246);
+      expect(refined[32 * 96 + x]).toBeLessThanOrEqual(248);
+    }
+  });
+  it('does not invent subject on a uniform empty or full map', () => {
+    const f = edge(true);
+    expect(refineSubjectCutout(f.source, new Uint8Array(96), f.grid).every(value => value === 0)).toBe(true);
+    expect(refineSubjectCutout(f.source, new Uint8Array(96).fill(255), f.grid).every(value => value === 255)).toBe(true);
+  });
+  it('recovers the same cell centers from the expanded model mask', () => {
+    const f = edge(true), expanded = new Uint8Array(96 * 64);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 96; x++) expanded[y * 96 + x] = f.coarse[Math.floor(y / 8) * 12 + Math.floor(x / 8)]!;
+    expect(refineSubjectCutout(f.source, expanded, f.grid)).toEqual(refineSubjectCutout(f.source, f.coarse, f.grid));
+  });
+  it('keeps sub-model-size sources native and retains aspect ratio', () => {
+    expect(subjectCutoutGrid(20, 12)).toEqual({ width: 20, height: 12 });
+    expect(subjectCutoutGrid(3000, 2000)).toEqual({ width: 256, height: 171 });
+  });
+  it.each([0, -1, 1.5, Number.NaN])('rejects invalid source width %s', width => {
+    const f = edge(true);
+    expect(() => refineSubjectCutout({ ...f.source, width }, f.coarse, f.grid)).toThrow('Invalid subject refinement input');
+  });
+  it.each(['pixels', 'mask', 'grid'] as const)('rejects inconsistent %s', fault => {
+    const f = edge(true);
+    if (fault === 'pixels') f.source.rgba = new Uint8Array(1);
+    if (fault === 'mask') f.coarse = new Uint8Array(1);
+    if (fault === 'grid') f.grid.width = 0;
+    expect(() => refineSubjectCutout(f.source, f.coarse, f.grid)).toThrow('Invalid subject refinement input');
+  });
+  it('widens the feather for large images without moving the half-coverage edge', () => {
+    const transition = (size: number) => {
+      const alpha = Uint8Array.from({ length: size * size }, (_, i) => i % size < size / 2 ? 255 : 0);
+      const result = featherSubjectCutout(alpha, size, size), center = Math.floor(size / 2) * size + size / 2;
+      return [result[center - 2]!, result[center - 1]!, result[center]!, result[center + 1]!];
+    };
+    const small = transition(32), large = transition(2800);
+    expect(small[0]).toBe(255);
+    expect(large[0]).toBeLessThan(small[0]!);
+    expect(large[3]).toBeGreaterThan(small[3]!);
+    expect(large[1]! + large[2]!).toBe(255);
+  });
+  it('leaves constant masks constant and rejects an inconsistent feather grid', () => {
+    for (const width of [40, 2800]) {
+      const alpha = new Uint8Array(width * 4).fill(255);
+      expect(featherSubjectCutout(alpha, width, 4)).toEqual(alpha);
+    }
+    expect(() => featherSubjectCutout(new Uint8Array(1), 2, 2)).toThrow('Invalid subject feather input');
+  });
+});

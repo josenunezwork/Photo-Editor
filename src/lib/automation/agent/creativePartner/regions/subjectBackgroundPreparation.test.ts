@@ -14,7 +14,7 @@ function fixture() {
     clear: () => { source = null; } };
 }
 describe('source-bound subject preparation', () => {
-  it('runs off the interaction path, shares work, feathers and copies complementary masks', async () => {
+  it('runs off the interaction path, shares work and feathers native-size complementary masks', async () => {
     const f = fixture();
     f.cache.prepare(); f.cache.prepare();
     expect(f.capture).not.toHaveBeenCalled();
@@ -31,6 +31,16 @@ describe('source-bound subject preparation', () => {
     s.fill(0); b.fill(0);
     expect((await f.cache.get('subject', 'local', new AbortController().signal))?.some(value => value === 255)).toBe(true);
     expect(f.cutout).toHaveBeenCalledOnce();
+  });
+  it('preserves the already-refined enlarged mask without a second feather', async () => {
+    const f = fixture(); f.change({ width: 300, height: 200 });
+    const alpha = new Uint8Array(60_000);
+    for (let y = 20; y < 180; y++) for (let x = 100; x < 200; x++) alpha[y * 300 + x] = x === 100 ? 127 : 255;
+    f.capture.mockReturnValue(new Uint8Array(240_000).fill(255));
+    f.cutout.mockResolvedValue(alpha);
+    const result = f.cache.get('subject', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await result).toEqual(alpha);
   });
   it('drops work on revision change, including an in-flight result', async () => {
     const f = fixture(); let finish!: (value: typeof f.alpha) => void;

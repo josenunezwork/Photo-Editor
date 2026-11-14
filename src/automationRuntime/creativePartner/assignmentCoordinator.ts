@@ -40,7 +40,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   describeBalancedPhotoReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
-  describeCreativeAssignmentHintV1, describeCreativeAssignmentUnchangedHintV1,
+  describeCreativeAssignmentHintV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1,
 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
@@ -60,6 +60,11 @@ import { decideCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDra
 //   11. Public controller — Client and host surfaces and disposal.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
+export function preserveScopedUndoReplyV1(before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1,
+  resolve?: CreativeAssignmentCoordinatorOptionsV1['targetForSubjectBackgroundRegion']): boolean {
+  return retainedReplyTargetV1(before, after, resolve) !== null;
+}
+
 // ── 1. Options and internal types ─────────────────────────────────────
 export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly sessionId: string;
@@ -77,6 +82,7 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   }>;
   /** Chosen by explicit host routing, never inferred from allowance or local failure. */
   readonly getOrigin?: () => CreativeAssignmentAttemptV1['origin'];
+  readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => 'subject' | 'background' | null;
   readonly getSubjectBackgroundCapability?: () => SubjectBackgroundCapabilityV1 | undefined;
   /** Local prepared request only. Opens the exact host sharing review and sends nothing. */
   readonly onSharingNeeded?: (request: CreativeAssignmentStageRequestV1) => void;
@@ -854,6 +860,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         branchId: selected.draft.branchId, clauseIds: [], evidence: [] });
       // MAGIC1 L1/L2/L5: record what this unit of work changed, and describe it.
       let reply = state.view.reply;
+      let scopedUndo = false;
       const settledGraph = selected.draft.graph;
       const selections = new Map<string, SelectionContext>();
       for (const operation of settledGraph.operations) {
@@ -868,7 +875,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const undo = creativeAssignmentFollowUpV1(input.text)?.kind === 'undo';
         if (undo && steps.length > keptDepth) {
           const undone = steps.pop()!;
-          reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: undone.after, after: settledGraph, undone: true });
+          scopedUndo = preserveScopedUndoReplyV1(undone.after, settledGraph, options.targetForSubjectBackgroundRegion);
+          reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: undone.after, after: settledGraph, undone: true, targetForRegion: options.targetForSubjectBackgroundRegion });
         } else {
           if (creativeAssignmentFieldChangesV1(startGraph, settledGraph).length > 0) {
             const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
@@ -880,17 +888,17 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           }
           // MAGIC1 L2 item 2: a partly understood request names what it skipped.
           const skipped = ownClauses.filter((clause) => clause.support !== 'executable').map((clause) => clause.wording);
-          reply = describeCreativeAssignmentDraftReplyV1({ text: input.text, before: startGraph, after: settledGraph, skipped, requestedScope: request.scope });
+          reply = describeCreativeAssignmentDraftReplyV1({ text: input.text, before: startGraph, after: settledGraph, skipped, requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion });
         }
       } else if (mode.kind === 'strength') {
         const step = unkeptStep();
         if (step) {
           steps[steps.length - 1] = Object.freeze({ ...step, after: settledGraph, percent: mode.percent });
-          reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: step.before, after: settledGraph });
+          reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: step.before, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
         }
       } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
       // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
-      if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph)) reply = describeCreativeAssignmentBackToPhotoReplyV1();
+      if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1();
       const advised = finalEvaluation.disposition === 'ask' ? finalEvaluation.decision : null;
       const decision = advised && !canDelegateAssignmentDecisionV1(advised, state.view.involvement.effective) ? advised
         : selection.status === 'needs-choice' && state.view.involvement.effective !== 'finish-draft'

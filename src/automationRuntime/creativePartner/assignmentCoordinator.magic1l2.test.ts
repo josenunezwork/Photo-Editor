@@ -1,7 +1,7 @@
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentGraphFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1,
@@ -9,7 +9,7 @@ import type {
 import type { CreativeAssignmentDraftV1, CreativeAssignmentEvidenceV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { createCreativeAssignmentCoordinatorV1 } from './assignmentCoordinator';
+import { createCreativeAssignmentCoordinatorV1, preserveScopedUndoReplyV1 } from './assignmentCoordinator';
 
 function until(controller: CreativeAssignmentControllerV1, predicate: (view: CreativeAssignmentViewV1) => boolean): Promise<void> {
   if (predicate(controller.client.getView())) return Promise.resolve();
@@ -199,6 +199,17 @@ describe('MAGIC1 L2 item 2: a request Ask cannot do never costs the draft', () =
 });
 
 describe('MAGIC1 L2 item 3: a draft that is the photo offers nothing to keep', () => {
+  it('preserves only an identified computed region undo reply at the photo', () => {
+    const original = creativeAssignmentGraphFixtureV1();
+    const region = { ...original.regions[0]!, provenance: 'local-match' as const };
+    const before = { ...original, regions: [region], operations: original.operations.filter(operation => operation.scope.kind === 'region') };
+    const after = { ...before, regions: [], operations: [] };
+    expect(preserveScopedUndoReplyV1(before, after, candidate => candidate.acceptanceId === region.acceptanceId ? 'background' : null)).toBe(true);
+    expect(preserveScopedUndoReplyV1(before, after, () => null)).toBe(false);
+    const whole = { ...before, operations: original.operations.filter(operation => operation.scope.kind === 'whole-photo') };
+    expect(preserveScopedUndoReplyV1(whole, after, () => 'background')).toBe(false);
+  });
+
   it('refuses Keep after "undo that" back to the photo, and keeps it for the next real change', async () => {
     const f = fixture();
     await f.say('Make it warmer');

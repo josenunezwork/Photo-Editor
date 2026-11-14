@@ -125,3 +125,112 @@ The standalone build passes unchanged gzip fences: entry 278.18 kB, boot
 649.37 kB, install-precache 1455.07 kB, on-demand Agent 347.41 kB, and non-Agent
 on-demand 536.97 kB. The shape and approved-WASM guards pass; the segmentation
 runtime and model remain on demand and outside install precache.
+
+## Photo-guided edge refinement amendment — 2026-11-14
+
+The shared portrait cutout reconstructs the shipped segmenter's thresholded grid
+at its cell centers, then uses bilinear interpolation and local joint colour
+weights in the uncertain edge band. A local foreground/background colour line
+estimates partial alpha in linear light for mixed pixels; low contrast retains
+the spatial estimate. The photo supplies colour affinity, not a new semantic prediction.
+A small triangular feather scales with image size. Enlarged masks are cached
+without a second feather. Native-size masks keep their previous marketplace
+bytes and receive the existing Ask-only feather when used in Ask.
+Both the original candidate and the refined result must pass the existing
+marketplace validity checks. Their coverage, component and perimeter thresholds
+are unchanged. A failed refinement may use the existing plain-background
+fallback; it cannot silently publish a fragmented mask.
+
+The native `subjectSafeMask` sampling path remains unchanged. It excludes
+fractional coverage before Gaussian filtering, normalizes admitted background
+samples, and uses the refined mask for the final blend. This reduces colour
+contamination but cannot reconstruct an unknown background behind the subject.
+**Depth is not modelled.** There is one Gaussian radius across the background;
+this is not optical depth-of-field simulation. Similar subject/background
+colours, fine strands absent from the model grid, and strong structures hidden
+behind the subject remain limitations.
+
+`tests/e2e/subjectPortraitFixture.ts` generates shaded face, hair, neck and cloth,
+textured multicolour surroundings, and bright hard-edged objects beside the
+silhouette. It supplies exact coverage and the background with the subject
+removed. This is a procedural stress scene, not a photograph or evidence of
+natural-portrait segmentation quality. The shipped model recognizes the
+head and shoulders. Visual inspection nevertheless finds a
+semantic error: the left bright rectangle is included with the subject. It
+stays sharp during background blur and coloured during colour pop. Those
+real-model captures are retained as failed detection evidence. The mounted
+pipeline-quality journeys substitute only a thresholded, downsampled reference
+mask through the production refinement and validity checks. Setting
+`ASK_PORTRAIT_REAL_MODEL=1` repeats those journeys with the shipped model. This
+extends the brief's fallback from a model producing no subject to one producing an unusable
+subject mask; it does not qualify production detection quality.
+
+For isolated post-processing measurements, reference alpha is area-reduced to
+the model grid, thresholded at 140/255 (the 8-bit approximation of the shipped
+0.55 threshold), then passed through the same refinement. Only inference is bypassed in these measurements.
+The before mask uses nearest expansion and the previous 2 px feather. Alpha
+error is the mean absolute alpha difference in a 12 px square-neighbourhood band
+around the reference boundary; boundary IoU compares 3 px bands around the
+thresholded boundaries. Values are normalized to 0–1.
+
+| Source | Alpha error before → after | Boundary IoU before → after |
+| --- | --- | --- |
+| 1600 × 1067 | 0.05808 → 0.02197 | 0.6991 → 0.9182 |
+| 2000 × 1500 | 0.06943 → 0.02606 | 0.6475 → 0.9200 |
+| 3000 × 2000 | 0.09825 → 0.03423 | 0.5274 → 0.9165 |
+
+The native RGBA16F test `maskedGaussianBlur.portrait.browser.test.ts` compares an
+8 px Gaussian with the subject-removed background at fully background pixels
+in that 12 px band. Mean Euclidean linear-light RGB distance is normalized to
+0–1; the final mask blend is included. These are colour errors, not a claim of zero halo.
+
+| Source | Ordinary blur | Previous subject-safe mask | Refined subject-safe mask |
+| --- | --- | --- | --- |
+| 1600 × 1067 | 0.04260 | 0.01179 | 0.01277 |
+| 2000 × 1500 | 0.04570 | 0.01193 | 0.01168 |
+| 3000 × 2000 | 0.04579 | 0.01520 | 0.01168 |
+
+The 1600 × 1067 colour error rises by 0.00098 even though its alpha error
+improves. This is a remaining quality limitation, not a zero-halo result.
+A one-pixel sampling exclusion experiment worsens the error and is not retained.
+The new measurement test keeps both before/after values, requires both safe paths
+to beat ordinary blur, and bounds the refined mean error below 0.015. It does not
+claim universal improvement over the previous subject-safe sampling. No existing
+marketplace validity or native parity tolerance changes.
+
+The same native test also measures masks actually returned by the shipped
+segmenter, without substituting the reference. These expose semantic errors
+that the isolated enlargement test cannot measure:
+
+| Source | Real-model alpha error before → after | Real-model boundary IoU before → after |
+| --- | --- | --- |
+| 1600 × 1067 | 0.11980 → 0.09296 | 0.5098 → 0.6460 |
+| 2000 × 1500 | 0.15216 → 0.12439 | 0.3797 → 0.5357 |
+| 3000 × 2000 | 0.17508 → 0.12521 | 0.3514 → 0.6010 |
+
+Browser refinement in the native measurement takes 33 ms at 1600 × 1067,
+55 ms at 2000 × 1500, and 99 ms at 3000 × 2000 on the shared Apple M5 Pro.
+These measurements exclude model loading/inference and native blur. The exact native test run
+also records its own refinement timing. The 3000 × 2000 fixture is **6 MP**:
+it measures the standalone mask and engine algorithms, and does not expand
+Ask's unchanged 3 MP region-admission limit.
+
+Reply target names come from source-bound region identities retained by the
+canvas session. More, Less, Strength and undo use those identities, including
+undo back to the photo. Whole-photo and unrelated region changes do not inherit
+a subject/background name. No persisted region schema changes.
+
+
+The final scoped verification passes 2,675 tests in 175 files with 32 existing
+skips. Typecheck, lint, documentation and comment checks pass. The complete Ask
+file passes all 22 journeys; its two portrait journeys also pass separately with
+the real-model switch. The unchanged marketplace browser file passes both
+journeys. The mounted checks retain source/mask hashes, exact draft/Keep canvas
+equality and native Undo, at 1440 × 900 and 1280 × 720. Browser observations use
+in-page digests rather than repeatedly transferring millions of pixel values.
+
+The ten controlled-mask frames show original, blur, More, darkening and colour
+pop at fit and at a 100% hair crop. The separately retained real-model frames
+still show the protected bright rectangle. The source itself remains an
+illustration, with regular hair texture and a visibly synthetic fringe; these
+frames do not satisfy natural-hair or photographic-portrait qualification.

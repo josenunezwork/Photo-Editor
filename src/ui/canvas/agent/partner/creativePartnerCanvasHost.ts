@@ -547,6 +547,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     stages: provider.composition.stages, coverage: provider.composition.coverage,
     getOrigin: provider.composition.getOrigin,
     getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
+    targetForSubjectBackgroundRegion: region => [...subjectBackgroundRegions].find(([, binding]) =>
+      binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.
     progressiveDisplay: progressiveChannel,
     onSharingNeeded: request => { void provider.sharingNeeded(request); },
