@@ -134,7 +134,7 @@ vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { ASK_WORKSPACE_RETRY_COPY as ASK_WORKSPACE_LOAD_COPY } from './AskWorkspaceLoadBoundary';
+import { ASK_WORKSPACE_LOAD_COPY } from './askWorkspaceLoadCopy';
 import { AgentWorkspaceModalFrame } from './AgentWorkspaceModalFrame';
 import {
   AgentWorkspaceLoadingSurface,

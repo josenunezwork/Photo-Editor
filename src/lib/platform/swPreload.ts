@@ -26,18 +26,32 @@ export async function requireCachedPreload(urls: readonly string[]): Promise<voi
   }
 }
 
+/** Fetch bytes before native module loading can retain a failed dependency record. */
+async function fetchPreloadClosure(urls: readonly string[]): Promise<void> {
+  await Promise.all(urls.map(async (url) => {
+    try {
+      const response = await fetch(url, { cache: 'force-cache', mode: 'cors', credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Unavailable preload');
+      // A successful header is insufficient: a disconnected body must not start an import.
+      await response.arrayBuffer();
+    } catch {
+      throw new TypeError(`Failed to fetch dynamically imported module: ${url}`);
+    }
+  }));
+}
+
 /** The page's module map survives worker updates; only fulfilled imports establish that proof. */
 export async function loadWithCachedPreload<T>(
   load: () => Promise<T>,
   urls: readonly string[],
   unavailable: (error: unknown) => Promise<T>,
 ): Promise<T> {
-  if (navigator.onLine === false) {
-    try {
-      await requireCachedPreload(urls.filter((url) => !importedUrls.has(url)));
-    } catch (error) {
-      return unavailable(error);
-    }
+  const pending = urls.filter((url) => !importedUrls.has(url));
+  try {
+    if (navigator.onLine === false) await requireCachedPreload(pending);
+    else await fetchPreloadClosure(pending);
+  } catch (error) {
+    return unavailable(error);
   }
   const result = await load();
   // Vite returns undefined when a preload-error listener cancels the failure.

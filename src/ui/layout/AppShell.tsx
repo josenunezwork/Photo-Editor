@@ -24,7 +24,7 @@ import type {
   AgentWorkspaceSheetModeRequest,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
-import { AskWorkspaceLoadBoundary, namedLazyModule, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
+import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
@@ -176,9 +176,7 @@ const AgentWorkspaceShell = __AGENT_RUNS__
       default: (
         await import('@/ui/automation/agentRun/workspace/AgentWorkspaceShell')
       ).AgentWorkspaceShell,
-    }), async (url) => namedLazyModule(
-      await import(/* @vite-ignore */ url), 'AgentWorkspaceShell',
-    ))
+    }))
   : null;
 const CreativeStudioRoot = lazy(async () => ({
   default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,

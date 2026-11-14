@@ -86,9 +86,8 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   )).toBe(true);
   await expect(recovery).toContainText(ASK_WORKSPACE_LOAD_COPY.message);
   expect(blocked.length).toBeGreaterThan(0);
-  // A module-scope React.lazy caches its rejection: a Retry that cannot retry, or a
-  // reload that discards the rename above, would both be lies.
-  await expect(recovery.getByRole('button', { name: /reload|retry|try again/iu })).toHaveCount(0);
+  const retry = recovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.retry, exact: true });
+  await expect(retry).toBeFocused();
   await expect(page.locator('[data-creative-partner-host="true"]')).toHaveCount(0);
 
   // The editor is outside the boundary: still mounted, still holding the words. The sheet
@@ -99,30 +98,13 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   expect((await readCcDocument(page))?.undo).toBe(1);
 
   const back = recovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor, exact: true });
+  await retry.press('Tab');
   await expect(back).toBeFocused();
-
-  // The production boundary accepts a second recovery action when its caller
-  // supplies one. This AppShell route intentionally supplies only Back to
-  // Editor, so add a test-only second action to the real stable frame and
-  // exercise the same two-control browser Tab order without widening product
-  // navigation or introducing a retry that cannot work.
-  await recovery.evaluate((element) => {
-    const actions = element.querySelector('section > div:last-child');
-    if (!actions) throw new Error('Ask recovery action row unavailable.');
-    const alternate = document.createElement('button');
-    alternate.dataset.askRecoveryTestAlternate = 'true';
-    alternate.textContent = 'Alternate recovery action';
-    alternate.type = 'button';
-    actions.append(alternate);
-  });
-  const alternate = recovery.locator('[data-ask-recovery-test-alternate="true"]');
   await back.press('Tab');
-  await expect(alternate).toBeFocused();
-  await alternate.press('Tab');
+  await expect(retry).toBeFocused();
+  await retry.press('Shift+Tab');
   await expect(back).toBeFocused();
-  await back.press('Shift+Tab');
-  await expect(alternate).toBeFocused();
-  await alternate.press('Escape');
+  await back.press('Escape');
 
   await expect(recovery).toHaveCount(0);
   await expect(opener).toBeFocused();

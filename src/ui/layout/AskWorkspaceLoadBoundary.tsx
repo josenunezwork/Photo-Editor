@@ -1,16 +1,8 @@
 import { Component, createContext, createElement, lazy, useContext, useEffect, useRef, useState, type Attributes, type ComponentType, type ComponentProps, type ReactNode, type RefObject } from 'react';
-import { isRecord } from '@/lib/guards';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { ASK_WORKSPACE_LOAD_COPY } from './askWorkspaceLoadCopy';
 
-export const ASK_WORKSPACE_RETRY_COPY = Object.freeze({
-  ...ASK_WORKSPACE_LOAD_COPY,
-  message: 'Ask could not load. Try again.',
-  offline: 'You are offline, so Ask could not load.',
-  retry: 'Try Again',
-  reconnecting: 'Back online. Trying Ask again…',
-});
-const COPY = ASK_WORKSPACE_RETRY_COPY;
+const COPY = ASK_WORKSPACE_LOAD_COPY;
 
 export interface AskWorkspaceLoadBoundaryProps {
   readonly children: ReactNode;
@@ -24,39 +16,10 @@ export interface AskWorkspaceLoadBoundaryProps {
 
 const LoadComplete = createContext<() => void>(() => undefined);
 
-/** Rollup may expose a named module through a namespace export in a shared chunk. */
-export function namedLazyModule<Props extends object>(module: Record<string, unknown>, name: string): { default: ComponentType<Props> } {
-  const namespace = Object.values(module).find((value) => isRecord(value) && name in value);
-  const component = module[name] ?? (isRecord(namespace) ? namespace[name] : undefined);
-  if (typeof component !== 'function') throw new TypeError('Failed to fetch dynamically imported module: missing component export');
-  return { default: component as ComponentType<Props> };
-}
-
 /** Reset only the lazy identity; the editor and its history remain mounted. */
-export function retryableLazy<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>, recover?: (url: string) => Promise<{ default: ComponentType<Props> }>) {
-  let failedUrl: URL | null = null;
-  let attempt = 0;
+export function retryableLazy<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>) {
   const makeLazy = () => lazy(async () => {
-    let module: { default: ComponentType<Props> };
-    try {
-      if (failedUrl && recover && navigator.onLine !== false) {
-        const url = new URL(failedUrl);
-        // A fragment resets the module identity without changing the worker cache key.
-        url.hash = `ask-retry=${++attempt}`;
-        module = await recover(url.href);
-      } else {
-        module = await load();
-      }
-    } catch (error) {
-      // Native module maps retain failed fetches; only a same-origin module URL may be retried.
-      const match = error instanceof Error && isModulePreloadError(error)
-        ? error.message.match(/https?:\/\/[^\s]+/u) : null;
-      if (match) {
-        const url = new URL(match[0]);
-        if (url.origin === window.location.origin) failedUrl = url;
-      }
-      throw error;
-    }
+    const module = await load();
     if (!module?.default) throw new TypeError('Failed to fetch dynamically imported module: empty preload result');
     return module;
   });

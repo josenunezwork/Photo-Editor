@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isModulePreloadError } from './errorLog';
 import { loadWithCachedPreload, requireCachedPreload } from './swPreload';
+
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => new Response('export {}'))); });
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -17,7 +19,56 @@ function environment(online: boolean, reply: unknown, controlled = true) {
 }
 
 describe('offline preload admission', () => {
-  const unavailable = (error: unknown): Promise<string> => Promise.reject(error);
+  const unavailable = (error: unknown): Promise<never> => Promise.reject(error);
+
+  it.each(['entry', 'dependency'])('does not begin native loading after a failed %s fetch and retries the original closure', async (failed) => {
+    environment(true, false, false);
+    const urls = [`https://editor.test/${failed}-entry.js`, `https://editor.test/${failed}-dependency.js`];
+    const failedUrl = urls[failed === 'entry' ? 0 : 1];
+    const fetcher = vi.mocked(fetch);
+    fetcher.mockImplementation(async (url) => {
+      if (url === failedUrl) throw new TypeError('Network disconnected');
+      return new Response('export {}');
+    });
+    const load = vi.fn(async () => ({ store: {} }));
+    const failure = vi.fn(unavailable);
+    await expect(loadWithCachedPreload(load, urls, failure)).rejects.toThrow(failedUrl);
+    expect(load).not.toHaveBeenCalled();
+    expect(failure).toHaveBeenCalledOnce();
+    fetcher.mockImplementation(async () => new Response('export {}'));
+    await expect(loadWithCachedPreload(load, urls, failure)).resolves.toEqual({ store: {} });
+    expect(load).toHaveBeenCalledOnce();
+    expect(fetcher.mock.calls.every(([url]) => urls.includes(String(url)))).toBe(true);
+  });
+
+  it.each(['http', 'body'])('refuses a %s failure even when fetch resolves', async (failure) => {
+    environment(true, false, false);
+    const response = failure === 'http' ? new Response('', { status: 503 }) : new Response('partial');
+    if (failure === 'body') vi.spyOn(response, 'arrayBuffer').mockRejectedValue(new TypeError('Disconnected'));
+    vi.mocked(fetch).mockResolvedValueOnce(response);
+    const load = vi.fn(async () => 'module');
+    await expect(loadWithCachedPreload(load, [`https://editor.test/${failure}.js`], unavailable)).rejects.toThrow('Failed to fetch dynamically imported module');
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('waits for every response body before loading and preserves the fulfilled module identity without refetching', async () => {
+    environment(true, false, false);
+    let finish: (buffer: ArrayBuffer) => void = () => undefined;
+    const response = new Response('module');
+    vi.spyOn(response, 'arrayBuffer').mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(fetch).mockResolvedValueOnce(response);
+    const identity = { store: {} };
+    const load = vi.fn(async () => identity);
+    const urls = ['https://editor.test/identity.js'];
+    const pending = loadWithCachedPreload(load, urls, unavailable);
+    await vi.waitFor(() => expect(response.arrayBuffer).toHaveBeenCalledOnce());
+    expect(load).not.toHaveBeenCalled();
+    finish(new ArrayBuffer(0));
+    expect(await pending).toBe(identity);
+    expect(await loadWithCachedPreload(load, urls, unavailable)).toBe(identity);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledWith(urls[0], { cache: 'force-cache', mode: 'cors', credentials: 'same-origin' });
+  });
 
   it('reuses fulfilled page imports after worker caches disappear', async () => {
     environment(true, false, false);
@@ -38,8 +89,8 @@ describe('offline preload admission', () => {
       const urls = [`https://editor.test/${state}.js`];
       let finish = () => {};
       const result = state === 'pending' ? new Promise<string>((resolve) => { finish = () => resolve('module'); })
-        : state === 'failed' ? Promise.reject(new Error('load failed')) : Promise.resolve(undefined);
-      const attempt = loadWithCachedPreload(() => result, urls, unavailable).catch(() => undefined);
+        : state === 'failed' ? Promise.resolve(undefined) : Promise.resolve(undefined);
+      const attempt = loadWithCachedPreload(() => state === 'failed' ? Promise.reject(new Error('load failed')) : result, urls, unavailable).catch(() => undefined);
       if (state !== 'pending') await attempt;
       environment(false, false, false);
       const load = vi.fn(async () => 'module');
@@ -59,7 +110,7 @@ describe('offline preload admission', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  it('leaves online imports untouched without consulting the cache', async () => {
+  it('does not consult the worker cache for an online closure', async () => {
     const { postMessage } = environment(true, false);
     await requireCachedPreload(['https://editor.test/agent-lazy/run.js']);
     expect(postMessage).not.toHaveBeenCalled();

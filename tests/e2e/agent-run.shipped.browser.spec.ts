@@ -9,7 +9,7 @@ import { AGENT_INTAKE_MARK_COPY } from '@/ui/automation/agentRun/autopilot/autop
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
-import { ASK_WORKSPACE_RETRY_COPY as ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/AskWorkspaceLoadBoundary';
+import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
 import { AUTOMATION_JOB_LATE_CANCEL_COPY } from '@/ui/automation/jobs/automationJobsViewModel';
 import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
 

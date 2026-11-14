@@ -2,19 +2,12 @@
 import { Component, Suspense, useRef, useState, type ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AskWorkspaceLoadBoundary, namedLazyModule, retryableLazy, ASK_WORKSPACE_RETRY_COPY as COPY } from './AskWorkspaceLoadBoundary';
+import { AskWorkspaceLoadBoundary, retryableLazy } from './AskWorkspaceLoadBoundary';
+import { ASK_WORKSPACE_LOAD_COPY as COPY } from './askWorkspaceLoadCopy';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Ask optional workspace load recovery', () => {
-  it('selects direct and bundled component exports and refuses missing or malformed ones', () => {
-    const component = () => <p>Workspace</p>;
-    expect(namedLazyModule({ AgentWorkspaceShell: component }, 'AgentWorkspaceShell').default).toBe(component);
-    expect(namedLazyModule({ a: { AgentWorkspaceShell: component }, b: () => null }, 'AgentWorkspaceShell').default).toBe(component);
-    expect(() => namedLazyModule({ a: {} }, 'AgentWorkspaceShell')).toThrow('missing component export');
-    expect(() => namedLazyModule({ AgentWorkspaceShell: 'not a component' }, 'AgentWorkspaceShell')).toThrow('missing component export');
-  });
-
   it('preserves an existing editor and unsaved words after a real lazy rejection, then restores focus', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const FailedWorkspace = retryableLazy<object>(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /agent-lazy/missing.js')));
@@ -113,28 +106,6 @@ describe('Ask optional workspace load recovery', () => {
     fireEvent.click(await screen.findByRole('button', { name: COPY.retry }));
     expect(await screen.findByText('Workspace ready')).toBeTruthy();
     expect(load).toHaveBeenCalledTimes(2);
-  });
-
-  it.each([{ sameOrigin: true, online: true }, { sameOrigin: false, online: true }, { sameOrigin: true, online: false }])('retries a failed module URL only on the same origin while online (%j)', async ({ sameOrigin, online }) => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online);
-    const origin = sameOrigin ? window.location.origin : 'https://foreign.test';
-    const load = vi.fn().mockRejectedValue(new TypeError(`Failed to fetch dynamically imported module: ${origin}/agent-lazy/ask.js`));
-    const recover = vi.fn().mockResolvedValue({ default: () => <p>Recovered module</p> });
-    const Workspace = retryableLazy(load, recover);
-    render(<AskWorkspaceLoadBoundary onRetry={Workspace.retry} onReturnToEditor={vi.fn()}>
-      <Suspense fallback={<p>Loading</p>}><Workspace /></Suspense>
-    </AskWorkspaceLoadBoundary>);
-    fireEvent.click(await screen.findByRole('button', { name: COPY.retry }));
-    if (sameOrigin && online) {
-      expect(await screen.findByText('Recovered module')).toBeTruthy();
-      expect(recover).toHaveBeenCalledWith(`${origin}/agent-lazy/ask.js#ask-retry=1`);
-      expect(load).toHaveBeenCalledOnce();
-    } else {
-      await screen.findByRole('alert');
-      expect(recover).not.toHaveBeenCalled();
-      expect(load).toHaveBeenCalledTimes(2);
-    }
   });
 
   it('announces a reconnect retry only until the workspace loads', async () => {
