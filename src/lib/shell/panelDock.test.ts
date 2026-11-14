@@ -158,11 +158,11 @@ describe('adaptive panel dock geometry', () => {
   });
 
   it('fits at least three whole rows when the default Inspector share permits them', () => {
-    for (const [dock, rows] of [[792, 5], [612, 3], [660, 3]]) {
+    for (const [dock, rows] of [[792, 5], [612, 3], [660, 4]]) {
       const stack = defaultProPanelDockStackHeight(dock, 24, 208, 53);
       expect((stack - 208) / 53).toBe(rows);
-      expect((dock - 24 - stack) / dock).toBeGreaterThanOrEqual(1 / 3);
-      expect(dock - 24 - stack).toBeGreaterThanOrEqual((dock - 24) * 0.37);
+      expect((dock - 24 - stack) / dock).toBeGreaterThanOrEqual(0.3);
+      expect(dock - 24 - stack).toBeGreaterThanOrEqual((dock - 24) * 0.37 - 53 / 2);
     }
   });
 
@@ -600,14 +600,15 @@ describe('whole-row default dock sizing', () => {
     expect(wholeLayerListHeight(Infinity, 53)).toBe(0);
   });
 
-  it('snaps every default dock height, keeping the two-row floor and its Inspector cap', () => {
+  it('reserves whole rows nearest the default split without crossing its row floor', () => {
     for (let height = 565; height <= 1000; height += 0.5) {
       const stack = defaultProPanelDockStackHeight(height, 24, 208, 52.5);
       expect((stack - 208) % 52.5).toBe(0);
       expect(stack).toBeGreaterThanOrEqual(313);
-      expect(stack).toBeLessThanOrEqual(Math.max(313, (height - 24) * 0.63));
+      expect(stack).toBeGreaterThanOrEqual((height - 24) * 0.63 - 52.5 / 2);
+      expect(stack).toBeLessThanOrEqual((height - 24) * 0.63 + 52.5 / 2);
     }
-    expect(defaultProPanelDockStackHeight(400, 24, 208, 52.5)).toBe(216);
+    expect(defaultProPanelDockStackHeight(400, 24, 208, 52.5)).toBe(260.5);
     expect(defaultProPanelDockStackHeight(612, 24, 208, 52.5)).toBe(365.5);
   });
 
@@ -621,10 +622,19 @@ describe('whole-row default dock sizing', () => {
   });
 });
 
-it('does not take a third row from the protected Inspector share on shorter docks', () => {
+it('reserves the next whole row when the default share crosses the midpoint to the next row', () => {
   for (const row of [53, 52.5]) {
-    const threshold = 24 + (208 + 3 * row) / 0.63;
+    const threshold = 24 + (208 + 2.5 * row) / 0.63;
     expect(defaultProPanelDockStackHeight(threshold - 1, 24, 208, row)).toBe(208 + 2 * row);
     expect(defaultProPanelDockStackHeight(threshold + 1, 24, 208, row)).toBe(208 + 3 * row);
+  }
+});
+
+
+it('reserves at least one complete row for short desktop defaults', () => {
+  for (let height = 350; height < 565; height += 1) {
+    const stack = defaultProPanelDockStackHeight(height, 24, 220, 53);
+    expect(stack).toBeGreaterThanOrEqual(273);
+    expect((stack - 220) % 53).toBe(0);
   }
 });
