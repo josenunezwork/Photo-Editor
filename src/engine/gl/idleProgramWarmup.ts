@@ -1,3 +1,4 @@
+import { registerProgramWarmup } from '@/lib/shell/programWarmupRequest';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { OP_PRESETS } from '@/engine/ops/presets';
@@ -15,6 +16,7 @@ export class IdleProgramWarmup {
   private pointerHeld = false;
   private lastInput = -Infinity;
   private pending = false;
+  private releaseRequest: (() => void) | null = null;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -28,6 +30,7 @@ export class IdleProgramWarmup {
     window.addEventListener('blur', this.pointerUp);
     gl.canvas.addEventListener('webglcontextlost', this.contextLost);
     gl.canvas.addEventListener('webglcontextrestored', this.contextRestored);
+    this.releaseRequest = registerProgramWarmup(this, () => !this.stopped && !this.gl.isContextLost());
     this.enqueuePriority();
     this.report();
   }
@@ -45,6 +48,8 @@ export class IdleProgramWarmup {
 
   dispose(): void {
     this.stopped = true;
+    this.releaseRequest?.();
+    this.releaseRequest = null;
     this.cancel();
     this.queue.clear();
     document.removeEventListener('pointerdown', this.pointerDown, true);

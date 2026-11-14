@@ -7,7 +7,9 @@ const normalized = (words: string): string => words.trim().toLowerCase().replace
 /** Reuse Search Commands' first result; additional choices must name the exact same alias. */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
-  if (!query) return [];
+  // Mood requests belong to the draft, and printing has no registered editor command.
+  if (!query || /^(?:warmer|cooler|golden hour|noir|cinematic|vintage|moody|dreamy)$/.test(query)) return [];
+  if (query === 'print' && !commands.some(command => normalized(command.title) === query)) return [];
   const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), words, commands.length);
   const alias = matches[0]?.matchHint;
   const exactAlias = alias?.kind === 'keyword' && normalized(alias.label) === query;

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { TOOL_LABELS } from '@/model/toolRegistry';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { askEditorCommands } from './askEditorCommands';
 import { commandAliasKeywords } from './commandAliases';
@@ -19,22 +20,24 @@ function visit(items: Item[], group: string) {
   }
 }
 for (const menu of surfaces.find(surface => surface.surface === 'pro-with-document')!.menus) visit(menu.items, menu.label);
-commands.push({ id: 'tool.crop', title: 'Crop', group: 'Tools', keywords: commandAliasKeywords('Crop'), enabled: true, run: () => {} });
+for (const [tool, title] of Object.entries(TOOL_LABELS)) {
+  commands.push({ id: 'tool.' + tool, title, group: 'Tools', keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
+}
 
 const id = (title: string) => commands.find(command => command.title === title)!.id;
 
 describe('Ask editor command offers', () => {
   it.each([
-    ['rotate left', [id('Rotate Layer 90° CCW')]],
-    ['crop to square', []],
-    ['straighten', [id('Free Transform'), 'tool.crop']],
-    ['flip it', []],
+    ['rotate left', [id('Rotate 90° CCW'), id('Rotate Layer 90° CCW')]],
+    ['crop to square', ['tool.crop']],
+    ['straighten', [id('Free Transform'), 'tool.transform', 'tool.crop']],
+    ['flip it', [id('Flip Horizontal'), id('Flip Vertical')]],
     ['remove the background', ['editor.select.subject', 'editor.select.background']],
     ['select the subject', ['editor.select.subject']],
     ['blur the background', [id('Gaussian Blur')]],
     ['add a border', [id('Canvas Size')]],
-    ['resize for instagram', []],
-    ['export as jpeg', []],
+    ['resize for instagram', [id('Prepare Image Sizes')]],
+    ['export as jpeg', [id('Export for Web')]],
     ['add text', [id('Add Text Layer')]],
     ['make it look professional', []],
     ['crop', ['tool.crop']],
@@ -60,6 +63,11 @@ describe('Ask editor command offers', () => {
     expect(ran).toBe(false);
   });
 
+  it('has no print command to offer, even when a filter mentions printing', () => {
+    expect(commands.some(command => command.title === 'Print')).toBe(false);
+    expect(askEditorCommands(commands, 'print')).toEqual([]);
+  });
+
   it('caps exact alternatives at three and does not include weaker fuzzy alternatives', () => {
     const base = commands[0]!;
     const exact = Array.from({ length: 5 }, (_, index) => ({ ...base, id: String(index), title: 'Unique', keywords: 'precise phrase' }));
@@ -68,4 +76,57 @@ describe('Ask editor command offers', () => {
     expect(result).toHaveLength(3);
     expect(result).not.toContain(fuzzy);
   });
+});
+
+const phrases: ReadonlyArray<readonly [string, string | null]> = [
+  ['crop to square', 'Crop'], ['square crop', 'Crop'], ['crop 1:1', 'Crop'],
+  ['crop 16:9', 'Crop'], ['crop for instagram', 'Crop'], ['crop', 'Crop'],
+  ['flip it', 'Flip Horizontal'], ['flip', 'Flip Horizontal'], ['mirror it', 'Flip Horizontal'],
+  ['flip horizontal', 'Flip Horizontal'], ['flip vertical', 'Flip Vertical'],
+  ['resize for instagram', 'Prepare Image Sizes'], ['resize for facebook', 'Prepare Image Sizes'],
+  ['resize for web', 'Prepare Image Sizes'], ['resize for email', 'Prepare Image Sizes'],
+  ['export as jpeg', 'Export for Web'], ['export as jpg', 'Export for Web'],
+  ['export as png', 'Export for Web'], ['export as webp', 'Export for Web'],
+  ['save as jpeg', 'Export for Web'], ['download as jpg', 'Export for Web'],
+  ['rotate left', 'Rotate 90° CCW'], ['rotate right', 'Rotate 90° CW'], ['turn it', 'Rotate 90° CW'],
+  ['add text', 'Add Text Layer'], ['write on it', 'Add Text Layer'],
+  ['add a border', 'Canvas Size'], ['frame it', 'Canvas Size'],
+  ['make it smaller', 'Image Size'], ['shrink it', 'Image Size'], ['image size', 'Image Size'],
+  ['undo', 'Undo'], ['redo', 'Redo'], ['zoom in', 'Zoom In'], ['zoom out', 'Zoom Out'],
+  ['fit to screen', 'Fit on Screen'], ['fit on screen', 'Fit on Screen'],
+  ['compare', 'Show Before/After Effects'], ['before and after', 'Show Before/After Effects'],
+  ['save', 'Save Project'], ['actual size', 'Actual Size'], ['straighten', 'Free Transform'],
+  ['remove the background', 'Subject'], ['select the subject', 'Subject'], ['blur the background', 'Gaussian Blur'],
+  ['make it look professional', null], ['make it better', null], ['nice', null],
+  ['hello', null], ['what can you do', null], ['warmer', null], ['golden hour', null],
+  ['noir', null], ['cooler', null], ['cinematic', null], ['vintage', null],
+  ['moody', null], ['dreamy', null], ['more dramatic', null], ['soft and romantic', null],
+];
+
+describe('everyday tool requests', () => {
+  it('keeps sixty phrases, including fifteen requests without tool offers', () => {
+    expect(phrases).toHaveLength(60);
+    expect(new Set(phrases.map(([phrase]) => phrase)).size).toBe(60);
+    expect(phrases.filter(([, title]) => title === null)).toHaveLength(15);
+  });
+  it.each(phrases)('%s first offers %s', (phrase, title) => {
+    expect(askEditorCommands(commands, phrase)[0]?.title ?? null).toBe(title);
+    if (title) expect(rankPaletteCommands(commands, phrase)[0]?.command.title).toBe(title);
+  });
+});
+
+it('keeps layer rotation as the fallback when the image command is unavailable', () => {
+  const layer = commands.find(command => command.title === 'Rotate Layer 90° CCW')!;
+  expect(askEditorCommands([layer], 'rotate left')).toEqual([layer]);
+});
+
+it('keeps photo rotation and horizontal flipping first even if registration order changes', () => {
+  const reversed = [...commands].reverse();
+  expect(askEditorCommands(reversed, 'rotate left').map(command => command.title)).toEqual(['Rotate 90° CCW', 'Rotate Layer 90° CCW']);
+  expect(askEditorCommands(reversed, 'flip').map(command => command.title)).toEqual(['Flip Horizontal', 'Flip Vertical']);
+});
+
+it('offers Print if that exact command is registered', () => {
+  const print = { id: 'print', title: 'Print', group: 'File', enabled: true, run: () => {} };
+  expect(askEditorCommands([print], 'print')).toEqual([print]);
 });

@@ -9,6 +9,7 @@ import { updateLayer } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import type { HistogramData } from '@/model/Histogram';
 import { useEditorStore } from '@/state/editorStore';
+import { requestProgramWarmup } from './programWarmupRequest';
 import { canvasDraftPresent } from './canvasDraftPresence';
 import type { LookPresetPreviewRequest } from './lookPresetPreview';
 
@@ -74,6 +75,10 @@ export function menuEffectPreviewBinding(
       if (!preset) return false;
       prepared = { state, preset, layerId: layer.id };
       auditionRequested = false;
+    }
+    if (prepared?.state.document) {
+      const doc = prepared.state.document;
+      requestProgramWarmup(instantiateOpPresetNodes(prepared.preset, opPresetInstanceKey(doc.id, doc.revision, prepared.layerId, prepared.preset.id)), doc.width, doc.height);
     }
     return current();
   };
