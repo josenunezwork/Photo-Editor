@@ -53,6 +53,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- The Layers list shows only whole rows in both workspaces, its scrollbar no longer narrows the rows, and the status line shortens to the layer name when the canvas is narrow.
 - Ask keeps learning after its remembered examples expire, and unreferenced region masks are reclaimed with their storage limit enforced while live workspaces stay protected.
 - **A recolour keeps the surface's texture.** `recolor_to_target` (v8) carries a surface's fine texture across at its
   own lightness amplitude, so a pale fabric recoloured dark no longer looks smoothed and a dark one recoloured pale no
