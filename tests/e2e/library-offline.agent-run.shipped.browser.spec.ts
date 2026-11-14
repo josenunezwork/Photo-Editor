@@ -6,6 +6,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 
 import { PROJECT_VERSION_SAVE_COPY } from '@/ui/projects/projectVersionSaveCopy';
+import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
 
 test.use({ actionTimeout: 15_000 });
 
@@ -78,81 +79,26 @@ interface ShippedWindow {
   gimpshopAutomation?: ShippedApi;
 }
 
-interface BrowserErrorCollector {
-  armOptionalOfflineCleanup: () => void;
-  assertClean: () => void;
-}
-
-interface BrowserError {
-  message: string;
-  url: string;
-}
-
-// These roots are deliberate on-demand boundaries in vite.config.ts and
-// scripts/chunk-policy.ts. Project deletion may queue their device-local
-// cleanup retry after the offline confirmation even though they are excluded
-// from install precache. Only exact same-origin 503 Offline responses from
-// that post-delete phase are exempted below.
-const OPTIONAL_OFFLINE_CHUNK_ROOTS = [
-  '/agent-lazy/',
-  '/agent-project-lazy/',
-  '/agent-review-lazy/',
-  '/agent-learn-lazy/',
-  '/segmentation-lazy/',
-  '/agent-provider-lazy/',
-  '/agent-brief-lazy/',
-] as const;
-const OFFLINE_RESOURCE_ERROR =
-  'console: Failed to load resource: the server responded with a status of 503 (Offline)';
-
-function isOptionalOfflineChunkResponse(response: { status: () => number; statusText: () => string; url: () => string }): boolean {
-  if (response.status() !== 503 || response.statusText() !== 'Offline') return false;
-  const url = new URL(response.url());
-  const origin = new URL(test.info().project.use.baseURL as string).origin;
-  return url.origin === origin
-    && url.pathname.endsWith('.js')
-    && OPTIONAL_OFFLINE_CHUNK_ROOTS.some((root) => url.pathname.startsWith(root));
-}
-
-function collectBrowserErrors(page: Page): BrowserErrorCollector {
-  const errors: BrowserError[] = [];
-  const optionalOfflineChunkResponses = new Map<string, number>();
-  let optionalOfflineCleanupArmed = false;
-  page.on('response', (response) => {
-    if (!optionalOfflineCleanupArmed) return;
-    if (!isOptionalOfflineChunkResponse(response)) return;
-    optionalOfflineChunkResponses.set(
-      response.url(),
-      (optionalOfflineChunkResponses.get(response.url()) ?? 0) + 1,
-    );
-  });
+function collectBrowserErrors(page: Page): { assertClean: () => void } {
+  const errors: string[] = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') {
-      errors.push({ message: 'console: ' + message.text(), url: message.location().url });
-    }
+    if (message.type() === 'error') errors.push('console: ' + message.text());
   });
-  page.on('pageerror', (error) => errors.push({ message: 'pageerror: ' + error.message, url: '' }));
-  return {
-    armOptionalOfflineCleanup: () => {
-      optionalOfflineCleanupArmed = true;
-    },
-    assertClean: () => {
-      const remainingOptionalResponses = new Map(optionalOfflineChunkResponses);
-      const unexpectedErrors = errors.filter((error) => {
-        const responseCount = remainingOptionalResponses.get(error.url) ?? 0;
-        if (error.message === OFFLINE_RESOURCE_ERROR && responseCount > 0) {
-          if (responseCount === 1) remainingOptionalResponses.delete(error.url);
-          else remainingOptionalResponses.set(error.url, responseCount - 1);
-          return false;
-        }
-        return true;
-      });
-      expect(
-        unexpectedErrors.map((error) => error.message),
-        errors.map((error) => error.message).join('\n'),
-      ).toEqual([]);
-    },
-  };
+  page.on('pageerror', (error) => errors.push('pageerror: ' + error.message));
+  return { assertClean: () => expect(errors).toEqual([]) };
+}
+
+async function watchUncachedScriptRequests(page: Page): Promise<string[]> {
+  const cached = new Set(await page.evaluate(async () => {
+    const names = await caches.keys();
+    const requests = await Promise.all(names.map(async (name) => (await caches.open(name)).keys()));
+    return requests.flat().map((request) => request.url);
+  }));
+  const uncached: string[] = [];
+  page.on('request', (request) => {
+    if (request.resourceType() === 'script' && !cached.has(request.url())) uncached.push(request.url());
+  });
+  return uncached;
 }
 
 function watchForeignTraffic(page: Page): () => readonly string[] {
@@ -452,6 +398,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   await assertDecodedAsymmetricPng(onlineExportPath, 'online snapshot export');
   await expectServiceWorkerControlled(page);
   await expectLibraryOptionalChunkCached(page);
+  const uncachedOfflineScripts = await watchUncachedScriptRequests(page);
 
   // Reload the same app with the service worker already installed, then cut the
   // network. Every Library action below therefore exercises the built artifact
@@ -649,7 +596,6 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     name: 'Delete Project',
   });
   await deleteButton.focus();
-  browserErrors.armOptionalOfflineCleanup();
   await page.keyboard.press('Enter');
   await expect(deleteDialog).toBeHidden();
   const cleanupNotice = page.getByRole('region', { name: 'Project cleanup' });
@@ -679,5 +625,34 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     foreignRequests(),
     'offline standalone Library flow made foreign HTTP requests',
   ).toEqual([]);
+  expect(uncachedOfflineScripts, 'offline work must not request unavailable JavaScript').toEqual([]);
   browserErrors.assertClean();
 });
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+  test(`cold offline Ask preserves the editor without fetching unavailable code at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await bootShippedHub(page);
+    const library = api(page);
+    await library.openImageDataUrl({ dataUrl: `data:image/png;base64,${ASYMMETRIC_PNG_BASE64}`, name: 'offline-ask.png' });
+    await library.runEditorCommand({ id: 'editor.view.use-pro-workspace' });
+    await expectServiceWorkerControlled(page);
+    const before = await library.getStatus();
+    const uncached = await watchUncachedScriptRequests(page);
+    const resourceErrors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error' && message.text().includes('Failed to load resource')) resourceErrors.push(message.text());
+    });
+    await page.context().setOffline(true);
+    await page.locator('[data-agent-run-topbar-shortcut]').click();
+    await expect(page.getByText(ASK_WORKSPACE_LOAD_COPY.title, { exact: true })).toBeVisible();
+    const back = page.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor, exact: true });
+    await expect(back).toBeFocused();
+    await back.click();
+    await expect(page.getByText(ASK_WORKSPACE_LOAD_COPY.title, { exact: true })).toHaveCount(0);
+    await expect(page.locator('#canvas-workspace')).toBeVisible();
+    expect(await library.getStatus()).toEqual(before);
+    expect(uncached).toEqual([]);
+    expect(resourceErrors).toEqual([]);
+  });
+}

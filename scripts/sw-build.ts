@@ -1,3 +1,6 @@
+import { resolve } from 'node:path';
+import type { Plugin } from 'vite';
+
 /*
  * Service-worker build helpers.
  *
@@ -585,4 +588,40 @@ export function isOnDemandLibraryVersionReviewAssetPath(path: string): boolean {
 export function isOnDemandSavedSelectionManagementAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('saved-selection-management-lazy/');
+}
+
+/** Keep Vite's preload implementation, but admit its complete closure before any request. */
+export function offlinePreloadPlugin(): Plugin {
+  let emittedChunks = new Set<string>();
+  return {
+    name: 'gimpshop-offline-preload',
+    apply: 'build',
+    enforce: 'post',
+    config() {
+      return { build: { modulePreload: { resolveDependencies(filename, dependencies, context) {
+        // Vite omits singleton imports. Keep their emitted target in the cache query,
+        // but never resurrect a pure-CSS JavaScript chunk Vite already removed.
+        return context.hostType === 'js' && emittedChunks.has(filename) && dependencies.length === 0
+          ? [filename] : dependencies;
+      } } } };
+    },
+    generateBundle(_options, bundle) {
+      emittedChunks = new Set(Object.values(bundle).filter((entry) => entry.type === 'chunk').map((entry) => entry.fileName));
+    },
+    transform(source, id) {
+      if (id !== '\0vite/preload-helper.js') return;
+      const declaration = 'export const __vitePreload =';
+      if (!source.includes(declaration)) throw new Error('Vite preload helper changed');
+      return {
+        code: `import { loadWithCachedPreload } from ${JSON.stringify(resolve(import.meta.dirname, '../src/lib/platform/swPreload.ts'))};\n`
+          + source.replace(declaration, 'const vitePreload =')
+          + `;export const __vitePreload = (load, deps, importer) => {
+  return loadWithCachedPreload(() => vitePreload(load, deps, importer),
+    (deps || []).map(dep => new URL(assetsURL(dep, importer), document.baseURI).href),
+    error => vitePreload(() => Promise.reject(error), [], importer));
+};`,
+        map: null,
+      };
+    },
+  };
 }

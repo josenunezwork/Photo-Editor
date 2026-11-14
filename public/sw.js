@@ -62,6 +62,29 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Only this worker's cache proves what its fetch handler can serve offline.
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'GIMPSHOP_PRELOAD_CACHED' || !event.ports[0]) return;
+  event.waitUntil((async () => {
+    try {
+      const urls = event.data.urls;
+      if (!Array.isArray(urls) || urls.length > 2048 || !urls.every((value) => {
+        if (typeof value !== 'string') return false;
+        const url = new URL(value);
+        return url.origin === self.location.origin && !url.search;
+      })) {
+        event.ports[0].postMessage(false);
+        return;
+      }
+      const cache = await caches.open(CACHE_VERSION);
+      const entries = await Promise.all(urls.map((url) => cache.match(url, { ignoreVary: true })));
+      event.ports[0].postMessage(entries.every((entry) => entry?.status === 200));
+    } catch {
+      event.ports[0].postMessage(false);
+    }
+  })());
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 

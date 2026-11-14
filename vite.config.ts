@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
-import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
+import { deriveCacheVersion, offlinePreloadPlugin, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
@@ -1287,7 +1287,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [react(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,
