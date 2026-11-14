@@ -293,7 +293,7 @@ export function AskExperience(props: AskExperienceProps) {
   const hoverStarter = (starter: AskStarter) => {
     cancelStarterHover();
     if (!photo || !onDeviceStarterIds.has(starter.id) || view.currentDraft !== null || progressive !== null
-      || areaStarters || starter.id === 'enhance') return;
+      || areaStarters) return;
     starterTimer.current = window.setTimeout(() => { starterTimer.current = null; if (canAuditionStarter.current) photo.audition(starter.text); }, ASK_STARTER_HOVER_MS);
   };
   const leaveStarter = () => { cancelStarterHover(); photo?.endAudition(); };

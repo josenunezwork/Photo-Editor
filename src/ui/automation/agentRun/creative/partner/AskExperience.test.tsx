@@ -254,14 +254,14 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByText(ASK_COPY.followUpHint)).toBeTruthy();
   });
 
-  it('auditions after the dwell only, and suppresses a pending audition when a draft arrives', async () => {
+  it.each(ASK_STARTERS.filter(starter => starter.id === 'warmer' || starter.id === 'enhance'))('auditions $id after the dwell only, and suppresses a pending audition when a draft arrives', async starter => {
     vi.useFakeTimers();
     try {
       const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
       const empty = creativeAssignmentViewFixtureV1({ brief: null });
       const onInput = vi.fn();
       const mounted = render(<AskExperience {...props({ view: empty, photo, onInput })} />);
-      const chip = screen.getByRole('button', { name: 'Warmer' });
+      const chip = screen.getByRole('button', { name: starter.label });
       fireEvent.focus(chip);
       vi.advanceTimersByTime(120);
       expect(photo.audition).not.toHaveBeenCalled();
@@ -269,7 +269,7 @@ describe('Ask controlled continuity and admission', () => {
       vi.advanceTimersByTime(119);
       expect(photo.audition).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
-      expect(photo.audition).toHaveBeenCalledExactlyOnceWith('Make it warmer');
+      expect(photo.audition).toHaveBeenCalledExactlyOnceWith(starter.text);
       expect(onInput).not.toHaveBeenCalled();
       fireEvent.pointerLeave(chip);
       expect(photo.endAudition).toHaveBeenCalledOnce();
@@ -279,9 +279,9 @@ describe('Ask controlled continuity and admission', () => {
       vi.advanceTimersByTime(120);
       expect(photo.audition).not.toHaveBeenCalled();
       mounted.rerender(<AskExperience {...props({ view: empty, photo, onInput })} />);
-      fireEvent.pointerEnter(screen.getByRole('button', { name: 'Enhance' }));
+      fireEvent.pointerEnter(screen.getByRole('button', { name: starter.label }));
       vi.advanceTimersByTime(120);
-      expect(photo.audition).not.toHaveBeenCalled();
+      expect(photo.audition).toHaveBeenCalledExactlyOnceWith(starter.text);
     } finally { vi.useRealTimers(); }
   });
 
