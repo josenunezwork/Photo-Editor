@@ -8,8 +8,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const offlineDirectories = [
-  'cameraIntake', 'campaignEditions', 'campaignLocations', 'campaignReviewChanges',
-  'catalogCards', 'featureAnnotate', 'featureProjects', 'graphicsIntake', 'graphicsPack',
+  'automationAgentKit', 'cameraIntake', 'campaignEditions', 'campaignLocations', 'campaignReviewChanges',
+  'catalogCards', 'catalogue', 'catalogueTone', 'featureAnnotate', 'featureProjects', 'graphicsIntake', 'graphicsPack',
   'marketplaceBatch', 'photoCrops', 'productFeatures', 'retailReprints', 'retailTickets',
   'studioAssets', 'studioProof', 'webDelivery',
 ].map(name => `scripts/${name}/`);
