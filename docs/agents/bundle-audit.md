@@ -33,31 +33,32 @@ alternative does not qualify the failing environment.
 - **ON-DEMAND** — JavaScript under a reviewed first-use path such as `agent-lazy/`. It is excluded
   from install precache but still fenced so lazy loading cannot become an unlimited budget. It is
   **two** aggregates, not one: the Agent family (`AGENT_ON_DEMAND_JS_ROOTS`) and everything else
-  (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because an Agent Run fetch and an editor-menu fetch are paid
+  (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because an Ask fetch and an editor-menu fetch are paid
   by different people at different moments.
 
 The install-precache limit is **1466 kB** for offline artifacts. The current on-demand
 JavaScript gzip limits are:
 
-| Artifact | Entry | Boot | Install precache | On-demand Agent Run | Non-Agent on-demand |
+| Artifact | Entry | Boot | Install precache | On-demand Agent family | Non-Agent on-demand |
 |---|---:|---:|---:|---:|---:|
-| `standalone` | **340 kB** | **700 kB** | **1466 kB** | **760 kB** | **543 kB** |
-| `hosted` | **340 kB** | **700 kB** | Not enforced | **760 kB** | **543 kB** |
-| `agentic` | **340 kB** | **700 kB** | **1466 kB** | **1005 kB** | **549 kB** |
+| `standalone` | **340 kB** | **700 kB** | **1466 kB** | **375 kB** | **543 kB** |
+| `hosted` | **340 kB** | **700 kB** | Not enforced | **375 kB** | **543 kB** |
+| `agentic` | **340 kB** | **700 kB** | **1466 kB** | **730 kB** | **549 kB** |
 
 `optionalAggregateBudgetForMode` in `scripts/check-bundle-budget.ts` selects these limits from
 the built artifact's classified mode, not ambient build variables. The executable constants
 (`ON_DEMAND_JS_GZIP_BUDGET_BYTES`, `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES`, and their
 `AGENTIC_` counterparts) carry the measured rationale for each reprice. These are acceptance
 limits, not measurements of the current bundle or its remaining headroom.
-The Agentic 1005 kB allowance prices the reachable local integration of a reviewed
-proposal with its exact parent, alongside the existing Agent workflows recorded in
-[fence history section 17](../plan/18-bundle-fence-history.md#17-reviewed-local-repair-integration--2026-11-02).
-Its measured snapshot uses 1,001,971 bytes, leaving 3,029 bytes for emitted-reference
-and compression variation; that margin grants no future feature budget. Static
-precache-to-Agent dependency leaks are corrected before this decision. No root,
-other byte ceiling, source-shape, privacy, routing or authority guard changes, and
-the allowance makes no loading-speed claim.
+The 2026-11-14 reprice follows [ADR 0101](../adr/0101-ask-only-ai-surface.md):
+retiring the legacy reviewed-run workspace, Autopilot grants and procedure UI leaves
+**333.85 kB** in standalone and **652.00 kB** in agentic. The latter retains the optional
+image engine. Each ceiling is measured size plus about 12%, rounded to the nearest 5 kB:
+**375 kB** and **730 kB**, leaving **41.15 kB (12.33%)** and **78.00 kB (11.96%)**.
+This accommodates the on-device Ask operations and wording in flight plus build variation;
+the per-change escalation rule still applies. Entry, boot, install, non-Agent, privacy,
+routing and authority limits do not change. Exact runtime, measurements, previous limits
+and validation are in [fence history section 21](../plan/18-bundle-fence-history.md#21-ask-only-retirement-reprice--2026-11-14).
 
 Plus the **shape guard**: the entry chunk's sourcemap must contain no sources under the
 `ENTRY_FORBIDDEN_SOURCE_PREFIXES` (the graphs IMP13 evicted). Byte budgets cannot see one careless
@@ -202,12 +203,12 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    measuring **more than 2 kB** stops and escalates to the orchestrator before landing; it does not
    raise a fence, and it does not quietly spend a neighbour's share.
 3. **Choose your root by who fetches the module, never by which lane you are.**
-   - Reached only after the Ask is open, and internal to it → `agent-lazy/`.
+   - Reached only after Ask opens, and internal to it → `agent-lazy/`.
    - Reached only after the workspace is open, but belonging to a family → the family root:
      intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
      `agent-project-lazy/`, learning `agent-learn-lazy/`, Canvas Reply's Look `agent-look-lazy/`.
      All six roots are ONE family summed against the ONE Agent fence for the artifact's mode
-     (**760 kB** in standalone/hosted; **1005 kB** in agentic)
+     (**375 kB** in standalone/hosted; **730 kB** in agentic)
      (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can red-gate a lane that only touched
      `agent-lazy`, which is contention by design. The earlier 355 → 430 kB decision on
      2026-09-03 and subsequent reprices are recorded on the executable constants in

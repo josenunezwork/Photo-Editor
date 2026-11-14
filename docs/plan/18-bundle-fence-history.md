@@ -177,7 +177,7 @@ source-shape, privacy and WASM limits stay intact.
 
 ## 2. `PRECACHED_JS_GZIP_BUDGET_BYTES` — 1050 → 1080 → 1115 → 1116 → 1118 → 1120 → 1122 → 1124 → 1126 kB
 
-Current argument (1126 kB, owner decision 2026-09-01): in the gate, above the constant. The
+Historical argument (1126 kB, owner decision 2026-09-01): below. The
 1116 and 1118 steps were argued inside the BOOT stack and are in § 1 above, with IMP55.
 
 ### 1050 → 1080 → 1115 kB (IMP24 integration; then the 2026-08-14 shipped-artifact guard)
@@ -264,8 +264,7 @@ its job here: it forced this to be a recorded decision instead of silent drift.
 
 ## 3. `ON_DEMAND_JS_GZIP_BUDGET_BYTES` — 300 → 355 → 430 → 487 → 637 → 642 kB
 
-Current argument (642 kB, owner decision 2026-09-07, Creative Partner wave 3): in the gate, above
-the constant.
+Historical sequence through the 642 kB Creative Partner ceiling; later reprices follow below.
 
 ### 300 → 355 kB (AX3)
 
@@ -435,9 +434,9 @@ non-Agent and WASM budgets remain unchanged. Evidence:
 
 ## 4. `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES` — 201 → 220 → 232 → 240 → 348 → 351 → 356 kB
 
-Current argument (356 kB, owner 2026-09-16, FIX1 lane BUNDLE's attribution): in the gate, above the
-constant. What the aggregate *is* — a fence on optional editor surfaces rather than a per-feature
-exemption, with every first-use root named explicitly — also stays in the gate.
+Historical argument (356 kB, owner 2026-09-16, FIX1 lane BUNDLE's attribution): retained in the
+gate's non-Agent attribution. What the aggregate *is* — a fence on optional editor surfaces
+rather than a per-feature exemption, with every first-use root named explicitly — also stays in the gate.
 
 ### 201 → 220 kB (2026-08-17, the aggregate's first fence)
 
@@ -1333,4 +1332,115 @@ prove dead. The remaining growth is features the owner asked for on 2026-11-13, 
 orchestrator repriced both fences deliberately rather than nibbling them: a feature reprice, not
 headroom lost to churn. Entry (340), boot (700), non-Agent on-demand (543), the agentic
 allowances and the WASM budgets do not move, and bundle-audit § 5.2's 2 kB per-lane escalation
-still applies. The current argument is on each constant.
+still applies. Section 21 records the later retirement reprice; the install argument remains on
+its constant.
+
+
+## 21. Ask-only retirement reprice — 2026-11-14
+
+[ADR 0101](../adr/0101-ask-only-ai-surface.md) retires the legacy reviewed-run workspace,
+Autopilot grants and procedure UI while retaining Ask, the optional image engine and
+shared Jobs contracts. The old Agent-family limits no longer bound the remaining graph
+closely: standalone has 127.65% headroom and agentic has 54.14%.
+
+Two fresh builds of the application source at `82272e626ac68fea9538bc8ee33fe8dc85342476`
+use Node **26.12.1**, zlib **1.2.12**, and the existing installed dependencies:
+`npm run build`, then `VITE_AGENTIC_BUILD=true npm run build`. The checker runs after
+each build; it classifies the emitted artifact rather than reading the build environment.
+`package.json` has no `budget` alias; the gate invokes
+`npx vite-node scripts/check-bundle-budget.ts` against `dist/`. The checker-only cleanup at
+`62f8334f7` removes the retired Steps attribution without changing these emitted bytes.
+These are fresh post-retirement measurements, not a matched build of the old workspace.
+
+| Artifact / charged set | Checker measurement (gzip kB) | Previous cap (kB) | New cap (kB) | New headroom (kB) |
+| --- | ---: | ---: | ---: | ---: |
+| Standalone entry | 279.96 | 340 | 340 | 60.04 |
+| Standalone boot | 641.31 | 700 | 700 | 58.69 |
+| Standalone install precache | 1438.39 | 1466 | 1466 | 27.61 |
+| Standalone Agent family | 333.85 | 760 | **375** | **41.15** |
+| Standalone non-Agent | 532.61 | 543 | 543 | 10.39 |
+| Agentic entry | 280.59 | 340 | 340 | 59.41 |
+| Agentic boot | 642.43 | 700 | 700 | 57.57 |
+| Agentic install precache | 1440.03 | 1466 | 1466 | 25.97 |
+| Agentic Agent family | 652.00 | 1005 | **730** | **78.00** |
+| Agentic non-Agent | 538.68 | 549 | 549 | 10.32 |
+
+The exact Agent sums are **333,846** and **652,004 bytes**, each across ten emitted
+chunks. `round(measured × 1.12 / 5000) × 5000` yields **375,000** and **730,000**.
+The remaining **41,154 bytes (12.33%)** and **77,996 bytes (11.96%)** accommodate the
+on-device Ask operations and wording already in flight, plus emitted-reference and
+compression variation. Keeping the old limits would conceal substantial growth; using
+only a hash-churn margin would ignore the requested Ask work. The agentic premium prices
+the retained image engine, not the retired workspace. Hosted shares the **375 kB**
+Agent-family cap but is not rebuilt in this measurement.
+
+Entry **340 kB** and the explicit owner-chosen boot **700 kB** remain unchanged.
+Install, non-Agent and WASM headroom are below 25%; no additional ceiling qualifies for
+reduction. No ceiling rises. These policy edits change neither application bytes nor
+load timing, source routing, privacy, consent, spending, or document authority.
+
+The source and both emitted JavaScript/sourcemap inventories contain no
+`autopilot/steps/` or `ReviewedProcedureWorkspace`. The checker removes that obsolete
+satellite prefix and its two-satellite explanation. Shared `autopilot/regions/` code
+still emits in `segmentation-lazy` and `project-automation-lazy`, so regional attribution
+stays. Every checked source pin remains live. Empty reserved roots (including
+`agent-look-lazy`) remain registered in `chunk-policy.ts`; deleting their budget-side
+entries alone would weaken the coordinated first-use policy. Provider literal and
+source-shape guards still protect Ask and shared consumers and remain intact.
+
+### Superseded Agent-family rationale
+
+The comments replaced by this reprice, retained verbatim apart from comment delimiters:
+
+```text
+── ON_DEMAND (standalone/hosted Agent family), 736 -> 760 kB. Feature reprice, orchestrator decision, 2026-11-13. ──
+
+Node 24.20.0 full verification pass: 735.35 kB after round UX14; 737.77 kB after MAGIC1's
+speed lane (a faster Keep check and background photo admission, +2.42); 743.97 kB after
+MAGIC1's language lane (relative follow-ups, a strength input, a reply line and a wider
+vocabulary for the on-device assistant, +6.21) — already 7.97 kB over 736. Since that
+measurement the assistant's rebuilt panel (+3.98 kB, measured by its lane) and language polish
+have merged, and a strength control, follow-up chips and working on a selection are landing.
+Three deletion passes already removed every unread copy key and unreached member they could
+prove dead, so the growth is features the owner asked for on 2026-11-13 ("focus on making
+experience feel magical… the best feeling editor that integrates AI amazingly"): this is a
+feature reprice, not headroom lost to churn. bundle-audit § 5.2's 2 kB per-lane escalation
+still applies. No other byte ceiling, root, or source-shape guard moves.
+The superseded 735 -> 736 kB argument: docs/plan/18-bundle-fence-history.md § 20.
+Reachable local integration combines a reviewed proposal with its exact parent
+inside the first-use Agent family. The measured 1001971-byte artifact leaves
+3029 bytes for emitted-reference and compression variation at this limit.
+Root assigns the finite allowance within the requested implementation, not as
+separate owner approval of a numeric limit or a loading-speed improvement.
+Source-shape, privacy, routing, authority and every other byte ceiling still apply.
+Measurements and alternatives: docs/plan/18-bundle-fence-history.md section 17.
+```
+
+### Verification
+
+Both production builds and both final artifact checks pass. Official budget summaries:
+
+```text
+Bundle-size budget OK: entry index-Bao_iRUK.js 279.96 kB, boot 641.31 kB, install-precached 1438.39 kB, on-demand Agent Run 333.85 kB [agent-lazy 298.55 kB, agent-brief-lazy 2.08 kB, agent-review-lazy 0.63 kB, agent-project-lazy 29.89 kB, agent-learn-lazy 2.69 kB], non-Agent on-demand 532.61 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1466.00 kB, on-demand Agent Run <= 375.00 kB, non-Agent on-demand <= 543.00 kB gzip); shape guard clean.
+Bundle-size budget OK: entry index-D3X8qbmr.js 280.59 kB, boot 642.43 kB, install-precached 1440.03 kB, on-demand Agent Run 652.00 kB [agent-lazy 616.66 kB, agent-brief-lazy 2.10 kB, agent-review-lazy 0.63 kB, agent-project-lazy 29.93 kB, agent-learn-lazy 2.69 kB], non-Agent on-demand 538.68 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1466.00 kB, on-demand Agent Run <= 730.00 kB, non-Agent on-demand <= 549.00 kB gzip); shape guard clean.
+```
+
+The same retained artifacts reject deliberately lowered limits: **332,846 bytes** for
+standalone and **651,004 bytes** for agentic, exactly **1,000 bytes below** each measured
+family. Each checker exits 1 with an Agent-family overage of **1.00 kB**; the literal-pin
+test also fails for each mutation. Both constants are restored, and both artifact checks
+then exit 0. Reintroducing the retired Steps prefix makes two attribution tests fail;
+restoring its removal restores the passing tests. The final focused suite has **93 tests**
+across the two `scripts/check-bundle-budget*` test files, including inclusive-limit and
+one-byte-over cases for standalone, hosted and agentic. Temporarily changing the Agent
+comparison from `>` to `>=` makes all three exact-limit cases fail; restoring it returns
+the full focused suite to green.
+
+Typecheck (application and scripts), ESLint, documentation and comment checks pass.
+Source/map searches find no remaining retired Steps graph. No `tests/e2e` file pins the
+changed budget numbers or satellite report, so no browser assertion needs rewriting.
+No hosted build, browser run, complete unit corpus, full gate, deployment or timing claim
+is part of this budget-only qualification. Logs are retained locally as
+`/tmp/cx-budget-*-build.log`, `*-before.log`, `*-restored.log`, `*-underflow.log`,
+`*-pin-mutation.log` and `cx-budget-retired-prefix-mutation.log`; the standalone artifact
+is in `dist/`, and the agentic artifact is in `node_modules/.cache/cx-budget/agentic/`.
