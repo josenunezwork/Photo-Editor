@@ -152,6 +152,7 @@ import { HistogramStrip } from './properties/ToneWidgets';
 import { EffectDraftSlider, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
+import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
 import { GradientRampReviewLauncher } from './properties/GradientRampReviewLauncher';
 import { LevelsReviewLauncher } from './properties/LevelsReviewLauncher';
 import { ChannelMixerReviewLauncher } from './properties/ChannelMixerReviewLauncher';
@@ -351,7 +352,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const selectedEffectId = useEditorStore((state) => state.selectedEffectId);
   const effectSoloTarget = useEditorStore((state) => state.effectSoloTarget);
   const bridge = useEditorStore((state) => state.resourceBridge);
-  const selectEffect = useEditorStore((state) => state.selectEffect);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
   const applyPresetDefinition = useEditorStore((state) => state.applyPresetDefinition);
@@ -632,11 +632,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     };
   }, [stopLookPresetPreview]);
 
-  useEffect(() => {
-    if (!selectedEffectId && activeLayer?.effects[0]) {
-      selectEffect(activeLayer.effects[0].id);
-    }
-  }, [activeLayer, selectEffect, selectedEffectId]);
+  useInspectorEffectSelection(document, activeLayer, selectedEffectId);
 
   useEffect(() => {
     if (!addPopoverOpen) {
