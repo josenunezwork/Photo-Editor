@@ -144,6 +144,26 @@
     "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
   },
   {
+    "command": "correct-photo-tone",
+    "availability": "reviewed-local",
+    "browserMethod": "correctPhotoTone(policy)",
+    "description": "Measure the composite and apply bounded, editable tone effects in one history command.",
+    "input": "Explicit tone policy with allowed corrections, caps, targets, and uncertainty handling",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "measured local photo correction"
+    ],
+    "requiresOpenDocument": true,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
     "command": "run-openai-mock-edit",
     "browserMethod": "runOpenAiMockEdit(payload)",
     "description": "Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable GIMPshop tool commands through the browser bridge.",

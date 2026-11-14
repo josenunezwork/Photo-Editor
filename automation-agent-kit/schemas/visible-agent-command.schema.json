@@ -600,6 +600,183 @@
       "additionalProperties": false,
       "properties": {
         "command": {
+          "const": "correct-photo-tone"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "allowed",
+            "caps",
+            "target",
+            "holdIfUncertain"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "allowed": {
+              "type": "object",
+              "required": [
+                "exposure",
+                "contrast",
+                "whiteBalance",
+                "shadowsHighlights",
+                "vibrance"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "exposure": {
+                  "type": "boolean"
+                },
+                "contrast": {
+                  "type": "boolean"
+                },
+                "whiteBalance": {
+                  "type": "boolean"
+                },
+                "shadowsHighlights": {
+                  "type": "boolean"
+                },
+                "vibrance": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "caps": {
+              "type": "object",
+              "required": [
+                "exposure",
+                "contrast",
+                "whiteBalance",
+                "shadowsHighlights",
+                "vibrance"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "exposure": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "contrast": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "whiteBalance": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "shadowsHighlights": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "vibrance": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                }
+              }
+            },
+            "target": {
+              "type": "object",
+              "required": [
+                "exposure",
+                "whiteBalance"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "exposure": {
+                  "type": "number",
+                  "minimum": 0.01,
+                  "maximum": 1
+                },
+                "whiteBalance": {
+                  "enum": [
+                    "neutral",
+                    "keep-cast"
+                  ]
+                },
+                "whitePoint": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "backdrop": {
+                  "type": "object",
+                  "required": [
+                    "region",
+                    "target"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "region": {
+                      "type": "object",
+                      "required": [
+                        "x",
+                        "y",
+                        "width",
+                        "height"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "width": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "height": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    },
+                    "target": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "holdIfUncertain": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
           "const": "run-openai-mock-edit"
         },
         "payload": {

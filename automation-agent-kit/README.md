@@ -29,7 +29,7 @@ This folder is a local, offline handoff for LLMs and browser agents working with
 
 - Recipes: 5
 - Designer loop task packs: 4
-- Agent capabilities: 30
+- Agent capabilities: 31
 - API tool definitions: 19
 - Tool-call adapter: npm run automation:tool-call --
 - Browser snippets: 6 helpers

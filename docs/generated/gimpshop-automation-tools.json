@@ -145,6 +145,26 @@
       "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
     },
     {
+      "command": "correct-photo-tone",
+      "availability": "reviewed-local",
+      "browserMethod": "correctPhotoTone(policy)",
+      "description": "Measure the composite and apply bounded, editable tone effects in one history command.",
+      "input": "Explicit tone policy with allowed corrections, caps, targets, and uncertainty handling",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "measured local photo correction"
+      ],
+      "requiresOpenDocument": true,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "document",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+    },
+    {
       "command": "run-openai-mock-edit",
       "browserMethod": "runOpenAiMockEdit(payload)",
       "description": "Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
@@ -5465,7 +5485,7 @@
       }
     }
   },
-  "generatedAt": "2026-11-14T11:47:04.506Z",
+  "generatedAt": "2026-11-14T21:17:21.095Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -7075,6 +7095,7 @@
         "listEditorCommands(request?)",
         "previewEditorCommand(request)",
         "runEditorCommand(request)",
+        "correctPhotoTone(policy)",
         "runOpenAiMockEdit(payload)",
         "runOpenAiMockSmoke()",
         "runOpenAiMockSourceImageSmoke()",
@@ -7113,6 +7134,7 @@
           "list-editor-commands",
           "preview-editor-command",
           "run-editor-command",
+          "correct-photo-tone",
           "run-openai-mock-edit",
           "get-creative-brief-example",
           "plan-creative-brief",
@@ -7733,6 +7755,183 @@
                     "parameters": {
                       "type": "object",
                       "description": "Scalar values for a command whose preview reports a parameters schema. Every declared parameter is required, and an out-of-range value is refused rather than clamped."
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "correct-photo-tone"
+                },
+                "payload": {
+                  "type": "object",
+                  "required": [
+                    "allowed",
+                    "caps",
+                    "target",
+                    "holdIfUncertain"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "allowed": {
+                      "type": "object",
+                      "required": [
+                        "exposure",
+                        "contrast",
+                        "whiteBalance",
+                        "shadowsHighlights",
+                        "vibrance"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "exposure": {
+                          "type": "boolean"
+                        },
+                        "contrast": {
+                          "type": "boolean"
+                        },
+                        "whiteBalance": {
+                          "type": "boolean"
+                        },
+                        "shadowsHighlights": {
+                          "type": "boolean"
+                        },
+                        "vibrance": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "caps": {
+                      "type": "object",
+                      "required": [
+                        "exposure",
+                        "contrast",
+                        "whiteBalance",
+                        "shadowsHighlights",
+                        "vibrance"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "exposure": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        "contrast": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        "whiteBalance": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        "shadowsHighlights": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        },
+                        "vibrance": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000
+                        }
+                      }
+                    },
+                    "target": {
+                      "type": "object",
+                      "required": [
+                        "exposure",
+                        "whiteBalance"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "exposure": {
+                          "type": "number",
+                          "minimum": 0.01,
+                          "maximum": 1
+                        },
+                        "whiteBalance": {
+                          "enum": [
+                            "neutral",
+                            "keep-cast"
+                          ]
+                        },
+                        "whitePoint": {
+                          "type": "array",
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1
+                          }
+                        },
+                        "backdrop": {
+                          "type": "object",
+                          "required": [
+                            "region",
+                            "target"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "region": {
+                              "type": "object",
+                              "required": [
+                                "x",
+                                "y",
+                                "width",
+                                "height"
+                              ],
+                              "additionalProperties": false,
+                              "properties": {
+                                "x": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "y": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "width": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "height": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                }
+                              }
+                            },
+                            "target": {
+                              "type": "array",
+                              "minItems": 3,
+                              "maxItems": 3,
+                              "items": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 1
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "holdIfUncertain": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -11669,6 +11868,26 @@
         "schemaRef": "schemas/visible-agent-command.schema.json",
         "sideEffect": "editor",
         "toolName": "gimpshop.run_editor_command",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+      },
+      {
+        "command": "correct-photo-tone",
+        "availability": "reviewed-local",
+        "browserMethod": "correctPhotoTone(policy)",
+        "description": "Measure the composite and apply bounded, editable tone effects in one history command.",
+        "input": "Explicit tone policy with allowed corrections, caps, targets, and uncertainty handling",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "measured local photo correction"
+        ],
+        "requiresOpenDocument": true,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "document",
         "transports": [
           "window-api",
           "dom-event",
