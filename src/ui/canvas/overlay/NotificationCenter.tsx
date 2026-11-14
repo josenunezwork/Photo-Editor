@@ -164,8 +164,9 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
     <>
       {active.length > 0 ? (
         <div
-          className="pointer-events-none absolute left-1/2 top-3 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2"
+          className="pointer-events-none absolute left-1/2 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2"
           data-canvas-toast-stack="true"
+          style={{ top: 'var(--canvas-toast-top, 12px)' }}
         >
           <div aria-live="assertive" className="flex flex-col items-center gap-2 empty:hidden" role="alert">
             {live.shown.filter((notification) => notification.tone === 'error').map((notification) => (

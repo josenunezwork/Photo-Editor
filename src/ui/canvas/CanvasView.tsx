@@ -21,8 +21,7 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
-import { fitViewport } from '@/state/slices/viewportSlice';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { Component, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -1440,12 +1439,6 @@ export function CanvasView() {
   // armed, and the region currently under review. Both are transient; neither
   // is persisted, serialized, or readable by any automation surface.
   const [circleItArmed, setCircleItArmed] = useState(false);
-  const [creativeCanvasSessionActive, setCreativeCanvasSessionActive] = useState(false);
-  const [creativePartnerCanvasSessionActive, setCreativePartnerCanvasSessionActive] = useState(false);
-  // UX3 — the manual Ask strip publishes the same peek inset as the phone sheet so the
-  // corner controls lift clear of it, but a 60 px desktop strip must not rescale the
-  // photo: only the sheet's peek earns the refit below.
-  const agentManualPanelsActive = useAgentWorkspaceStore((state) => state.open && state.editorPanelsVisible);
   const creativePartnerSessionTokenRef = useRef<object | null>(null);
   const [creativePartnerRegionReview, setCreativePartnerRegionReview] = useState<RegionReviewControllerV1 | null>(null);
   const [CreativePartnerRegionOverlay, setCreativePartnerRegionOverlay] = useState<typeof import('@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay').RegionMaskOverlay | null>(null);
@@ -8910,9 +8903,7 @@ export function CanvasView() {
       requestRegion: requestCreativeRegion, previewRegion: previewSelectionOverlay,
       markDirty: () => { dirtyRef.current = true; },
     }, input);
-    if (!controller) return null;
-    setCreativeCanvasSessionActive(true);
-    return { ...controller, dispose() { controller.dispose(); setCreativeCanvasSessionActive(false); } };
+    return controller;
   }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
 
   const createCreativePartnerSession: NonNullable<AgentCanvasGatewayCommands['createCreativePartnerSession']> = useCallback(async () => {
@@ -8938,12 +8929,11 @@ export function CanvasView() {
       reviewRegion: controller => { if (creativePartnerSessionTokenRef.current === token) setCreativePartnerRegionReview(controller); },
       markDirty: () => { dirtyRef.current = true; },
     });
-    setCreativePartnerCanvasSessionActive(true);
     return { ...session, dispose() {
       session.dispose();
       if (creativePartnerSessionTokenRef.current !== token) return;
       creativePartnerSessionTokenRef.current = null;
-      setCreativePartnerRegionReview(null); setCreativePartnerCanvasSessionActive(false);
+      setCreativePartnerRegionReview(null);
     } };
   }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
 
@@ -9415,18 +9405,7 @@ export function CanvasView() {
     if (declaring && style) style.observe(declaring, { attributeFilter: ['style'], attributes: true });
     return () => { resize.disconnect(); style?.disconnect(); };
   }, []);
-  useEffect(() => {
-    if ((!creativeCanvasSessionActive && !creativePartnerCanvasSessionActive) || transientCanvasMarksBottomInsetPx <= 0) return;
-    if (agentManualPanelsActive) return;
-    const editor = useEditorStore.getState();
-    if (!editor.document) return;
-    // Fit into the actual photograph space above the measured peek and its
-    // lifted controls. Keep the ruler/presentation label band clear as well.
-    const topBand = 48;
-    const visibleHeight = Math.max(1, editor.canvasSize.height - transientCanvasMarksBottomInsetPx - topBand);
-    const fitted = fitViewport(editor.document, { ...editor.canvasSize, height: visibleHeight }, 12);
-    editor.setViewport({ ...fitted, panY: fitted.panY + topBand });
-  }, [agentManualPanelsActive, creativeCanvasSessionActive, creativePartnerCanvasSessionActive, transientCanvasMarksBottomInsetPx, canvasSize.width, canvasSize.height]);
+  useCanvasFitInsets(containerRef);
 
   /*
     CR6b — the post-edit half of the marks seam.

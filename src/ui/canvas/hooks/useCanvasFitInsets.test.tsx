@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { fitViewport, type ViewportSliceState } from '@/state/slices/viewportSlice';
+import type { InsetCanvasSize } from '@/lib/shell/canvasFitInsets';
+import { useCanvasFitInsets } from './useCanvasFitInsets';
+
+const store = vi.hoisted(() => ({ getState: vi.fn(), subscribe: vi.fn(() => () => undefined) }));
+vi.mock('@/state/editorStore', () => ({ useEditorStore: store }));
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
+
+function setup(reduced = true, manual = false) {
+  vi.useFakeTimers();
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+  const host = document.createElement('section');
+  document.body.append(host);
+  vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 800, top: 0, bottom: 800, width: 800, height: 800 } as DOMRect);
+  const draft = document.createElement('section'); draft.dataset.askDraftBar = 'true'; host.append(draft);
+  vi.spyOn(draft, 'getBoundingClientRect').mockReturnValue({ height: 58 } as DOMRect);
+  const state: ViewportSliceState & { setCanvasSize: (size: InsetCanvasSize) => void } = {
+    document: { width: 800, height: 1200 } as ViewportSliceState['document'],
+    canvasSize: { width: 800, height: 800, dpr: 1 }, viewport: { zoom: 1, panX: 0, panY: 100 },
+    viewportFollowsCanvas: !manual, pendingInitialFit: false, measuredCanvasSize: null,
+    setCanvasSize: vi.fn(size => { state.canvasSize = size; if (state.viewportFollowsCanvas) state.viewport = fitViewport(state.document, size); }),
+  };
+  store.getState.mockReturnValue(state);
+  renderHook(() => useCanvasFitInsets({ current: host }));
+  return { host, draft, state };
+}
+
+it('reserves the measured bar immediately with reduced motion and offsets toasts instead of the bar', async () => {
+  const { host, draft, state } = setup();
+  expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 0 });
+  expect(host.style.getPropertyValue('--canvas-toast-top')).toBe('114px');
+  const toast = document.createElement('div'); toast.dataset.canvasToastStack = 'true';
+  await act(async () => { host.append(toast); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 0 });
+  await act(async () => { draft.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 0 });
+  expect(host.style.getPropertyValue('--canvas-toast-top')).toBe('12px');
+});
+
+it('eases a fitted view and reaches its exact final inset', () => {
+  const { state } = setup(false);
+  expect(state.canvasSize.fitInsets).toBeUndefined();
+  act(() => { vi.advanceTimersByTime(80); });
+  expect(state.canvasSize.fitInsets!.top).toBeGreaterThan(0);
+  expect(state.canvasSize.fitInsets!.top).toBeLessThan(114);
+  act(() => { vi.advanceTimersByTime(100); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 0 });
+});
+
+it('uses the existing manual gutter without moving the view', () => {
+  const { host, state } = setup(false, true);
+  expect(host.style.getPropertyValue('--canvas-draft-top')).toBe('8px');
+  expect(state.viewport).toEqual({ zoom: 1, panX: 0, panY: 100 });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 74, bottom: 0 });
+});
+
+it('shares one measured bottom inset across portal strips and pills and releases each seat', async () => {
+  const { state } = setup();
+  const addSeat = (name: string, top: number) => {
+    const element = document.createElement('section'); element.setAttribute(name, 'true');
+    const rect = { left: 20, right: 700, top, bottom: top + 40 } as DOMRect;
+    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect);
+    vi.spyOn(element, 'getClientRects').mockReturnValue([rect] as unknown as DOMRectList);
+    document.body.append(element);
+    return element;
+  };
+  let strip!: HTMLElement; let pill!: HTMLElement;
+  await act(async () => { strip = addSeat('data-contextual-action-bar', 700); pill = addSeat('data-instant-effect-pill', 650); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets?.bottom).toBe(158);
+  await act(async () => { pill.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets?.bottom).toBe(108);
+  await act(async () => { strip.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets?.bottom).toBe(0);
+});

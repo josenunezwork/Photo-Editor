@@ -6,7 +6,6 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
-import { ASK_DRAFT_BAR_TOP_PX } from './AskPhotoDraft';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 import type { AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 
@@ -222,15 +221,15 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
   });
 
-  it('seats the bar under a visible toast stack and returns when it goes', async () => {
+  it('keeps the bar seat stable when a visible toast stack arrives and leaves', async () => {
     const stack = document.createElement('div'); stack.dataset.canvasToastStack = 'true';
     vi.spyOn(stack, 'getBoundingClientRect').mockReturnValue({ top: 12, bottom: 112, height: 100, left: 0, right: 0, width: 400, x: 0, y: 12, toJSON: () => ({}) });
     vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 600, height: 600, left: 0, right: 800, width: 800, x: 0, y: 0, toJSON: () => ({}) });
     workspace.append(stack);
     render(<AskExperience {...props(await drafted())} />);
-    expect(bar().style.transform).toBe('translate(-50%, 72px)');
+    expect(bar().style.top).toBe('var(--canvas-draft-top, 48px)');
     await act(async () => { stack.remove(); await Promise.resolve(); });
-    expect(bar().style.transform).toBe('translate(-50%, 0px)');
-    expect(ASK_DRAFT_BAR_TOP_PX).toBe(48);
+    expect(bar().style.top).toBe('var(--canvas-draft-top, 48px)');
+    expect(bar().style.transform).toBe('');
   });
 });
