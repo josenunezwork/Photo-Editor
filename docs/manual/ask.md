@@ -6,6 +6,13 @@ Nothing changes the document until you choose **Keep**, and **Undo** is right th
 
 ## Opening Ask
 
+Opening a photo from a file, drop or paste shows Ask automatically when the desktop window has
+room for Ask, the panels and the photo. Closing Ask remembers your choice for later photos;
+opening it again turns the default back on. You can also change **Show Ask when a photo opens**
+in Preferences. Blank documents, layered projects and narrower windows keep their usual layout.
+The automatic opening does not focus the composer, start an edit or send anything. If the optional
+Ask download is unavailable, the photo still opens; the **Ask** button offers its usual retry.
+
 Click **Ask** in the editor's top bar or the Project Hub, choose **Window → Panels → Ask…**,
 or find **Ask** in **Search Commands** (`Cmd/Ctrl+K`). You can write your request before opening a
 photo; **Open Photo…** and **Create Document** let you choose what to work on without losing your words.

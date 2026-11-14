@@ -13,6 +13,8 @@ import {
   EXPERIENCE_MODE_PARITY_NOTE,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -65,6 +67,8 @@ export function PreferencesDialog({
   // The first section, not the header's close button and not the workspace
   // cards inside it: Preferences scrolls, and Space on a focused workspace card
   // would switch workspaces before the user has read the section it sits in.
+  const showAskOnPhotoOpen = useAgentWorkspaceStore(state => state.showAskOnPhotoOpen);
+  const setShowAskOnPhotoOpen = useAgentWorkspaceStore(state => state.setShowAskOnPhotoOpen);
   const experienceSectionRef = useRef<HTMLElement>(null);
 
   return (
@@ -175,6 +179,7 @@ export function PreferencesDialog({
             label="Show pixel grid"
             onChange={onTogglePixelGrid}
           />
+          <PreferenceCheck checked={showAskOnPhotoOpen} label={ASK_PHOTO_OPEN_COPY.preference} onChange={() => setShowAskOnPhotoOpen(!showAskOnPhotoOpen)} />
           <PreferenceCheck checked={showPanels} label="Show panels" onChange={onTogglePanels} />
           <div className="flex flex-wrap items-center gap-2">
             <button

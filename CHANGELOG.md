@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Ask opens beside a photo.** On a wide desktop, a file, drop or paste opens Ask beside the photo and panels. Closing Ask remembers your choice; Preferences can turn this default back on. Automatic opening starts no edit and sends nothing.
+
 - **The engine's result is what you see.** A finished result shows in full on the photo with hold-to-see **Before** and an optional **Compare** divider; the panel shows the stage, the time and one short description, with everything else under **Details**; **Keep** and **Discard** return to Ask.
 - **Ask keeps the conversation compact.** Earlier requests and replies stay together in quiet summaries; the latest exchange stays prominent, and discarded drafts are marked.
 - **Ask keeps Send beside your words.** The composer’s send button stays in its row, while long draft replies keep their full text available in the draft bar.
