@@ -17,10 +17,23 @@ export function assertClassified(files: string[]): void;
 export function excludedUnitTests(selected: string[], files: string[]): string[];
 export function importedFiles(seeds: string[], root?: string): Set<string>;
 export function isInfrastructure(path: string): boolean;
-export function parseOptions(argv: string[]): { full: boolean; only?: string; allowConcurrent: boolean; plan: boolean };
+export function parseOptions(argv: string[]): { full: boolean; only?: string; allowConcurrent: boolean; plan: boolean; failFast: boolean; checkJobs: boolean };
 export function changedFiles(root?: string, baseRef?: string): string[] | null;
 export function planGroups(options: { full?: boolean; only?: string }, changed: string[] | null, dependencies?: Map<string, Set<string>>): (TestGroup & { selected: boolean; selectionReason: string })[];
 export function competingJobs(output: string, pid: number): { pid: number; ppid: number; command: string }[];
 export function testSteps(groups: string[]): { name: string; command: string; args: string[]; env: Record<string, string> }[];
 export function browserWorkers(maximum: number, environment?: Record<string, string | undefined>): number;
 export function unitGroups(value?: string): string[];
+
+export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; }
+export function staticSteps(): GateStep[];
+export function failureReasons(output: string, code: number): string[];
+export function runSteps(steps: GateStep[], failFast: boolean, execute?: (step: GateStep) => Promise<{code: number; output: string}>): Promise<{ results: {name: string; code: number; reasons: string[]; seconds: number}[]; skipped: string[] }>;
+export function main(argv?: string[]): Promise<void>;
+
+export const UNIT_GUARDS: string[][];
+export const MAX_CHANGED_FILES: number;
+export function unitFallback(options: { full?: boolean }, changed: string[] | null): string | null;
+export function selectUnitFiles(related: string[], all: string[]): string[];
+export function discoverUnitFiles(groups: string[], related?: string[]): string[];
+export function scopeLine(scope: string, units: {related: boolean; selected: number; total: number; proven?: boolean}, ran: string[]): string;
