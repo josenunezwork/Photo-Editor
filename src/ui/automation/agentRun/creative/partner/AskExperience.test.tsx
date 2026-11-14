@@ -79,13 +79,13 @@ describe('Ask controlled continuity and admission', () => {
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
-    expect(within(starters).getAllByRole('button').map(button => button.textContent)).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent)).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
   });
 
   it('adds Place in a Scene and Remove only while the engine is connected and the image service is allowed (GIA-ASK)', () => {
     const onDraftChange = vi.fn();
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
-    const labels = () => within(screen.getByRole('group', { name: ASK_COPY.starters })).getAllByRole('button').map(button => button.textContent);
+    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent);
     const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), engineImageServiceAllowed: true, onDraftChange })} />);
     expect(labels()).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     fireEvent.click(screen.getByRole('button', { name: 'Place in a Scene…' }));
@@ -108,6 +108,88 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
   });
 
+  it('keeps starters after an entirely satisfied no-draft reply, but not after an unmet clause or a draft', async () => {
+    const base = creativeAssignmentViewFixtureV1();
+    const satisfied = { ...base.brief!, clauses: base.brief!.clauses.map(clause => ({ ...clause, support: 'already-satisfied' as const })) };
+    const view = { ...base, brief: satisfied, reply: { kind: 'hint' as const, reason: 'already-there' as const, text: 'Balanced.' } };
+    const mounted = render(<AskExperience {...props({ view })} />);
+    expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
+    expect(screen.getByText('Balanced.')).toBeTruthy();
+    mounted.rerender(<AskExperience {...props({ view: { ...view, brief: base.brief } })} />);
+    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+    mounted.rerender(<AskExperience {...props({ view: { ...await creativeAssignmentCheckedViewFixtureV1(), brief: satisfied } })} />);
+    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+    mounted.rerender(<AskExperience {...props({ view: { ...view, brief: { ...satisfied, clauses: [] } } })} />);
+    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+  });
+
+  it('shows only regional starters for an editor selection or an accepted region', () => {
+    const empty = creativeAssignmentViewFixtureV1({ brief: null });
+    const selectedArea = { getView: () => ({ status: 'needs-draft' as const, clipsDraft: false, regionId: null, target: null }), accept: vi.fn() };
+    const mounted = render(<AskExperience {...props({ view: empty, selectedArea })} />);
+    const checkArea = () => {
+      expect(screen.getByText(ASK_COPY.areaStarters)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Enhance' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Vignette' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Brighter' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Grain' })).toBeTruthy();
+    };
+    checkArea();
+    mounted.rerender(<AskExperience {...props({ view: { ...empty, scope: { kind: 'region', regionId: 'area' } } })} />);
+    checkArea();
+    mounted.rerender(<AskExperience {...props({ view: empty, selectedArea: { ...selectedArea, getView: () => ({ ...selectedArea.getView(), status: 'covers-everything' }) } })} />);
+    expect(screen.queryByText(ASK_COPY.areaStarters)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Enhance' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Vignette' })).toBeTruthy();
+  });
+
+  it('teaches next words for only the first two draft requests in a session', async () => {
+    const base = await creativeAssignmentCheckedViewFixtureV1();
+    const first = { ...base, reply: { kind: 'draft' as const, text: 'Warmer', parts: [] } };
+    const mounted = render(<AskExperience {...props({ view: first })} />);
+    expect(screen.getByText(ASK_COPY.followUpHint)).toBeTruthy();
+    const next = (revision: number) => ({ ...first, currentDraft: { ...first.currentDraft!, intentRevision: revision } });
+    mounted.rerender(<AskExperience {...props({ view: next(2) })} />);
+    expect(screen.getByText(ASK_COPY.followUpHint)).toBeTruthy();
+    mounted.rerender(<AskExperience {...props({ view: next(3) })} />);
+    expect(screen.queryByText(ASK_COPY.followUpHint)).toBeNull();
+    mounted.rerender(<AskExperience {...props({ view: { ...first, publication: 'committed' } })} />);
+    expect(screen.queryByText(ASK_COPY.followUpHint)).toBeNull();
+    mounted.rerender(<AskExperience {...props({ view: { ...first, sessionId: 'new-session' } })} />);
+    expect(screen.getByText(ASK_COPY.followUpHint)).toBeTruthy();
+  });
+
+  it('auditions after the dwell only, and suppresses a pending audition when a draft arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
+      const empty = creativeAssignmentViewFixtureV1({ brief: null });
+      const onInput = vi.fn();
+      const mounted = render(<AskExperience {...props({ view: empty, photo, onInput })} />);
+      const chip = screen.getByRole('button', { name: 'Warmer' });
+      fireEvent.focus(chip);
+      vi.advanceTimersByTime(120);
+      expect(photo.audition).not.toHaveBeenCalled();
+      fireEvent.pointerEnter(chip);
+      vi.advanceTimersByTime(119);
+      expect(photo.audition).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(photo.audition).toHaveBeenCalledExactlyOnceWith('Make it warmer');
+      expect(onInput).not.toHaveBeenCalled();
+      fireEvent.pointerLeave(chip);
+      expect(photo.endAudition).toHaveBeenCalledOnce();
+      photo.audition.mockClear();
+      fireEvent.pointerEnter(chip);
+      mounted.rerender(<AskExperience {...props({ view: await creativeAssignmentCheckedViewFixtureV1(), photo, onInput })} />);
+      vi.advanceTimersByTime(120);
+      expect(photo.audition).not.toHaveBeenCalled();
+      mounted.rerender(<AskExperience {...props({ view: empty, photo, onInput })} />);
+      fireEvent.pointerEnter(screen.getByRole('button', { name: 'Enhance' }));
+      vi.advanceTimersByTime(120);
+      expect(photo.audition).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('withdraws the starters once the composer holds words', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     render(<AskExperience {...props({ view, draft: { text: 'Warmer', context: view.inputContext } })} />);
@@ -126,9 +208,8 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByText('Portrait').className).toContain('sr-only');
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
     // Exactly one disclosure, below the box, holding the switcher, involvement, the primer and the older workspace.
-    const disclosures = document.querySelectorAll('details');
-    expect(disclosures).toHaveLength(1);
-    const options = disclosures[0]!;
+    const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+    expect(document.querySelectorAll('details')).toHaveLength(2);
     expect(options.querySelector('summary')?.textContent).toBe(ASK_COPY.moreOptions);
     expect(options.open).toBe(false);
     expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
@@ -153,7 +234,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     // MAGIC1 A1: a starting point acts — one click sends its words through Show Me's own submit; the box stays empty.
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
-    expect(within(starters).getAllByRole('button').map(button => button.textContent)).toEqual(ASK_STARTERS.map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent)).toEqual(ASK_STARTERS.map(starter => starter.label));
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[1]!.label }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[1]!.text, context: view.inputContext });
     expect(onDraftChange).not.toHaveBeenCalled();
@@ -167,7 +248,7 @@ describe('Ask controlled continuity and admission', () => {
     const rendered = render(<AskExperience {...props({ view, slots: { workspaceSwitch: entry } })} />);
     const section = screen.getByRole('region', { hidden: true, name: 'Engine entry' });
     expect(section.closest('[hidden]')).not.toBeNull();
-    const options = document.querySelector('details')!;
+    const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
     options.open = true;
     fireEvent(options, new Event('toggle'));
     expect(section.closest('[hidden]')).toBeNull();

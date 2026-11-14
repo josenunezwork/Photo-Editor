@@ -547,7 +547,7 @@ describe('Ask production workspace host', () => {
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
         .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.map(starter => starter.label), ASK_COPY.submit]);
       expect(visible('input, textarea, select')).toEqual([composer]);
-      expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreOptions]);
+      expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeNull();
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
@@ -731,7 +731,7 @@ describe('Ask production workspace host', () => {
   });
 
   describe('MAGIC1 A1 item 1: a starting point acts', () => {
-    const warmer = ASK_STARTERS[0]!;
+    const warmer = ASK_STARTERS.find(starter => starter.id === 'warmer')!;
     async function mount() {
       const fixture = sessionFixture();
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));

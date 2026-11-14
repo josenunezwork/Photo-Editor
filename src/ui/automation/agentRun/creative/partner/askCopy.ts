@@ -2,6 +2,7 @@ import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/par
 import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
 
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
@@ -36,7 +37,9 @@ export const ASK_COPY = Object.freeze({
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
   dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
-  starters: 'Starting points',
+  starters: 'Starting points', fixes: 'Quick fixes', moods: 'Moods', finishing: 'Finishing touches', moreMoods: 'More Moods',
+  areaStarters: 'These edits stay inside your selected area.',
+  followUpHint: 'Try: more · less · undo that · with grain',
   quickEditsCan: `Ask’s quick edits can change ${ASK_TREATMENT_LIST}. Try one of these, or reword your request.`,
   // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
   quickEditsNeedOpaque: 'Ask’s quick edits work on a photo with no transparent areas; put a filled layer beneath this one and choose Flatten Image, then ask again.',
@@ -46,7 +49,7 @@ export const ASK_COPY = Object.freeze({
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   markArea: 'Mark Area',
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
-  initialPlaceholder: 'Describe the change you want', correctionPlaceholder: 'Continue shaping this photo',
+  composerExamples: Object.freeze(['too dark', 'noir with a vignette', 'crop to square', 'fix the colours']),
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
   useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
@@ -246,18 +249,36 @@ export function askComposerLabel(continuation: boolean): string {
 }
 
 /** First-request starters for the empty state: a chip writes its sentence into the composer and sends nothing. */
-export type AskStarter = Readonly<{ id: string; label: string; text: string }>;
+export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing'; property?: CreativeAssignmentPropertyV1; look?: string }>;
 
 /**
  * Requests Ask's own on-device edits serve, word for word. A starter must never lead to a refusal, so the policy test
  * runs each one through the on-device interpreter.
  */
 export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'warmer', label: 'Warmer', text: 'Make it warmer' }),
-  Object.freeze({ id: 'brighter', label: 'Brighter', text: 'Make it brighter' }),
-  Object.freeze({ id: 'contrast', label: 'More Contrast', text: 'Increase contrast' }),
-  Object.freeze({ id: 'vivid', label: 'More Vivid', text: 'Increase vibrance' }),
-  Object.freeze({ id: 'sharper', label: 'Sharper', text: 'Sharpen it' }),
+  { id: 'enhance', label: 'Enhance', text: 'enhance', group: 'fixes' },
+  { id: 'brighter', label: 'Brighter', text: 'Make it brighter', group: 'fixes', property: 'exposure' },
+  { id: 'warmer', label: 'Warmer', text: 'Make it warmer', group: 'fixes', property: 'temperature' },
+  { id: 'contrast', label: 'More contrast', text: 'Increase contrast', group: 'fixes', property: 'contrast' },
+  { id: 'golden-hour', label: 'Golden hour', text: 'golden hour', group: 'moods', property: 'goldenHour' },
+  { id: 'noir', label: 'Noir', text: 'noir', group: 'moods', property: 'noir' },
+  { id: 'cinematic', label: 'Cinematic', text: 'cinematic', group: 'moods', property: 'cinematic' },
+  { id: 'pastel', label: 'Pastel', text: 'pastel', group: 'moods', property: 'pastel' },
+  { id: 'vignette', label: 'Vignette', text: 'vignette', group: 'finishing', property: 'vignette' },
+  { id: 'grain', label: 'Grain', text: 'grain', group: 'finishing', property: 'grain' },
+  { id: 'glow', label: 'Glow', text: 'glow', group: 'finishing', property: 'glow' },
+  { id: 'sepia', label: 'Sepia', text: 'sepia', group: 'finishing', property: 'sepia' },
+]);
+
+export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([
+  { id: 'vintage', label: 'Vintage', text: 'vintage', property: 'vintage' },
+  { id: 'night', label: 'Night look', text: 'night look', property: 'night' },
+  { id: 'high-key', label: 'High key', text: 'high key', property: 'highKey' },
+  { id: 'low-key', label: 'Low key', text: 'low key', property: 'lowKey' },
+  { id: 'winter', label: 'Winter', text: 'winter', property: 'winter' },
+  { id: 'autumn', label: 'Autumn', text: 'autumn', property: 'autumn' },
+  { id: 'moody', label: 'Moody', text: 'moody', property: 'moody' },
+  { id: 'matte-fade', label: 'Matte Fade', text: 'matte fade', look: 'matte fade' },
 ]);
 
 /**
