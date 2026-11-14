@@ -1,19 +1,14 @@
 import { openAiAutomationUserInput, type OpenAiAutomationFunctionTool, type OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import { CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from './assignmentValidation';
 import type { CreativePartnerProviderCaptureV1, CreativePartnerProviderRequestV1 } from './providerTypes';
 
 export const CREATIVE_PARTNER_PROPOSAL_TOOL_V1 = 'creative_partner_proposal';
 export const CREATIVE_PARTNER_REVIEW_TOOL_V1 = 'creative_partner_review';
 const number = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum });
-const fields: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], Record<string, unknown>>> = {
-  exposure: { exposureMilliEv: number(-2000, 2000) },
-  temperature: { temperaturePermille: number(-600, 600), tintPermille: number(-250, 250) },
-  'brightness-contrast': { brightnessPermille: number(-300, 300), contrastPermille: number(-300, 300) },
-  vibrance: { vibrancePermille: number(-400, 400), saturationPermille: number(-400, 400) },
-  clarity: { amountPermille: number(-300, 300), radiusPixels: number(1, 64) },
-  'gaussian-blur': { stdDevMilliPixels: number(0, 24000) },
-  sharpen: { stdDevMilliPixels: number(240, 2000), scalePermille: number(0, 1500), thresholdPermille: number(0, 100) },
-};
+/** ADR 0099: the model is offered CP2 § 2's ranges, read from the one table `providerResponse.ts` enforces. */
+const fields = Object.fromEntries(Object.entries(CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1).map(([kind, params]) =>
+  [kind, Object.fromEntries(params.map(([key, minimum, maximum]) => [key, number(minimum, maximum)]))])) as Readonly<Record<CreativeAssignmentOperationValueV1['kind'], Record<string, unknown>>>;
 export function creativePartnerProviderToolV1(request: CreativePartnerProviderRequestV1): OpenAiAutomationFunctionTool {
   const review = request.purpose === 'review';
   const properties = review ? {

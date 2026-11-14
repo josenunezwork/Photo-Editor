@@ -198,7 +198,7 @@ describe('Creative Partner owned graph compiler', () => {
       { ...request.graph, permission: true }, { ...request.graph, sourceDigest: 'not-a-digest' },
       { ...request.graph, operations: sparse },
       { ...request.graph, operations: [{ ...request.graph.operations[0], resourceId: 'private' }] },
-      { ...request.graph, operations: [{ ...request.graph.operations[0], exposureMilliEv: 2001 }] },
+      { ...request.graph, operations: [{ ...request.graph.operations[0], exposureMilliEv: 8001 }] },
       { ...request.graph, operations: [{ ...request.graph.operations[0], exposureMilliEv: NaN }] },
       { ...request.graph, operations: [{ ...request.graph.operations[0], exposureMilliEv: -0 }] },
       { ...request.graph, operations: [request.graph.operations[0], request.graph.operations[0]] },

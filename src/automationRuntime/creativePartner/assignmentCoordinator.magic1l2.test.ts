@@ -130,7 +130,7 @@ describe('MAGIC1 L2 item 2: a request Ask cannot do never costs the draft', () =
     expect(after.publication).toBe('preparing-review');
     // …and the conversation still refers to the last real change.
     await f.say('more');
-    expect(f.warmth()).toBe(600);
+    expect(f.warmth()).toBe(720);
     f.keep();
     expect(f.view().publication).toBe('committed');
   });
@@ -225,11 +225,14 @@ describe('MAGIC1 L2 item 3: a draft that is the photo offers nothing to keep', (
 });
 
 describe('MAGIC1 L2 item 4: "more" at the edge of a range says so instead of asking', () => {
-  it('answers a second "more" on warmth at 600 ‰ with a hint, the draft untouched', async () => {
+  // ADR 0099: on the device warmth runs to the native ±1000 ‰, so "more" has three steps past the
+  // default (480 → 720 → 960 → 1000) and the last lands on the limit; the fourth says so.
+  it('answers a fourth "more" on warmth at the native 1000 ‰ with a hint, the draft untouched', async () => {
     const f = fixture();
     await f.say('Make it warmer');
-    await f.say('more');
-    expect(f.warmth()).toBe(600);
+    const steps: number[] = [];
+    for (let index = 0; index < 3; index += 1) { await f.say('more'); steps.push(f.warmth()!); }
+    expect(steps).toEqual([720, 960, 1000]);
     f.review();
     const after = await sayNothing(f, 'more');
     expect(after.reply).toEqual({ kind: 'hint', reason: 'at-limit', text: 'That’s as far as Ask can take warmth here.' });
@@ -237,14 +240,14 @@ describe('MAGIC1 L2 item 4: "more" at the edge of a range says so instead of ask
     expect(after.actions.keep.enabled).toBe(true);
     // The step it would have recorded is not recorded: "undo that" still steps back the real "more".
     await f.say('undo that');
-    expect(f.warmth()).toBe(480);
+    expect(f.warmth()).toBe(960);
   });
 
-  it('names the quality at its lower edge too ("cooler" at −600 ‰)', async () => {
+  it('names the quality at its lower edge too ("cooler" at −1000 ‰)', async () => {
     const f = fixture();
     await f.say('Make it cooler');
-    await f.say('more');
-    expect(f.warmth()).toBe(-600);
+    for (let index = 0; index < 3; index += 1) await f.say('more');
+    expect(f.warmth()).toBe(-1000);
     const after = await sayNothing(f, 'more');
     expect(after.reply).toMatchObject({ reason: 'at-limit', text: 'That’s as far as Ask can take warmth here.' });
   });

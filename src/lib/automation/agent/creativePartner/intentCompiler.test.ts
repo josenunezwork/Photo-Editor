@@ -198,7 +198,8 @@ describe('bounded local assignment interpretation', () => {
     expect(result.brief.clauses[0]).toMatchObject({ operation, support: 'executable', assessment: 'unattempted' });
     expect(result.graph.operations).toMatchObject([operation]);
   });
-  it.each(['Set contrast to 31%', 'Blur it by 25 pixels', 'Set clarity to 40%', 'Sharpen it to 151%', 'Set blur to 10%'])('retains an out-of-range operation as unserved: %s', text => {
+  // ADR 0099: contrast and clarity reach ±100 % on the device; blur and sharpen keep their own units and ranges.
+  it.each(['Set contrast to 101%', 'Blur it by 25 pixels', 'Set clarity to 101%', 'Sharpen it to 151%', 'Set blur to 10%'])('retains an out-of-range operation as unserved: %s', text => {
     const result = interpret(request(text));
     expect(result.brief.clauses[0]!.support).toBe('needs-clarification'); expect(result.graph.operations).toHaveLength(0);
   });

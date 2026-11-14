@@ -64,7 +64,8 @@ describe('MAGIC1 L3: visible defaults for each starting point', () => {
     expect(ops(text)).toEqual(expected);
   });
   it('keeps every small step about a third of its default step', () => {
-    for (const spec of Object.values(CREATIVE_ASSIGNMENT_STEPS_V1)) {
+    // An absolute spec ("black and white") sets a value; it has no step to take a third of.
+    for (const spec of Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).filter(item => !('absolute' in item))) {
       for (const [, , step, small] of spec.steps) {
         expect(Math.abs(small / step)).toBeGreaterThan(0.25);
         expect(Math.abs(small / step)).toBeLessThan(0.4);
@@ -73,8 +74,12 @@ describe('MAGIC1 L3: visible defaults for each starting point', () => {
   });
   it('holds a repeated step at the native limit instead of refusing it, but never clamps a number the person wrote', () => {
     const first = interpret(request('Make it warmer'));
-    expect(temperature(interpret(request('warmer again', first.graph, first.brief, 2)).graph)).toBe(600);
-    expect(supports('Set temperature to 70%')).toEqual(['needs-clarification']);
+    const second = interpret(request('warmer again', first.graph, first.brief, 2));
+    expect(temperature(second.graph)).toBe(960);
+    // ADR 0099: the native limit (temperature −1…1), not CP2's 600 ‰.
+    expect(temperature(interpret(request('warmer again', second.graph, second.brief, 3)).graph)).toBe(1000);
+    expect(ops('Set temperature to 70%')).toEqual([{ kind: 'temperature', temperaturePermille: 700, tintPermille: 0 }]);
+    expect(supports('Set temperature to 110%')).toEqual(['needs-clarification']);
   });
 });
 
@@ -115,14 +120,15 @@ describe('MAGIC1 L4: more ways to say it, from one table', () => {
   });
   it('projects only the looks whose every node is one of the seven operations inside its admitted range', () => {
     const projectable = OP_PRESETS.filter(preset => creativeAssignmentLookV1(preset.label)?.operations).map(preset => preset.id);
-    expect(projectable).toEqual(['vivid', 'matte-fade']);
+    // ADR 0099: on the native ranges Bleach Bypass (saturation −55 %) and Clarity Pop (clarity 60 %) fit too.
+    expect(projectable).toEqual(['vivid', 'matte-fade', 'bleach-bypass', 'clarity-pop']);
     expect(creativeAssignmentLookV1('Lomo')).toMatchObject({ id: 'lomo', label: 'Lomo', operations: null });
     expect(creativeAssignmentLookV1('B&W Film')).toMatchObject({ id: 'bw-film', operations: null });
     expect(creativeAssignmentLookV1('not a look')).toBeNull();
   });
   it.each([
     // Named looks the seven operations cannot express are refused, never approximated.
-    ['Make it black and white', 'unsupported'], ['Make it lomo', 'unsupported'], ['Cool Cinematic', 'unsupported'], ['Teal and Orange', 'unsupported'],
+    ['Make it lomo', 'unsupported'], ['Cool Cinematic', 'unsupported'], ['Teal and Orange', 'unsupported'],
     // A different look than the recipe, not the recipe with a word left over.
     ['Give it a vintage film look', 'unsupported'], ['Give it a moody atmosphere', 'unsupported'],
     ['Brighten the shadows', 'needs-clarification'], ['Make the sky bluer', 'needs-target'], ['Do not make it warmer', 'needs-clarification'],
@@ -145,9 +151,9 @@ describe('MAGIC1 L1: follow-ups resolve to the last change (CP1 § 5)', () => {
   const warmer = () => after('Make it warmer');
   it.each([
     ['a bit less', 400], ['less', 320], ['too much', 320], ['not so much', 320], ['tone it down', 320], ['same but less', 320],
-    ['more', 600], ['more please', 600], ['a little more', 600], ['even warmer', 600], ['warmer again', 600],
+    ['more', 720], ['more please', 720], ['a little more', 600], ['even warmer', 960], ['warmer again', 960],
     ['less warm', 320], ['a bit less warm', 320], ['not so warm', 320], ['slightly less warmth', 320],
-    ['half as much', 240], ['twice as much', 600], ['undo that', 0], ['go back', 0], ['undo', 0],
+    ['half as much', 240], ['twice as much', 960], ['undo that', 0], ['go back', 0], ['undo', 0],
   ] as const)('after "Make it warmer", "%s" sets warmth to %d', (text, value) => {
     const { graph, conversation, result } = warmer();
     const next = interpret(request(text, graph, result.brief, 2, conversation));
@@ -225,7 +231,7 @@ describe('MAGIC1 L2: strength scales the request’s own values', () => {
     const first = interpret(request('Make it warmer and brighter'));
     return { graph: first.graph, change: { before: EMPTY, reference: first.graph } };
   };
-  it.each([[0, 0, 0], [50, 240, 175], [100, 480, 350], [150, 600, 525], [200, 600, 700]] as const)('at %d %% sets warmth %d and exposure %d', (percent, warmth, exposure) => {
+  it.each([[0, 0, 0], [50, 240, 175], [100, 480, 350], [150, 720, 525], [200, 960, 700]] as const)('at %d %% sets warmth %d and exposure %d', (percent, warmth, exposure) => {
     const { graph, change } = setup();
     const scaled = scaleCreativeAssignmentChangeV1(request('strength', graph), change, percent);
     if ('code' in scaled) throw new Error(scaled.reason);

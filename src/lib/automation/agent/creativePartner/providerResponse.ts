@@ -1,7 +1,7 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readExactDataRecord } from '@/lib/automation/core/index';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentCp2OperationValueV1 } from './assignmentValidation';
 import type { CreativePartnerProviderRequestV1 } from './providerTypes';
 
 export interface CreativePartnerProviderProposalV1 {
@@ -24,7 +24,8 @@ export function parseCreativePartnerProviderProposalV1(input: unknown, request: 
       if (!candidate || !Array.isArray(candidate.operations) || candidate.operations.length < 1 || candidate.operations.length > 7) return null;
       const operations: CreativeAssignmentOperationValueV1[] = [];
       for (const operation of candidate.operations) {
-        const parsed = parseCreativeAssignmentOperationValueV1(operation);
+        // ADR 0099: a model proposes inside CP2 § 2 only; the native ranges are for what a person types.
+        const parsed = parseCreativeAssignmentCp2OperationValueV1(operation);
         if (!parsed || !request.operations.includes(parsed.kind) || operations.some(previous => previous.kind === parsed.kind)) return null;
         operations.push(parsed);
       }

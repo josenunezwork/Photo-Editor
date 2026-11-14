@@ -2,7 +2,7 @@ import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 }
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 import { creativeAssignmentLookV1, type CreativeAssignmentLookV1 } from './treatmentMapping';
 
@@ -54,9 +54,10 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string
 
 /** The qualities a person can name. Each moves one or more fields of the seven native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
-  | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer';
+  | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome';
 type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
-type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev' | 'pixels' | 'none'; label: string | null }>;
+/** `absolute`: the steps are values to set, not amounts to add — "black and white" is a place, not a direction. */
+type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev' | 'pixels' | 'none'; label: string | null; absolute?: true }>;
 
 /**
  * MAGIC1 L3: the step a bare request takes, chosen by eye on the flattened sample and by the mean
@@ -81,6 +82,10 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   vintage: { steps: [['brightness-contrast', 'brightnessPermille', 40, 15], ['brightness-contrast', 'contrastPermille', -120, -40], ['temperature', 'temperaturePermille', 250, 80], ['vibrance', 'saturationPermille', -150, -50]], numbers: 'none', label: 'Vintage feel' },
   cinematic: { steps: [['brightness-contrast', 'contrastPermille', 150, 50], ['temperature', 'temperaturePermille', -120, -40], ['vibrance', 'saturationPermille', -100, -35]], numbers: 'none', label: 'Cinematic feel' },
   softer: { steps: [['brightness-contrast', 'contrastPermille', -80, -25], ['clarity', 'amountPermille', -200, -70]], numbers: 'none', label: 'Softer' },
+  // MAGIC1 L3 (ADR 0099): full desaturation on the native vibrance effect, which reaches grey at
+  // saturation −1 only with vibrance 0 (`amt = saturation + vibrance × (1 − sat)`). Reachable on the
+  // device only; the model route keeps CP2 § 2 and so cannot propose it.
+  monochrome: { steps: [['vibrance', 'saturationPermille', -1000, -1000], ['vibrance', 'vibrancePermille', 0, 0]], numbers: 'none', label: 'Black and white', absolute: true },
 } satisfies Record<CreativeAssignmentPropertyV1, PropertySpec>);
 
 /** Which way a property word points on its own: +1/−1, or 0 for a noun that needs "more", "less" or a number. */
@@ -106,10 +111,14 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     vintage: ['vintage', 1], retro: ['vintage', 1],
     cinematic: ['cinematic', 1], filmic: ['cinematic', 1],
     softer: ['softer', 1], gentler: ['softer', 1],
+    monochrome: ['monochrome', 1], grayscale: ['monochrome', 1], greyscale: ['monochrome', 1], desaturate: ['monochrome', 1], desaturated: ['monochrome', 1],
+    muted: ['saturation', -1],
   }),
   nouns: Object.freeze<Record<string, readonly [CreativeAssignmentPropertyV1, Implied]>>({
     temperature: ['temperature', 0], exposure: ['exposure', 0], brightness: ['brightness', 1], contrast: ['contrast', 1],
     vibrance: ['vibrance', 1], saturation: ['saturation', 1], clarity: ['clarity', 1], sharpness: ['sharpen', 1],
+    // "More colour" after black and white brings saturation back; on its own it is more saturation.
+    colour: ['saturation', 1], color: ['saturation', 1],
   }),
   increase: Object.freeze(['more', 'increase', 'raise', 'boost', 'add', 'up', 'higher', 'stronger', 'extra']),
   decrease: Object.freeze(['less', 'decrease', 'reduce', 'lower', 'down', 'weaker', 'fewer']),
@@ -124,6 +133,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   phrases: Object.freeze<Record<string, string>>({
     'black and white': 'monochrome', 'black & white': 'monochrome', 'b&w': 'monochrome', 'b & w': 'monochrome', 'teal and orange': 'teal-orange', 'teal & orange': 'teal-orange',
     'not so': 'less', 'not as': 'less', 'not too': 'less', 'too much': 'less', 'too': 'less', 'a lot': 'lot',
+    'colour back': 'more colour', 'color back': 'more color',
   }),
   /** Whole-clause follow-ups (CP1 § 5). Matched after the joins above and with "please"/"just" removed. */
   followUps: Object.freeze([
@@ -135,7 +145,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   ] as const),
   /** Other names the shipped looks go by. A look resolves only through the Looks registry. */
   lookAliases: Object.freeze<Record<string, string>>({ faded: 'matte-fade', fade: 'matte-fade', matte: 'matte-fade', 'washed-out': 'matte-fade',
-    monochrome: 'bw-film', grayscale: 'bw-film', greyscale: 'bw-film', 'teal-orange': 'teal-orange' }),
+    'teal-orange': 'teal-orange' }),
 });
 /** MAGIC1 L1: how far a bare follow-up moves each field of the last change, as a fraction of that change. */
 export const CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1 = Object.freeze({ more: 0.5, littleMore: 0.25, less: -1 / 3, littleLess: -1 / 6 });
@@ -163,13 +173,20 @@ const valuesOf = (operation: CreativeAssignmentOperationValueV1 | CreativeAssign
   const { kind: _kind, instanceId: _instance, scope: _scope, ...rest } = operation as CreativeAssignmentOperationV1;
   return { ...rest } as Values;
 };
-function clampField(kind: OperationKind, field: string, value: number): number {
-  const range = CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1[kind]?.find(([name]) => name === field);
+type Origin = CreativeAssignmentStageRequestV1['attempt']['origin'];
+/**
+ * ADR 0099: a stepped value is held inside the ranges its origin may set — the native effect's own
+ * range for what a person types on the device, CP2 § 2 for the model route's inert intent values.
+ */
+function clampField(origin: Origin, kind: OperationKind, field: string, value: number): number {
+  const range = creativeAssignmentFieldRangesV1(origin)[kind]?.find(([name]) => name === field);
   const rounded = Math.round(value);
   const clamped = range ? Math.min(range[2], Math.max(range[1], rounded)) : rounded;
   return Object.is(clamped, -0) ? 0 : clamped;
 }
-const operationOf = (kind: OperationKind, values: Values): CreativeAssignmentOperationValueV1 | null => parseCreativeAssignmentOperationValueV1({ kind, ...values });
+const parseValueFor = (origin: Origin, value: unknown): CreativeAssignmentOperationValueV1 | null =>
+  origin === 'model' ? parseCreativeAssignmentCp2OperationValueV1(value) : parseCreativeAssignmentOperationValueV1(value);
+const operationOf = (origin: Origin, kind: OperationKind, values: Values): CreativeAssignmentOperationValueV1 | null => parseValueFor(origin, { kind, ...values });
 const findOperation = (graph: CreativeAssignmentGraphV1, kind: OperationKind, scope: CreativeAssignmentScopeV1) =>
   graph.operations.find(operation => operation.kind === kind && sameScope(operation.scope, scope));
 
@@ -314,12 +331,12 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
       : kind === 'half' ? change.from + delta / 2
         : kind === 'double' ? change.from + delta * 2
           : (current[change.field] ?? 0) + delta * (kind === 'more' ? small ? scale.littleMore : scale.more : small ? scale.littleLess : scale.less);
-    entry.values[change.field] = clampField(change.kind, change.field, next);
+    entry.values[change.field] = clampField(request.attempt.origin, change.kind, change.field, next);
     byOperation.set(key, entry);
   }
   const items: ParsedItem[] = [];
   for (const entry of byOperation.values()) {
-    const operation = operationOf(entry.kind, entry.values);
+    const operation = operationOf(request.attempt.origin, entry.kind, entry.values);
     if (!operation) return failure('needs-clarification');
     items.push({ operation, scope: entry.scope, support: creativeAssignmentOperationSupportV1({ operation, scope: entry.scope, source: request.attempt.source, graph: request.graph }) });
   }
@@ -329,7 +346,8 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
 /** A shipped look the native graph can express, applied as the values it sets. */
 function look(entry: CreativeAssignmentLookV1, request: InterpretInput, scope: CreativeAssignmentScopeV1): readonly ParsedItem[] {
   // A look the seven native operations cannot express is not approximated: the reply names it in Looks.
-  if (!entry.operations) return one({ operation: null, scope, support: 'unsupported', look: entry });
+  // ADR 0099: a look is projected on the native ranges; the model route still may not set past CP2 § 2.
+  if (!entry.operations || entry.operations.some(operation => !parseValueFor(request.attempt.origin, operation))) return one({ operation: null, scope, support: 'unsupported', look: entry });
   return entry.operations.map(operation => ({ operation, scope, look: entry,
     support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) }));
 }
@@ -358,8 +376,10 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (wholeLook) return modified ? failure('needs-clarification') : look(wholeLook, request, scope);
   const properties = new Map<CreativeAssignmentPropertyV1, Implied>();
   const looks = new Map<string, CreativeAssignmentLookV1>();
-  let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false;
+  let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false, film = false;
   for (const token of reading.tokens) {
+    // "Black and white film": the film look is in Looks; the words still ask for black and white.
+    if (token === 'film') { film = true; continue; }
     const describing = vocabulary.adjectives[token];
     const known = describing ?? vocabulary.nouns[token];
     if (known) {
@@ -385,6 +405,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     if (looks.size > 1 || properties.size > 0 || reading.numbers.length > 0 || unknown || increase || decrease || down || small) return failure(unknown ? 'unsupported' : 'needs-clarification');
     return look([...looks.values()][0]!, request, scope);
   }
+  if (film && !(properties.size === 1 && properties.has('monochrome'))) unknown = true;
   if (properties.size === 0) return failure('unsupported');
   const [property, implied] = [...properties.entries()][0]!;
   const spec = CREATIVE_ASSIGNMENT_STEPS_V1[property];
@@ -412,18 +433,31 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     const sign = implied === -1 ? -1 : 1;
     entry[field] = relative ? (entry[field] ?? 0) + amount * sign * (decrease || down && !adjective ? -1 : 1) : amount;
     // An explicit value is the person's own number: out of range asks, it is never clamped.
-    const operation = operationOf(kind, entry);
+    const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');
     return one({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
   }
   if (direction === 0) return failure('needs-clarification');
+  if (spec.absolute) {
+    // A place, not a direction: "a bit more black and white" asks something it cannot say.
+    if (increase || decrease || down || small || direction !== 1) return failure('needs-clarification');
+    for (const [kind, field, value] of steps) values.get(kind)![field] = value;
+    const items: ParsedItem[] = [];
+    for (const [kind, entry] of values) {
+      const operation = operationOf(request.attempt.origin, kind, entry);
+      // Outside what this origin may set (the model route's CP2 § 2): not approximated.
+      if (!operation) return failure('unsupported');
+      items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
+    }
+    return items;
+  }
   for (const [kind, field, step, smallStep] of steps) {
     const entry = values.get(kind)!;
-    entry[field] = clampField(kind, field, (entry[field] ?? 0) + (small ? smallStep : step) * direction);
+    entry[field] = clampField(request.attempt.origin, kind, field, (entry[field] ?? 0) + (small ? smallStep : step) * direction);
   }
   const items: ParsedItem[] = [];
   for (const [kind, entry] of values) {
-    const operation = operationOf(kind, entry);
+    const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');
     items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
   }
@@ -560,7 +594,7 @@ export function applyCreativeAssignmentOperationValuesV1(
     || ids.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u.test(id)) || new Set(ids).size !== ids.length) return { code: 'refused', reason: 'invalid-input' };
   const operations = [...graph.operations], seen = new Set<string>();
   for (let index = 0; index < entries.length; index++) {
-    const value = parseCreativeAssignmentOperationValueV1(entries[index]);
+    const value = parseValueFor(attempt.origin, entries[index]);
     if (!value || seen.has(value.kind)) return { code: 'refused', reason: 'invalid-input' };
     seen.add(value.kind);
     const support = creativeAssignmentOperationSupportV1({ operation: value, source: attempt.source, graph, scope: request.scope });
@@ -597,14 +631,14 @@ export function scaleCreativeAssignmentChangeV1(
   for (const item of changes) {
     const group = groups.get(scopeKey(item.scope)) ?? { scope: item.scope, operations: new Map() };
     const values = group.operations.get(item.kind) ?? { ...(valuesOf(findOperation(reference, item.kind, item.scope)) ?? NEUTRAL[item.kind]) };
-    values[item.field] = clampField(item.kind, item.field, item.from + (item.to - item.from) * percent / 100);
+    values[item.field] = clampField(request.attempt.origin, item.kind, item.field, item.from + (item.to - item.from) * percent / 100);
     group.operations.set(item.kind, values);
     groups.set(scopeKey(item.scope), group);
   }
   let graph: CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1 = request.graph;
   for (const group of groups.values()) {
     if ('code' in graph) return graph;
-    const values = [...group.operations].map(([kind, entry]) => operationOf(kind, entry));
+    const values = [...group.operations].map(([kind, entry]) => operationOf(request.attempt.origin, kind, entry));
     if (values.some(value => value === null)) return { code: 'refused', reason: 'invalid-input' };
     const ids = [...group.operations.keys()].map(kind => findOperation(reference, kind, group.scope)?.instanceId ?? `strength-${scopeKey(group.scope).replace(/[^a-zA-Z0-9]/gu, '-')}-${kind}`);
     graph = applyCreativeAssignmentOperationValuesV1({ ...request, graph, scope: group.scope }, values as CreativeAssignmentOperationValueV1[], ids);

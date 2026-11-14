@@ -56,7 +56,14 @@ function source(value: unknown): boolean {
     && value.sourceDigestAlgorithm === 'sha256-native-source-v1' && oneOf(value.sourceTier, 'S0|S1|S2|S3');
 }
 function scope(value: unknown): boolean { return fields(value, 'kind') && value.kind === 'whole-photo' || fields(value, 'kind regionId') && value.kind === 'region' && id(value.regionId); }
-const OP_PARAMS: Readonly<Record<string, readonly (readonly [string, number, number])[]>> = {
+type FieldRanges = Readonly<Record<string, readonly (readonly [string, number, number])[]>>;
+/**
+ * `.codex/cp2-runtime-and-capabilities.md` § 2: the deliberately conservative values a MODEL-backed
+ * route may propose. ADR 0099 leaves them exactly as CP2 set them; `providerResponse.ts` admits a
+ * model proposal only inside them and the coordinator refuses a model-origin graph that moves a value
+ * outside them (`creativeAssignmentGraphWithinCp2BoundsV1`).
+ */
+const MODEL_PARAMS: FieldRanges = Object.freeze({
   exposure: [['exposureMilliEv', -2000, 2000]],
   'brightness-contrast': [['brightnessPermille', -300, 300], ['contrastPermille', -300, 300]],
   temperature: [['temperaturePermille', -600, 600], ['tintPermille', -250, 250]],
@@ -64,13 +71,36 @@ const OP_PARAMS: Readonly<Record<string, readonly (readonly [string, number, num
   clarity: [['amountPermille', -300, 300], ['radiusPixels', 1, 64]],
   'gaussian-blur': [['stdDevMilliPixels', 0, 24000]],
   sharpen: [['stdDevMilliPixels', 240, 2000], ['scalePermille', 0, 1500], ['thresholdPermille', 0, 100]],
-};
-/** MAGIC1 L1/L2: the same field ranges, read by the local grammar to hold a stepped value inside them. */
+});
+/**
+ * ADR 0099: what a person may ask for on the device, and therefore what the graph wire admits. The six
+ * amount fields Ask names take the native effect's own slider range (`src/engine/ops/registry.ts`:
+ * exposure −8…8 stops, brightness/contrast, temperature, vibrance, saturation and clarity −1…1);
+ * every other field keeps its CP2 value. Each widened range was qualified on the native pipeline at its
+ * extremes (`nativeRanges.parity.browser.test.ts`); `treatmentMapping.ts` still checks every mapped
+ * value against the live registry, so this table can never exceed what the effect accepts.
+ */
+const OP_PARAMS: FieldRanges = Object.freeze({
+  exposure: [['exposureMilliEv', -8000, 8000]],
+  'brightness-contrast': [['brightnessPermille', -1000, 1000], ['contrastPermille', -1000, 1000]],
+  temperature: [['temperaturePermille', -1000, 1000], ['tintPermille', -250, 250]],
+  vibrance: [['vibrancePermille', -1000, 1000], ['saturationPermille', -1000, 1000]],
+  clarity: [['amountPermille', -1000, 1000], ['radiusPixels', 1, 64]],
+  'gaussian-blur': MODEL_PARAMS['gaussian-blur']!,
+  sharpen: MODEL_PARAMS.sharpen!,
+});
+/** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;
+/** CP2 § 2, unchanged: the field ranges a model-backed route may propose (ADR 0099). */
+export const CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 = MODEL_PARAMS;
+/** The ranges a request of this origin may set: native on the device, CP2 § 2 for a model. */
+export function creativeAssignmentFieldRangesV1(origin: CreativeAssignmentAttemptV1['origin']): FieldRanges {
+  return origin === 'model' ? MODEL_PARAMS : OP_PARAMS;
+}
 const OP_ORDER = Object.keys(OP_PARAMS);
-function operation(value: unknown, scoped: boolean): boolean {
-  if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(OP_PARAMS, value.kind)) return false;
-  const params = OP_PARAMS[value.kind]!;
+function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PARAMS): boolean {
+  if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(ranges, value.kind)) return false;
+  const params = ranges[value.kind]!;
   return fields(value, ['kind', ...params.map(([key]) => key), ...(scoped ? ['instanceId', 'scope'] : [])].join(' '))
     && params.every(([key, min, max]) => integer(value[key], min, max)) && (!scoped || id(value.instanceId) && scope(value.scope));
 }
@@ -458,6 +488,21 @@ function contextMaterial(value: unknown, manifest: ProjectContextManifestV1): bo
 
 export function parseCreativeAssignmentSourceV1(value: unknown): CreativeAssignmentSourceV1 | null { return parse(value, source); }
 export function parseCreativeAssignmentOperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false)); }
+/** ADR 0099: an operation value as a model-backed route may propose it — CP2 § 2's ranges, never the native ones. */
+export function parseCreativeAssignmentCp2OperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false, MODEL_PARAMS)); }
+/**
+ * ADR 0099: whether a model-origin graph proposes only values inside CP2 § 2. A field is the model's
+ * proposal unless it equals the same instance's value in `base`, the graph the request carried in — a
+ * value the person set on the device earlier (black and white, say) is carried, not proposed, and
+ * stays as it was. Both graphs must already be admitted by `parseCreativeAssignmentGraphV1`.
+ */
+export function creativeAssignmentGraphWithinCp2BoundsV1(graph: CreativeAssignmentGraphV1, base: CreativeAssignmentGraphV1): boolean {
+  return graph.operations.every(item => {
+    const carried = base.operations.find(previous => previous.instanceId === item.instanceId && previous.kind === item.kind) as unknown as Data | undefined;
+    const values = item as unknown as Data;
+    return (MODEL_PARAMS[item.kind] ?? []).every(([key, min, max]) => integer(values[key], min, max) || carried !== undefined && carried[key] === values[key]);
+  });
+}
 export function parseCreativeAssignmentRegionV1(value: unknown): CreativeAssignmentRegionV1 | null { return parse(value, region); }
 export function parseCreativeAssignmentGraphV1(value: unknown): CreativeAssignmentGraphV1 | null { return parse(value, graph); }
 export function parseProjectContextManifestV1(value: unknown): ProjectContextManifestV1 | null { return parse(value, contextManifest); }
