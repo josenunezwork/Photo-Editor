@@ -646,6 +646,8 @@ async function subjectCanvasArtifact(page: Page, testInfo: TestInfo, name: strin
     await page.evaluate(async saved => {
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       useEditorStore.setState(saved);
+      if (saved.viewportFollowsCanvas) useEditorStore.getState().fitToWindow();
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     }, saved);
   }
 }
