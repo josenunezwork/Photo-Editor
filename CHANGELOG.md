@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Local batch cutouts carry uncertainty.** Marketplace preparation tries a full-resolution plain-background flood before an explicitly configured local model, saves mattes and foregrounds, removes compact debris, refines and decontaminates edges, and writes review exceptions for ambiguous holes, thin parts, shadows and clutter. Subject and hole policies are explicit; provider requests remain zero.
+
 - **Blend modes explain empty results.** Modes that blend only over content below explain the checkerboard and point to adding content below or choosing Normal, without changing blend math.
 
 - **Inspector puts effect parameters first.** A compact Effect actions disclosure holds management and settings reuse, while available Undo stays beside the result and unavailable Undo and Reveal controls take no space.

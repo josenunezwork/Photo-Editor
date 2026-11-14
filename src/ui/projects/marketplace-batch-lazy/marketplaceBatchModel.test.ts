@@ -17,5 +17,5 @@ describe('marketplace results', () => {
     expect(exportPlan(result, false).map(x => x.fileName)).toEqual(['same-amazon-main.png', 'same-amazon-main_2.png']);
     expect(exportPlan(result, true).map(x => x.fileName)).toEqual(['same-amazon-main.png', 'same-amazon-main_2.png', 'same-amazon-main_3.png']);
   });
-  it('labels every current rule', () => { expect(Object.keys(RULE_LABELS).sort()).toEqual(['background','fill','size','aspect','centre','halo','fringe','holes','components','shadow','drift','subjectArea','subjectVisible','sourceFrame','enlargement','segmentation','specks','subjectContrast','backdropLeak'].sort()); });
+  it('labels every current rule', () => { expect(Object.keys(RULE_LABELS).sort()).toEqual(['background','fill','size','aspect','centre','halo','fringe','holes','components','shadow','drift','subjectArea','subjectVisible','sourceFrame','enlargement','segmentation','specks','subjectContrast','backdropLeak','debris'].sort()); });
 });

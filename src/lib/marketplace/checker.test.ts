@@ -56,6 +56,14 @@ describe('marketplace checker on a clean composite', () => {
 });
 
 describe('marketplace checker detects defects', () => {
+  it('fails source-grid disconnected debris even when the output background is exact white', () => {
+    const rendered = redDisk();
+    const source = { ...measureSourceSubject(rendered.alpha, rendered.output, 1, { status: 'ok', reason: null }), separation: { retainedComponents: 2, removedPixels: 4 } };
+    const checked = checkMarketplaceImage({ output: rendered.output, alpha: rendered.alpha, resampledSource: rendered.resampledSource, profiles: [AMAZON], subject: source });
+    expect(checked.metrics.bgExact255Fraction).toBe(1);
+    expect(checked.verdicts[0]!.rules.find(rule => rule.rule === 'debris')?.verdict).toBe('fail');
+    expect(checked.verdicts[0]!.overall).toBe('fail');
+  });
   it('detects a grey halo ring outside the matte', () => {
     const rendered = redDisk();
     const half = Uint8Array.from(rendered.alpha, (a) => (a >= 0.5 ? 1 : 0));

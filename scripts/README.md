@@ -113,7 +113,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `marketplace-batch.ts` | `marketplace:batch` | Marketplace main-image batch (spec `.codex/mkt1-marketplace-ready-batch.md`): decode, polarity-checked segmentation (white flood, SAM 3.1 text, then SAM 3.1 box and point), the Python cutout child, layout and composite from `src/lib/marketplace`, export, re-decode, check, then `report.json`, `report.csv` and contact sheets. The modules live in `marketplaceBatch/`. |
+| `marketplace-batch.ts` | `marketplace:batch` | Local marketplace candidates: supplied matte or alpha, full-resolution TypeScript plain-background flood and edge refinement, then explicitly configured qualified SAM 3.1; uncertain heuristic fallback remains a review exception. Saves source-grid mattes/foregrounds, `preflight.json`, `exceptions.jsonl`, reports and contact sheets. Subject/hole policies and exit conventions are documented in [automation](../docs/AUTOMATION.md#local-product-separation-from-the-shell). The modules live in `marketplaceBatch/`. |
 
 ## Automation: local companions (dev servers with extra loopback routes)
 

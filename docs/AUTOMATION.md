@@ -1638,8 +1638,64 @@ automatic authority change this repository permits without a review-timing ADR, 
 ever tighten, is reversible from the ordinary allowlist control, and is always announced in words at
 the moment it happens.
 
+## Local Product Separation From the Shell
+
+`marketplace:batch` prepares candidates from local PNG/JPEG files without a browser or provider:
+
+```sh
+npm run marketplace:batch -- --in /shop/sources --out /shop/candidates --profile shopify --sam none --format png --subject-policy auto --hole-policy background
+```
+
+The supplied `--mask-dir` matte or source alpha takes precedence. For opaque photographs, a near-uniform
+border admits the full-resolution TypeScript flood route on white, grey or coloured studio backgrounds.
+It removes small compact disconnected islands, preserves long thin pieces, and refines the soft edge
+against source colours using the shared size-relative feather helper and linear-light colour unmixing.
+Opaque interior colours remain unchanged. Large disconnected parts remain visible and fail the debris
+check. A gentle gradient may be admitted; texture or an unreliable border requires a qualified local
+model or an uncertain heuristic candidate. All such uncertainty fails segmentation QC and is retained
+in `exceptions.jsonl`, including the source binding, reason, matte path, measurements and output verdicts.
+
+`--subject-policy` accepts `auto` (default), `opaque`, `thin`, `transparent` and `reflective`. The last
+three retain the whole source for a supplied matte instead of attempting an unsafe extraction.
+Undetectable low-contrast subjects, substantial shadow-versus-product ambiguity and masks occupying
+the source frame also retain the source without a subject crop. These are exceptions, not successful
+cutouts. Detection is heuristic: `auto` cannot identify every transparent or reflective product; use
+the explicit policy when listing facts identify one. Small neutral shadows on a near-white background
+can be removed; a large pale region is retained as ambiguous. `--hole-policy background` (default)
+opens enclosed regions matching the border colour above the small-detail threshold, and holds the
+candidate because that region could also be product detail. `preserve` retains enclosed regions.
+Neither policy silently claims to distinguish a white label from an opening. Model masks also preserve
+enclosed regions under `preserve`, with a review reason when this fills a model opening; that policy
+is part of mask-cache identity. When only an unqualified heuristic is available, `preserve` retains
+the source rather than guessing its interiors. Supplied masks and source alpha remain authoritative.
+
+`--sam none` remains the default. To opt into an installed native model, use the existing
+`--sam sam31 --sam31-python /absolute/python --sam31-checkpoint /absolute/checkpoint --sam31-code-root /absolute/code`
+flags. Preflight verifies the pinned runtime and waits for its ready handshake before it can serve
+images. The shipped SAM adapter requires Apple MPS; it is not a CPU/CUDA model implementation. Missing
+or unqualified inference is reported as unavailable, while local candidates continue. No model is
+downloaded, no paid provider is called and no key is read. Python with the existing NumPy/SciPy helpers
+remains required for fallback cutouts and optional shadows; the plain matte itself uses TypeScript.
+
+The additive files are `preflight.json` (actual local/model availability and zero provider requests/spend),
+`masks/<source-sha256>.matte.png` (final source-grid alpha), `masks/<source-sha256>.foreground.png`
+(straight foreground RGB in an opaque carrier), and `exceptions.jsonl`. The report's per-image
+`segmentation` records the actual route, status, reason, matte/foreground paths and local evidence.
+Existing report/CSV/image paths and flags remain available. The JSON report schema identifier stays
+`marketplace-batch-report-v1` with additive fields and route values; consumers must accept unknown
+additive fields and recognize `plain-background` and `source-retained`. A completed run still exits 0
+even with failed images; usage or runtime failure exits 2. Inspect the report and exception ledger before
+using candidates downstream. Bad images retain error rows while eligible siblings continue. An unreadable
+source has an empty digest and zero dimensions because no bytes could be inspected; it receives no candidate.
+
+Geometry and white-background QC do not recognize attached clutter, over-product badges, lettering,
+identity or transparent materials. Local evidence says `semanticChecks: unchecked`; existing verdicts
+also retain their `notChecked` list. A numerical pass is not customer approval. These algorithms have
+synthetic regression coverage; real-photo quality remains unverified when no real photographs are
+available. The on-screen Ask cutout keeps its separate browser-model admission and publication flow.
+
 ## Browser Boundaries
 
-Automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.
+Browser automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.
 
 The current batch runner is browser-native: choose multiple PNG/JPEG/WebP files in the Automation panel, then Run Batch opens each file locally, applies the selected recipe, and triggers that recipe's export steps. Browser download prompts may still ask where files should land.

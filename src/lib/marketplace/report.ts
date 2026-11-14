@@ -21,7 +21,7 @@ export const MARKETPLACE_REPORT_SCHEMA = 'marketplace-batch-report-v1';
  * CLI takes when SAM is off or found nothing: a flood fill from a uniform
  * border colour, and the largest region differing from it.
  */
-export type SegmentationRoute = 'white' | 'sam31-text' | 'sam31-box' | 'alpha-input' | 'mask-dir' | 'border-flood' | 'border-difference';
+export type SegmentationRoute = 'white' | 'plain-background' | 'source-retained' | 'sam31-text' | 'sam31-box' | 'alpha-input' | 'mask-dir' | 'border-flood' | 'border-difference';
 
 export interface MarketplaceReportOutput {
   readonly profileId: string;
@@ -49,6 +49,7 @@ export interface MarketplaceReportImage {
   readonly stem: string;
   readonly source: {
     readonly path: string;
+    /** Empty only on an unreadable source error, when no bytes were available to hash. */
     readonly sha256: string;
     readonly width: number;
     readonly height: number;
@@ -60,6 +61,9 @@ export interface MarketplaceReportImage {
     /** `uncertain` when no mask candidate passed the polarity test; the checker then fails the image. */
     readonly status?: 'ok' | 'uncertain';
     readonly reason?: string | null;
+    readonly mattePath?: string;
+    readonly foregroundPath?: string;
+    readonly evidence?: Readonly<Record<string, unknown>>;
   } | null;
   readonly outputs: readonly MarketplaceReportOutput[];
   /** Set when the image could not be processed; `outputs` is then empty. */
@@ -101,7 +105,7 @@ export interface MarketplaceBatchReportV1 {
 export type ReportValidation = { readonly ok: true } | { readonly ok: false; readonly errors: readonly string[] };
 
 const VERDICTS: readonly Verdict[] = ['pass', 'warn', 'fail'];
-const ROUTES: readonly SegmentationRoute[] = ['white', 'sam31-text', 'sam31-box', 'alpha-input', 'mask-dir', 'border-flood', 'border-difference'];
+const ROUTES: readonly SegmentationRoute[] = ['white', 'plain-background', 'source-retained', 'sam31-text', 'sam31-box', 'alpha-input', 'mask-dir', 'border-flood', 'border-difference'];
 const SHA256 = /^[0-9a-f]{64}$/;
 
 function isCount(value: unknown): value is number {
