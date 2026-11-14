@@ -363,8 +363,13 @@ whose status bar read Not protected has none. A restored tab uses 8-bit pixels a
 undo history. Copy the diagnostic details for a bug report, then reload."
 It offers **Copy diagnostic details** and **Reload**. The diagnostics are local; nothing is sent.
 
-**The previous session ended with unsaved tabs.** On the next boot, **Review Recovery Checkpoints**
-offers eligible stored checkpoints over the Hub. It says that visible pixels, masks and selection
+**The previous session ended with unsaved tabs.** On the next boot a one-line notice at the top of
+the Hub says "Unsaved work from an earlier session" with the number of documents (or the one
+document's name and age), and offers **Restore** and **Dismiss**; nothing opens over the app.
+**Restore** opens **Review Recovery Checkpoints** — or, for a single checkpoint, restores it directly.
+**Dismiss** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
+Checkpoints** button still offers them. A checkpoint list that could not be read is stated in the same
+notice. The review says that visible pixels, masks and selection
 come back; **About recovery** adds that they are 8-bit and that Undo history and full float precision
 do not survive. **Restore** restores the checked checkpoints, or every offered one when none is
 checked, and its label says which; **Delete…** follows the same rule and opens a review before

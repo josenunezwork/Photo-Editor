@@ -426,6 +426,10 @@ or full float precision. The review can restore an explicitly chosen subset whil
 offers; native results contain failed attempts only, so its controller merges them with untouched
 offers. Closing releases unchosen payloads immediately; admitted restoration may finish. This is
 separate from live tab switching and its full session state.
+The startup inventory read never opens the review: `useRecoveryReview` presents a non-modal notice
+(the Hub's line above Start, or the editor's toast when the Hub is not on screen). Its Restore opens
+the review, or restores a single offer directly through the same restore path; a failed or
+unconfirmed read is stated in the notice.
 
 Selected and all-offered recovery deletion share one review that captures scalar per-write witnesses
 from the displayed modern records. Bulk review does not modify checkbox selection or call tab-wide
