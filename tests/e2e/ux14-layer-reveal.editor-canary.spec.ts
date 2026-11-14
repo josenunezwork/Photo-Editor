@@ -19,13 +19,13 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   if (!targetId) throw new Error('The layered sample has no Annotation dots row.');
 
   const scrollState = () => layers.evaluate((tree) => {
-    const scroller = tree.parentElement;
+    const scroller = tree.closest<HTMLElement>('[data-layer-list-scroll]');
     if (!scroller) throw new Error('The layer list has no scrolling container.');
     return { max: scroller.scrollHeight - scroller.clientHeight, top: scroller.scrollTop };
   });
   await expect.poll(async () => (await scrollState()).max).toBeGreaterThan(5);
   await layers.evaluate((tree) => {
-    const scroller = tree.parentElement;
+    const scroller = tree.closest<HTMLElement>('[data-layer-list-scroll]');
     if (!scroller) throw new Error('The layer list has no scrolling container.');
     scroller.scrollTop = scroller.scrollHeight;
   });
@@ -75,7 +75,7 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   await expect(retainedFocus).toBeFocused();
 
   await layers.evaluate((tree) => {
-    const scroller = tree.parentElement;
+    const scroller = tree.closest<HTMLElement>('[data-layer-list-scroll]');
     if (!scroller) throw new Error('The layer list has no scrolling container.');
     scroller.scrollTop = scroller.scrollHeight;
   });

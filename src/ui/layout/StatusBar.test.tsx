@@ -24,6 +24,7 @@ import {
   QUICK_MASK_REFUSAL_HINT,
   toolHintText,
 } from '@/lib/shell/toolHints';
+import { statusBarLayerMeta } from '@/lib/shell/statusBar';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -384,5 +385,58 @@ describe('StatusBar', () => {
 
     expect(screen.queryByText('Tool hint: ' + DIRECT_SELECT_LAYER_REQUIRED_HINT)).toBeNull();
     expectStatusField(/^Tool hint: Drag anchors or handles/);
+  });
+});
+
+
+describe('active layer status width', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([184, 258, 320])('keeps full detail accessible and compacts only below its measured %i px width', (width) => {
+    const document = createBlankDocument(20, 10, 'Status width');
+    const layer = document.layers[0]!;
+    layer.name = 'A long layer name';
+    useEditorStore.setState({ document, activeLayerId: layer.id });
+    const meta = statusBarLayerMeta(layer);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(258);
+    render(<StatusBar />);
+    const spoken = expectStatusField(meta.ariaLabel, width < 258 ? layer.name : meta.label);
+    expect(spoken.parentElement?.title).toBe(meta.tooltip);
+    expect(spoken.parentElement?.getAttribute('aria-describedby')).toBe(spoken.id);
+    expect(spoken.textContent).toBe(meta.ariaLabel);
+  });
+
+  it('restores full detail when room returns without changing the document or history', () => {
+    const document = createBlankDocument(20, 10, 'Status resize');
+    const layer = document.layers[0]!;
+    useEditorStore.setState({ document, activeLayerId: layer.id });
+    const before = useEditorStore.getState();
+    const meta = statusBarLayerMeta(layer);
+    let width = 184;
+    let resize: (() => void) | undefined;
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(258);
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    const view = render(<StatusBar />);
+    expectStatusField(meta.ariaLabel, layer.name);
+    width = 300;
+    act(() => resize?.());
+    expectStatusField(meta.ariaLabel, meta.label);
+    width = 184;
+    act(() => resize?.());
+    expectStatusField(meta.ariaLabel, layer.name);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+    view.unmount();
+    expect(disconnect).toHaveBeenCalled();
   });
 });
