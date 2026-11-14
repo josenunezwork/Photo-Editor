@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 
@@ -13,15 +13,48 @@ interface TooltipProps {
 
 export const TooltipProvider = TooltipPrimitive.Provider;
 
+function hasExpandedMenu(trigger: HTMLElement | null): boolean {
+  return trigger?.getAttribute('aria-haspopup') === 'menu' && trigger.getAttribute('aria-expanded') === 'true';
+}
+
 export function Tooltip({ children, content, onOpenChange, open, side = 'right' }: TooltipProps) {
+  const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const [menuExpanded, setMenuExpanded] = useState(false);
+
+  useLayoutEffect(() => {
+    if (!trigger) return;
+    const syncMenu = () => {
+      const expanded = hasExpandedMenu(trigger);
+      setMenuExpanded(expanded);
+      if (expanded) setInternalOpen(false);
+    };
+    syncMenu();
+    // Menu triggers can open on pointer-down before Tooltip's click handler runs.
+    // Read the real trigger state so delayed hover and focus cannot reopen over the menu.
+    const observer = new MutationObserver(syncMenu);
+    observer.observe(trigger, { attributes: true, attributeFilter: ['aria-expanded', 'aria-haspopup'] });
+    return () => observer.disconnect();
+  }, [trigger]);
+
   return (
-    <TooltipPrimitive.Root delayDuration={250} onOpenChange={onOpenChange} open={open}>
-      <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+    <TooltipPrimitive.Root
+      delayDuration={250}
+      onOpenChange={(next) => {
+        const allowed = next && !hasExpandedMenu(trigger);
+        setInternalOpen(allowed);
+        onOpenChange?.(allowed);
+      }}
+      open={!menuExpanded && (open ?? internalOpen)}
+    >
+      <TooltipPrimitive.Trigger asChild ref={setTrigger}>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
-          className="z-50 origin-[var(--radix-tooltip-content-transform-origin)] rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in"
+          className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in"
           side={side}
           sideOffset={8}
+          // Radix gives content an inline pointer-events value inside a modal menu.
+          style={{ pointerEvents: 'none' }}
         >
           {content}
           <TooltipPrimitive.Arrow className="fill-panel-raised" />
@@ -30,4 +63,3 @@ export function Tooltip({ children, content, onOpenChange, open, side = 'right' 
     </TooltipPrimitive.Root>
   );
 }
-
