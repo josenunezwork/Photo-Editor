@@ -142,7 +142,7 @@ describe('on-device finishing operations', () => {
     const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
     expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'vignette', params: { amount: -.35, midpoint: .5, roundness: .5, feather: .4 } });
     expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
-    expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })?.parts).toEqual([{ quality: 'vignette', direction: 'less' }]);
+    expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })).toMatchObject({ kind: 'draft', parts: [{ quality: 'vignette', direction: 'less' }] });
     const model = interpretCreativeAssignmentForModelV1(input(text, empty, 'model'));
     expect(model.code).toBe('interpreted');
     if (model.code === 'interpreted') { expect(model.graph.operations).toHaveLength(0); expect(model.brief.clauses[0]?.support).not.toBe('executable'); }
