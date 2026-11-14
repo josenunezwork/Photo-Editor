@@ -453,6 +453,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={followUps} /> : null}
+        {view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
         {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help={layered ? 'layers' : 'unsupported'} className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
           {layered ? <>
