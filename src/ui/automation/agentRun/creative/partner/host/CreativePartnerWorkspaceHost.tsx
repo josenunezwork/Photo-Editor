@@ -603,7 +603,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   // ASK2: once this person has set up one engine task in this page session, a first request from Ask's own box
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
   // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
-  // cannot serve whole (any part unsupported, needing an area or an answer, or a layered document) goes to the engine.
+  // cannot serve whole (any part unsupported, needing an area or an answer) goes to the engine.
   const onDeviceServes = (text: string): boolean => {
     const document = useEditorStore.getState().document;
     const photo = photoNow();

@@ -117,6 +117,7 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
       const photo = ports();
       rendered.rerender(<AskExperience {...props(checked, { photo })} />);
       await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
+      await waitFor(() => expect((within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement).disabled).toBe(false));
       expect(animate).not.toHaveBeenCalled();
       const next = { ...checked, currentDraft: { ...checked.currentDraft!, graphDigest: 'next' },
         displayedFrame: { ...checked.displayedFrame!, graphDigest: 'next' } };

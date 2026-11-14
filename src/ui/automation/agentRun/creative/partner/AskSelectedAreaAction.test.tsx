@@ -47,3 +47,13 @@ describe('Ask selection decision', () => {
     expect(input.onInput).not.toHaveBeenCalled();
   });
 });
+
+it('does not dispatch acceptance without a fresh input context', async () => {
+  const input = fixture();
+  input.session.client.getView = () => ({ ...input.view, inputContext: null });
+  render(<AskSelectedAreaAction {...input} />);
+  fireEvent.click(screen.getByRole('button'));
+  await waitFor(() => expect(screen.getByRole('button').hasAttribute('disabled')).toBe(false));
+  expect(input.accept).toHaveBeenCalledOnce();
+  expect(input.onInput).not.toHaveBeenCalled();
+});

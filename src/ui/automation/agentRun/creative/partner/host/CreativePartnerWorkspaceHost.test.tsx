@@ -1097,3 +1097,18 @@ describe('Ask document setup seating', () => {
     }
   });
 });
+
+it('drops a queued submit when its document changes during admission', async () => {
+  const { admitSource, dispatch } = sessionFixture();
+  let finish!: (value: { code: 'admitted' }) => void;
+  admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'First') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: 'Make it warmer' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(admitSource).toHaveBeenCalledOnce());
+  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Second') }));
+  await act(async () => { finish({ code: 'admitted' }); });
+  expect(dispatch).not.toHaveBeenCalled();
+});
