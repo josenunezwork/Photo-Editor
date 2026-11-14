@@ -149,7 +149,7 @@ function liveSessionFixture(demonstration?: DemonstrationWorkspaceControllerV1) 
       inputContext: { ...view.inputContext!, sourceDigest: source.sourceDigest, intentRevision: view.inputContext!.intentRevision + 1 } };
     for (const listener of [...listeners]) listener();
   };
-  return { session, dispatch, adoptAnchor, current: () => view };
+  return { session, dispatch, adoptAnchor, current: () => view, publish: (next: CreativeAssignmentViewV1) => { view = next; for (const listener of listeners) listener(); } };
 }
 
 describe('Ask session Retry focus', () => {
@@ -850,7 +850,7 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
-  it('keeps the one-line "not running" answer when no engine is offered at all (MAGIC1 addition B)', async () => {
+  it('offers one disconnected-engine reply and opens the existing address flow only on click', async () => {
     const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
@@ -858,9 +858,14 @@ describe('Ask production workspace host', () => {
     fireEvent.change(composer, { target: { value: 'Make the glass card navy' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
     expect(dispatch).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.getByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeTruthy());
+    await waitFor(() => expect(screen.getAllByText(ASK_COPY.engineDisconnected).length).toBeGreaterThan(0));
+    expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
     expect(screen.queryByTestId('engine-task')).toBeNull();
-    expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
+    const task = await screen.findByTestId('engine-task');
+    expect(task.dataset.revealAddress).toBe('true');
+    expect(task.textContent).toBe('Make the glass card navy');
+    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
   it('offers the image-service starters only while the remembered setup allows the image service (GIA-ASK)', async () => {
@@ -1098,4 +1103,25 @@ it('names the subject size limit when an oversized source is refused before prep
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
   await waitFor(() => expect(screen.getAllByText(SUBJECT_BACKGROUND_REFUSAL_COPY['too-large']).length).toBeGreaterThan(0));
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+it('retains each displayed reply beside its request only for the mounted session', async () => {
+  const live = liveSessionFixture();
+  const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox');
+  fireEvent.change(composer, { target: { value: 'First request' } });
+  fireEvent.keyDown(composer, { key: 'Enter' });
+  act(() => live.publish({ ...live.current(), reply: { kind: 'hint', reason: 'at-limit', text: 'First reply' } }));
+  await waitFor(() => expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('First reply'));
+  fireEvent.change(composer, { target: { value: 'Second request' } });
+  fireEvent.keyDown(composer, { key: 'Enter' });
+  act(() => live.publish({ ...live.current(), reply: { kind: 'hint', reason: 'at-limit', text: 'Second reply' } }));
+  await waitFor(() => expect(document.querySelector('ol li')?.textContent).toContain('First reply'));
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Second reply');
+  mounted.unmount();
+  live.publish({ ...live.current(), brief: null, reply: null });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await screen.findByRole('textbox');
+  expect(screen.queryByText('First request')).toBeNull();
+  expect(screen.queryByText('First reply')).toBeNull();
 });

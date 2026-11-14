@@ -25,6 +25,8 @@ const ASK_TREATMENT_LIST = `${ASK_TREATMENTS.slice(0, -1).join(', ')}, and ${ASK
 
 export const ASK_COPY = Object.freeze({
   discarded: 'Discarded',
+  engineDisconnected: 'This change needs the image engine, which is not connected.',
+  connectEngine: 'Connect Image Engine…',
   editorTools: 'That’s a tool in the editor.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,

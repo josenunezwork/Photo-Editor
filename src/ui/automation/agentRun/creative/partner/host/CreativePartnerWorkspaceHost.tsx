@@ -221,14 +221,13 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
   const [savedSeriesId, setSavedSeriesId] = useState<string | null>(null);
   const libraryProjects = useLibraryStore(state => state.projects);
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
-  useEffect(() => {
-    if (!view?.reply) return;
+  const retainReply = useCallback((reply: string) => {
     setMessages(current => {
       const latest = current.map(message => message.role).lastIndexOf('user');
-      if (latest < 0 || current[latest]!.discarded || current[latest]!.reply === view.reply!.text) return current;
-      return current.map((message, index) => index === latest ? { ...message, reply: view.reply!.text } : message);
+      if (latest < 0 || current[latest]!.discarded || current[latest]!.reply === reply) return current;
+      return current.map((message, index) => index === latest ? { ...message, reply } : message);
     });
-  }, [view]);
+  }, []);
   const [peekRequested, setPeekRequested] = useState(false);
   const demonstrationForeground = active && !peekRequested
     && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
@@ -821,6 +820,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
         } : undefined}
         photoPreviewUrl={photoPreviewUrl}
         engineImageServiceAllowed={engineSetup?.allowImageServices === true}
+        onReply={retainReply}
+        onConnectEngine={generalImageTasksAvailable && !generalImageOpen && !engineOffered ? openEngine : undefined}
         onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? openEngine : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.

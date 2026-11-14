@@ -931,3 +931,31 @@ it('keeps protection options in More Options for a subject draft and preserves o
   mounted.rerender(<AskExperience {...props({ view, slots })} />);
   expect(screen.getByTestId('source-actions').closest('details')).toBeNull();
 });
+
+it('shows one disconnected-engine reply, announces it once, and waits for the connect click', async () => {
+  const connect = vi.fn();
+  const base = creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' } });
+  const input = props({ view: base, messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: connect });
+  const mounted = render(<AskExperience {...input} />);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.engineDisconnected);
+  expect(document.querySelector('[role="status"]')?.textContent).toBe(ASK_COPY.engineDisconnected);
+  expect(screen.queryByText('Old fallback')).toBeNull();
+  expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+  expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
+  expect(connect).not.toHaveBeenCalled();
+  const live = document.querySelector('[role="status"]')!.firstChild;
+  mounted.rerender(<AskExperience {...input} view={{ ...base, viewRevision: base.viewRevision + 1 }} />);
+  expect(document.querySelector('[role="status"]')!.firstChild).toBe(live);
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
+  expect(connect).toHaveBeenCalledExactlyOnceWith('Add a red balloon');
+});
+
+it('keeps a mixed draft and its unmet work visible with the connect action', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const unmet = { ...checked.brief!.clauses[0]!, clauseId: 'balloon', wording: 'Add a red balloon', support: 'unsupported' as const, operation: null };
+  render(<AskExperience {...props({ view: { ...checked, refusal: 'unsupported', brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, unmet] } },
+    messages: [{ id: 'one', role: 'user', text: 'Warmer and add a red balloon' }], onConnectEngine: vi.fn() })} />);
+  expect(screen.getByRole('region', { name: ASK_COPY.remaining })).toBeTruthy();
+  expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
+  expect(screen.getByRole('button', { name: ASK_COPY.keep })).toBeTruthy();
+});

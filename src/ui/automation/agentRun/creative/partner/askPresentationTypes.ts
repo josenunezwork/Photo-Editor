@@ -134,6 +134,8 @@ export interface AskExperienceProps {
   readonly onCreateDocument?: () => void;
   /** Present while the image engine is connected: sends these words to it instead of the on-device edits. */
   readonly onSendToEngine?: (text: string) => void;
+  readonly onConnectEngine?: (text: string) => void;
+  readonly onReply?: (text: string) => void;
   /**
    * Present while an engine is offered by its link or connected: opens the engine panel with these words carried into
    * its request box. It starts nothing; a first engine request still needs the person's own Start (ADR 0097).
