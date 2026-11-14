@@ -222,6 +222,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const selectedCandidateId = selected?.id ?? null;
   const resultOnPhoto = resultLayerId !== null && resultLayerId === selectedCandidateId;
   const stageOnPhoto = ACTIVE.has(livePhase) ? progressLayerShown : resultOnPhoto;
+  // MAGIC1 A1 addition C: after Keep the view is "Kept." with Undo. A Details disclosure remembered open from earlier
+  // work showed the attempts, the comparison mode and its slider under it instead; it closes for this view at Keep
+  // (the remembered choice is left as it is, and the person can open it again).
+  const keptPhase = livePhase === 'published';
+  const keptClosedDetails = useRef(false);
+  useEffect(() => { if (keptPhase) { keptClosedDetails.current = true; setDetailsOpen(false); } }, [keptPhase]);
   const question = state.view?.question ?? null;
   const focusIntentRevision = state.view?.intentRevision ?? -1;
   const focusQuestionText = question?.text ?? null;
@@ -846,7 +852,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {view.candidates.length > 1 ? <CandidateStrip view={view} selected={selected}
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)} /> : null}
               <details data-general-image-details="true" open={detailsOpen} className="border-t border-border pt-1"
-                onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open); writeTaskDetailsOpen(open); }}>
+                onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open);
+                  // Closing it at Keep (addition C) is not the person's choice, so it is not remembered.
+                  if (keptClosedDetails.current && !open) { keptClosedDetails.current = false; return; }
+                  keptClosedDetails.current = false; writeTaskDetailsOpen(open); }}>
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
                 <div className="grid gap-3">
               {stageInDetails && !stageOnPhoto ? stageSection : null}

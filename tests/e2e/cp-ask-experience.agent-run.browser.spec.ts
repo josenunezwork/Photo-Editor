@@ -253,7 +253,8 @@ test('CP19 public Ask: an unmet clause from an earlier request never demotes the
   // clauses on screen, so the carried clause no longer relabels this request's control.
   const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
-  await expect(host.locator('[id$="-keep-reason"]')).toHaveText(ASK_COPY.keepDetail);
+  // MAGIC1 A1: the complete draft's Keep carries no sentence in view; a partial one would say what it leaves.
+  await expect(host.locator('[id$="-keep-reason"]')).not.toHaveText(ASK_COPY.keepPartialDetail);
   await expect(remaining.getByRole('heading', { name: ASK_COPY.remaining, exact: true })).toBeVisible();
   await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
   await expectCcHitTarget(keep);

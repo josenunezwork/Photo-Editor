@@ -54,10 +54,10 @@ export const ASK_COPY = Object.freeze({
   interpretation: 'What I Understood', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',
-  draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…',
+  draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'Ready for your next direction.',
   progressiveShown: 'A draft preview is showing while this draft is checked.',
-  kept: 'Kept', keptReceipt: 'Kept. You can continue from this version.', keptChanges: 'What Changed',
-  keep: 'Keep', keepDetail: 'Keep applies this checked draft as one editable change. You can undo it in History.',
+  kept: 'Kept', keptReceipt: 'Kept.', keptChanges: 'What Changed', undoKeep: 'Undo',
+  keep: 'Keep',
   keepPartialDetail: 'Keep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next direction is retained. Resolve the current issue before continuing.',
@@ -77,6 +77,10 @@ export const ASK_COPY = Object.freeze({
   failedAction: 'That action could not be completed. Your words are retained; review the current state before trying again.',
   staleDraft: 'These words refer to an earlier view. Review their context before sending.',
   useCurrentDraft: 'Use on Current Draft',
+  // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
+  draftBar: 'Draft on your photo', holdBefore: 'Hold to See Before', discard: 'Discard', checking: 'Checking…',
+  beforeHeld: 'Showing the photo before this draft. Release to keep it.', beforeShown: 'The photo before this draft',
+  replyDraft: 'Here’s a draft.', replyUndone: 'Undone. The photo is back to how it was.',
   conversationEmptyBody: `Ask works with ${ASK_TREATMENT_LIST}. It prepares a draft on your photo and checks it; nothing changes your document until you choose Keep.`,
   conversationEmptyExample: 'For example: “warm this up and lift the shadows a little.”',
 });
@@ -165,7 +169,7 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
   if (!view.source) return ASK_COPY.noSource;
   if (view.sourceStatus === 'unavailable') return ASK_COPY.sourceUnavailable;
   const phases: Readonly<Record<CreativeAssignmentViewV1['execution'], string>> = {
-    idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.checkedDraft : 'Ready for your next direction.',
+    idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.checkedDraft : ASK_COPY.readyNext,
     interpreting: 'Understanding Your Request…', proposing: 'Preparing a Direction…', rendering: 'Preparing Your Draft…',
     evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your Choice', 'pause-requested': 'Pausing after this step…',
     paused: 'Work Paused', stopping: 'Stopping…', stopped: 'Work Stopped',

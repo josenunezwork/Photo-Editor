@@ -1,0 +1,190 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { AskExperience } from './AskExperience';
+import { ASK_COPY } from './askCopy';
+import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
+
+let workspace: HTMLDivElement;
+const messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: '  Make it warmer  ', requestOrdinal: 1 }];
+
+function beforeImage(current = true): AskBeforeImage {
+  return { image: { close: vi.fn() } as unknown as ImageBitmap, width: 9, height: 5, placement: { left: 10, top: 20, width: 90, height: 50 }, isCurrent: () => current };
+}
+
+function ports(overrides: Partial<AskPhotoPorts> = {}): AskPhotoPorts {
+  return { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => beforeImage()), ...overrides };
+}
+
+function props(view: CreativeAssignmentViewV1, overrides: Partial<AskExperienceProps> = {}): AskExperienceProps {
+  return { view, draft: { text: '', context: null }, onDraftChange: vi.fn(), onInput: vi.fn(), onKeep: vi.fn(), presentation: 'column',
+    activeBody: 'conversation', onBodyChange: vi.fn(), onShowEditorPanels: vi.fn(), onRequestReview: vi.fn(), messages, photo: ports(), ...overrides };
+}
+
+const bar = () => workspace.querySelector<HTMLElement>('[data-ask-draft-bar="true"]');
+const barKeep = () => within(bar()!).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
+const panelKeep = () => document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
+
+beforeEach(() => {
+  workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+});
+afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState({ document: null })); });
+
+describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
+  it('names the draft over the photo with the person’s words and offers the panel’s own Keep', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onKeep = vi.fn();
+    render(<AskExperience {...props(checked, { onKeep })} />);
+    expect(bar()).not.toBeNull();
+    expect(within(bar()!).getByText('Make it warmer')).not.toBeNull();
+    // Lane A2's seat: present, empty, before Hold to See Before so Keep's place never moves.
+    const seat = bar()!.querySelector('[data-ask-strength-seat="true"]')!;
+    expect(seat.childElementCount).toBe(0);
+    expect(seat.compareDocumentPosition(within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(barKeep().disabled).toBe(false);
+    expect(panelKeep().disabled).toBe(false);
+    fireEvent.click(barKeep());
+    expect(onKeep).toHaveBeenCalledExactlyOnceWith(checked.publicationReview);
+    // One gesture: the panel's Keep is the same pending action, not a second one.
+    fireEvent.click(panelKeep());
+    expect(onKeep).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Keep disabled in a quiet checking state, in the same place, until the check finishes', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const checking: CreativeAssignmentViewV1 = { ...checked, execution: 'evaluating', publicationReview: null,
+      actions: { ...checked.actions, keep: { enabled: false, reason: 'proof-unavailable' } } };
+    const rendered = render(<AskExperience {...props(checking)} />);
+    expect(barKeep().disabled).toBe(true);
+    expect(panelKeep().disabled).toBe(true);
+    expect(barKeep().dataset.askKeepChecking).toBe('true');
+    expect(within(bar()!).getByText(ASK_COPY.checking)).not.toBeNull();
+    const label = barKeep().textContent;
+    rendered.rerender(<AskExperience {...props(checked)} />);
+    expect(barKeep().disabled).toBe(false);
+    expect(barKeep().textContent).toBe(label);
+  });
+
+  it('holds Before only while pressed, and Keep is disabled while it is held (CP1 §11)', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onKeep = vi.fn();
+    render(<AskExperience {...props(checked, { onKeep })} />);
+    const hold = within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
+    await waitFor(() => expect(hold.disabled).toBe(false));
+    fireEvent.pointerDown(hold, { button: 0, pointerId: 1 });
+    expect(hold.getAttribute('aria-pressed')).toBe('true');
+    expect(workspace.querySelector('[data-ask-before-layer="hold"]')).not.toBeNull();
+    expect(barKeep().disabled).toBe(true);
+    expect(panelKeep().disabled).toBe(true);
+    fireEvent.click(barKeep()); fireEvent.click(panelKeep());
+    expect(onKeep).not.toHaveBeenCalled();
+    fireEvent.pointerUp(hold, { button: 0, pointerId: 1 });
+    expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
+    expect(barKeep().disabled).toBe(false);
+    // The keyboard holds it the same way, and leaving the control releases it.
+    fireEvent.keyDown(hold, { key: ' ' });
+    expect(barKeep().disabled).toBe(true);
+    fireEvent.blur(hold);
+    expect(barKeep().disabled).toBe(false);
+  });
+
+  it('wipes the before image away once per draft, over a layer that never takes a pointer', async () => {
+    const finish: Array<() => void> = [];
+    const animate = vi.fn(() => { const animation = { onfinish: null as null | (() => void), cancel: vi.fn() }; finish.push(() => animation.onfinish?.()); return animation; });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'animate', { configurable: true, value: animate });
+    try {
+      const checked = await creativeAssignmentCheckedViewFixtureV1();
+      const live = creativeAssignmentViewFixtureV1();
+      const rendered = render(<AskExperience {...props(live)} />);
+      // The picture is read ahead, while there is no draft.
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+      rendered.rerender(<AskExperience {...props(checked)} />);
+      const layer = workspace.querySelector<HTMLElement>('[data-ask-before-layer="wipe"]')!;
+      expect(layer).not.toBeNull();
+      expect(layer.className).toContain('pointer-events-none');
+      expect(layer.querySelector('canvas')!.className).toContain('pointer-events-none');
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(animate.mock.calls[0]).toEqual([[{ clipPath: 'inset(0 0 0 0)' }, { clipPath: 'inset(0 0 0 100%)' }], expect.objectContaining({ duration: 400 })]);
+      act(() => finish[0]!());
+      expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
+      // The same draft again (for example, restored after an audition) does not wipe twice.
+      rendered.rerender(<AskExperience {...props(live)} />);
+      rendered.rerender(<AskExperience {...props(checked)} />);
+      expect(animate).toHaveBeenCalledTimes(1);
+    } finally { delete (HTMLCanvasElement.prototype as { animate?: unknown }).animate; }
+  });
+
+  it('does not wipe under reduced motion', async () => {
+    const animate = vi.fn();
+    Object.defineProperty(HTMLCanvasElement.prototype, 'animate', { configurable: true, value: animate });
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
+    try {
+      const checked = await creativeAssignmentCheckedViewFixtureV1();
+      const rendered = render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+      rendered.rerender(<AskExperience {...props(checked)} />);
+      expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
+      expect(animate).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); delete (HTMLCanvasElement.prototype as { animate?: unknown }).animate; }
+  });
+
+  it('Discard returns the photo through the same input as Use Current Photo', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onInput = vi.fn();
+    render(<AskExperience {...props(checked, { onInput })} />);
+    fireEvent.click(within(bar()!).getByRole('button', { name: ASK_COPY.discard }));
+    expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'dismiss-preview' });
+  });
+
+  it('stands only beside the canvas, only with a draft, and never while the engine owns the panel', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const rendered = render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
+    expect(bar()).toBeNull();
+    for (const override of [{ presentation: 'sheet-review' as const }, { taskWorkspaceActive: true }, { photo: undefined }]) {
+      rendered.rerender(<AskExperience {...props(checked, override)} />);
+      expect(bar()).toBeNull();
+    }
+    rendered.rerender(<AskExperience {...props({ ...checked, publication: 'committed', presentation: 'live-document', publicationReview: null })} />);
+    expect(bar()).toBeNull();
+  });
+});
+
+describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
+  it('reads as the person’s words, then Ask’s line; reuse and the interpretation live in More Options', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    render(<AskExperience {...props(checked, { onUseRequestAsDraft: vi.fn(() => ({ code: 'staged' as const })) })} />);
+    for (const gone of [ASK_COPY.checkedDraft, 'Request 1', 'Review This Draft']) {
+      const visible = screen.queryAllByText(gone).filter(element => !element.closest('.sr-only') && !element.classList.contains('sr-only'));
+      expect(visible, gone).toEqual([]);
+    }
+    const words = screen.getByRole('listitem', { name: 'Request 1' });
+    const reply = screen.getByText(ASK_COPY.replyDraft);
+    expect(words.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reply.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+    expect(within(options).getByRole('button', { name: 'Use as Draft: Request 1' })).not.toBeNull();
+    expect(within(options).getByText(ASK_COPY.interpretation)).not.toBeNull();
+    expect(screen.getAllByText(ASK_COPY.interpretation)).toHaveLength(1);
+    // The request keeps its number as its name for assistive technology and Latest Request.
+    expect(screen.getByRole('listitem', { name: 'Request 1' })).not.toBeNull();
+  });
+
+  it('Enter in the empty box right after a draft lands does nothing, and Keep is never the default', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onKeep = vi.fn(), onInput = vi.fn();
+    render(<AskExperience {...props(checked, { onKeep, onInput })} />);
+    const box = screen.getByRole('textbox');
+    box.focus();
+    for (const init of [{ key: 'Enter' }, { key: 'Enter', metaKey: true }, { key: 'Enter', ctrlKey: true }]) fireEvent.keyDown(box, init);
+    fireEvent.submit(box.closest('form')!);
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(onInput).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(box);
+    for (const keep of [barKeep(), panelKeep()]) { expect(keep.type).toBe('button'); expect(keep.closest('form')).toBeNull(); }
+  });
+});

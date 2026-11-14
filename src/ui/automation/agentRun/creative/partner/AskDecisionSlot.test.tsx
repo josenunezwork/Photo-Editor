@@ -99,7 +99,6 @@ describe('Ask single decision and exact review presentation', () => {
     const rendered = render(<AskDecisionSlot {...input} />);
     // The enabled partial Keep says what it will and will not do; it never borrows the complete copy.
     expect(screen.getByText(ASK_COPY.keepPartialDetail)).not.toBeNull();
-    expect(screen.queryByText(ASK_COPY.keepDetail)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.keepPartial }));
     expect(input.onKeep).toHaveBeenCalledExactlyOnceWith(checked.publicationReview);
     rendered.rerender(<AskDecisionSlot {...input} view={{ ...checked, decision: { ...decision, kind: 'no-change' } }} />);
@@ -191,7 +190,9 @@ describe('Ask single decision and exact review presentation', () => {
     expect(screen.queryByRole('heading', { name: ASK_COPY.partial })).toBeNull();
     expect(screen.getByRole('button', { name: ASK_COPY.keep })).not.toBeNull();
     expect(screen.queryByRole('button', { name: ASK_COPY.keepPartial })).toBeNull();
-    expect(screen.getByText(ASK_COPY.keepDetail)).not.toBeNull();
+    // MAGIC1 A1: the bar over the photo names the draft, so the slot's heading and Keep sentence leave the view.
+    expect(screen.getByRole('heading', { name: ASK_DECISION_COPY['keep-review'] }).className).toContain('sr-only');
+    expect(document.querySelector('[id$="-keep-reason"]')!.className).toContain('sr-only');
     expect(screen.queryByText(ASK_COPY.keepPartialDetail)).toBeNull();
     // A request that really is partial still says so, with the same clause listed.
     const decision = { decisionId: 'partial-2', kind: 'partial' as const, attempt: creativeAssignmentAttemptFixtureV1(),
@@ -209,5 +210,36 @@ describe('Ask single decision and exact review presentation', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: ASK_COPY.keep })); });
     expect(screen.getByText(ASK_COPY.failedAction)).not.toBeNull();
     expect((screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('MAGIC1 A1: after Keep says "Kept." with the editor\'s Undo only while it is offered', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const kept: CreativeAssignmentViewV1 = { ...checked, publication: 'committed', publicationReview: null, displayedFrame: null,
+      presentation: 'live-document', announcement: { id: 'announcement-kept', code: 'committed' } };
+    const onUndo = vi.fn();
+    const input = props(kept);
+    const rendered = render(<AskDecisionSlot {...input} keptUndo={{ available: true, onUndo }} />);
+    expect(screen.getByText('Kept.')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    rendered.rerender(<AskDecisionSlot {...input} keptUndo={null} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
+    rendered.rerender(<AskDecisionSlot {...input} keptUndo={{ available: false, onUndo }} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
+    expect(screen.getByText('Kept.')).not.toBeNull();
+  });
+
+  it('MAGIC1 A1: a shared Keep control is the one the slot offers, enablement included', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const keep = vi.fn();
+    const input = props(checked);
+    const rendered = render(<AskDecisionSlot {...input} keepControl={{ canKeep: false, pending: false, checking: true, reason: ASK_COPY.beforeHeld, failure: null, keep }} />);
+    const button = screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.dataset.askKeepChecking).toBe('true');
+    rendered.rerender(<AskDecisionSlot {...input} keepControl={{ canKeep: true, pending: false, checking: false, reason: null, failure: null, keep }} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.keep }));
+    expect(keep).toHaveBeenCalledTimes(1);
+    expect(input.onKeep).not.toHaveBeenCalled();
   });
 });

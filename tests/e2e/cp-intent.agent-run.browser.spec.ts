@@ -31,18 +31,15 @@ async function submitAskWords(host: Locator, text: string) {
   await submit.click();
 }
 
-/** A closed <details> keeps its contents out of the accessibility tree, and the
- * element itself carries no accessible name here, so address it structurally. */
-function askDetails(host: Locator, summary: string) {
-  return host.locator(`details:has(> summary:text-is(${JSON.stringify(summary)}))`);
-}
-
+/** MAGIC1 A1: What I Understood is a disclosure button inside More Options; both are opened only if closed. */
 async function openAskInterpretation(host: Locator) {
-  const details = askDetails(host, ASK_COPY.interpretation);
-  await expect(details).toHaveCount(1);
-  if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
-  await expect(details).toHaveAttribute('open', '');
-  return details.locator('li');
+  const options = host.locator('details[data-ask-header-options="true"]');
+  if ((await options.getAttribute('open')) === null) await options.locator('> summary').click();
+  const toggle = options.getByRole('button', { name: ASK_COPY.interpretation, exact: true });
+  await expect(toggle).toHaveCount(1);
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  return options.locator(`[id=${JSON.stringify(await toggle.getAttribute('aria-controls'))}] > li`);
 }
 
 function askRemaining(host: Locator) {
