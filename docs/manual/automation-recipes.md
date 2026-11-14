@@ -90,7 +90,7 @@ npm run automation:image-worker -- --docker-socket /var/run/docker.sock --origin
 That value is an operator-configured upper estimate of **$0.50 per image-service call**, not an
 invoice. In the task panel, image service use remains off until you tick **Let the Image Service Edit This Photo** in
 **What Is Shared** and set a total task allowance. Text-model requests are separately charged by the selected provider and are not covered
-by that image-service allowance. Generation requests begin only after **Start Task**. Pairing checks the model catalog once per worker session without sharing task images.
+by that image-service allowance. Generation requests begin only after your explicit send or **Start**. Pairing checks the model catalog once per worker session without sharing task images.
 
 ### Optional macOS runtime with Colima
 
@@ -107,27 +107,29 @@ Start the app and supply the worker's key as described above. Stop the worker be
 VM with `colima stop gimpshop-image-agent`. The initial macOS qualification used this profile;
 other operating systems and runtime configurations need their own qualification.
 
-### Run an assignment
+### Run a request
 
-1. Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or `Cmd/Ctrl+K`, then choose
-   **Set Up the Engine** in the Ask workspace.
-2. Paste the pairing address and choose **Connect**. This is a metadata-only
-   readiness check; it does not capture or share image pixels.
-3. Choose **Use Current Photo** to make one explicit snapshot of the current composite, then
-   write the outcome in **What Should Change** below the photo preview. You can attach relevant reference images
-   and, when the edit must be confined, one same-sized mask. Transparent mask pixels are protected;
-   any nontransparent mask pixel is eligible to change. The mask must contain both protected and editable pixels.
+1. Open the link printed by `npm run engine` to open Ask connected to that engine. Alternatively,
+   open **Ask** and choose **Set Up the Engine** (**Engine Options** once configured), then
+   **Enter Address**, paste the pairing address, and choose **Connect**. Connecting does not share images.
+2. Describe the change in Ask. The first engine send card shows the photo, named provider and
+   spending limit. Choose **Send, and Let It See the Photo** or **Send Without Showing It** to
+   capture the current photo and start. See [General Image Editing](general-image-editing.md).
+3. For references, a mask or selection settings, choose **More Options** before sending.
+   In full setup, choose **Use Current Photo** to capture the composite before **Start**.
+   **Add Reference** and **Add Mask** attach inputs; **Edit Area** sets the current selection's use. Transparent mask pixels are protected; nontransparent pixels may change. The mask must
+   contain both protected and editable pixels.
 4. Read **Sharing and Allowance** alongside the resolved stage models. Familiar methods use Terra — latest, novel methods and repairs use Sol — latest, and independent routine review uses Luna — latest. New or unqualified method examples and every set’s first photo use Sol — latest for decisive review; explicitly ambiguous routine review may also receive Sol review. The separate model allowance defaults to $1.50 for the assignment and can be changed before Start. Independent tasks can overlap their model requests; each task still orders its dependent work. Previously generated code may return to the same model
    provider for debugging even when visual evidence sharing is off; local findings and images
-   remain withheld in that mode. Select **Share visual evidence with the model provider** to
+   remain withheld in that mode. Select **Share previews of your photo with the model provider** to
    share source/reference/result previews, requested close-ups and local program findings with
    the displayed provider. Whole previews have a maximum 512-pixel edge; each requested close-up
    preserves the original pixels in an admitted rectangle up to 512 × 512 px. Optional image-service
    sharing is a separate switch and sends the approved source, mask and edit prompt to that service.
-5. Choose **Start Task**. The planner can ask for clarification, inspect admitted image regions,
+5. In the full setup, choose **Start**. The planner can ask for clarification, inspect admitted image regions,
    run a bounded Python experiment that produces findings or a candidate, or use an enabled image
    service. Safe program diagnostics can guide repair. The browser measures candidates independently;
-   when visual evidence is shared, a separate critic can inspect and review them. **Stop Task**
+   when visual evidence is shared, a separate critic can inspect and review them. **Stop**
    revokes the task and asks the worker to cancel its active container.
 6. Compare the source and selected candidate, read **Local Findings**, browser checks and review
    basis, and send a correction in ordinary language if needed. A critic-accepted candidate enables

@@ -158,19 +158,24 @@ by workspace. Pro: *No commands match "<query>". Clear the search to browse ever
 suggests concrete phrasings instead: *No actions match "<query>". Try "remove object", "brighten
 photo", or "export for web".*
 
-### “Plan this with the agent…”
+### Requests in Search Commands
 
-When a query reads as an outcome sentence — at least two words, and not simply the start of a command
-title — the palette asks the local Agent Run goal preflight (off the keystroke path, after a short
-debounce) whether that sentence looks like Agent Run work. Only its most positive verdict adds one
-extra row at the **end** of the results: **Plan this with the agent…**, with the query named verbatim
-beneath it and a **Draft only** badge. Choosing it closes the palette, opens the Agent Run workspace
-through its ordinary open command, and drafts the sentence as the goal — exactly like Run History's
-**Use as New Goal**: nothing runs, nothing is prepared, and no consent is granted; every preview and
-review step still stands. The row never appears for queries that resolve to a command, for goals the
-preflight marks as needing your hands or as outside Agent Run (the ordinary results and empty states
-stand unchanged), or while the Project Hub is open, where the workspace open command itself is held.
-Ranking of ordinary results is untouched, and the row never enters Recents and cannot be pinned.
+A supported on-device request, such as “make the whole photo warmer”, gets a **Draft** row titled
+with the planned change. Enter opens Ask and prepares the draft on the photo. **Keep** is still
+required to change the document; the palette sends nothing to a provider. The row comes first
+unless a command directly matches the words, in which case it follows that command. On a paged
+list it stays at the end.
+
+Other request sentences can offer **Continue in Ask…**, with **Draft only** and *Enter to draft
+in Ask*. This opens Ask with the words in the composer, without sending. Existing unsent words
+or a pending request are never replaced silently. Neither kind of Ask row can be pinned or
+enters command Recents.
+
+Rows that immediately change the photo carry **Applies**. Its explanation is *Runs at once and
+changes the document; Undo takes it back*. Dialog openers and view-only commands do not carry it.
+Aliases include `fix lighting`, `white balance`, `black and white`, and marketplace
+terms such as `amazon`, `etsy`, `shopify` and `product listing`; they still reach the existing
+commands with their current availability checks.
 
 ---
 
@@ -559,7 +564,7 @@ Some keys belong to whatever you have focused rather than to the app.
 
 Agent Run has its own full-height workspace with three regions — **Ask**, **Watch**, **Decide** —
 and a **Ledger** drawer along the bottom. Reach it from the **Ask** button in the top bar (accessible
-name **Open Ask**) or **Window ▸ Panels ▸ Ask…**, then, in Ask, **Advanced Details ▸ End Ask &
+name **Open Ask**) or **Window ▸ Panels ▸ Ask…**, then, in Ask, **More Options ▸ End Ask &
 Open Agent Run**. Opening it changes exactly one thing: the workspace opens. It does not switch
 you to the Pro workspace, does not force the panel dock open, and does not rearrange your panels.
 Closing it changes exactly that one thing back; your dock and panels are untouched throughout, and

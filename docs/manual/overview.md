@@ -236,6 +236,22 @@ With the hub closed and a document open, the window is laid out top to bottom:
   the two the canvas, rulers, and Inspector already answer — at 1920 px. Nothing is dropped for good, and any readout the bar has to shorten
   still carries its full text in its tooltip and its accessible name.
 
+The **Next** strip responds to the newest edit and avoids suggesting that same edit again.
+Hover or keyboard-focus a previewable suggestion to see it on the photo without writing History;
+leave it to restore the photo, or choose the suggestion to apply it. Its **Ask** slot opens Ask
+and disappears while Ask is already open. The strip steps aside for a draft or reply over the
+photo. When space is tight it drops whole suggestions instead of cutting their labels.
+
+After a command adds an effect or a multi-effect look to one layer, a small on-photo pill offers
+**Less**, **More** and **Undo**. Less and More adjust the added effects together in 20% steps,
+from 20% to their original strength. Clicking the effect name opens it in the Inspector. Undo
+removes that addition and its pill adjustments while they remain the newest edits. Navigation
+keeps the pill available; another edit, a draft, Escape or an editing gesture retires it.
+
+At 1440 px and wider, Ask can sit between the canvas and panel dock when the canvas can keep
+at least 640 px of width. Its shared-row width starts at 360 px and is separately resizable.
+At smaller widths or after widening a column too far, Ask uses its existing replacement layout.
+
 Two accessibility affordances worth knowing: a **Skip to canvas** link is the first focus stop on
 the page, and the panel-dock and Agent-workspace resize handles are real keyboard controls.
 
@@ -262,7 +278,7 @@ Automation accordion — it has its own full-height workspace.
 Open **Ask** from the **Ask** button in the top bar (accessible name **Open Ask**), from
 **Window ▸ Panels ▸ Ask…**, or from the command palette — Ask itself has its own chapter,
 [Ask](ask.md); this specialized workspace is reached from
-Ask through **Advanced Details ▸ End Ask & Open Agent Run**. Opening it **does not switch you to
+Ask through **More Options ▸ End Ask & Open Agent Run**. Opening it **does not switch you to
 the Pro workspace** and does not touch your panel visibility or dock layout; closing it hands the
 right column straight back to whatever dock was there.
 

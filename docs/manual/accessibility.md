@@ -481,7 +481,7 @@ BYO-key sources. For the authoritative statement of what it may and may not do, 
 [Capability Matrix](../CAPABILITY_MATRIX.md); this section is only about operating it.
 
 Reach it from the **Ask** button in the top bar (accessible name **Open Ask**) or
-**Window ▸ Panels ▸ Ask…**, then, in Ask, open **Advanced Details** and choose **End Ask & Open
+**Window ▸ Panels ▸ Ask…**, then, in Ask, open **More Options** and choose **End Ask & Open
 Agent Run**.
 
 ### It fences off the editor keymap, deliberately

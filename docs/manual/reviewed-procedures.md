@@ -35,7 +35,7 @@ procedure there, and the run is minted under the `checked-local` proof rule ([AD
   still matches it. The command is `editor.window.agent-run`, in the **Window**
   group.
 
-Then, in Ask, open **Advanced Details** and choose **End Ask & Open Agent Run** — the one door.
+Then, in Ask, open **More Options** and choose **End Ask & Open Agent Run** — the one door.
 
 Agent Run has its own full-height workspace. Opening it does **not** switch you to
 the Pro workspace, and closing it does not switch you back — Essentials stays

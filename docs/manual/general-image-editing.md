@@ -6,43 +6,44 @@ This guide describes the isolated General Image Task implementation in GIMPshop 
 
 ### Set up a request
 
-Open a photo, open **Ask** and choose **Set Up the Engine**, or type a request in Ask's box while the engine is
-offered. The panel shows, from top to bottom:
+Open a photo and **Ask**, then describe the change. A request that needs the engine can be
+carried into the engine view, with **Open in the Engine** available to reopen it. A layered-source
+notice can also offer **Send to the Engine**. Connecting does not share images: without a connection,
+start `npm run engine` and open the link it prints, or use **Enter Address** and **Connect**.
 
-1. **One engine line.** **Engine connected.** when the engine is paired. Otherwise it says the engine is not running
-   and gives the command that starts it (`npm run engine`); the link that command prints opens the editor already
-   paired. **Enter Address** reveals the address field for pasting the address by hand instead, with **Connect**.
-   Connecting does not share images.
-2. **Your request.** A request sent from Ask's box shows as its words, with **Change Request** to edit them;
-   otherwise **What Should Change** is the box. Describe the visible change and what should stay unchanged, for
-   example: “Make the jacket blue while preserving its folds, the face, and the background.” While the box is empty
-   and the engine can locate objects, a row of **Region-aware starters** offers starting points; choosing one fills
-   the box, and the row goes away once the box has words.
-3. **The attach row.** **Use Current Photo** captures the current composite — capture is always your own click, and
-   the captured photo shows here before anything is sent. **Add Reference** and **Add Mask** add images. **Edit Area**
-   says how the current selection is used (see below).
-4. **Limits**, a closed row showing the spending limit and the pace. Open it to change either.
-5. **The sharing sentence** says what Start sends and to which model, with one checkbox for sharing previews of your
-   photo and, when the engine names an image service, **Let the Image Service Edit This Photo** with its limit ($1.00
-   the first time you tick it). Both are off unless you tick them. **What Is Shared** holds the full wording.
-6. **Start.** Choices become read-only once the request starts; Details → **Request setup** shows them.
+For a connected engine's first request, the **Send to the Engine** card shows your words, a
+thumbnail of the photo, the named model service and the spending limit. Choose one of:
 
-After that first request you do not repeat the setup. While the page stays open, Ask shows **Engine connected**, and
-**Show Me** — or any starting point — sends your next request straight to the engine: it reconnects to the same
-worker, captures the current photo (inside your selection when there is one) and starts with the sharing, spending
-limit and pace you chose — and, when you allowed it, the image service and its limit. The connected line names the
-model limit and, when the image service is allowed, the image limit too; **Place in a Scene…** and **Remove…** then
-join the starting points. If the engine now names a different image service, the setup opens with that choice cleared
-for you to confirm. **Engine Options** opens the full setup again and **Disconnect** forgets it. The connection is
-kept for the browser tab only: a reload keeps it and closing the tab forgets it. If the worker is no longer running,
-the setup appears with your request intact.
+- **Send, and Let It See the Photo** — also sends previews to the named model provider.
+- **Send Without Showing It** — the photo and its previews stay on this computer.
+
+Neither choice is selected for you. That send click captures the current photo and starts the
+request. The card explains that Ask keeps the choice for this tab; **Engine Options** changes it.
+**More Options** opens the full setup for references, masks, edit area, limits and sharing.
+
+In the full setup, **Use Current Photo** explicitly captures the composite before submission.
+**Add Reference** and **Add Mask** attach images, and **Edit Area** chooses how the selection is
+used. **Limits** holds the spending limit and pace. **What Is Shared** holds
+the full disclosure; **Let the Image Service Edit This Photo** is a separate opt-in with its own
+limit ($1.00 initially). **Start** submits the captured photo with these reviewed choices;
+it does not capture a replacement automatically. During a request, **Details** →
+**Request setup** shows the choices that were used.
+
+After the first request, **Show Me** or a starting point can send another request using the kept
+choices. It captures the current photo, including the selected edit area, and uses the same model
+and image-service limits and pace. A changed image service requires a fresh choice.
+**Engine Options** opens setup again; **Disconnect** forgets the connection. The connection is
+kept for the browser tab: a reload keeps it and closing the tab forgets it. If the engine is no
+longer running, setup appears with your words intact.
 
 ### While it runs
 
 The panel shows one line — the step in plain words, the time left and what has been set aside so far against each
 limit — with **Stop**, and one closed **Details**. The canvas area shows the same step (**Planning**, **Trying an
 edit**, **Checking it**) with **Stop**, and each new attempt appears over your photo as it is made; **Show Photo**
-switches back to your own image. Amounts set aside are upper bounds: each model call reserves its ceiling before it
+switches back to your own image. Detected regions appear as labelled outlines over the captured
+photo while the engine works. These are the engine's reported regions, so inspect whether they
+identify the intended objects. Amounts set aside are upper bounds: each model call reserves its ceiling before it
 runs, and your provider determines the final charge.
 
 Type in **Direction for this request** and choose **Send** to correct it; a direction sent during work waits for the
@@ -58,11 +59,13 @@ too much — and sends the one you choose as a correction; you can still type yo
 the request and takes the result off the photo. Where the result cannot show over the photo (another document is
 open), the panel shows it with **Side by Side**, **Swipe**, **Toggle**, **Changes** and **Protected Area**.
 
-Choose **Keep This Result** when satisfied. If model review is absent or does not accept the result, **Keep — I’ve
+Choose **Keep** on the photo when satisfied (**Keep This Result** in the panel fallback). If model review is absent or does not accept the result, **Keep — I’ve
 Checked It** asks for your own review. A result that fails the browser's checks cannot be kept. Nothing is added to
 your document until you keep it; Undo reverses a kept result, and **View Photo** shows kept layers and Undo history.
-After **Keep**, **Do the Same to Other Photos** opens the same request as a collection, and **Continue Request**
-starts a follow-up on the current photo within what remains of the limits.
+After **Keep**, the panel says **Kept.** and offers **Undo** while that Keep remains the newest
+History command. Comparison and attempt details move into **Details**. **Do the Same to Other
+Photos** opens the request as a collection; **Continue Request** follows up on the current photo
+within the remaining limits.
 
 **First accepted result** pauses after an accepted result, **All requirements** continues while requirements and
 limits allow, and **Each result** pauses before each review. Model acceptance still warrants your inspection before
@@ -77,8 +80,7 @@ answer.”) and then the next step. The engine's own message is in Details → *
   the same choices, and only when you choose it; the sharing sentence and your choices are shown beside it. It is not
   offered when the cause needs a change first (a request that is too large, a spending limit used up, a model key to
   check, or a request the provider rejects), or when anything about the request has changed since Start.
-- **New Request** returns to the setup with your words still in the box. Capture the photo again with **Use Current
-  Photo**. It asks first only when something would be lost — a result that is not kept, or a queued direction.
+- **New Request** returns to the setup with your words still in the box. Use **Use Current Photo** to capture again in full setup; the send card captures on send. It asks first only when something would be lost — a result that is not kept, or a queued direction.
 
 ### Details
 
