@@ -195,11 +195,19 @@ In the Essentials workspace it opens in a **simple form**: the preview with its 
 **File name**, **Format**, **Quality** when the format has one, and **Scale %**, **Width** and
 **Height** for the export size, then **Cancel** and **Export**. One **More export options** control
 switches to the **full form** described in the rest of this section, and back; the choice is
-remembered on this device. In Pro the dialog always opens in the full form. Both forms show the same
-settings, so **Export** writes exactly what the full form would. When the simple form is hiding a
-setting that is active — Selection or Layer scope, more than one size or edited size settings,
-companion formats, a size limit, a white or black matte, 16-bit, or metadata — one line beside **More
-export options** names it, for example *“Also exporting: 3 sizes · JPEG copies · size limit”*.
+remembered on this device. In Pro the dialog always opens in the full form. In the full form,
+**Format**, **Quality**, and **Scale % / Width / Height** stay prominent above independently
+collapsible **Source and Color**, **Batch and File Limits**, metadata, **Saved Presets**, and
+delivery sections. Both forms show the same settings, so **Export** writes exactly what the full
+form would. When the simple form is hiding a setting that is active — Selection or Layer scope,
+more than one size or edited size settings, companion formats, a size limit, a white or black matte,
+16-bit, or metadata — one line beside **More export options** names it, for example *“Also
+exporting: 3 sizes · JPEG copies · size limit”*.
+
+When an export finishes cleanly, a completion line leads with the filename, encoded size, and
+browser-download destination (for example, *Download requested: photo.jpg · 412 KB · Browser
+downloads*), paired with a **Details** button to expand the full view on demand and **Done** in the
+footer to close the dialog.
 
 [![Export for Web preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
 
@@ -215,10 +223,11 @@ replacement retires the old preview. Choose **Use Current Source** to review the
 keeping export settings. This does not start an export. Metadata also stays with those settings
 across source refreshes and later dialog visits; review it before the next download.
 
-While the preview works it shows **Rendering preview…**. Where the browser can display the
-selected encoded format, this is the encoded-output preview. TIFF and PDF instead state that the
-preview uses source pixels, because presenting that source preview as browser-decoded output would
-be misleading.
+While the preview is encoding it shows **Rendering preview…** until encoding settles. If preview
+generation fails, it shows **Preview unavailable** with the reason and offers **Try Again**. Where
+the browser can display the selected encoded format, this is the encoded-output preview. TIFF and
+PDF instead state that the preview uses source pixels, because presenting that source preview as
+browser-decoded output would be misleading.
 
 Under the image:
 
@@ -240,7 +249,7 @@ Encoded size is skipped in two honest cases:
   declines.
 
 When measurement fails for another reason the note becomes *"Preview ready, but encoded size could
-not be measured: …"* and the preview still works. **Retry Preview** requests a fresh capture
+not be measured: …"* and the preview still works. **Try Again** requests a fresh capture
 after a capture or measurement failure; it also retires an older pending preview so that result
 cannot replace the retry.
 
@@ -267,8 +276,9 @@ captures and encodes again; a matching preview does not prove identical output b
 
 ### Export scope
 
-Export scope is the first choice the full form asks for, because the Width and Height of every queued
-size are measured from it. Three choices, with a plain-language explanation under them:
+Export scope lives under **Source and Color** in the full form and determines how the Width and
+Height of every queued size are measured. Three choices, with a plain-language explanation under
+them:
 
 - **Document** — *"Output uses the full visible document composite."*
 - **Selection** — *"Output is cropped to the selection bounds; feathered selection coverage becomes

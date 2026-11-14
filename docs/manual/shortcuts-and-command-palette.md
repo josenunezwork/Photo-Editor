@@ -102,7 +102,10 @@ Each command is matched against three things, in this order of preference:
 3. **Its hidden aliases.** A curated synonym table maps command titles to words people actually type:
    `resize` reaches Image Size, `grayscale` reaches Black & White and Desaturate, `black and white`
    reaches Black & White, `brightness and contrast` reaches Brightness-Contrast, `mirror` reaches
-   Flip Horizontal, `negative` reaches Invert, `demo` reaches the Try Sample commands. The word
+   Flip Horizontal, `negative` reaches Invert, `demo` reaches the Try Sample commands. Explicit
+   alias words are preferred before partial or fuzzy fallback (so `text` does not pull in texture
+   filters), and `blur` prefers **Gaussian Blur** regardless of recent brush use (while explicit
+   brush requests still find **Blur / Sharpen Brush**). The word
    *and* is read as the ampersand and the slash the menu titles use, so typing a command's name the
    way you say it finds it. When a match
    came from an alias rather than the visible label, the row shows a badge reading **Alias: <word>**
@@ -131,7 +134,9 @@ change the photo immediately carry **Applies**. Check that distinction before ch
 Use [Ask](ask.md) for the supported phrases and [Crop presets](transform-and-crop.md#crop-presets-from-ask-or-search-commands)
 for all ratios.
 
-Results are sorted **runnable commands first**, then by score. Recently used commands get a small
+An **exact title match** stays first and selected with its reason even when it is currently
+unavailable (pressing Enter when Undo has empty History leaves the document and clipboard alone).
+Otherwise, results are sorted **runnable commands first**, then by score. Recently used commands get a small
 ranking bonus that decays with age. The visible list holds **60** rows per page, but the complete
 filtered corpus is retained: **Next** and **Previous** make results beyond the first page reachable.
 The count always covers the full filtered corpus, not merely the visible page, and appears once.

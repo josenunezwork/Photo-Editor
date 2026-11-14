@@ -140,10 +140,15 @@ dialog retires its feedback, but an already admitted native open can still finis
 
 ### Drag and drop
 
-Drop files onto the canvas. The overlay tells you what will happen: "Drop image to place as layer,
-project to open" when a document is open, "Drop image or project to open" when none is.
+Drop files onto the Start screen or the canvas. On the Start screen, dropping or pasting a photo
+always opens it as a visible document tab; on the canvas, the overlay tells you what will happen:
+"Drop image to place as layer, project to open" when a document is open, "Drop image or project to
+open" when none is.
 
-- **One plain image, with a document already open** → placed as a new layer above the active layer.
+- **One plain image, dropped or pasted on the Start screen** → opens as a visible document tab,
+  even if other documents are already open.
+- **One plain image, dropped or pasted onto an open canvas** → placed as a new layer above the
+  active layer.
 - **One project file** (`.gimpshop`, `.ora`, `.psd`, `.psb`) → always opened, never placed.
 - **One `.gimpshoproj`** → dispatched before any document sniffing to a Library project import, so
   it is never opened as a document and never placed.
@@ -193,7 +198,9 @@ The tab strip sits above the canvas. Its parts, left to right: a **Back to the P
 button, the tab list, **Open Documents**, and the **+** new-tab button.
 
 Each tab shows a dot and the document title. The dot turns accent-coloured when that document has
-unsaved changes. Hovering a tab shows its live-session size, for example `Untitled · 12.3 MB live
+unsaved changes. It tracks the exact opened or saved state: undoing back to that state clears the
+unsaved mark, and redoing marks it unsaved again (including when older steps have been trimmed or
+coalesced). Hovering a tab shows its live-session size, for example `Untitled · 12.3 MB live
 session`.
 
 When tabs extend beyond the available width, previous/next controls reveal more of the row.
@@ -285,9 +292,12 @@ lost.* with **Cancel** and **Close Without Saving**. Clean tabs close immediatel
 **Save and Close** appears only for a project opened from a file on this device through the File
 System Access API; it is then the one primary, last, with **Close Without Saving · Cancel · Save and
 Close** in the footer. In Firefox and Safari, and for any new canvas, imported image or recovered
-tab, the dialog says so in two short lines — *Save and Close is unavailable: no file on this
-device.* and *Cancel and use Save Project As… to keep a copy.* — and the footer is **Cancel · Close
-Without Saving**. A tab whose opened file can be rechecked offers **Switch to Tab to Save** instead.
+tab, the dialog offers **Save a Copy…** instead (**Close Without Saving · Cancel · Save a Copy…**)
+with two short lines — *Save a copy to keep your work before closing.* and *Check that the download
+arrived. This document stays open until you choose to close it.* Choosing **Save a Copy…** sends
+the copy to browser downloads and returns to the close decision with your unsaved state and recovery
+data intact until a confirmed on-disk write. A tab whose opened file can be rechecked offers
+**Switch to Tab to Save** instead.
 
 Closing the last tab returns you to the Project Hub with an empty tab ready.
 

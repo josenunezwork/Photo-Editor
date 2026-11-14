@@ -116,7 +116,9 @@ that end, with the cut edge faded; the rail can also be scrolled directly. In
 **Essentials** the toolbar shows a shorter set — Move, Free Transform, Marquee, Crop, Brush, Eraser,
 Bucket Fill, Gradient, Text, Color Picker, Zoom, Hand — and the rest live behind the **More tools**
 (`…`) button at the bottom of the palette: Lasso, Magnetic Lasso, Magic Wand, Pencil, Clone, Healing
-Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, Direct Selection, Shape. Nothing
+Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, Direct Selection, Shape. Every
+Essentials tool (including Zoom, Hand, and **More tools**) fits without rail scrolling at
+1280 × 720, with the same 36 px mouse targets. Nothing
 is removed in Essentials, and every keyboard shortcut above still works there. When one of those
 tools is active in Essentials, the `…` button reads **"More tools, <tool name> selected"**; with no
 specialist tool selected its tooltip counts what is behind it — **"14 more tools, including Lasso,
@@ -138,12 +140,13 @@ left end always shows the tool identity: the tool name, an **Options** badge, an
 shortcut. With no document open the whole bar is disabled and reads **"Open, paste, or create a
 document to use tool options."**
 
-Two control shapes recur:
+Two control shapes recur, with whole-word labels (and extra controls moving together into **More**
+when space is tight, then returning to the bar when space is available):
 
-- **Sliders** (labelled `Size`, `Hard`, `Opac`, `Flow`, `Smooth`, `Exposure`, `Rate`, `Force`,
+- **Sliders** (labelled `Size`, `Hard`, `Opacity`, `Flow`, `Smooth`, `Exposure`, `Rate`, `Force`,
   `Angle`, `Width`, `Sides`) have a drag track plus a numeric readout on the right. The readout is
   also a scrub handle.
-- **Compact numbers** (labelled `Thr`, `Spc`, `Fea`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
+- **Compact numbers** (labelled `Threshold`, `Spacing`, `Feather`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
   scrub grip with a click-to-type field. Typed values are clamped to the control's range.
 
 Every scrub handle behaves the same way: drag horizontally to change the value, hold **Shift** while
