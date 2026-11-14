@@ -883,9 +883,17 @@ async function fillShippedBrief(editor: Locator): Promise<void> {
   await shippedBriefField(editor, 'keep').fill(SHIPPED_BRIEF_KEEP.join('\n'));
   await shippedBriefField(editor, 'avoid').fill(SHIPPED_BRIEF_CONSTRAINTS.join('\n'));
   await shippedBriefField(editor, 'successChecks').fill(SHIPPED_BRIEF_SUCCESS.join('\n'));
-  // Blur the last field so the editor's own `onBlur` flush runs: the debounced
-  // save is a timer, and the reload assertion below must not race it.
-  await shippedBriefField(editor, 'successChecks').focus();
+  // Blur flushes the last field; remounting reads the saved project rather than the form draft.
+  await shippedBriefField(editor, 'objective').focus();
+  const toggle = editor.page().locator('[data-project-brief-toggle="true"]');
+  await expect(toggle).toHaveCount(1);
+  await expect.poll(async () => {
+    await toggle.click();
+    await expect(editor).toBeHidden();
+    await toggle.click();
+    await expect(editor).toBeVisible();
+    return shippedBriefField(editor, 'successChecks').inputValue();
+  }).toBe(SHIPPED_BRIEF_SUCCESS.join('\n'));
 }
 
 test('saves and clears a project brief without changing the member document', async ({

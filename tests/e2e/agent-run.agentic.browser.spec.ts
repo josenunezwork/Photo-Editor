@@ -240,7 +240,7 @@ test('Ask shows no stored provider keys and opening setup sends nothing', async 
   const foreign = watchForeignRequests(page, new URL(test.info().project.use.baseURL as string).origin);
   const host = await openAskProviderControls(page);
   const disclosure = await openProviderKeys(host);
-  await expect(host.getByTestId('agent-browser-provider-summary')).toHaveText(PROVIDER_KEY_CONTROL_COPY.storedCount(0));
+  await expect(host.getByTestId('agent-browser-provider-summary')).toHaveText(PROVIDER_KEY_CONTROL_COPY.noneStored);
   for (const provider of ['openai-browser', 'gemini-browser']) {
     await expect(disclosure.getByTestId(`agent-browser-provider-state-${provider}`)).toHaveText('No key');
   }
@@ -274,7 +274,7 @@ test('Ask forgets a provider key and withdraws its stored-key controls', async (
   const forget = keys.getByTestId('agent-browser-provider-forget-openai-browser');
   await forget.click();
   await expect(keys.getByTestId('agent-browser-provider-state-openai-browser')).toHaveText('No key');
-  await expect(host.getByTestId('agent-browser-provider-summary')).toHaveText(PROVIDER_KEY_CONTROL_COPY.storedCount(0));
+  await expect(host.getByTestId('agent-browser-provider-summary')).toHaveText(PROVIDER_KEY_CONTROL_COPY.noneStored);
   await expect(forget).toHaveCount(0);
   errors.assertClean();
 });
@@ -1183,8 +1183,17 @@ async function fillAgenticBrief(editor: Locator): Promise<void> {
   await agenticBriefField(editor, 'keep').fill(AGENTIC_BRIEF_KEEP.join('\n'));
   await agenticBriefField(editor, 'avoid').fill(AGENTIC_BRIEF_CONSTRAINTS.join('\n'));
   await agenticBriefField(editor, 'successChecks').fill(AGENTIC_BRIEF_SUCCESS.join('\n'));
-  // Blur the last field so the editor's own `onBlur` flush runs before reload.
-  await agenticBriefField(editor, 'successChecks').focus();
+  // Blur flushes the last field; remounting reads the saved project rather than the form draft.
+  await agenticBriefField(editor, 'objective').focus();
+  const toggle = editor.page().locator('[data-project-brief-toggle="true"]');
+  await expect(toggle).toHaveCount(1);
+  await expect.poll(async () => {
+    await toggle.click();
+    await expect(editor).toBeHidden();
+    await toggle.click();
+    await expect(editor).toBeVisible();
+    return agenticBriefField(editor, 'successChecks').inputValue();
+  }).toBe(AGENTIC_BRIEF_SUCCESS.join('\n'));
 }
 
 test('CP3 project brief in the agentic artifact persists and clears without provider traffic or document edits', async ({
