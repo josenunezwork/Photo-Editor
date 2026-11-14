@@ -18,7 +18,7 @@ export const SAVED_SELECTION_MANAGEMENT_COPY = Object.freeze({
   cancelDelete: 'Keep Selection',
   empty: `No selections are stored for this document yet. Make a selection, then use ${arrowText('Select', 'Save Selection…')}.`,
   renamePreservation: 'Rename preserves the ID, slot, coverage and bounds. Undo restores the previous name.',
-  deletePreservation: 'Delete removes this stored entry. Later entries move down one slot, including slots addressed by Automation and Agent Run goals. Undo restores the entry and its order. The active selection stays unchanged.',
+  deletePreservation: 'Delete removes this stored entry. Later entries move down one slot, including slots addressed by Automation. Undo restores the entry and its order. The active selection stays unchanged.',
   latest: 'Latest result',
   unchanged: SAVED_SELECTION_METADATA_COPY.unchanged,
   unconfirmed: SAVED_SELECTION_METADATA_COPY.unconfirmed,

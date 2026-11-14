@@ -63,7 +63,7 @@ export function savedSelectionCapacityLabel(storedCount: number): string {
 }
 
 /**
- * The slot order is the only handle automation and Agent Run goals have on a
+ * The slot order is the only handle automation steps have on a
  * stored selection, so it leads every line that names one.
  */
 export function savedSelectionOptionLabel(entry: SavedSelection, slot: number): string {
@@ -79,7 +79,7 @@ export const SAVED_SELECTION_STORED_LABEL = 'Stored selection';
 
 /** Why the ordinal is worth reading: it is the handle a goal addresses. */
 export function savedSelectionSlotAddressLine(slot: number): string {
-  return 'Automation and Agent Run goals address this as slot ' + slot.toString()
+  return 'Automation steps address this as slot ' + slot.toString()
     + '. Deleting an earlier stored selection renumbers the ones after it.';
 }
 

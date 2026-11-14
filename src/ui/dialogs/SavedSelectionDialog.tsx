@@ -73,7 +73,7 @@ function SavedSelectionCompactDialog() {
   if (!mode || mode === 'manage' || !request) return null;
 
   // The stored order is the slot order, and the slot number is the only handle
-  // automation and Agent Run goals have on a stored selection — they never see
+  // automation steps have on a stored selection — they never see
   // its name. Showing it here is what makes the number something a person can
   // read off rather than guess, and it is always the current one: deleting an
   // earlier entry renumbers the list, and this label renumbers with it.
