@@ -1,14 +1,23 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
+import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, confirmFromAsk, onClose }: { initialGoal: string; express?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; onClose: () => void }) =>
-    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button></div>,
+  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, confirmFromAsk, onClose, onComplete }: { initialGoal: string; express?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; onClose: () => void; onComplete?: (result: GeneralImageTaskCompletion) => void }) =>
+    <div data-testid="task-host" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)}><textarea defaultValue={initialGoal} /><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
+      const history = useEditorStore.getState().history;
+      const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
+      useEditorStore.getState().addLayer({ name: 'Engine result' });
+      onComplete?.({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! });
+    }}>keep</button></div>,
 }));
 
 const setup = { pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
@@ -105,5 +114,35 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(second.dataset.express).toBe('false');
     expect(second.querySelector('textarea')!.value).toBe('Warmer light');
     window.history.replaceState(null, '', '/');
+  });
+});
+
+
+describe('returning to the Ask conversation', () => {
+  it.each(['discard', 'keep'] as const)('closes after %s, focuses the composer and keeps only the completion line', async outcome => {
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
+    render(<section data-creative-partner-host="true"><div data-ask-conversation-scroll="true" /><textarea data-ask-composer="true" aria-label="Ask" /><GeneralImageTaskEntry {...base} /></section>);
+    const layers = useEditorStore.getState().document!.layers.length;
+    expect(screen.queryByText(RESULT_COPY.discarded)).toBeNull();
+    expect(screen.queryByText(RESULT_COPY.kept)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
+    await screen.findByTestId('task-host');
+    fireEvent.click(screen.getByRole('button', { name: outcome }));
+    await waitFor(() => expect(document.querySelector('[data-general-image-completion]')).not.toBeNull());
+    if (outcome === 'discard') expect(screen.queryByTestId('task-host')).toBeNull();
+    else expect(screen.getByTestId('task-host').closest('[hidden]')).not.toBeNull();
+    expect(screen.getByLabelText('Ask')).toBe(document.activeElement);
+    const notice = document.querySelector('[data-general-image-completion]')!;
+    expect(notice.closest('[data-ask-conversation-scroll]')).not.toBeNull();
+    expect(notice.textContent).toContain(outcome === 'keep' ? RESULT_COPY.kept : RESULT_COPY.discarded);
+    if (outcome === 'keep') {
+      expect(useEditorStore.getState().document!.layers.length).toBe(layers + 1);
+      fireEvent.click(screen.getByRole('button', { name: RESULT_COPY.undo }));
+      expect(useEditorStore.getState().document!.layers.length).toBe(layers);
+      expect(screen.queryByRole('button', { name: RESULT_COPY.undo })).toBeNull();
+    } else {
+      expect(useEditorStore.getState().document!.layers.length).toBe(layers);
+      expect(screen.queryByRole('button', { name: RESULT_COPY.undo })).toBeNull();
+    }
   });
 });

@@ -53,7 +53,7 @@ async function openTask(page: Page) {
 
 async function prepare(page: Page, width = 32) {
   // The specs read the task's full record, which the panel keeps behind its remembered Details disclosure.
-  await page.addInitScript(() => { window.localStorage.clear(); window.localStorage.setItem('gimpshop.generalImage.detailsOpen', 'open'); });
+  await page.addInitScript(() => { window.localStorage.clear(); window.sessionStorage.setItem('gimpshop.generalImage.detailsOpen', 'open'); });
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
   const png = new PNG({ width, height: 24 });
@@ -119,6 +119,7 @@ function phaseStatus(panel: Locator, phase: keyof typeof GENERAL_IMAGE_STATUS_CO
  * request's words still in the box. The editable box is the signal that the setup is back before a capture.
  */
 async function startNewRequestAfterKeep(page: Page, panel: Locator, goal: string) {
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
   const prompt = panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true });
   await expect(prompt).toBeEditable();
@@ -156,7 +157,14 @@ function deferred<T>() {
 async function settleNaturally(page: Page) {
   await page.evaluate(async () => {
     await document.fonts.ready;
-    const finite = document.getAnimations().filter(animation => animation.playState === 'running' && animation.effect?.getTiming().iterations !== Infinity);
+    // Hidden retained controls do not affect this view and can have a paused animation timeline.
+    const finite = document.getAnimations().filter(animation => {
+      const effect = animation.effect;
+      const target = effect instanceof KeyframeEffect ? effect.target : null;
+      return animation.playState === 'running' && effect?.getTiming().iterations !== Infinity
+        && Number.isFinite(effect?.getComputedTiming().endTime)
+        && (!(target instanceof Element) || target.getClientRects().length > 0);
+    });
     await Promise.all(finite.map(animation => animation.finished.catch(() => undefined)));
   });
 }
@@ -164,9 +172,9 @@ async function settleNaturally(page: Page) {
 async function captureSettledTaskViews(page: Page, panel: Locator, outputPath: (name: string) => string, state: string) {
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
     await page.setViewportSize(viewport);
-    await settleNaturally(page);
     if (state === 'all-requirements-ready') await expectReadyActionBarFullyUsable(page, panel);
-    await panel.screenshot({ path: outputPath(`${state}-${String(viewport.width)}x${String(viewport.height)}.png`) });
+    // The screenshot settles visible transitions without waiting on a retained hidden animation.
+    await panel.screenshot({ path: outputPath(`${state}-${String(viewport.width)}x${String(viewport.height)}.png`), animations: 'disabled' });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
@@ -175,10 +183,9 @@ async function expectReadyActionBarFullyUsable(page: Page, panel: Locator) {
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
   if (!viewport) return;
-  const actionBar = panel.locator('[data-general-image-action-bar]');
   for (const control of [
-    actionBar.getByRole('button', { name: COPY.keep, exact: true }),
-    actionBar.getByRole('button', { name: COPY.stop, exact: true }),
+    page.getByRole('button', { name: COPY.keep, exact: true }),
+    page.getByRole('button', { name: CANVAS_RESULT_COPY.discard, exact: true }),
   ]) {
     await expect(control).toBeVisible();
     const box = await control.boundingBox();
@@ -374,7 +381,7 @@ test('general task repairs a candidate and publishes exact transparent output wi
   await page.keyboard.press('Tab');
   await expect(initialPanel.getByLabel(SETUP_COPY.addMask, { exact: true })).toBeFocused();
   const panel = await start(page, true);
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   await expect(panel.getByRole('region', { name: COPY.candidates, exact: true }).getByRole('button', { pressed: true })).toHaveCount(1);
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
   expect(turns.map(turn => turn.role)).toEqual(['planner', 'critic', 'planner', 'critic']);
@@ -391,7 +398,7 @@ test('general task repairs a candidate and publishes exact transparent output wi
   expect(turns.filter(turn => turn.role === 'critic').every(turn => turn.journal.length === 0 && turn.observations.length === 0)).toBe(true);
   expect(turns[2]?.previousProgram).toContain('def edit(images, context):');
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
-  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
   checking = true;
   async function capture(expected: Buffer, tolerance = 0) {
@@ -451,8 +458,8 @@ test('Stop rejects a late computation without changing native history', async ({
   await expect(panel.locator('[data-general-image-now]')).toHaveCount(0);
   await expect(panel.getByLabel(PROGRESS_COPY.timeLeft, { exact: true })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: COPY.newTask, exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: COPY.keepAfterReview, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: COPY.keepAfterReview, exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
 });
 
@@ -494,7 +501,7 @@ test('investigation shares admitted findings and exact close-ups while keeping t
   });
   await prepare(page);
   const panel = await start(page, true);
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   expect(experiments).toBe(2);
   expect(turns.map(turn => turn.role)).toEqual(['planner', 'planner', 'planner', 'critic', 'critic', 'critic']);
   expect(turns[1]!.observations.some(observation => 'report' in observation && observation.report?.summary === 'author-only-local-report')).toBe(true);
@@ -633,7 +640,7 @@ test('withheld visual evidence requires explicit human review before native publ
   const panel = await start(page);
   await panel.getByText(COPY.reviewBasis, { exact: true }).click();
   await expect(panel.getByText(COPY.notReviewed, { exact: false })).toBeVisible();
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
   await panel.getByRole('button', { name: REVIEW_COPY.open, exact: true }).click();
   const inspection = page.getByRole('dialog', { name: REVIEW_COPY.title, exact: true });
   await expect(inspection).toBeVisible();
@@ -671,7 +678,7 @@ test('withheld visual evidence requires explicit human review before native publ
   await inspection.screenshot({ path: testInfo.outputPath('native-review-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 800 });
   await inspection.getByRole('button', { name: REVIEW_COPY.close, exact: true }).click();
-  const keep = panel.getByRole('button', { name: COPY.keepAfterReview, exact: true });
+  const keep = page.getByRole('button', { name: COPY.keepAfterReview, exact: true });
   await expect(keep).toBeEnabled();
   expect(turns.map(turn => turn.role)).toEqual(['planner']);
   expect(turns[0]!.previews).toEqual([]);
@@ -679,11 +686,10 @@ test('withheld visual evidence requires explicit human review before native publ
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
-  await panel.getByRole('button', { name: COPY.close, exact: true }).click();
+  await expect(panel).toBeHidden();
   // Once a task has been set up by hand the engine stays remembered for the session (6c76df988), so the same entry
   // button that receives focus back now reads Engine Options.
-  const entry = page.getByRole('region', { name: COPY.launch, exact: true });
-  await expect(entry.getByRole('button', { name: COPY.engineOptions, exact: true })).toBeFocused();
+  await expect(page.locator('[data-ask-composer]')).toBeFocused();
 });
 
 test('compound assignment keeps overlay and transparency steps with current-source capture and two native Undo/Redo entries', async ({ page }, testInfo) => {
@@ -735,15 +741,17 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   const panel = await start(page, true, goal);
   const ledger = panel.getByRole('region', { name: LEDGER_COPY.requirements, exact: true });
   const keptSteps = panel.getByRole('region', { name: LEDGER_COPY.keptSteps, exact: true });
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   await expect(ledger.getByText(requirements[0]!, { exact: true })).toBeVisible();
   await expect(ledger.getByText(requirements[1]!, { exact: true })).toBeVisible();
-  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
+  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  await panel.locator('details[data-general-image-details] > summary').click();
   await expect(keptSteps.getByRole('listitem')).toHaveCount(1);
   await panel.getByRole('button', { name: COPY.continueRemaining, exact: true }).click();
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   expect(sources).toHaveLength(2);
   expect(taskIds).toHaveLength(2);
   const secondPlanner = turns.find(turn => turn.role === 'planner' && turn.step === 2)!;
@@ -761,8 +769,10 @@ test('compound assignment keeps overlay and transparency steps with current-sour
     expect(Object.hasOwn(critic, 'sourceKey')).toBe(false);
     expect(Object.hasOwn(critic, 'steps')).toBe(false);
   }
-  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 3, visible: 1, hidden: 2, undo: 2, redo: 0 });
+  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  await panel.locator('details[data-general-image-details] > summary').click();
   await expect(keptSteps.getByRole('listitem')).toHaveCount(2);
   await keptSteps.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('compound-assignment.png') });
@@ -867,7 +877,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await reviewBasis.scrollIntoViewIfNeeded();
   await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-active-incumbent');
   secondPlanner.resolve();
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
   expect(experiments).toHaveLength(2);
   expect(critics).toBe(2);
@@ -905,8 +915,6 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await firstCandidate.focus();
   await page.keyboard.press('Tab');
   await expect(secondCandidate).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(taskDetailsSummary).toBeFocused();
   await page.keyboard.press('Tab');
   const inspector = taskDetails.getByRole('button', { name: INSPECTOR_COPY.open, exact: true });
   await expect(inspector).toBeFocused();
@@ -946,13 +954,15 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await expect(secondCandidate).toContainText(LEDGER_COPY.workingResult);
   await expect(panel).toHaveAttribute('data-general-image-incumbent', 'candidate-2');
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
-  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
+  await expect(panel).toBeHidden();
+  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await expect(phaseStatus(panel, 'published')).toBeVisible();
   await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-published');
   await startNewRequestAfterKeep(page, panel, goal);
   expect(await captureNativePixels(page, candidateBytes[0]!)).toEqual(candidateBytes[0]);
-  await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
+  await page.locator('[data-agent-run-topbar-shortcut]').focus();
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 1 });
   await page.keyboard.press('ControlOrMeta+Shift+z');
@@ -1162,7 +1172,7 @@ test('zero-change and repeated rejected candidates skip critic calls while the p
   expect(plannerTurns[3]!.feedback).toContain('experiment/repeat/revise attempted req-1:');
   expect(turns.filter(turn => turn.role === 'critic')).toHaveLength(1);
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
 });
 
 test('a clarification keeps the question current, sends exact option and freeform directions, and preserves native history', async ({ page }, testInfo) => {
@@ -1222,6 +1232,7 @@ test('a clarification keeps the question current, sends exact option and freefor
   await expect(question.getByRole('button', { name: tighterFraming, exact: true })).toBeVisible();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   await expect(panel.locator('[role="status"][aria-live="polite"]')).toHaveCount(1);
+  await panel.getByText(PROGRESS_COPY.details, { exact: true }).click();
   await expect(panel.getByLabel(PROGRESS_COPY.timeLeft, { exact: true })).toHaveAttribute('aria-live', 'off');
   expect(await answer.evaluate((element, text) => (element.getAttribute('aria-describedby') ?? '').split(/\s+/).some(id => document.getElementById(id)?.textContent === text), framingQuestion)).toBe(true);
   const [outcomeBox, questionBox, comparisonBox] = await Promise.all([
@@ -1341,18 +1352,19 @@ test('a deferred planner keeps the captured source staged until a real selected 
   await expect(panel.getByRole('region', { name: COMPARE_COPY.group, exact: true })).toHaveCount(0);
   const resultUrl = await resultLayer.getByRole('img', { name: CANVAS_RESULT_COPY.resultAlt, exact: true }).getAttribute('src');
   expect(resultUrl).toMatch(/^blob:|^data:image\//u);
-  await expect(resultLayer.getByRole('slider', { name: CANVAS_RESULT_COPY.slider, exact: true })).toHaveCount(1);
+  await expect(resultLayer.getByRole('slider', { name: CANVAS_RESULT_COPY.slider, exact: true })).toHaveCount(0);
+  await expect(resultLayer.getByRole('img')).toHaveCSS('clip-path', 'inset(0px 0px 0px 0%)');
   expect(experiments).toHaveLength(1);
   expect(experiments[0]!.assets.find(asset => asset.role === 'source')!.rgbaBase64).not.toBe(changedFixturePixels(experiments[0]!.assets.find(asset => asset.role === 'source')!).rgbaBase64);
   await expect(direction).toHaveValue('Keep the checker-grid rhythm.');
   await expect(direction).toBeFocused();
   expect(await direction.evaluate(element => { const input = element as HTMLTextAreaElement; return { start: input.selectionStart, end: input.selectionEnd }; })).toEqual({ start: 0, end: 0 });
-  await expect(actionBar.getByRole('button', { name: COPY.stop, exact: true })).toBeVisible();
+  await expect(resultLayer.getByRole('button', { name: CANVAS_RESULT_COPY.discard, exact: true })).toBeVisible();
   // The selected attempt's identity stays in the panel for assistive technology and still describes Keep.
   const selectedIdentity = panel.locator('[id$="-selected-candidate"]');
   await expect(selectedIdentity).toHaveCount(1);
   await expect(selectedIdentity).toContainText(`${COPY.candidate} 1`);
-  const keep = actionBar.getByRole('button', { name: COPY.keep, exact: true });
+  const keep = page.getByRole('button', { name: COPY.keep, exact: true });
   await expect(keep).toBeEnabled();
   const identityId = await selectedIdentity.getAttribute('id');
   expect(identityId).toBeTruthy();
@@ -1398,9 +1410,10 @@ test('a stopped continuation retains its kept step and rejects a late planner be
   });
   await prepare(page);
   const panel = await start(page, true, 'Improve the color in several reviewed steps.');
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
-  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
+  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
   await expect.poll(() => waiting).toBe(true);
   const stoppedId = turns.find(turn => turn.step === 2)!.taskId;
@@ -1410,10 +1423,11 @@ test('a stopped continuation retains its kept step and rejects a late planner be
   await expect.poll(() => lateResponseSettled).toBe(true);
   await expect(phaseStatus(panel, 'stopped')).toBeVisible();
   expect(experiments).toHaveLength(1);
+  await panel.locator('details[data-general-image-details] > summary').click();
   await expect(panel.getByRole('region', { name: LEDGER_COPY.keptSteps, exact: true }).getByRole('listitem')).toHaveCount(1);
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
   await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
-  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   const planners = turns.filter(turn => turn.role === 'planner');
   expect(planners.map(turn => turn.step)).toEqual([1, 2, 3]);
   expect(new Set(planners.map(turn => turn.taskId)).size).toBe(3);
@@ -1535,7 +1549,7 @@ test('each-candidate pace permits human Keep from held and preserves native Undo
   expect(critics).toBe(0);
   await actionBar.getByRole('button', { name: COPY.keepAfterReview, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
-  await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
+  await page.locator('[data-agent-run-topbar-shortcut]').focus();
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 1 });
   await page.keyboard.press('ControlOrMeta+Shift+z');

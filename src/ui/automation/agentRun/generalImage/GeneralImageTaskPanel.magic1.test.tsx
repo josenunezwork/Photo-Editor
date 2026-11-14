@@ -203,7 +203,7 @@ describe('MAGIC1 E4: after Keep', () => {
     const kept = await waitFor(() => { const element = document.querySelector<HTMLElement>('[data-general-image-kept]'); if (!element) throw new Error('not kept yet'); return element; });
     expect(within(kept).getByText(COPY.kept)).toBeTruthy();
     // The delivery sentence before Keep does not linger, and the comparison waits in Details.
-    expect(screen.queryByText(COPY.deliveryHeadline.accepted)).toBeNull();
+    expect(document.querySelector('[data-general-image-result-headline]')).toBeNull();
     const details = document.querySelector<HTMLDetailsElement>('[data-general-image-details]')!;
     expect(details.querySelector('[data-general-image-stage="candidate"]')).not.toBeNull();
     expect(document.querySelector('[data-general-image-body] > div > [data-general-image-stage]')).toBeNull();
@@ -250,7 +250,7 @@ describe('MAGIC1 E4: after Keep', () => {
       return { status: 'published' as const, historyEntryId: `general-image-${layerId}`, layerId, form: 'overlay' as const, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null };
     });
     // The comparison under Kept. came from a Details disclosure remembered open in that browser.
-    localStorage.setItem('gimpshop.generalImage.detailsOpen', 'open');
+    sessionStorage.setItem('gimpshop.generalImage.detailsOpen', 'open');
     panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), express: true, confirmFromAsk: false });
     await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
     live.setView(ready);
@@ -261,7 +261,7 @@ describe('MAGIC1 E4: after Keep', () => {
     expect(document.querySelector('[data-general-image-body] > div > [data-general-image-stage]')).toBeNull();
     expect(document.querySelector<HTMLDetailsElement>('[data-general-image-details]')!.open).toBe(false);
     // The person's remembered choice is theirs: it is not rewritten.
-    expect(localStorage.getItem('gimpshop.generalImage.detailsOpen')).toBe('open');
+    expect(sessionStorage.getItem('gimpshop.generalImage.detailsOpen')).toBe('open');
     localStorage.removeItem('gimpshop.generalImage.detailsOpen');
   });
 });
@@ -290,5 +290,27 @@ describe('local warmup admission in the engine panel', () => {
       expect(capture).toHaveBeenCalledTimes(capturesBefore);
       expect(prewarmPhoto).toHaveBeenCalledTimes(1);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+
+describe('returning after a result decision', () => {
+  it.each(['published', 'cancelled'] as const)('reports Keep only after a %s publication', async status => {
+    offer();
+    const live = liveController();
+    const onComplete = vi.fn();
+    const result: GeneralImageCandidate = { id: 'candidate-1', pixels: source, summary: 'Green tote', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] };
+    live.controller.keep = vi.fn(async () => status === 'published' ? { status, layerId: 'result-layer', historyEntryId: 'entry', form: 'overlay' as const, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null } : { status });
+    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), onComplete });
+    const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect(send).toHaveProperty('disabled', false));
+    fireEvent.click(send);
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalled());
+    live.setView({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [result], selectedCandidateId: result.id });
+    expect(onComplete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    await waitFor(() => expect(live.controller.keep).toHaveBeenCalled());
+    if (status === 'published') await waitFor(() => expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'kept', layerId: 'result-layer' })));
+    else expect(onComplete).not.toHaveBeenCalled();
   });
 });
