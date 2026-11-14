@@ -34,6 +34,7 @@ import { LocalImageReview } from './LocalImageReview';
 import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
+import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
 import { GeneralImageSendCard } from './GeneralImageSendCard';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
@@ -764,6 +765,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       data-general-image-incumbent={view?.incumbentCandidateId ?? 'none'}
       data-general-image-attempts={String(view?.attempts.length ?? 0)}
       data-general-image-stage={stage}>
+      {state.controller && !sourceSeed ? <GeneralImagePhotoWarmup pairingAddress={pairingAddress} controller={state.controller}
+        enabled={!locked && !pairing && !loadingAsset && !starting && !expressActive && !launching && state.worker?.runtime === 'ready'}
+        capture={signal => captureCurrentPhoto('ignore', signal)} /> : null}
       <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <h3 id={`${id}-title`} className="min-w-0 truncate text-[13px] font-medium text-primary">{COPY.title}</h3>

@@ -265,3 +265,30 @@ describe('MAGIC1 E4: after Keep', () => {
     localStorage.removeItem('gimpshop.generalImage.detailsOpen');
   });
 });
+
+
+describe('local warmup admission in the engine panel', () => {
+  it('warms while idle after a kept choice, then cancels and stays quiet throughout a task', async () => {
+    const address = 'panel-warmup';
+    generalImageSessionSetup.set({ pairingAddress: address, sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    act(() => useEditorStore.setState({ document: createBlankDocument(1, 1, 'Photo') }));
+    const live = liveController();
+    const prewarmPhoto = vi.fn<(source: GeneralImageAsset, signal: AbortSignal) => Promise<boolean>>().mockResolvedValue(true);
+    const controller = { ...live.controller, prewarmPhoto };
+    const capture = vi.fn(async () => ({ asset: source, sourceKey: 'checked-photo', binding: { documentId: 'doc', revision: 0, generation: 1 } }));
+    panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })), confirmFromAsk: false, initialPairingAddress: address, captureCurrentPhoto: capture });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(prewarmPhoto).toHaveBeenCalledTimes(1));
+    const signal = prewarmPhoto.mock.calls[0]?.[1] as AbortSignal | undefined;
+    live.setView({ ...idle, taskId: 'running', phase: 'planning' });
+    expect(signal?.aborted).toBe(true);
+    const capturesBefore = capture.mock.calls.length;
+    vi.useFakeTimers();
+    try {
+      act(() => useEditorStore.setState({ document: createBlankDocument(2, 2, 'Later Photo') }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(capture).toHaveBeenCalledTimes(capturesBefore);
+      expect(prewarmPhoto).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+});
