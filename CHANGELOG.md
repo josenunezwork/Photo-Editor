@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Ask photo-opening preference.** Preferences includes a remembered “Show Ask when a photo opens” choice. Automatic photo opening remains pending import and focus integration.
+
 - **The engine's result is what you see.** A finished result shows in full on the photo with hold-to-see **Before** and an optional **Compare** divider; the panel shows the stage, the time and one short description, with everything else under **Details**; **Keep** and **Discard** return to Ask.
 - **Ask keeps the conversation compact.** Earlier requests and replies stay together in quiet summaries; the latest exchange stays prominent, and discarded drafts are marked.
 - **Ask keeps Send beside your words.** The composer’s send button stays in its row, while long draft replies keep their full text available in the draft bar.

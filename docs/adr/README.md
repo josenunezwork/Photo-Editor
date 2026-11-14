@@ -111,3 +111,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0102 | [On-Device Ask Finishing Operations](0102-on-device-ask-finishing-operations.md) — person-typed native finishing drafts; model grammar remains CP2 |
 | 0103 | [On-Device Ask Reads the Photo](0103-on-device-ask-reads-the-photo.md) |
 | 0104 | [On-Device Ask Subject and Background](0104-on-device-ask-subject-and-background.md) |
+| 0105 | [Ask Opens with a Photo](0105-ask-opens-with-a-photo.md) |

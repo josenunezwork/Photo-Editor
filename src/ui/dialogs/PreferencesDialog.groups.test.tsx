@@ -6,9 +6,11 @@
 // Workspace was not associated with the three checkboxes it acts beside and
 // Foreground/Background were not a pair. These cases pin the association the
 // layout only ever implied.
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -47,6 +49,18 @@ function renderPreferences(canResetWorkspace = true) {
 }
 
 describe('PreferencesDialog groups', () => {
+  it('toggles automatic Ask without opening the current workspace', () => {
+    useAgentWorkspaceStore.setState({ open: false, showAskOnPhotoOpen: true });
+    renderPreferences();
+    const checkbox = screen.getByRole('checkbox', { name: ASK_PHOTO_OPEN_COPY.preference });
+    expect((checkbox as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(checkbox);
+    expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(false);
+    expect(useAgentWorkspaceStore.getState().open).toBe(false);
+    fireEvent.click(checkbox);
+    expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
+    expect(useAgentWorkspaceStore.getState().open).toBe(false);
+  });
   it('exposes the four visible groups as named regions in reading order', () => {
     renderPreferences();
 
@@ -65,7 +79,7 @@ describe('PreferencesDialog groups', () => {
 
     const workspace = screen.getByRole('region', { name: 'Workspace' });
     expect(within(workspace).getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
-    expect(within(workspace).getAllByRole('checkbox')).toHaveLength(3);
+    expect(within(workspace).getAllByRole('checkbox')).toHaveLength(4);
     expect(within(workspace).queryByRole('button', { name: 'Reset Colors' })).toBeNull();
   });
 

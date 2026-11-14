@@ -679,6 +679,8 @@ async function runContext(browser, key, config, report) {
   await page.addInitScript(() => {
     try {
       localStorage.clear();
+      localStorage.setItem('gimpshop:experienceMode', 'essentials');
+      localStorage.setItem('gimpshop:showAskOnPhotoOpen', 'false');
     } catch {
       /* A context with storage disabled starts empty anyway. */
     }

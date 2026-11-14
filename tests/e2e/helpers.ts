@@ -61,10 +61,12 @@ export function collectBrowserErrors(page: Page): BrowserErrorCollector {
   };
 }
 
-export async function openFreshEditor(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+export async function openFreshEditor(page: Page, options: { showAskOnPhotoOpen?: boolean } = {}): Promise<void> {
+  await page.addInitScript((showAskOnPhotoOpen) => {
     window.localStorage.clear();
-  });
+    window.localStorage.setItem('gimpshop:experienceMode', 'essentials');
+    window.localStorage.setItem('gimpshop:showAskOnPhotoOpen', String(showAskOnPhotoOpen));
+  }, options.showAskOnPhotoOpen ?? false);
   await page.goto('/');
   await expect(page.locator('#canvas-workspace')).toBeVisible();
   await expect.poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation))).toBe(true);

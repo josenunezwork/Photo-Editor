@@ -6,6 +6,10 @@ Nothing changes the document until you choose **Keep**, and **Undo** is right th
 
 ## Opening Ask
 
+Preferences includes **Show Ask when a photo opens**, a remembered choice for the planned
+[automatic photo-opening behavior](../adr/0105-ask-opens-with-a-photo.md). Automatic opening is
+not yet connected to photo import. For now, open Ask using one of the controls below.
+
 Click **Ask** in the editor's top bar or the Project Hub, choose **Window → Panels → Ask…**,
 or find **Ask** in **Search Commands** (`Cmd/Ctrl+K`). You can write your request before opening a
 photo; **Open Photo…** and **Create Document** let you choose what to work on without losing your words.

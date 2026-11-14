@@ -51,6 +51,15 @@ export const AGENT_WORKSPACE_NARROW_MAX_WIDTH = 899;
  */
 export const AGENT_WORKSPACE_SHORT_MAX_HEIGHT = 640;
 
+export const ASK_PHOTO_OPEN_KEY = 'gimpshop:showAskOnPhotoOpen';
+
+export function loadShowAskOnPhotoOpen(): boolean {
+  try {
+    const saved = localStorage.getItem(ASK_PHOTO_OPEN_KEY);
+    return saved !== 'false';
+  } catch { return true; }
+}
+
 const AGENT_WORKSPACE_WIDTH_KEY = 'gimpshop:agentWorkspaceWidth';
 const AGENT_WORKSPACE_LEDGER_KEY = 'gimpshop:agentWorkspaceLedgerOpen';
 const AGENT_WORKSPACE_SHARED_WIDTH_KEY = 'gimpshop:agentWorkspaceSharedWidth';
@@ -310,6 +319,7 @@ export function isAgentWorkspaceRegionId(value: unknown): value is AgentWorkspac
 interface AgentWorkspaceLayoutState {
   /** Whether the dedicated agent workspace occupies the right column. */
   open: boolean;
+  showAskOnPhotoOpen: boolean;
   /** Ask and the legacy workspace share one shell; this preference grants no work. */
   surface: 'legacy' | 'ask';
   /** Restores the manual dock without unmounting the live Ask assignment. */
@@ -383,6 +393,7 @@ interface AgentWorkspaceLayoutState {
 }
 
 interface AgentWorkspaceLayoutActions {
+  setShowAskOnPhotoOpen: (show: boolean) => void;
   openWorkspace: () => void;
   closeWorkspace: () => void;
   setSurface: (surface: 'legacy' | 'ask') => void;
@@ -412,6 +423,7 @@ function effectiveLiveRunGuard(
 
 export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) => ({
   open: false,
+  showAskOnPhotoOpen: loadShowAskOnPhotoOpen(),
   surface: 'ask',
   editorPanelsVisible: false,
   width: loadAgentWorkspaceWidth(),
@@ -427,9 +439,18 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   askLegacyNavigation: null,
   parkable: false,
   parkRun: null,
-  openWorkspace: () =>
-    set((state) => ({ open: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
-  closeWorkspace: () => set({ open: false, editorPanelsVisible: false }),
+  setShowAskOnPhotoOpen: (showAskOnPhotoOpen) => {
+    persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, String(showAskOnPhotoOpen));
+    set({ showAskOnPhotoOpen });
+  },
+  openWorkspace: () => {
+    persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, 'true');
+    set((state) => ({ open: true, showAskOnPhotoOpen: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 }));
+  },
+  closeWorkspace: () => {
+    persistAgentWorkspaceLayoutValue(ASK_PHOTO_OPEN_KEY, 'false');
+    set({ open: false, showAskOnPhotoOpen: false, editorPanelsVisible: false });
+  },
   setSurface: (surface) => set((state) => ({ surface, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   // MAGIC2 W — where the row holds Ask and the dock, Show Editor Panels toggles the dock and
   // leaves Ask open (the choice is remembered); elsewhere it hides Ask behind the dock, as always.
