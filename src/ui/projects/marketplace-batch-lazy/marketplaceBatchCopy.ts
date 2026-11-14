@@ -8,15 +8,29 @@ export const RULE_LABELS: Readonly<Record<RuleId, string>> = {
 };
 export const SKIP_LABELS: Readonly<Record<MarketplaceSkipReason, string>> = {
   changed: 'This source changed after intake. Remove it and add it again.',
-  opaque: 'No transparent background. Cutting out a photo needs the local image worker.', jpeg: 'JPEG photos have no transparency. Cutting out needs the local image worker.', 'colour-managed': 'This PNG declares a colour profile; only untagged sRGB PNGs are processed exactly.', 'high-bit-depth': '16-bit PNGs are not supported.', undecodable: 'This image could not be decoded.', 'too-large': 'This image exceeds the local pixel limit.', unavailable: 'This image is unavailable or permission was refused.',
+  opaque: 'This photo needs its background removed first.', jpeg: 'This photo needs its background removed first.', 'colour-managed': 'This PNG declares a colour profile; only untagged sRGB PNGs are processed exactly.', 'high-bit-depth': '16-bit PNGs are not supported.', undecodable: 'This image could not be decoded.', 'too-large': 'This image exceeds the local pixel limit.', unavailable: 'This image is unavailable or permission was refused.',
 };
 export const SHADOW_LABELS: Readonly<Record<ShadowPresetId, string>> = { none: 'No shadow', 'contact-soft': 'Soft contact', 'contact-firm': 'Firm contact', 'drop-soft': 'Soft drop' };
 export const COPY = {
+  cutout: 'Cut Out the Subject First',
+  cutoutNeeded: (n: number) => n === 1 ? 'This photo needs its background removed first.' : `${countNoun(n, 'photo')} need their backgrounds removed first.`,
+  cutoutLoading: 'Loading the on-device cutout model…',
+  cutoutWorking: (name: string) => `Cutting out “${name}”…`,
+  cutoutReady: 'Inspect this cutout before running. You can cancel if it misses the subject.',
+  cutoutPreview: (name: string) => `Cutout source for “${name}”`,
+  cutoutDetails: 'Uses the same on-device model as Select → Subject. First use downloads about 26 MB. It works best on people; other subjects may be missed.',
+  cutoutFailed: 'The cutout could not be prepared. Try again or cancel and use a manually cut-out image.',
+  cutoutEmpty: 'The model could not separate a subject from the background. Try again or cancel and use a manually cut-out image.',
+  cutoutChanged: 'This source changed after intake. Remove it and add it again before cutting it out.',
+  cutoutTooLarge: 'On-device cutout supports up to 16 megapixels. Use a smaller copy.',
+  cutoutRetry: 'Try Cutout Again',
+  capturedSource: 'Uses the captured copy. The original stays unchanged.',
+
   resultLimit: 'Stopped at the local result memory limit. Download these results, then run a smaller batch.',
   unfinished: (n: number) => `${countNoun(n, 'image')} unfinished.`,
   stopped: 'Stopped. Results include only completed images.',
   removeImage: (name: string) => `Remove “${name}”`,
-  classifying: 'Checking images…', title: 'Make Marketplace-Ready Images', images: 'Images', addFiles: 'Add files…', addFolder: 'Add folder…', addProject: 'Add from project', chooseProject: 'Choose a project', remove: 'Remove', profiles: 'Profiles', minSide: 'Minimum longest side (px)', shadow: 'Shadow', shadowRefusal: 'Shadows are drawn by the local image worker. Without it, choose No shadow.', worker: 'Photos with a background need the local image worker, which is available in the agentic build. Already cut-out PNGs run here, offline.', noImages: 'Add images before running.', noProfiles: 'Choose at least one profile.', walmart: 'Enter a valid Walmart minimum longest side.', running: 'Running', stop: 'Stop', results: 'Results', notChecked: 'Not checked by machine: text, props, packaging claims.', includeWarnings: 'Include warnings', report: 'Download report (JSON)', runsHere: 'Runs here', needsWorker: 'Needs local worker', skipped: 'Skipped', noShadow: 'No shadow', yes: 'Yes', no: 'No', error: 'Error', fail: 'Fail', warn: 'Warn', pass: 'Pass', export: 'Export',
+  classifying: 'Checking images…', title: 'Make Marketplace-Ready Images', images: 'Images', addFiles: 'Add files…', addFolder: 'Add folder…', addProject: 'Add from project', chooseProject: 'Choose a project', remove: 'Remove', profiles: 'Profiles', minSide: 'Minimum longest side (px)', shadow: 'Shadow', shadowRefusal: 'Shadows are drawn by the local image worker. Without it, choose No shadow.', worker: 'Cutouts run on this device. Inspect the source preview before running; the original stays unchanged.', noImages: 'Add images before running.', noProfiles: 'Choose at least one profile.', walmart: 'Enter a valid Walmart minimum longest side.', running: 'Running', stop: 'Stop', results: 'Results', notChecked: 'Not checked by machine: text, props, packaging claims.', includeWarnings: 'Include warnings', report: 'Download report (JSON)', runsHere: 'Runs here', needsWorker: 'Needs local worker', skipped: 'Skipped', noShadow: 'No shadow', yes: 'Yes', no: 'No', error: 'Error', fail: 'Fail', warn: 'Warn', pass: 'Pass', export: 'Export',
   sourceStatus: (only: readonly string[] | null) => `Rules for ${only ? only.join(', ') : 'every profile'} come from third-party guides, not verified against the marketplaces.`,
   openResult: 'Open Result',
   openNamedResult: (profile: string) => `Open Result (${profile})`,

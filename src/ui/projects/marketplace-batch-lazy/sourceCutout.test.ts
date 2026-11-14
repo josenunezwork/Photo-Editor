@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { applySubjectAlpha, cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput } from './sourceCutout';
+import { COPY } from './marketplaceBatchCopy';
+import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+
+const runtime = vi.hoisted(() => ({ initialize: vi.fn(), segmentSelection: vi.fn(), dispose: vi.fn(), alpha: new Uint8Array([255, 0]) as Uint8Array | null }));
+vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({ LocalSegmentationRuntime: class {
+  initialize = runtime.initialize; segmentSelection = runtime.segmentSelection; dispose = runtime.dispose;
+} }));
+vi.mock('@/lib/automation/spatial/localSegmentation', () => ({ readLocalSegmentationSelectionCandidateAlpha8: () => runtime.alpha }));
+const pixels = () => ({ kind: 'pixels' as const, width: 2, height: 1, rgba: new Uint8Array([20, 30, 40, 255, 60, 70, 80, 255]) });
+const item = (input: LoadedInput = pixels()): MarketplaceInputItem => ({ id: 'a', name: 'Photo', path: 'Photo', origin: 'file', load: vi.fn(async () => input) });
+beforeEach(() => { vi.clearAllMocks(); runtime.initialize.mockResolvedValue({ backend: 'wasm' }); runtime.segmentSelection.mockResolvedValue({}); runtime.alpha = new Uint8Array([255, 0]); });
+
+describe('private marketplace cutout', () => {
+  it.each(['opaque', 'jpeg'])('offers cutout for %s', reason => {
+    expect(needsSourceCutout({ route: 'skip', reason } as MarketplaceInputRoute)).toBe(true);
+  });
+  it.each(['local', 'worker', 'changed', 'too-large', 'colour-managed', 'undecodable', 'high-bit-depth', 'unavailable'])('does not bypass the %s route', route => {
+    expect(needsSourceCutout((route === 'local' || route === 'worker' ? { route } : { route: 'skip', reason: route }) as MarketplaceInputRoute)).toBe(false);
+  });
+  it('retains copies independently of caller and subsequent consumers', async () => {
+    for (const input of [pixels(), { kind: 'bytes' as const, bytes: new Uint8Array([1, 2]) }]) {
+      const saved = retainMarketplaceInput(item(input), input);
+      const first = await saved.load(new AbortController().signal);
+      if (input.kind === 'pixels') input.rgba.fill(0); else input.bytes.fill(0);
+      if (first.kind === 'pixels') first.rgba.fill(0); else first.bytes.fill(0);
+      const next = await saved.load(new AbortController().signal);
+      expect(next.kind === 'pixels' ? next.rgba[0] : next.bytes[0]).toBe(input.kind === 'pixels' ? 20 : 1);
+    }
+  });
+  it('keeps straight RGB and multiplies alpha without changing either input', () => {
+    const rgba = new Uint8Array([1, 2, 3, 128, 4, 5, 6, 255]), alpha = new Uint8Array([255, 0]);
+    expect(applySubjectAlpha(rgba, alpha)).toEqual(new Uint8Array([1, 2, 3, 128, 4, 5, 6, 0]));
+    expect(rgba[7]).toBe(255); expect(alpha).toEqual(new Uint8Array([255, 0]));
+  });
+  it.each([new Uint8Array(), new Uint8Array([255]), new Uint8Array([0, 0]), new Uint8Array([255, 255])])('rejects empty, mismatched, or unseparated masks: %s', alpha => {
+    expect(() => applySubjectAlpha(pixels().rgba, alpha)).toThrow();
+  });
+  it('loads only on invocation and returns a reusable PNG copy after inference', async () => {
+    const source = pixels(), original = new Uint8Array(source.rgba), input = item(source), progress = vi.fn();
+    expect(runtime.initialize).not.toHaveBeenCalled();
+    const result = await cutoutMarketplaceInput(input, new AbortController().signal, progress);
+    expect(runtime.initialize).toHaveBeenCalledTimes(1);
+    expect(runtime.segmentSelection).toHaveBeenCalledWith(expect.objectContaining({ kind: 'subject', rgba: original }));
+    expect(source.rgba).toEqual(original);
+    const output = await result.item.load(new AbortController().signal);
+    if (output.kind !== 'bytes') throw new Error('Expected PNG');
+    const decoded = await decodePngPixels(output.bytes);
+    expect([...decoded.data]).toEqual([20, 30, 40, 255, 60, 70, 80, 0]);
+    expect(result.item.path).toBe(input.path);
+    expect(progress).toHaveBeenCalledWith(COPY.cutoutLoading);
+    expect(progress).toHaveBeenCalledWith(COPY.cutoutWorking(input.name));
+    expect(runtime.dispose).toHaveBeenCalledTimes(1);
+  });
+  it('does not capture on load failure and can retry', async () => {
+    const input = item();
+    runtime.initialize.mockRejectedValueOnce(new Error('offline'));
+    await expect(cutoutMarketplaceInput(input, new AbortController().signal, vi.fn())).rejects.toThrow('offline');
+    expect(input.load).not.toHaveBeenCalled(); expect(runtime.dispose).toHaveBeenCalledTimes(1);
+    await expect(cutoutMarketplaceInput(input, new AbortController().signal, vi.fn())).resolves.toBeTruthy();
+  });
+  it.each(['before', 'after'] as const)('refuses cancellation %s initialization without loading pixels', async when => {
+    const controller = new AbortController(), input = item();
+    if (when === 'before') controller.abort(); else runtime.initialize.mockImplementationOnce(async () => controller.abort());
+    await expect(cutoutMarketplaceInput(input, controller.signal, vi.fn())).rejects.toThrow();
+    expect(input.load).not.toHaveBeenCalled(); expect(runtime.segmentSelection).not.toHaveBeenCalled();
+  });
+  it('discards a result cancelled during inference', async () => {
+    const controller = new AbortController();
+    runtime.segmentSelection.mockImplementationOnce(async () => { controller.abort(); return {}; });
+    await expect(cutoutMarketplaceInput(item(), controller.signal, vi.fn())).rejects.toThrow();
+    expect(runtime.dispose).toHaveBeenCalledTimes(1);
+  });
+  it('accepts the unchanged identity and refuses a missing candidate mask', async () => {
+    const input = pixels();
+    const identity = `${input.width}:${input.height}:${await sha256Bytes(input.rgba)}`;
+    await expect(cutoutMarketplaceInput({ ...item(input), identity }, new AbortController().signal, vi.fn())).resolves.toBeTruthy();
+    runtime.alpha = null;
+    await expect(cutoutMarketplaceInput(item(), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutFailed);
+  });
+  it('refuses changed sources before inference', async () => {
+    await expect(cutoutMarketplaceInput({ ...item(), identity: 'changed' }, new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutChanged);
+    expect(runtime.segmentSelection).not.toHaveBeenCalled();
+  });
+  it('refuses oversized input before inference', async () => {
+    await expect(cutoutMarketplaceInput(item({ ...pixels(), width: 16 * 1024 * 1024 + 1 }), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutTooLarge);
+    expect(runtime.segmentSelection).not.toHaveBeenCalled();
+  });
+});
