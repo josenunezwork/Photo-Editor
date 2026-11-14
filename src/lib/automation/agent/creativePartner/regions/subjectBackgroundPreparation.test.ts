@@ -78,7 +78,7 @@ describe('source-bound subject preparation', () => {
     else f.cutout.mockResolvedValue(new Uint8Array(failure === 'shape' ? 1 : 600).fill(failure === 'full' ? 255 : 0));
     const first = f.cache.get('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync();
     expect(await first).toBeNull();
-    expect(f.cache.getStatus()).toBe(failure === 'transparent' ? 'unsupported' : 'no-subject');
+    expect(f.cache.getStatus()).toBe(failure === 'transparent' ? 'translucent' : 'no-subject');
     expect(await f.cache.get('subject', 'local', new AbortController().signal)).toBeNull();
     expect(f.cutout).toHaveBeenCalledTimes(failure === 'transparent' ? 0 : 1);
   });

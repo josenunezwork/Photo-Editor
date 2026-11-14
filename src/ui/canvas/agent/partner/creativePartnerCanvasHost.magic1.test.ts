@@ -24,6 +24,8 @@ function adapterFor(documentId: string, revision: number) {
     inspectAcceptedRegion: vi.fn(() => ({ code: 'refused' as const, reason: 'stale-region' as const })), readOnlyKeptGraph: () => null,
     prepareManualDemonstration: vi.fn(refusedAsync), acceptManualDemonstration: vi.fn(refusedAsync), admitDraftGraph: vi.fn(refusedAsync),
     captureProviderImage: vi.fn(refusedAsync), captureComparison: vi.fn(refusedAsync), getSource: () => source, isFrameCurrent: () => false,
+    getSubjectBackgroundCapability: () => undefined,
+    adoptLocalSubjectBackground: vi.fn<CreativePartnerCandidateAdapterV1['adoptLocalSubjectBackground']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     adoptRegion: vi.fn(refusedAsync), releaseRegion: vi.fn(), freezeProtection: vi.fn(refusedAsync), releaseProtection: vi.fn(() => false),
     native: { prepare: vi.fn(refusedAsync), show: vi.fn(refusedAsync), dismissPreview: vi.fn(() => true), release: vi.fn(), isCurrent: () => false },
     preparePublicationReview: vi.fn(() => ({ code: 'refused' as const, reason: 'stale-frame' as const })),

@@ -24,6 +24,8 @@ export interface CreativePartnerRegionReviewV1 {
 }
 
 export interface CreativePartnerSubjectBackgroundControls {
+  /** Latest typed-request limitation; no mask or execution authority leaves the host. */
+  getFailure?(): string | null;
   /** Schedules local inference; never accepts a region or changes the document. */
   prepare(): Promise<SubjectBackgroundStatus>;
   /** Stages the computed coverage in the existing visible region review. */

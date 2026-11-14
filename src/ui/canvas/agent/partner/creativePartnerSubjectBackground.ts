@@ -8,11 +8,30 @@ export interface CreativePartnerSubjectBackgroundPorts extends SubjectBackground
   cancelReview(review: CreativePartnerRegionReviewV1): void;
 }
 
-/** A local proposal uses ordinary region review; no automatic acceptance or publication occurs. */
+/** Source-bound inference is shared by typed drafts and explicit region review. */
 export function createCreativePartnerSubjectBackground(ports: CreativePartnerSubjectBackgroundPorts) {
   const cache = createSubjectBackgroundPreparation(ports);
   let disposed = false;
-  const refused = (reason: keyof typeof SUBJECT_BACKGROUND_REFUSAL_COPY) => ({ code: 'refused' as const, reason, message: SUBJECT_BACKGROUND_REFUSAL_COPY[reason] });
+  let failure: string | null = null;
+  const refused = <T extends keyof typeof SUBJECT_BACKGROUND_REFUSAL_COPY>(reason: T) => ({ code: 'refused' as const, reason, message: SUBJECT_BACKGROUND_REFUSAL_COPY[reason] });
+  async function resolve(target: 'subject' | 'background', signal: AbortSignal) {
+    failure = null;
+    if (disposed || !ports.isLocal() || signal.aborted) return null;
+    const source = ports.read();
+    const mask = await cache.get(target, 'local', signal);
+    if (disposed || signal.aborted || !ports.isLocal()) return null;
+    if (!source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
+      failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
+    }
+    if (!mask) {
+      const status = cache.getStatus();
+      failure = status === 'no-subject' || status === 'too-large' || status === 'unavailable'
+        ? SUBJECT_BACKGROUND_REFUSAL_COPY[status]
+        : source.sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered
+          : status === 'translucent' ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported;
+    }
+    return mask;
+  }
   const prepare: CreativePartnerSubjectBackgroundControls['prepare'] = async () => {
     if (disposed || !ports.isLocal()) return 'unsupported';
     await cache.get('subject', 'local', new AbortController().signal);
@@ -34,5 +53,5 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     if (!review.controller.stageLocalMask(mask)) { ports.cancelReview(review); return refused('stale-source'); }
     return { code: 'proposed', review };
   };
-  return { prepare, propose, invalidate: cache.invalidate, dispose() { disposed = true; cache.dispose(); } };
+  return { prepare, propose, resolve, getFailure: () => failure, invalidate() { failure = null; cache.invalidate(); }, dispose() { disposed = true; cache.dispose(); } };
 }

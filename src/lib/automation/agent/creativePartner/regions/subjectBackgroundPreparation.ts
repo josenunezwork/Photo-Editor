@@ -4,7 +4,7 @@ import { regionMaskIsAdmittedV1 } from './regionAdmission';
 import { regionGridIsAdmittedV1, regionComplementMaskV1 } from './regionMaskAlgebra';
 import type { SubjectBackgroundTarget } from './subjectBackgroundRequest';
 
-export type SubjectBackgroundStatus = 'idle' | 'preparing' | 'ready' | 'no-subject' | 'too-large' | 'unsupported' | 'unavailable';
+export type SubjectBackgroundStatus = 'idle' | 'preparing' | 'ready' | 'no-subject' | 'too-large' | 'unsupported' | 'translucent' | 'unavailable';
 export interface SubjectBackgroundSource {
   readonly identity: object;
   readonly width: number;
@@ -46,7 +46,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (!isCurrent()) return;
         const rgba = ports.capture(held);
         if (!rgba || rgba.length !== held.width * held.height * 4) { if (isCurrent()) status = 'unsupported'; return; }
-        for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) { if (isCurrent()) status = 'unsupported'; return; }
+        for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) { if (isCurrent()) status = 'translucent'; return; }
         if (!isCurrent()) return;
         const result = await ports.cutout(held, rgba, abort.signal);
         if (!isCurrent()) return;

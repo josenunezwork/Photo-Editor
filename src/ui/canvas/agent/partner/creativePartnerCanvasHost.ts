@@ -1,3 +1,4 @@
+import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -106,6 +107,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   type SubjectBackgroundHost = ReturnType<typeof import('./creativePartnerSubjectBackground').createCreativePartnerSubjectBackground>;
   let subjectBackground: SubjectBackgroundHost | null = null;
   let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
+  const subjectBackgroundRegions = new Map<SubjectBackgroundTarget, CreativeAssignmentRegionV1>();
   let bound: Environment | null = null;
   let boundModel = '';
   let disposed = false;
@@ -440,7 +442,27 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           } finally { inspection.release(); }
         });
       }
-      const interpreted = interpretCreativeAssignmentLocallyV1({ ...request,
+      const targets = readSubjectBackgroundRequest(request.text, request.attempt.origin);
+      let interpreted;
+      if (targets && native) {
+        const adapter = native;
+        const preparation = await loadSubjectBackground();
+        const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1 }[] = [];
+        for (const target of targets) {
+          let region = subjectBackgroundRegions.get(target.target);
+          if (!region) {
+            const alpha8 = await preparation.resolve(target.target, signal);
+            if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
+            if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+            const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: target.target, alpha8 }, signal);
+            if (admitted.code !== 'accepted') return admitted;
+            region = admitted.region; subjectBackgroundRegions.set(target.target, region);
+          }
+          bindings.push({ target: target.target, region });
+        }
+        if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
+        interpreted = interpretSubjectBackgroundRequestV1({ ...request, subjectBackgroundCapability: adapter.getSubjectBackgroundCapability() }, bindings);
+      } else interpreted = interpretCreativeAssignmentLocallyV1({ ...request,
         photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
         regionPhotoStatistics: regionStatistics });
       if (interpreted.code !== 'interpreted') return interpreted;
@@ -462,7 +484,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     async render(request, signal) {
       if (!native || !environmentCurrent()) return refused('stale-source');
-      const support = creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source });
+      const support = creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source,
+        subjectBackgroundCapability: native?.getSubjectBackgroundCapability(), attemptOrigin: request.attempt.origin });
       if (support.support !== 'executable') return refused(support.support === 'needs-target' ? 'needs-target' : 'unsupported');
       if (!context.register(request)) return refused('stale-context');
       const result = await native.native.prepare(request.attempt, request.draft, signal);
@@ -474,7 +497,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!native || !raw || signal.aborted || !native.native.isCurrent(raw.attempt)
         || raw.attempt.attemptId !== request.attempt.attemptId || raw.frame.branchId !== request.draft.branchId
         || raw.frame.graphDigest !== request.draft.graphDigest) return refused(signal.aborted ? 'cancelled' : 'stale-frame');
-      if (creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source }).support !== 'executable') return refused('unsupported');
+      if (creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source,
+        subjectBackgroundCapability: native?.getSubjectBackgroundCapability(), attemptOrigin: request.attempt.origin }).support !== 'executable') return refused('unsupported');
       nativeReview = null; reviewFrameId = null;
       const result = await native.native.show(raw.attempt, request.draft.branchId, signal);
       if (result.code === 'draft-ready') registerFrame(raw.attempt, result.frame);
@@ -521,6 +545,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const controller = createCreativeAssignmentCoordinatorV1({ sessionId, assignmentId, source: null, graph: null,
     stages: provider.composition.stages, coverage: provider.composition.coverage,
     getOrigin: provider.composition.getOrigin,
+    getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.
     progressiveDisplay: progressiveChannel,
     onSharingNeeded: request => { void provider.sharingNeeded(request); },
@@ -529,7 +554,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     hasDispatchedRevision: provider.composition.hasDispatchedRevision,
     async admitRevision(request, signal) {
       if (!native || signal.aborted || !environmentCurrent()
-        || creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source }).support !== 'executable') {
+        || creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source,
+        subjectBackgroundCapability: native?.getSubjectBackgroundCapability(), attemptOrigin: request.attempt.origin }).support !== 'executable') {
         return { capability: 'refused', protection: 'unavailable' };
       }
       const admitted = await native.admitDraftGraph({ attempt: request.attempt, draft: request.draft }, signal);
@@ -851,6 +877,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   });
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
     subjectBackground: {
+      getFailure: () => subjectBackground?.getFailure() ?? null,
       prepare: async () => (await loadSubjectBackground()).prepare(),
       propose: async target => (await loadSubjectBackground()).propose(target),
     },
@@ -930,6 +957,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
       if (held) held.bound = true;
       notifyInvalidation(); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
+      subjectBackgroundRegions.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       const source = next.getSource();
       provider.bindSource(source);

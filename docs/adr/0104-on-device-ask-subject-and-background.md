@@ -50,3 +50,28 @@ both accepted and refused admission/wording tests, model-route exclusion,
 synthetic subject-colour bleed tests, native preview/Keep/Undo parity at 3 MP,
 and mounted mouse checks at 1440 × 900 and 1280 × 720. First-use model loading and
 reused-mask timing are reported separately. The segmenter remains on demand.
+
+## Typed draft and native sampling amendment — 2026-11-14
+
+Decided by the planning session under the owner's delegation: the first typed
+request privately adopts the detected region against the admitted source, then
+shows the region and its treatment in the same draft. This is a proposal, not a
+publication or an ordinary selection change. The separate explicit region-review
+workflow still requires its displayed frame and its own acceptance action.
+
+The native host retains an opaque, source-bound capability for these local
+regions. The compiler and operation admission require that capability and a local
+attempt; a model-origin request, copied capability shape or ordinary reviewed
+region gains no additional operations. More/Less and Strength retain the same
+region and change only owned treatment values.
+
+Background Gaussian blur uses the explicit native node parameter
+`subjectSafeMask: true`; its absence preserves historical masked-blur rendering.
+The sampling path excludes partial mask coverage from its input, blurs admitted
+colour and alpha with the existing Gaussian, and normalizes by blurred admitted
+coverage. The final blend still uses the feathered region. This prevents subject
+samples in the feather band from entering the background filter; normalization
+may shift a background gradient near a large excluded region. Native proof keeps
+the sampling mask while bypassing only the final blend for its inside reference.
+Qualification must report gradient error and visual edge quality separately from
+preview/Keep equality and exact Undo.

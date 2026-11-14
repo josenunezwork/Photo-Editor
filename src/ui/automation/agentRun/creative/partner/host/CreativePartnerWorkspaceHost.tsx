@@ -1,3 +1,4 @@
+import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
 import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
@@ -608,7 +609,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
   const onDeviceServes = (text: string): boolean => {
     const document = useEditorStore.getState().document;
     const photo = photoNow();
-    return document !== null && photo !== null && askOnDeviceGraphV1(text, photo) !== null;
+    return document !== null && (readSubjectBackgroundRequest(text, 'local') !== null
+      || photo !== null && askOnDeviceGraphV1(text, photo) !== null);
   };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && generalImageSessionSetup.get() !== null
@@ -734,7 +736,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation }: CreativeP
           <p id={`${askIds}-pending-request-meaning`} className="text-[11px] leading-4 text-secondary">{COPY.pendingRequestMeaning}</p>
         </> : null}
       </div> : null}
-      <AskExperience editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={view} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
+      <AskExperience subjectBackgroundFailure={view.refusal ? session?.subjectBackground?.getFailure?.() : null} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={view} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === view.viewRevision ? draftReplacement.state.notice : null,
