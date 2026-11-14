@@ -475,6 +475,37 @@ describe('HistoryRow visual scrub interaction', () => {
 });
 
 describe('History timeline follow intent', () => {
+  it('waits for reveal before scrolling a force-mounted tab and keeps focus on its opener', () => {
+    stubTimelineGeometry();
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Hidden history'));
+    const view = (active: boolean) => <CanvasActionsProvider><TooltipProvider><HistoryPanel active={active} /></TooltipProvider></CanvasActionsProvider>;
+    const { rerender } = render(view(false));
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' }) as HTMLDivElement;
+    const reveal = vi.fn();
+    const current = () => timeline.querySelector('[aria-current="step"]') as HTMLElement;
+    addHistoryCommands(7);
+    current().scrollIntoView = reveal;
+    expect(timeline.scrollTop).toBe(0);
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+
+    rerender(view(true));
+    expect(timeline.scrollTop).toBe(200);
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    expect(document.activeElement).toBe(opener);
+
+    timeline.scrollTop = 0;
+    fireEvent.scroll(timeline);
+    rerender(view(false));
+    addHistoryCommands(1);
+    rerender(view(true));
+    expect(timeline.scrollTop).toBe(0);
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
   it('reveals the current row until a deliberate scroll leaves it out of view', () => {
     stubTimelineGeometry();
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Long history'));

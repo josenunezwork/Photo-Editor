@@ -259,7 +259,7 @@ function historyRowAnnotation(command: Command | null): HistoryRowAnnotationV1 |
 
 // ── 2. History panel orchestration ───────────────────────────────────────────
 
-export function HistoryPanel() {
+export function HistoryPanel({ active = true }: { active?: boolean }) {
   const history = useEditorStore((state) => state.history);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
@@ -458,6 +458,8 @@ export function HistoryPanel() {
     row?.focus();
   }, [filteredEntries, focusedHistoryEntry]);
   useLayoutEffect(() => {
+    // Hidden, force-mounted tabs have no geometry and must not consume the first reveal.
+    if (!active) return;
     const previous = historyTimelineFollowRef.current;
     const timeline = historyTimelineRef.current;
     if (!documentId || !timeline) {
@@ -493,10 +495,12 @@ export function HistoryPanel() {
       } else if (currentBounds.bottom > viewport.bottom) {
         timeline.scrollTop += currentBounds.bottom - viewport.bottom;
       }
+      // The timeline can itself sit below a dock scrollport, especially in Pro.
+      currentRow.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
     // Record layout-driven clamping before scroll events; only a later scroll changes follow intent.
     historyTimelineFollowRef.current = { documentId, currentKey, scrollTop: timeline.scrollTop, following };
-  }, [currentIndex, documentId, entries, filteredEntries, filtering]);
+  }, [active, currentIndex, documentId, entries, filteredEntries, filtering]);
   // Stable while the filtered list is: a row only re-renders when roving focus genuinely moved.
   const handleHistoryRowKeyDown = useCallback((entryIndex: number, event: KeyboardEvent<HTMLButtonElement>) => {
     const currentPosition = filteredEntries.findIndex((entry) => entry.index === entryIndex);

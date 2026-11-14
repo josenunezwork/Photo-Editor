@@ -968,7 +968,7 @@ function EssentialPanelContent({
   }
 
   if (panel === 'history') {
-    return <HistoryPanel />;
+    return <HistoryPanel active={active} />;
   }
 
   return <ColorPanel />;

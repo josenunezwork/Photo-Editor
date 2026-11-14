@@ -86,6 +86,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- Opening History reveals the marked current state, including edits made while its tab was hidden, without moving keyboard focus or overriding deliberate timeline scrolling.
+
 - **Discard in Ask drops the whole unkept draft.** The next request no longer builds on values that were discarded.
 - The Layers list shows only whole rows in both workspaces, its scrollbar no longer narrows the rows, and the status line shortens to the layer name when the canvas is narrow.
 - Ask keeps learning after its remembered examples expire, and unreferenced region masks are reclaimed with their storage limit enforced while live workspaces stay protected.
