@@ -12,8 +12,8 @@ export const PANEL_DOCK_KEYBOARD_STEP = 16;
 export const PANEL_DOCK_KEYBOARD_LARGE_STEP = 48;
 export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 
-// The default allocates the stack first; whole-row rounding gives unused pixels to the Inspector.
-export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 63;
+// Whole-row rounding returns unused default stack space to the Inspector.
+export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 45;
 export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
 export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 72;
 export const PRO_PANEL_DOCK_KEYBOARD_STEP = 4;
@@ -232,9 +232,12 @@ export function wholeLayerListHeight(available: number, rowHeight: number): numb
   return Math.max(0, Math.floor((available + 0.01) / rowHeight)) * rowHeight;
 }
 
-export function defaultProPanelDockStackHeight(height: number, handle: number, chrome: number, row: number): number {
-  const floor = Math.max(0, Math.min(chrome + 2 * row, height * 0.6 - handle));
-  const target = Math.max(floor, (height - handle) * PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT / 100);
+export function defaultProPanelDockStackHeight(height: number, handle: number, chrome: number, row: number, layerCount = 3): number {
+  const floor = Math.max(0, Math.min(chrome + row, height * 0.45 - handle));
+  const target = Math.max(floor, Math.min(
+    (height - handle) * PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT / 100,
+    chrome + Math.min(3, layerCount) * row,
+  ));
   return Math.max(floor, Math.min(target, chrome + wholeLayerListHeight(target - chrome, row)));
 }
 

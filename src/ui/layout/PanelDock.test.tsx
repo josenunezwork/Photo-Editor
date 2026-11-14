@@ -2,11 +2,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const dockFixture = vi.hoisted(() => ({ effect: false, secondary: false }));
 vi.mock('@/ui/panels/ColorPanel', () => ({
   ColorPanel: () => <div>Color content</div>,
 }));
 vi.mock('@/ui/panels/HistoryPanel', () => ({
-  HistoryPanel: () => <div>History content</div>,
+  HistoryPanel: () => <div aria-label="History timeline">History content</div>,
 }));
 vi.mock('@/ui/panels/LayersPanel', () => ({
   LayersPanel: () => <div>Layers content</div>,
@@ -15,7 +16,7 @@ vi.mock('@/ui/panels/NavigatorPanel', () => ({
   NavigatorPanel: () => <div>Navigator content</div>,
 }));
 vi.mock('@/ui/panels/PropertiesPanel', () => ({
-  PropertiesPanel: () => <div>Inspector content</div>,
+  PropertiesPanel: () => <div data-inspector-primary={dockFixture.secondary ? 'effects-secondary' : 'effects'}><div data-effect-editor={dockFixture.effect ? 'effect' : undefined}>Inspector content</div></div>,
 }));
 vi.mock('@/ui/panels/ScopesPanel', () => ({
   ScopesPanel: () => <div>Scopes content</div>,
@@ -28,6 +29,7 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({
 }));
 
 import { PanelDock } from './PanelDock';
+import * as dockReveal from './proPanelDockReveal';
 import { AUTOMATION_PANEL_COMMAND_EVENT, persistAutomationPanelCollapsed } from '@/lib/shell/panelDock';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -42,9 +44,78 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  dockFixture.effect = false;
+  dockFixture.secondary = false;
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe('Pro dock content reveal', () => {
+  it('keeps primary text controls ahead of secondary effects', () => {
+    const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
+    dockFixture.effect = true;
+    dockFixture.secondary = true;
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
+      layers: false, properties: false, history: true, color: true,
+      scopes: true, navigator: true, channels: true, project: true,
+    } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    expect(reveal).not.toHaveBeenCalled();
+    cleanup();
+    dockFixture.secondary = false;
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals newly expanded panels once while leaving initial layout and History reveal alone', () => {
+    const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
+      layers: false, properties: false, history: true, color: true,
+      scopes: true, navigator: true, channels: true, project: true,
+    } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    expect(reveal).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^Expand Color panel/ }));
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(reveal.mock.calls[0][0].dataset.proDockScroll).toBe('stack');
+    expect(reveal.mock.calls[0][1].textContent).toBe('Color content');
+    act(() => useEditorStore.setState({ recentColors: ['#ffffff'] }));
+    expect(reveal).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /^Expand History panel/ }));
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals a panel opened from an entirely collapsed group', () => {
+    const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
+      layers: true, properties: false, history: true, color: true,
+      scopes: true, navigator: true, channels: true, project: true,
+    } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    expect(reveal).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^Expand Color panel/ }));
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals the default effect editor but respects an explicitly saved split', () => {
+    const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
+    dockFixture.effect = true;
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
+      layers: false, properties: false, history: true, color: true,
+      scopes: true, navigator: true, channels: true, project: true,
+    } });
+    localStorage.setItem('gimpshop:proPanelDockSplit', '63');
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    expect(screen.getByRole('separator', { name: /Resize Pro dock groups/ }).getAttribute('aria-valuenow')).toBe('63');
+    expect(reveal).not.toHaveBeenCalled();
+    cleanup();
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(reveal.mock.calls[0][1].dataset.effectEditor).toBe('effect');
+  });
 });
 
 describe('PanelDock automation focus routing', () => {
