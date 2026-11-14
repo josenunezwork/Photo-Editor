@@ -107,6 +107,18 @@ afterEach(() => {
 });
 
 describe('Inspector text quick actions', () => {
+  it('keeps text first, source before effects, and the existing roomy empty state', () => {
+    renderInspectorWithTextLayer();
+    const text = document.querySelector('[data-inspector-primary="text"]')!;
+    const source = document.querySelector('[data-inspector-section="source-provenance"]')!;
+    const effects = document.querySelector('[data-inspector-primary="effects-secondary"]')!;
+    expect(text.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(source.compareDocumentPosition(effects) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const starts = screen.getByRole('button', { name: 'Brightness-Contrast' }).parentElement!;
+    expect(starts.className).toContain('flex-wrap');
+    expect(starts.parentElement?.className).toContain('py-5');
+  });
+
   it('keeps document layout controls keyboard-reachable on a zero-layer document', () => {
     useEditorStore.getState().newDocument(120, 60, 'transparent');
     useEditorStore.getState().deleteActiveLayer();

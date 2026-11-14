@@ -12,20 +12,21 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   await settleRender(page);
 
   const layers = page.getByRole('treegrid', { name: 'Layers' });
+  await expect(layers.locator('[aria-selected="true"]')).toBeInViewport({ ratio: 1 });
   const target = layers.getByRole('row', { name: 'Annotation dots', exact: true });
   const retainedFocus = layers.getByRole('row', { name: 'Base gradient plate', exact: true });
   const targetId = await target.getAttribute('data-layer-id');
   if (!targetId) throw new Error('The layered sample has no Annotation dots row.');
 
   const scrollState = () => layers.evaluate((tree) => {
-    const scroller = tree.closest<HTMLElement>('[data-pro-dock-scroll="stack"]');
-    if (!scroller) throw new Error('The layer list has no scroll viewport.');
+    const scroller = tree.parentElement;
+    if (!scroller) throw new Error('The layer list has no scrolling container.');
     return { max: scroller.scrollHeight - scroller.clientHeight, top: scroller.scrollTop };
   });
   await expect.poll(async () => (await scrollState()).max).toBeGreaterThan(5);
   await layers.evaluate((tree) => {
-    const scroller = tree.closest<HTMLElement>('[data-pro-dock-scroll="stack"]');
-    if (!scroller) throw new Error('The layer list has no scroll viewport.');
+    const scroller = tree.parentElement;
+    if (!scroller) throw new Error('The layer list has no scrolling container.');
     scroller.scrollTop = scroller.scrollHeight;
   });
   await expect.poll(async () => {
@@ -74,8 +75,8 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   await expect(retainedFocus).toBeFocused();
 
   await layers.evaluate((tree) => {
-    const scroller = tree.closest<HTMLElement>('[data-pro-dock-scroll="stack"]');
-    if (!scroller) throw new Error('The layer list has no scroll viewport.');
+    const scroller = tree.parentElement;
+    if (!scroller) throw new Error('The layer list has no scrolling container.');
     scroller.scrollTop = scroller.scrollHeight;
   });
   await expect.poll(async () => {

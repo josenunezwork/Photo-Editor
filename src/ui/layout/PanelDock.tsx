@@ -130,26 +130,11 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   color: Palette,
 };
 
-// The Layers list is the one surface in the stack group that must not lose a
-// height argument. Everything above it in that group is fixed chrome, so when
-// the split hands the group less room than the chrome plus a usable list, the
-// group's scroll viewport clips the list first: measured on the shipped
-// 1280x720 Pro screenshot, a seven-layer document rendered five rows of controls
-// and exactly ONE layer row.
-//
-// The floor below is the stack group's useful minimum, two whole layer rows
-// (measured in Chromium, layered sample, 2026-11-13, after UX14 moved the group
-// label off its own row and lock and Clip onto the Layer Tools row):
-//  165 Layers panel header and its chrome above the first row
-//  +38 the sticky Layers footer, which covers the list's last visible row
-//  +2  the list container's border
-//  ---
-//  205 before a single row is drawn; each row is 53px.
-// It is a minimum, not a size: the old six-row floor (542px) outweighed the
-// split at every percentage up to ~70%, so a person's drag did nothing.
+// Saved divider positions retain the existing two-row floor and Inspector cap.
+// The default instead measures its chrome and row height before rounding the stack.
 const PRO_DOCK_LAYER_ROW_PX = 53;
 const PRO_DOCK_LAYER_ROW_FLOOR = 2;
-const PRO_DOCK_STACK_CHROME_PX = 205;
+const PRO_DOCK_STACK_CHROME_PX = 208;
 const PRO_DOCK_STACK_FLOOR_PX =
   PRO_DOCK_STACK_CHROME_PX + PRO_DOCK_LAYER_ROW_FLOOR * PRO_DOCK_LAYER_ROW_PX;
 // …and the floor never takes the Inspector group below 40% of the dock.
@@ -253,6 +238,8 @@ export function PanelDock({
   );
   const [customProSplit, setCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
+  const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+  const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const dock = proDockRef.current;
@@ -268,7 +255,9 @@ export function PanelDock({
         + viewport.scrollTop + footer.getBoundingClientRect().height
         + parseFloat(getComputedStyle(panel).rowGap) + 1;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
-      setDefaultStackHeight(defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, row.getBoundingClientRect().height));
+      const height = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, row.getBoundingClientRect().height);
+      setDefaultStackHeight(height);
+      setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -346,7 +335,9 @@ export function PanelDock({
     persistProPanelDockSplitPercent(next);
   };
   const handleProSplitPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    const height = proDockRef.current?.getBoundingClientRect().height ?? 0;
+    const dock = proDockRef.current;
+    const handleHeight = event.currentTarget.getBoundingClientRect().height;
+    const height = (dock?.getBoundingClientRect().height ?? 0) - handleHeight;
 
     if (height <= 0) {
       return;
@@ -356,7 +347,7 @@ export function PanelDock({
     proSplitDragRef.current = {
       height,
       pointerId: event.pointerId,
-      startPercent: proSplitPercent,
+      startPercent: ((dock?.querySelector('[data-pro-dock-group="stack"]')?.getBoundingClientRect().height ?? 0) / height) * 100,
       startY: event.clientY,
     };
     event.preventDefault();
@@ -386,9 +377,9 @@ export function PanelDock({
     let next: number | null = null;
 
     if (event.key === 'ArrowUp') {
-      next = proSplitPercent - step;
+      next = effectiveSplitPercent - step;
     } else if (event.key === 'ArrowDown') {
-      next = proSplitPercent + step;
+      next = effectiveSplitPercent + step;
     } else if (event.key === 'Home') {
       next = PRO_PANEL_DOCK_MIN_SPLIT_PERCENT;
     } else if (event.key === 'End') {
@@ -641,12 +632,12 @@ export function PanelDock({
         side="left"
       >
         <div
-          aria-label={`Resize Pro dock groups, ${proSplitPercent}% stack and ${100 - proSplitPercent}% Inspector`}
+          aria-label={`Resize Pro dock groups, ${effectiveSplitPercent}% stack and ${100 - effectiveSplitPercent}% Inspector`}
           aria-orientation="horizontal"
           aria-valuemax={PRO_PANEL_DOCK_MAX_SPLIT_PERCENT}
           aria-valuemin={PRO_PANEL_DOCK_MIN_SPLIT_PERCENT}
-          aria-valuenow={proSplitPercent}
-          aria-valuetext={`${proSplitPercent}% stack and history, ${100 - proSplitPercent}% Inspector and precision`}
+          aria-valuenow={effectiveSplitPercent}
+          aria-valuetext={`${effectiveSplitPercent}% stack and history, ${100 - effectiveSplitPercent}% Inspector and precision`}
           className="group focus-ring relative z-10 grid touch-none cursor-row-resize place-items-center border-y border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
           data-pro-dock-split-handle="true"
           // The mirror of the dock width handle's gap (see AppShell.tsx). This

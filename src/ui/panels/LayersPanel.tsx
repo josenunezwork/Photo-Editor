@@ -1013,6 +1013,7 @@ export function LayersPanel() {
   const selectionAnchorRef = useRef<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
+  const initialRevealRef = useRef({ documentId: document?.id, pending: true });
   useLayoutEffect(() => {
     const panel = panelRef.current;
     const list = layerListRef.current;
@@ -1020,6 +1021,10 @@ export function LayersPanel() {
     const viewport = panel?.closest<HTMLElement>('[data-pro-dock-scroll], [data-essential-panel-scroll]');
     const footer = panel?.querySelector<HTMLElement>('.sticky.bottom-0');
     if (!panel || !list || !box || !viewport || !footer) return;
+    if (initialRevealRef.current.documentId !== document?.id) {
+      initialRevealRef.current = { documentId: document?.id, pending: true };
+    }
+    let revealFrame = 0;
     const measure = () => {
       const row = list.querySelector<HTMLElement>('[data-layer-id]');
       if (!row || viewport.clientHeight === 0) return;
@@ -1030,13 +1035,25 @@ export function LayersPanel() {
       box.style.maxHeight = `${2 + (custom ? Math.max(0, available) : wholeLayerListHeight(available, row.getBoundingClientRect().height))}px`;
       box.style.flexShrink = '0';
       box.style.scrollSnapType = custom ? '' : 'y mandatory';
+      // The default split and this list settle in separate resize observations.
+      // Reveal once after both have laid out, without following later manual scrolling.
+      if (initialRevealRef.current.pending) {
+        cancelAnimationFrame(revealFrame);
+        revealFrame = requestAnimationFrame(() => {
+          revealFrame = requestAnimationFrame(() => {
+            if (!initialRevealRef.current.pending) return;
+            initialRevealRef.current.pending = false;
+            list.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+          });
+        });
+      }
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
     observer.observe(panel);
     observer.observe(list);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); cancelAnimationFrame(revealFrame); };
   }, [document?.id, layerFilterKey]);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
   const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
@@ -1489,6 +1506,7 @@ export function LayersPanel() {
       return;
     }
 
+    initialRevealRef.current.pending = false;
     keyboardSelectionRef.current = nextLayerId;
     if (event.shiftKey && (
       event.key === 'ArrowUp'

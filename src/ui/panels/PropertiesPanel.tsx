@@ -934,8 +934,20 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
   const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
 
+  const sourceDetails = activeLayer.type === 'raster' ? (
+    <InspectorDisclosure
+      id="source-provenance"
+      onOpenChange={(open) => setInspectorDisclosureOpen('source-provenance', open)}
+      open={inspectorDisclosures['source-provenance']}
+      summary={activeLayer.sourceProvenance ? 'Embedded pixels · not linked' : 'No metadata · not linked'}
+      title="Source file"
+    >
+      <RasterSourceDetails layer={activeLayer} />
+    </InspectorDisclosure>
+  ) : null;
+
   return (
-    <div className="flex min-h-0 flex-col gap-3 p-3">
+    <div className={activeLayer.text ? 'flex min-h-0 flex-col gap-3 p-3' : 'flex min-h-0 flex-col gap-2 p-3'}>
       <EffectDraftRecovery />
       {layoutFramesLead ? layoutFrames : null}
       {activeLayer.text ? (
@@ -951,17 +963,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
       {activeLayer.vector ? <VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /> : null}
 
-      {activeLayer.type === 'raster' ? (
-        <InspectorDisclosure
-          id="source-provenance"
-          onOpenChange={(open) => setInspectorDisclosureOpen('source-provenance', open)}
-          open={inspectorDisclosures['source-provenance']}
-          summary={activeLayer.sourceProvenance ? 'Embedded pixels · not linked' : 'No metadata · not linked'}
-          title="Source file"
-        >
-          <RasterSourceDetails layer={activeLayer} />
-        </InspectorDisclosure>
-      ) : null}
+      {activeLayer.text ? sourceDetails : null}
 
       <div className="rounded border border-border bg-input" data-inspector-primary={activeLayer.text ? 'effects-secondary' : 'effects'} ref={effectSectionRef}>
         <div className="flex items-center justify-between border-b border-border bg-panel-raised px-3 py-2">
@@ -1283,13 +1285,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           value={effectBrowser.query}
         /> : null}
         {activeLayer.effects.length === 0 ? (
-          <div className="px-3 py-5 text-center">
-            <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+          <div className={activeLayer.text ? 'px-3 py-5 text-center' : 'px-3 py-0.5 text-center'}>
+            {activeLayer.text ? <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" /> : null}
             <div className="text-[12px] font-medium text-secondary">No adjustments or filters yet</div>
-            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            <div className={activeLayer.text ? 'mt-3 flex flex-wrap justify-center gap-1.5' : 'flex justify-center gap-1'}>
               {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
                 <button
-                  className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className={clsx('focus-ring h-7 rounded border border-border bg-input text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary', activeLayer.text ? 'px-2' : 'px-1.5')}
                   key={option.type}
                   onClick={() => {
                     if (canAddToLayer) {
@@ -1489,6 +1491,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           onHandoffOpenChange={(open) => setInspectorDisclosureOpen('layer-handoff', open)}
         />
       </InspectorDisclosure>
+
+      {!activeLayer.text ? sourceDetails : null}
 
       <InspectorDisclosure
         id="histogram"

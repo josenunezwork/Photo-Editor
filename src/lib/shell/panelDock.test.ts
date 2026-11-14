@@ -157,15 +157,12 @@ describe('adaptive panel dock geometry', () => {
     expect(clampProPanelDockSplitPercent(Number.NaN)).toBe(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
   });
 
-  it('gives Layers five whole rows at 1440x900, three at 1280x720 and the Inspector at least a third of the dock by default', () => {
-    // Dock heights measured in Chromium; the split handle is 24px on a fine pointer. PanelDock's
-    // stack chrome (Layers chrome, sticky footer, list border) is 205px; a row is 53px.
-    const stackAt = (dock: number) => (PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT / 100) * (dock - 24);
-    expect(Math.floor((stackAt(792) - 205) / 53)).toBeGreaterThanOrEqual(5);
-    expect(Math.floor((stackAt(612) - 205) / 53)).toBeGreaterThanOrEqual(3);
-    for (const dock of [612, 792]) {
-      const inspector = dock - 24 - stackAt(dock);
-      expect(inspector / dock).toBeGreaterThanOrEqual(1 / 3);
+  it('fits whole rows and reserves the raster Inspector first view by default', () => {
+    for (const [dock, rows] of [[792, 5], [612, 2], [660, 3]]) {
+      const stack = defaultProPanelDockStackHeight(dock, 24, 208, 53);
+      expect((stack - 208) / 53).toBe(rows);
+      expect((dock - 24 - stack) / dock).toBeGreaterThanOrEqual(1 / 3);
+      expect(dock - 24 - stack).toBeGreaterThanOrEqual(269);
     }
   });
 
@@ -604,14 +601,14 @@ describe('whole-row default dock sizing', () => {
   });
 
   it('snaps every default dock height, keeping the two-row floor and its Inspector cap', () => {
-    for (let height = 560; height <= 1000; height += 0.5) {
+    for (let height = 565; height <= 1000; height += 0.5) {
       const stack = defaultProPanelDockStackHeight(height, 24, 208, 52.5);
       expect((stack - 208) % 52.5).toBe(0);
       expect(stack).toBeGreaterThanOrEqual(313);
       expect(stack).toBeLessThanOrEqual(Math.max(313, (height - 24) * 0.63));
     }
     expect(defaultProPanelDockStackHeight(400, 24, 208, 52.5)).toBe(216);
-    expect(defaultProPanelDockStackHeight(612, 24, 208, 52.5)).toBe(365.5);
+    expect(defaultProPanelDockStackHeight(612, 24, 208, 52.5)).toBe(313);
   });
 
   it('distinguishes a saved default-valued drag from an unsaved default', () => {

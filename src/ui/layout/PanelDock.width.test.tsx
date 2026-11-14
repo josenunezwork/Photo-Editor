@@ -69,7 +69,7 @@ describe('Pro panel dock stack floor', () => {
   // 240px Inspector reserve) outweighed the split at every percentage below
   // ~70% on a 792px dock, so dragging the divider did nothing and the Inspector
   // group stayed 240px at 1440x900 and 1280x720. The floor is now two layer rows
-  // (205px of chrome since UX14, 270px before + 2 x 53px), and it never takes the Inspector group below
+  // (208px of chrome, 270px before + 2 x 53px), and it never takes the Inspector group below
   // 40% of the dock: measured 445/323px at 1440x900 and 343/245px at 1280x720 at
   // the then-default 58/42 split (the default is now 63/37; see panelDock.ts).
   const stackTrack = () => {
@@ -85,7 +85,7 @@ describe('Pro panel dock stack floor', () => {
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
     const track = stackTrack();
-    expect(track).toContain('minmax(max(0px, min(311px, 60% - var(--pro-dock-split-handle-size)))');
+    expect(track).toContain('minmax(max(0px, min(314px, 60% - var(--pro-dock-split-handle-size)))');
     expect(track).not.toContain('542px');
     // The floor only raises the minimum — the fr split, and therefore the
     // separator's drag/keyboard range, is untouched.
@@ -101,7 +101,7 @@ describe('Pro panel dock stack floor', () => {
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
     expect(stackTrack()).toContain('minmax(0px,');
-    expect(stackTrack()).not.toContain('311px');
+    expect(stackTrack()).not.toContain('314px');
     cleanup();
   });
 
