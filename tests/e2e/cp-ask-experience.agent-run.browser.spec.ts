@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, startMarkAreaFromOptions, submitPublicAsk } from './cp-acceptance-fixtures';
@@ -451,4 +452,64 @@ test('Ask uses the middle-third selection only after the explicit area decision'
   expect(outsideMismatch).toBe(0);
   expect(insideChanged).toBeGreaterThan(0);
   await attachCpEvidence(testInfo, 'selected-area-pixels.json', JSON.stringify({ outsideMismatch, insideChanged }), 'application/json');
+});
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+  test(`Discard restores the whole unkept draft at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await openFreshEditor(page);
+    const source = await importCcFixture(page, 'Ask discard');
+    const host = await openPublicAsk(page);
+    const original = await canvasArtifact(page, testInfo, 'discard-original');
+    const mean = (pixels: Uint8Array) => [0, 1, 2].map(channel => {
+      let total = 0;
+      for (let index = channel; index < pixels.length; index += 4) total += pixels[index]!;
+      return total / (pixels.length / 4);
+    });
+    await submitPublicAsk(page, 'warmer');
+    await expect(host.locator('[data-ask-reply="true"]')).toHaveText('Warmer, +48 %');
+    const warm = await canvasArtifact(page, testInfo, 'discard-warm');
+    expect(warm.hash).not.toBe(original.hash);
+    await page.locator('[data-ask-draft-bar="true"]').getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+    await expect(page.locator('[data-ask-draft-bar="true"]')).toHaveCount(0);
+    expect((await canvasArtifact(page, testInfo, 'discard-restored')).hash).toBe(original.hash);
+    await submitPublicAsk(page, 'more contrast');
+    await expect(host.locator('[data-ask-reply="true"]')).toHaveText('More contrast, +15 %');
+    const contrast = await canvasArtifact(page, testInfo, 'discard-contrast');
+    expect(await readCcDocument(page)).toEqual(source);
+    await page.locator('[data-ask-draft-bar="true"]').getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+    const composer = host.locator('[data-ask-composer="true"]');
+    await composer.fill('undo that');
+    await host.locator('form button[type="submit"]').click();
+    await expect(host.locator('[data-ask-reply="true"]')).toHaveText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nothingToUndo);
+    expect(await readCcDocument(page)).toEqual(source);
+    await submitPublicAsk(page, 'more contrast');
+    const cleanContrast = await canvasArtifact(page, testInfo, 'discard-clean-contrast');
+    expect(cleanContrast.hash).toBe(contrast.hash);
+    const kept = await keepPublicAsk(page, 1);
+    expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(['brightness-contrast']);
+    await attachCpEvidence(testInfo, 'discard-means.json', JSON.stringify({ viewport, original: mean(original.pixels), warmer: mean(warm.pixels), contrast: mean(contrast.pixels), cleanContrast: mean(cleanContrast.pixels) }), 'application/json');
+  });
+}
+
+test('Ask drafts a named recipe or a look together with its finishing operation', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'Ask combinations');
+  const host = await openPublicAsk(page);
+  for (const [request, reply, effects] of [
+    ['noir with vignette', 'Noir, with a vignette', ['brightness-contrast', 'vibrance', 'vignette']],
+    ['golden hour with grain', 'Golden hour, with grain', ['exposure', 'color-temperature', 'vibrance', 'film-grain']],
+  ] as const) {
+    const beforeDraft = await readCcDocument(page);
+    await submitPublicAsk(page, request);
+    await expect(host.locator('[data-ask-reply="true"]')).toHaveText(reply);
+    expect(await readCcDocument(page)).toEqual(beforeDraft);
+    await canvasArtifact(page, testInfo, request.replaceAll(' ', '-'));
+    const kept = await keepPublicAsk(page, 1);
+    expect(kept.layers.flatMap(layer => layer.effects).map(effect => effect.type)).toEqual(effects);
+    await host.locator('[data-ask-kept-undo="true"]').click();
+    await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
+    expect(cpDocumentContent((await readCcDocument(page))!)).toEqual(cpDocumentContent(source));
+  }
 });

@@ -549,6 +549,17 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
  * the same table the grammar does, so the reply can never name something the draft did not do.
  */
 export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ kind: 'recipe'; label: string } | { kind: 'look'; look: CreativeAssignmentLookV1 }> | null {
+  const words = splitSubmission(wording);
+  if (words.length === 2) {
+    const ending = read(words[1]!).text.replace(/^(?:add |some |a )+/u, '');
+    const finishes: Readonly<Record<string, string>> = { vignette: 'a vignette', grain: 'grain', sepia: 'sepia', glow: 'a glow', 'soft glow': 'a soft glow' };
+    const finish = finishes[ending];
+    const named = creativeAssignmentNamedTreatmentV1(words[0]!);
+    const starting = read(words[0]!).text;
+    const label = named?.kind === 'look' ? `${named.look.label} look` : named?.label?.split(':')[0]
+      ?? (/^(?:make it )?warmer$/u.test(starting) ? 'Warmer' : starting === 'sepia' ? 'Sepia' : null);
+    if (finish && label) return { kind: 'recipe', label: `${label}, with ${finish}` };
+  }
   const reading = read(wording);
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
@@ -570,7 +581,7 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
  * see, and are restored afterwards, so every clause keeps the person's own wording.
  */
 const HELD = '\u0000';
-const SPLIT = /\s+(?:and|but|then)\s+|[;,\n]+/iu;
+const SPLIT = /\s+(?:and|with|plus|but|then)\s+|[;,\n]+/iu;
 function splitSubmission(text: string): readonly string[] {
   const held = text.replace(/\b(?:black\s*(?:and|&)\s*white|teal\s*(?:and|&)\s*orange)\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
@@ -580,6 +591,53 @@ function splitSubmission(text: string): readonly string[] {
   const pieces = held.split(SPLIT).map(piece => piece.split(HELD).join(' ').trim()).filter(Boolean);
   const meaningful = pieces.filter(piece => stripClauseEdges(piece.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ')).length > 0);
   return meaningful.length > 0 ? meaningful : pieces;
+}
+
+type WordedItem = ParsedItem & Readonly<{ wording: string }>;
+
+/** Combine independent fields in a native slot, but never guess between opposite directions. */
+function combineClauses(words: readonly string[], request: InterpretInput): readonly WordedItem[] {
+  const parsed = words.flatMap(wording => parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request).map(item => ({ wording, ...item })));
+  if (parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
+  const groups = new Map<string, WordedItem[]>();
+  for (const item of parsed) {
+    if (!item.operation || item.support !== 'executable') continue;
+    const key = `${scopeKey(item.scope)}:${item.operation.kind}`;
+    groups.set(key, [...groups.get(key) ?? [], item]);
+  }
+  const combined = new Map<WordedItem, WordedItem>();
+  const consumed = new Set<WordedItem>();
+  for (const group of groups.values()) {
+    if (group.length < 2 || group.some(item => read(item.wording).numbers.length > 0)) continue;
+    const first = group[0]!, kind = first.operation!.kind;
+    const baseline = valuesOf(findOperation(request.graph, kind, first.scope)) ?? NEUTRAL[kind];
+    const values = { ...valuesOf(first.operation)! };
+    let conflict = group.some(item => item.remove) && !group.every(item => item.remove);
+    for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[kind]) {
+      const deltas = group.map(item => (valuesOf(item.operation)![field] ?? 0) - (baseline[field] ?? 0));
+      const directions = deltas.map((delta, index) => {
+        if (delta !== 0) return delta;
+        const tokens = read(group[index]!.wording).tokens;
+        for (const token of tokens) {
+          const known = CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives[token] ?? CREATIVE_ASSIGNMENT_VOCABULARY_V1.nouns[token];
+          if (!known) continue;
+          const spec = CREATIVE_ASSIGNMENT_STEPS_V1[known[0]];
+          const step = spec.steps.find(([stepKind, stepField]) => stepKind === kind && stepField === field);
+          if (step && !spec.absolute) return step[2] * (known[1] || 1)
+            * (tokens.some(word => CREATIVE_ASSIGNMENT_VOCABULARY_V1.decrease.includes(word)) ? -1 : 1);
+        }
+        return 0;
+      });
+      if (directions.some(delta => delta > 0) && directions.some(delta => delta < 0)) conflict = true;
+      values[field] = clampField(request.attempt.origin, kind, field, (baseline[field] ?? 0) + deltas.reduce((sum, delta) => sum + delta, 0));
+    }
+    if (conflict) return parsed.map(item => ({ ...item, support: 'needs-clarification' }));
+    const operation = operationOf(request.attempt.origin, kind, values);
+    if (!operation) return parsed.map(item => ({ ...item, support: 'needs-clarification' }));
+    combined.set(first, { ...first, operation, wording: [...new Set(group.map(item => item.wording))].join(' and ') });
+    for (const item of group.slice(1)) consumed.add(item);
+  }
+  return parsed.filter(item => !consumed.has(item)).map(item => combined.get(item) ?? item);
 }
 
 /** Pure interpretation only; no renderer, provider, resource, publication, or mask authority. */
@@ -603,7 +661,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
   // can hold, so it refuses in its own words and `capacity` keeps its resource meaning.
   if (words.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return { code: 'refused', reason: 'clause-budget' };
   // A recipe, a look or a follow-up names several operations; each is its own clause with the same words.
-  const parsed = words.flatMap(wording => parseClause(wording, request).map(item => ({ wording, ...item })));
+  const parsed = combineClauses(words, request);
   if (parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return { code: 'refused', reason: 'clause-budget' };
   const counts = new Map<string, number>();
   for (const item of parsed) if (item.operation) { const key = `${scopeKey(item.scope)}:${item.operation.kind}`; counts.set(key, (counts.get(key) ?? 0) + 1); }

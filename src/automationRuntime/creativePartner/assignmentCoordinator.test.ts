@@ -169,15 +169,25 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.controller.client.getView().displayedFrame).toBe(previous.displayedFrame);
   });
 
-  it('dismisses only the preview and retains its checked candidate', async () => {
+  it('discards the preview and its checked candidate', async () => {
     const f = fixture(); f.send(); await finished(f.controller);
-    const draft = f.controller.client.getView().currentDraft;
     f.controller.client.dispatch({ type: 'dismiss-preview' });
     expect(f.stages.dismissPreview).toHaveBeenCalledTimes(1);
-    expect(f.stages.release).not.toHaveBeenCalled();
-    expect(f.controller.client.getView().currentDraft).toBe(draft);
+    expect(f.stages.release).toHaveBeenCalled();
+    expect(f.controller.client.getView().currentDraft).toBeNull();
     expect(f.controller.client.getView().presentation).toBe('live-document');
     expect(f.controller.client.getView().execution).toBe('idle');
+  });
+
+  it('lets a started Keep settle after its preview is dismissed', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const review = beginKeep(f.controller);
+    const draft = f.controller.client.getView().currentDraft;
+    f.controller.client.dispatch({ type: 'dismiss-preview' });
+    expect(f.controller.client.getView().currentDraft).toBe(draft);
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    expect(f.controller.client.getView().publication).toBe('committed');
+    expect(f.controller.client.getView().source?.historyEpoch).toBeGreaterThan(f.source.historyEpoch);
   });
 
   it('pauses after a bounded stage and resumes it without restarting interpretation', async () => {
@@ -554,7 +564,7 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.evaluate).not.toHaveBeenCalled();
   });
 
-  it('dismissal during work does not stop it or redisplay the arriving draft', async () => {
+  it('dismissal during work discards the arriving draft without stopping the work', async () => {
     const f = fixture();
     const observation = deferred<Awaited<ReturnType<CreativeAssignmentStagePortsV1['observe']>>>();
     f.stages.observe.mockReturnValueOnce(observation.promise);
@@ -562,7 +572,7 @@ describe('Creative Partner W1 local lifecycle', () => {
     observation.resolve({ code: 'observed', source: f.source });
     await finished(f.controller);
     expect(f.controller.client.getView().presentation).toBe('live-document');
-    expect(f.controller.client.getView().currentDraft).not.toBeNull();
+    expect(f.controller.client.getView().currentDraft).toBeNull();
     expect(f.coverage.revoke).not.toHaveBeenCalled();
     expect(f.stages.dismissPreview.mock.calls.length).toBeGreaterThanOrEqual(2);
   });

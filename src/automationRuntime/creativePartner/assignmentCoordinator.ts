@@ -185,6 +185,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   let acceptedContext: AssignmentContextSnapshotV1 = null;
   let publicationContextChange: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' | 'context-invalidated' }> | null = null;
   let baselineGraph = graph;
+  let keptBrief: Readonly<{ graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 | null }> | null = null;
   let sourceAdmissionFresh = source !== null;
   let pendingDemonstration: CreativeAssignmentDemonstrationV1 | null = null;
   let lastDirectGraph: CreativeAssignmentGraphV1 | null = null;
@@ -300,10 +301,28 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   function release(attempt: CreativeAssignmentAttemptV1): void {
     try { options.stages.release(attempt); } catch { /* Disposal errors never authorize a retry or publication. */ }
   }
+  function discardUnkeptDraft(nextInput: AssignmentWorkInputV1 | null = null): void {
+    // Discard restores the kept graph as a whole; step undo belongs to the conversation.
+    forgetSteps();
+    reviewBeforeWork = null;
+    lastDirectGraph = null; lastDirectParent = null;
+    for (const item of retained.values()) release(item.attempt);
+    retained.clear();
+    const unmet = state.view.brief?.clauses.filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied') ?? [];
+    const clauses = [...(keptBrief?.graph === baselineGraph ? keptBrief?.brief?.clauses ?? [] : []).filter(clause => !unmet.some(item => item.clauseId === clause.clauseId)), ...unmet];
+    update({ presentation: 'live-document', currentDraft: null, retainedDrafts: [], displayedFrame: null,
+      publication: state.view.publication === 'committed' ? 'committed' : 'none', publicationReview: null,
+      decision: null, reply: null, strength: null, successor: nextInput ? state.view.successor : null,
+      brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze(clauses) }) : null,
+      inputContext: state.view.source ? Object.freeze({ ...context(), parentBranchId: null, decisionId: null }) : null,
+    }, { graph: baselineGraph, pendingInput: nextInput, lastInput: null });
+  }
   function dismiss(): void {
     presentationDismissed = true;
     options.stages.dismissPreview();
-    update({ presentation: 'live-document', ...withdrawAssignmentPublicationReviewV1(state.view.publication) });
+    // An in-flight Keep must settle against its exact draft, even if its preview is hidden.
+    if (state.publicationAttempt) update({ presentation: 'live-document', ...withdrawAssignmentPublicationReviewV1(state.view.publication) });
+    else discardUnkeptDraft();
   }
   function current(attempt: CreativeAssignmentAttemptV1): boolean {
     return !state.disposed && state.workEpoch === attempt.workEpoch
@@ -889,6 +908,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (!keptResources || ![...retained.values()].some((item) => item.attempt.attemptId === workAttempt.attemptId)) release(workAttempt);
       }
       if (interruption.settle(attempt)) {
+        if (presentationDismissed && !state.disposed && !state.publicationAttempt) discardUnkeptDraft(state.pendingInput);
         resumeStage = null;
         if (!state.disposed) {
           if (state.view.execution === 'stopping') update({ execution: state.publicationAttempt ? 'stopping' : 'stopped', announcement: announce('stopped') });
@@ -1543,6 +1563,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             break;
           }
           baselineGraph = state.view.currentDraft!.graph;
+          keptBrief = { graph: baselineGraph, brief: state.view.brief };
           // MAGIC1 L1: a kept change is History's; "undo that" no longer steps back past it.
           keptDepth = steps.length; pendingStrength = null;
           update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null, strength: null,

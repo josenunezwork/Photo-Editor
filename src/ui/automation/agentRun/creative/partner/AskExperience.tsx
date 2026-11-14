@@ -564,7 +564,7 @@ export function AskExperience(props: AskExperienceProps) {
       {draftOnPhoto ? <AskDraftBar name={barName || ASK_COPY.draftBar} keep={keepControl} strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense> : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
         discardDisabled={!view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending}
-        onDiscard={() => { setHolding(false); emit({ type: 'dismiss-preview' }); }}
+        onDiscard={() => { setHolding(false); emit({ type: 'dismiss-preview' }); inputRef.current?.focus({ preventScroll: true }); }}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} /> : null}
       {hadDraft.current ? <Suspense fallback={null}><AskBeforePreview
         capture={photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null}
