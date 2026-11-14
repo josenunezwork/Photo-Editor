@@ -8,7 +8,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 
@@ -80,6 +80,39 @@ describe('Ask controlled continuity and admission', () => {
       fireEvent.keyDown(field, { key: 'ArrowDown' });
       expect(field.value).toBe(expected);
     }
+  });
+
+  it('announces each request reply once, without the generic completion or strength ticks', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const reply = { kind: 'draft' as const, text: ASK_STARTERS[0]!.label, parts: [] };
+    const first: AskMessage[] = [{ id: 'request-1', role: 'user', text: ASK_STARTERS[0]!.text }];
+    const input = props({ view: { ...checked, reply: null, announcement: null }, messages: first });
+    const mounted = render(<AskExperience {...input} />);
+    const status = screen.getByRole('status');
+    const observer = new MutationObserver(() => {});
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+    const sequence: (string | null)[] = [];
+    const show = (view: CreativeAssignmentViewV1, messages = first) => {
+      mounted.rerender(<AskExperience {...input} view={view} messages={messages} />);
+      if (observer.takeRecords().length) sequence.push(status.textContent);
+    };
+    const working: CreativeAssignmentViewV1 = { ...checked, reply: null, announcement: { id: 'working-1', code: 'working' } };
+    const ready: CreativeAssignmentViewV1 = { ...checked, reply, announcement: { id: 'ready-1', code: 'draft-ready' } };
+    show(working);
+    show(ready);
+    const spoken = status.firstElementChild;
+    show({ ...ready, viewRevision: ready.viewRevision + 1, announcement: { id: 'ready-new-revision', code: 'draft-ready' } });
+    show({ ...ready, reply: { ...reply, text: ASK_FOLLOW_UPS[0]!.label }, strength: { percent: 110 } });
+    expect(status.firstElementChild).toBe(spoken);
+    const second = [...first, { id: 'request-2', role: 'user' as const, text: ASK_FOLLOW_UPS[0]!.text }];
+    show({ ...working, announcement: { id: 'working-2', code: 'working' } }, second);
+    show({ ...ready, announcement: { id: 'ready-2', code: 'draft-ready' } }, second);
+    show({ ...ready, refusal: 'unsupported' }, second);
+    show({ ...ready, refusal: 'unsupported', viewRevision: ready.viewRevision + 1 }, second);
+    expect(sequence).toEqual([ASK_ANNOUNCEMENT_COPY.working, reply.text, ASK_ANNOUNCEMENT_COPY.working,
+      reply.text, ASK_REFUSAL_COPY.unsupported]);
+    expect(sequence).not.toContain(ASK_ANNOUNCEMENT_COPY['draft-ready']);
+    observer.disconnect();
   });
 
   it('offers a sample beside Open Photo when there is no photo, and not once there is one', () => {
@@ -172,7 +205,7 @@ describe('Ask controlled continuity and admission', () => {
     const view = { ...base, brief: satisfied, reply: { kind: 'hint' as const, reason: 'already-there' as const, text: 'Balanced.' } };
     const mounted = render(<AskExperience {...props({ view })} />);
     expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
-    expect(screen.getByText('Balanced.')).toBeTruthy();
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(view.reply.text);
     mounted.rerender(<AskExperience {...props({ view: { ...view, brief: base.brief } })} />);
     expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
     mounted.rerender(<AskExperience {...props({ view: { ...await creativeAssignmentCheckedViewFixtureV1(), brief: satisfied } })} />);
