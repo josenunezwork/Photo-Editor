@@ -1065,3 +1065,24 @@ it.each(['offered', 'connected'] as const)('offers the engine for a subject limi
     else expect(screen.getByRole('button', { name: ASK_COPY.openInEngine })).toBeTruthy();
   } finally { generalImageSessionSetup.clear(); }
 });
+
+
+it('explains a typed subject request refused at source admission without dispatch or a flatten offer', async () => {
+  const { admitSource, dispatch } = sessionFixture();
+  admitSource.mockResolvedValue({ code: 'refused', reason: 'unsupported', source: 'translucent' });
+  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Transparent photo') });
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: 'blur the background' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await waitFor(() => expect(screen.getAllByText(SUBJECT_BACKGROUND_REFUSAL_COPY.translucent).length).toBeGreaterThan(0));
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(screen.queryByText(ASK_COPY.quickEditsNeedOpaque)).toBeNull();
+  expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Next photo') }));
+  expect(screen.queryByText(SUBJECT_BACKGROUND_REFUSAL_COPY.translucent)).toBeNull();
+  fireEvent.change(composer, { target: { value: 'Make it warmer' } });
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  await screen.findByText(ASK_COPY.quickEditsNeedOpaque);
+  expect(screen.queryByText(SUBJECT_BACKGROUND_REFUSAL_COPY.translucent)).toBeNull();
+});
