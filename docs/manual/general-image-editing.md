@@ -38,13 +38,17 @@ longer running, setup appears with your words intact.
 
 ### While it runs
 
-The panel shows one line — the step in plain words, the time left and what has been set aside so far against each
-limit — with **Stop**, and one closed **Details**. The canvas area shows the same step (**Planning**, **Trying an
-edit**, **Checking it**) with **Stop**, and each new attempt appears over your photo as it is made; **Show Photo**
-switches back to your own image. Detected regions appear as labelled outlines over the captured
-photo while the engine works. These are the engine's reported regions, so inspect whether they
-identify the intended objects. Amounts set aside are upper bounds: each model call reserves its ceiling before it
-runs, and your provider determines the final charge.
+The panel and photo show the current stage: **Planning the edit**, **Making the edit** or
+**Checking the result**, with elapsed time and **Stop**. Amounts reserved against the limits
+appear when there is spending to report; they are upper bounds, not the final charge.
+**Details** stays closed until you open it.
+
+Each new attempt appears over the photo while work continues. **Checking this draft…** means
+it is still being reviewed. **Hold to Review** requests a pause at the next safe point so you
+can inspect it; it does not keep the draft or bypass the browser’s checks.
+Detected regions appear as labelled outlines over the captured photo.
+These are the engine's reported regions, so inspect whether they identify the intended objects.
+Each model call reserves its ceiling before it runs; your provider determines the final charge.
 
 Type in **Direction for this request** and choose **Send** to correct it; a direction sent during work waits for the
 next safe point. **Pause** pauses between steps (the time limit continues); **Resume** or **Resume With Direction**
@@ -54,15 +58,19 @@ carries on within the remaining limits.
 
 When a result is ready the whole result shows over your photo in the canvas area. Hold **Before** (or hold Space or
 Enter on it) to see your own photo; **Compare** adds a divider that starts at the edge and can be dragged or moved
-with the arrow keys. The card under it says how far review got and offers **Keep**, **Try Again**
-and **Discard**. **Try Again** there shows one-tap reasons — rough edges, colour off, too strong, too subtle, changed
-too much — and sends the one you choose as a correction; you can still type your own in the panel. **Discard** stops
+with the arrow keys. The panel gives one short result sentence, drawn from the review or the edit summary;
+it retains any uncertainty or visual limitation. Read the full review in **Details** and judge
+what is on the photo. The photo bar offers **Keep**, **Try Again** and **Discard**.
+**Try Again** opens reasons beneath the result: **Edges Look Rough**, **Colour Is Off**,
+**Too Strong**, **Too Subtle** and **Changed Too Much**. Choosing one sends that correction;
+you can also write your own and choose **Try This Correction**. **Discard** stops
 the request and takes the result off the photo. Where the result cannot show over the photo (another document is
 open), the panel shows it with **Side by Side**, **Swipe**, **Toggle**, **Changes** and **Protected Area**.
 
 Choose **Keep** on the photo when satisfied (**Keep This Result** in the panel fallback). If model review is absent or does not accept the result, **Keep — I’ve
 Checked It** asks for your own review. A result that fails the browser's checks cannot be kept. Nothing is added to
-your document until you keep it; Undo reverses a kept result, and **View Photo** shows kept layers and Undo history.
+your document until you keep it; Undo reverses a kept result. Inspect kept layers in the editor's
+Layers panel and undo history in History.
 After **Keep** or **Discard** the panel returns to Ask with the composer ready and says **Kept.** (with **Undo**
 while that Keep remains the newest History command) or **Discarded.** Earlier requests stay reachable through
 **Engine Options**. **Do the Same to Other
@@ -91,6 +99,11 @@ answer.”) and then the next step. The engine's own message is in Details → *
 Steps**, **Activity** and **Request Outcomes**. Longer explanations of the counts sit under **About these numbers**
 beside them. A failure, a refusal with its next step, and a question that needs your answer are never inside
 Details.
+
+When recorded stage boundaries are available, Details shows **Planning + editing** and
+**Checking** in seconds. These are approximate elapsed stages, including local work and
+waiting. Planning and editing have no separate recorded boundary, and the display does not
+claim a duration for each model call. **Usage and pace** holds the fuller counts and limits.
 
 ## Protect areas and locate objects
 

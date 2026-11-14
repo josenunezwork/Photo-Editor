@@ -85,13 +85,14 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro say **in Pro Workspace** before switching workspaces.
 The existing **Focus … Panel** actions continue to isolate one panel when that is useful.
 
-Three checkboxes and a button.
+Four checkboxes and a button.
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
 | **Show rulers** | Rulers along the top and left of the canvas | **View ▸ Show Rulers** / **Hide Rulers**, **Cmd+R** |
 | **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Show Pixel Grid**, **Cmd+'** |
 | **Show panels** | The right dock | **View ▸ Show Panels** / **Hide Panels** |
+| **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
 | **Reset Workspace** | Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
 
 **Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*

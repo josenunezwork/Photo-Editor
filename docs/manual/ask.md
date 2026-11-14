@@ -6,7 +6,7 @@ Nothing changes the document until you choose **Keep**, and **Undo** is right th
 
 ## Opening Ask
 
-**Show Ask when a photo opens** is on by default in Preferences. Opening an image
+**Show Ask when a photo opens** is on by default in **Edit → Preferences…**. Opening an image
 from a file, drop or paste shows Ask beside the photo when the desktop row can hold
 Ask, the panels and at least 560 px of canvas (from 1280 px wide). It leaves keyboard
 focus where it was. Blank documents, layered projects, hidden panels and narrow
@@ -53,10 +53,22 @@ checked through the local planner; whether a draft can be shown also depends on 
 | Combinations | “noir with vignette”, “golden hour with grain”, “warm it up and lift the shadows a little” | Put supported changes together in one draft. |
 | Photo-aware corrections | “enhance”, “fix the lighting”, “fix the colours”, “make it better”, “fix the white balance” | Choose corrections from the photo’s measured light and colour, instead of applying one fixed look. |
 
-Colour words such as “yellow”, “blue”, “green” and “pink” change the overall colour balance.
-For example, “too yellow” reduces warmth, and “pink tint” moves the green–magenta balance.
-They do not identify a shirt, wall or other object for recolouring. The optional image engine
-has a separate **Recolor…** starting point when connected.
+### Colours by name and split toning
+
+Try “make the sky bluer”, “deeper blues”, “greener grass”, “greener leaves”, “bluer water”,
+“less red”, “brighter yellows” or “turn the blues teal”. These change a colour range:
+**all blues in the photo**, for example, including a blue shirt as well as the sky.
+Ask's reply names that range. Sky, water, grass and leaves do not create object selections.
+Orange shares the yellow range. If the local sample finds almost none of the requested
+colour, Ask says so and adds no new draft.
+
+“Teal and orange” and “warm highlights and cool shadows” apply split toning: orange in
+bright tones and teal in dark tones. “Cool highlights and warm shadows” reverses it.
+Use Strength or more/less to steer the amount. This is a colour treatment, not an object recolour.
+
+Overall balance requests still work: “too yellow” or “less yellow” reduces warmth,
+“too blue” adds warmth, and “pink tint” moves the green–magenta balance.
+The optional image engine has a separate **Recolor…** starting point when connected.
 
 ### What the moods do
 
@@ -82,6 +94,10 @@ can exceed the eight-clause limit, because a mood can include several adjustment
 request if Ask asks you to.
 
 ### Enhance looks at this photo
+
+**Enhance** also auditions its correction when you hover, once the local measurements are ready.
+Moving away restores the photo. With a selected area, Enhance is offered when the correction
+can work inside it; its measurements use that area. Click to make the correction a draft.
 
 **Enhance**, “make it better”, “fix the lighting” and “fix the colours” use a small sample of the
 current photo, computed on the device. Ask looks at dark and bright tones, midtone exposure,
@@ -120,6 +136,11 @@ detail that was clipped out of the source.
 
 ### Revisit and revise a request
 
+The latest request and reply stay prominent. Earlier requests become compact summaries
+with their replies beneath them; hover shortened text to read its full wording.
+Discarding marks the request **Discarded** so its old reply does not look like a current draft.
+The conversation stays available while you continue working in this session.
+
 With an empty composer, **Up arrow** recalls the last request without sending it. Further Up
 presses move through earlier requests; **Down arrow** moves forward and can return to an empty
 field. New text is not overwritten by recall. **Use as Draft** on a numbered request also lets
@@ -145,7 +166,11 @@ selection. More/Less and Strength keep the same area while adjusting the treatme
 This works best with a clear person or a subject against a plain background. The same local cutout
 checks used for marketplace images reject a missing or unreliable subject. Ask then says it could
 not find a clear subject and offers selection tools. A local model may need to download on first
-use, but the photo itself is not uploaded.
+use, but the photo and request stay on your device: nothing is uploaded for these drafts.
+Inspect the boundary carefully. A bright object touching the subject can be taken as part
+of it, staying sharp during background blur or coloured during colour pop. Fine hair and
+similar foreground/background colours can also be missed. Blur uses one background radius;
+it does not model depth or reconstruct the hidden background.
 
 Subject/background drafts have a **3 megapixel** limit and need a supported opaque source. Complex
 layer stacks supported for whole-photo edits do not automatically support these area edits.
@@ -204,12 +229,16 @@ parts remain listed until you use their **Remove** control; removing a request d
 edit. **What I Understood** in **More Options** shows the interpretation and checks. A check
 confirms the claimed edit; it does not decide whether the photo looks better.
 
+When a request needs the image engine and none is connected, Ask gives one reply with
+**Connect Image Engine…**. It does not add a second **Still to Address** card for that same
+unmade request. Choose the connection action to open setup; connecting alone starts no edit.
+
 If an image engine is connected, Ask can offer it for changes such as object removal, recolouring
 or placing a product in a scene. For other unsupported edits, a connection offer can open the
 engine setup before it is connected. Opening that setup does not upload or start work. The first engine send
 card shows your words, the source, the service and the spending limit. Choose **Send, and Let It
 See the Photo** or **Send Without Showing It** deliberately. Later requests can reuse your tab's
-choices. Inspect **More Options** to review setup and sharing. [The engine workflow](automation-recipes.md)
+choices. Inspect **More Options** to review setup and sharing. [The engine workflow](general-image-editing.md)
 has separate resource and service limits; the on-device limits above are not engine limits.
 
 ## Protecting an area
@@ -318,7 +347,7 @@ never authorizes a send on its own. Cloud backup has its own separate per-projec
 
 See [Performance, memory, and privacy](performance-and-privacy.md) for application-wide storage
 and network boundaries. The retired reviewed-run workspace is described in [Agent Run](agent-run.md);
-current Ask behavior is governed by [ADRs 0099–0104](../adr/README.md).
+current Ask behavior is governed by [ADRs 0099–0105](../adr/README.md).
 
 ## Related reading
 

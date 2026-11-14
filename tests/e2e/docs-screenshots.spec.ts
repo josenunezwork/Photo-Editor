@@ -111,7 +111,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   const browserErrors = collectBrowserErrors(page);
   const stagedScreenshotDirectory = testInfo.outputPath('canonical-screenshots');
   await mkdir(stagedScreenshotDirectory, { recursive: true });
-  await openFreshEditor(page);
+  await openFreshEditor(page, { showAskOnPhotoOpen: false });
   await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('essentials');
   await expect(page.locator('[data-hub-section="start"]')).toBeVisible();
   await expect(page.getByRole('button', {

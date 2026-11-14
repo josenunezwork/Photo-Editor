@@ -89,7 +89,7 @@ matches what you are actually trying to do. Keep
 
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
-| [ask.md](ask.md) | **Ask** — verified example phrases, quick fixes, moods, finishing touches, photo-aware Enhance, subject/background limits, draft Strength and Before, Discard, Keep and Undo, keyboard recall, tool handoffs, sharing and optional project workflows | Anyone who wants to describe an edit in words |
+| [ask.md](ask.md) | **Ask** — verified example phrases, quick fixes, moods, finishing touches, photo-aware Enhance, named colour ranges, split toning, subject/background limits, automatic opening, draft Strength and Before, Discard, Keep and Undo, keyboard recall, tool handoffs, sharing and optional project workflows | Anyone who wants to describe an edit in words |
 | [automation-recipes.md](automation-recipes.md) | Recipe JSON and its eleven step types, the Automation panel, parameters and variant queues, batches, project batches queued to **Jobs**, task packs, the Creative Brief Planner, run reports, and the agent bridge | Power users automating repeatable design loops |
 | [agent-run.md](agent-run.md) | Retired reviewed-run workspace reference | Readers of historical links |
 | [ai-and-automation.md](ai-and-automation.md) | The **AI & Automation** workspace: AI Treatment and Batch Treatment, planning-only Full Project Request / Project Intent, Mark Regions Locally with its Content-Aware Fill / Opaque Cover / Regional Blur choice and local segmentation, and Adaptive Batch Treatment — including why Regional Blur is **not** secure redaction | Anyone using the project-first AI lanes; **essential reading before blurring anything for privacy** |
