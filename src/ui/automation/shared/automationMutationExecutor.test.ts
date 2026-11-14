@@ -7,6 +7,7 @@ import { buildAiTreatmentPlanFingerprint, createAiTreatmentPlanArtifact, type Ai
 import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { aiTreatmentExecutionPolicy } from '@/lib/automation/project/aiTreatmentRun';
+import { editorCommandAutomationMeta, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 
 import { AutomationMutationExecutor } from './automationMutationExecutor';
 
@@ -21,6 +22,19 @@ const recipe: AutomationRecipe = {
 
 function status(name = 'none'): AutomationEditorStatus {
   return { hasDocument: name !== 'none' } as AutomationEditorStatus;
+}
+
+const colorRangeParameters = { antialias: false, color: '#ffffff', criterion: 'green', feather: 2, mode: 'replace', threshold: 20 };
+
+function parameterCommand(run: () => unknown, overrides: Partial<EditorCommandSource> = {}): EditorCommandSource {
+  return {
+    automation: editorCommandAutomationMeta('Select', 'Color Range…', { id: 'editor.select.color-range', requiresInput: true }),
+    enabled: true, group: 'Select', id: 'color-range', run, title: 'Color Range…', ...overrides,
+  };
+}
+
+function revisionStatus(revision: number): AutomationEditorStatus {
+  return { ...status('photo'), document: { id: 'photo', name: 'Photo', width: 64, height: 48, dpi: 72, revision } };
 }
 
 function subject(overrides: Partial<ConstructorParameters<typeof AutomationMutationExecutor>[0]> = {}) {
@@ -58,6 +72,55 @@ function subject(overrides: Partial<ConstructorParameters<typeof AutomationMutat
 }
 
 describe('AutomationMutationExecutor', () => {
+  it.each([false, true])('reports a witnessed parameterized command as completed (asynchronous: %s)', async (asynchronous) => {
+    let revision = 1;
+    const run = () => {
+      revision += 1;
+      const receipt = { sideEffect: 'document', status: 'applied', documentRevisionBefore: 1, documentRevisionAfter: 2 };
+      return asynchronous ? Promise.resolve(receipt) : receipt;
+    };
+    const { executor } = subject({ getEditorCommands: () => [parameterCommand(run)], getStatus: () => revisionStatus(revision) });
+    await expect(executor.runEditorCommand({ id: 'editor.select.color-range', parameters: colorRangeParameters })).resolves.toMatchObject({ outcome: 'completed', status: { document: { revision: 2 } } });
+  });
+
+  it.each([undefined, false, Promise.resolve(undefined), { status: 'applied' }])('refuses a parameterized command without a completion receipt: %j', async (receipt) => {
+    const { executor } = subject({ getEditorCommands: () => [parameterCommand(() => receipt)] });
+    await expect(executor.runEditorCommand({ id: 'editor.select.color-range', parameters: colorRangeParameters })).rejects.toMatchObject({ code: 'run-result-unverified' });
+  });
+
+  it.each([false, true])('refuses a fabricated parameterized revision receipt (document changed: %s)', async (change) => {
+    let revision = 1;
+    const run = () => {
+      if (change) revision = 2;
+      return { sideEffect: 'document', documentRevisionBefore: 9, documentRevisionAfter: 10 };
+    };
+    const { executor } = subject({ getEditorCommands: () => [parameterCommand(run)], getStatus: () => revisionStatus(revision) });
+    await expect(executor.runEditorCommand({ id: 'editor.select.color-range', parameters: colorRangeParameters })).rejects.toMatchObject({ code: 'run-result-unverified' });
+  });
+
+  it.each([undefined, false, Promise.resolve(undefined)])('reports an unwitnessed legacy callback as unverified: %j', async (result) => {
+    const source = parameterCommand(() => result, { automation: editorCommandAutomationMeta('Image', 'Legacy', { id: 'editor.image.legacy' }) });
+    const { executor } = subject({ getEditorCommands: () => [source], getStatus: () => revisionStatus(1) });
+    await expect(executor.runEditorCommand({ id: 'editor.image.legacy' })).resolves.toMatchObject({ outcome: 'unverified' });
+  });
+
+  it('never uses a workspace status change as proof of a document edit', async () => {
+    let changed = false;
+    const source = parameterCommand(() => { changed = true; }, { automation: editorCommandAutomationMeta('Image', 'Legacy', { id: 'editor.image.legacy' }) });
+    const { executor } = subject({ getEditorCommands: () => [source], getStatus: () => ({ ...revisionStatus(1), activeTool: changed ? 'brush' : 'move' }) });
+    await expect(executor.runEditorCommand({ id: 'editor.image.legacy' })).resolves.toMatchObject({ outcome: 'unverified' });
+  });
+
+  it('preserves closed preparation refusal codes through the public executor', async () => {
+    const { executor } = subject({ getEditorCommands: () => [parameterCommand(vi.fn())] });
+    await expect(executor.runEditorCommand({ id: 'editor.select.color-range', parameters: { ...colorRangeParameters, threshold: 256 } })).rejects.toMatchObject({ code: 'params-out-of-bounds' });
+    await expect(executor.runEditorCommand({ id: 'editor.select.color-range' })).rejects.toMatchObject({ code: 'input-required' });
+    const disabled = subject({ getEditorCommands: () => [parameterCommand(vi.fn(), { enabled: false })] }).executor;
+    await expect(disabled.runEditorCommand({ id: 'editor.select.color-range', parameters: colorRangeParameters })).rejects.toMatchObject({ code: 'command-disabled' });
+    const destructive = subject({ getEditorCommands: () => [parameterCommand(vi.fn(), { automation: editorCommandAutomationMeta('Select', 'Color Range…', { id: 'editor.select.color-range', requiresInput: true, sideEffect: 'destructive' }) })] }).executor;
+    await expect(destructive.runEditorCommand({ id: 'editor.select.color-range', parameters: colorRangeParameters })).rejects.toMatchObject({ code: 'confirmation-required' });
+  });
+
   it('serializes create-and-run with a following blank document without leaking the later document into the run', async () => {
     const { createBlankDocument, executor } = subject();
     const first = executor.createAndRunRecipeJson({
@@ -251,7 +314,7 @@ describe('AutomationMutationExecutor', () => {
     await Promise.resolve();
     expect(settled).toBe(false);
     finish({ status: 'applied' });
-    await expect(running).resolves.toMatchObject({ outcome: 'completed' });
+    await expect(running).resolves.toMatchObject({ outcome: 'unverified' });
   });
 
   it('rejects a programmatic editor command before lookup while a document transition is active', async () => {

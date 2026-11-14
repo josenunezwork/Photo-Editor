@@ -23,6 +23,23 @@ import {
 } from '@/ui/automation/shared/EditorCommandRegistry';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { editorCommandFeedback } from './automationPanelCopy';
+
+const canvasMock = vi.hoisted(() => ({ current: null as CanvasActions | null }));
+vi.mock('@/ui/canvas/CanvasActionsContext', async (original) => ({
+  ...(await original<typeof import('@/ui/canvas/CanvasActionsContext')>()),
+  useCanvasActions: () => canvasMock.current,
+}));
+vi.mock('@/lib/automation/recipe/executionGate', async (original) => {
+  const module = await original<typeof import('@/lib/automation/recipe/executionGate')>();
+  return {
+    ...module,
+    automationExecutionGate: new module.AutomationExecutionGate({
+      lockManager: { request: async (_name, _options, work) => work() },
+    }),
+  };
+});
 
 const inboxMock = vi.hoisted(() => ({
   fetchAgentCompanionInbox: vi.fn(),
@@ -140,6 +157,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  canvasMock.current = null;
   cleanup();
   useEditorStore.getState().setDocument(null);
   vi.clearAllMocks();
@@ -147,6 +165,17 @@ afterEach(() => {
 });
 
 describe('AutomationPanel read-only Agent Commands', () => {
+  it('shows an unverified command result with informational feedback', async () => {
+    const showToast = vi.fn();
+    canvasMock.current = { showToast } as unknown as CanvasActions;
+    renderPanel();
+    expect(parsedResult(await runCommand({ command: 'run-editor-command', payload: { id: 'editor.test.inspect' } }))).toMatchObject({ outcome: 'unverified' });
+    const feedback = editorCommandFeedback('unverified', 'Inspect Test State');
+    expect(showToast).toHaveBeenCalledWith(feedback.message, 'info');
+    expect(showToast).not.toHaveBeenCalledWith(expect.any(String), 'success');
+    expect(inspectCommandRun).toHaveBeenCalledTimes(1);
+  });
+
   it('sweeps catalog, prompt, status, brief, task-pack, and recipe-validation results', async () => {
     renderPanel();
     const stateBefore = readOnlyStateWitness();

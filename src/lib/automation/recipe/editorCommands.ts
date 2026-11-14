@@ -69,6 +69,10 @@ export type EditorCommandParamSpec =
 export type EditorCommandParamValue = boolean | number | string;
 export type EditorCommandParameters = Readonly<Record<string, EditorCommandParamValue>>;
 
+/** Invocation alone proves no result; only witnessed work receives a success outcome. */
+export const EDITOR_COMMAND_OUTCOMES_V1 = ['completed', 'invoked', 'opened-ui', 'unverified'] as const;
+export type EditorCommandOutcomeV1 = typeof EDITOR_COMMAND_OUTCOMES_V1[number];
+
 /**
  * Every refusal an editor-command run can produce, as a closed union.
  *
@@ -100,6 +104,8 @@ export const EDITOR_COMMAND_REFUSAL_CODES_V1 = [
   'run-empty-result',
   /** The command reported a no-op without naming a more specific cause. */
   'run-no-op',
+  /** The handler returned without evidence that the requested work completed. */
+  'run-result-unverified',
 ] as const;
 export type EditorCommandRefusalCodeV1 = typeof EDITOR_COMMAND_REFUSAL_CODES_V1[number];
 
@@ -552,6 +558,14 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
         ? result.reason
         : prepared.descriptor.title + ' did not change the editor.',
     );
+  }
+
+  if (prepared.parameters !== null && (!isRecord(result)
+    || result.sideEffect !== 'document'
+    || typeof result.documentRevisionBefore !== 'number'
+    || typeof result.documentRevisionAfter !== 'number'
+    || result.documentRevisionAfter <= result.documentRevisionBefore)) {
+    throw new EditorCommandRefusalError('run-result-unverified', prepared.descriptor.title + ' returned no document completion receipt.');
   }
 
   return { awaited, result };

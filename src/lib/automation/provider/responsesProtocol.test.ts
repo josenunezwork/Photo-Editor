@@ -501,6 +501,24 @@ describe('OpenAI Responses protocol', () => {
     expect(openAiAutomationRunVerificationState(result)).toBe('verified');
   });
 
+  it.each(['unverified', 'invoked'] as const)('does not turn %s workspace activity into document proof', (outcome) => {
+    const result: OpenAiAutomationRunResult = {
+      executions: [{
+        agentCommand: { command: 'run-editor-command' }, agentCommandJson: '{}', capability: null,
+        result: {
+          command: { id: 'editor.image.legacy', sideEffect: 'reversible-edit', title: 'Legacy' }, outcome,
+          ...(outcome === 'unverified' ? { receipt: { status: 'applied', sideEffect: 'document', documentRevisionBefore: 1, documentRevisionAfter: 2 } } : {}),
+          statusBefore: { document: { name: 'Photo', revision: 1 }, activeTool: 'move' },
+          status: { document: { name: 'Photo', revision: 1 }, activeTool: 'brush' },
+        },
+        toolCall: { arguments: { id: 'editor.image.legacy' }, callId: 'legacy', name: 'gimpshop_run_editor_command' },
+      }],
+      imageContextIncluded: false, model: 'test', outputText: '', responseIds: [], rounds: 1, toolCallCount: 1,
+    };
+    expect(openAiAutomationMutationProofs(result)[0]).toMatchObject({ applied: false, appliedOutcomeCount: 0, mutationVerified: false, ...(outcome === 'unverified' ? { ranStepCount: 0 } : {}) });
+    expect(openAiAutomationRunVerificationState(result)).not.toBe('verified');
+  });
+
   it('keeps a changed effects-comparison view out of document mutation proof', () => {
     const result: OpenAiAutomationRunResult = {
       executions: [{

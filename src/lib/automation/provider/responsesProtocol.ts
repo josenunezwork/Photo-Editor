@@ -390,20 +390,12 @@ function statusDocumentRevision(value: unknown): number | null {
   return documentValue && typeof documentValue.revision === 'number' ? documentValue.revision : null;
 }
 
-function recordsDiffer(before: unknown, after: unknown): boolean {
-  try {
-    return JSON.stringify(before) !== JSON.stringify(after);
-  } catch {
-    return false;
-  }
-}
-
 function editorCommandRunResultLike(candidate: Record<string, unknown>): AutomationRunResultLike | null {
   const command = isRecord(candidate.command) ? candidate.command : null;
   const receipt = isRecord(candidate.receipt) ? candidate.receipt : null;
   const outcome = candidate.outcome;
 
-  if (!command || (outcome !== 'completed' && outcome !== 'invoked' && outcome !== 'opened-ui')) {
+  if (!command || (outcome !== 'completed' && outcome !== 'invoked' && outcome !== 'opened-ui' && outcome !== 'unverified')) {
     return null;
   }
 
@@ -419,23 +411,22 @@ function editorCommandRunResultLike(candidate: Record<string, unknown>): Automat
   const documentRevisionAfter = receiptAfter ?? statusDocumentRevision(candidate.status);
   const explicitNoOp = receipt?.status === 'no-op';
   const hasRevisionPair = documentRevisionBefore !== null && documentRevisionAfter !== null;
-  const stateChanged = recordsDiffer(candidate.statusBefore, candidate.status);
   const mutationExpected = receipt?.sideEffect === 'document'
     || sideEffect === 'reversible-edit'
     || sideEffect === 'destructive';
   const mutationVerified = !mutationExpected
     ? null
-    : explicitNoOp || outcome === 'opened-ui'
+    : explicitNoOp || outcome === 'opened-ui' || outcome === 'unverified'
       ? false
       : receipt?.sideEffect === 'document' && hasRevisionPair
         ? documentRevisionBefore !== documentRevisionAfter
-        : stateChanged;
-  const ranStepCount = !mutationExpected || explicitNoOp || outcome === 'opened-ui' ? 0 : 1;
+        : hasRevisionPair && documentRevisionBefore !== documentRevisionAfter;
+  const ranStepCount = !mutationExpected || explicitNoOp || outcome === 'opened-ui' || outcome === 'unverified' ? 0 : 1;
   const status = isRecord(candidate.status) ? candidate.status : null;
   const documentValue = status && isRecord(status.document) ? status.document : null;
 
   return {
-    appliedOutcomeCount: mutationExpected && receipt?.status === 'applied' ? 1 : 0,
+    appliedOutcomeCount: mutationExpected && mutationVerified && receipt?.status === 'applied' ? 1 : 0,
     documentRevisionAfter: mutationExpected ? documentRevisionAfter : null,
     documentRevisionBefore: mutationExpected ? documentRevisionBefore : null,
     documentName: documentValue && typeof documentValue.name === 'string' ? documentValue.name : null,

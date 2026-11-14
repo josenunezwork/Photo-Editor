@@ -42,7 +42,7 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
   },
   quantizeColors: {
     label: 'Quantize colors',
-    successMsg: 'Quantized to a 16-color palette',
+    successMsg: 'Color quantization applied.',
     noLayerMsg: 'Select an unlocked raster layer to quantize.',
   },
   ditherImage: {

@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Automation uses the values you supply.** Color Range and all 21 parameterized photo filters complete without opening controls, preserve their result receipts, and retain native Undo. Empty Color Range matches respect Replace and Intersect. Command results distinguish unverified callbacks from witnessed edits, and preparation refusals retain their machine-readable codes.
+
 - **Blend modes explain empty results.** Modes that blend only over content below explain the checkerboard and point to adding content below or choosing Normal, without changing blend math.
 
 - **Inspector puts effect parameters first.** A compact Effect actions disclosure holds management and settings reuse, while available Undo stays beside the result and unavailable Undo and Reveal controls take no space.

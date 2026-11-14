@@ -129,6 +129,7 @@ import {
 import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableSurface } from './LazySurfaceBoundary';
@@ -1341,16 +1342,13 @@ export function MenuBar() {
     };
     const selection = colorRangeSelectionFromPixels(pixels, settings);
 
-    if (!selection.bounds) {
-      return { code: 'run-empty-result', reason: 'Color Range matched no pixels at that reference color and tolerance.', status: 'no-op' } as const;
-    }
-
     useEditorStore.getState().applySelection(selection, settings.mode, 'Color range select');
 
     return {
       documentRevisionAfter: useEditorStore.getState().document?.revision ?? before.revision,
       documentRevisionBefore: before.revision,
       sideEffect: 'document',
+      status: 'applied',
     } as const;
   }, [actions]);
 
@@ -2541,36 +2539,36 @@ export function MenuBar() {
           {
             label: 'Repair & Detail',
             children: [
-              { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
-              { label: 'Dehaze…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('dehazeImage', 'Dehaze') },
+              { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
+              { label: 'Dehaze…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'dehazeImage', 'Dehaze') },
               { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
-              { label: 'Surface Blur…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('surfaceBlur', 'Surface Blur') },
-              { label: 'Denoise (Non-Local Means)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('denoiseImage', 'Denoise (Non-Local Means)') },
-              { label: 'Retinex (MSRCR)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('retinexImage', 'Retinex (MSRCR)') },
-              { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
-              { label: 'Total Variation Denoise…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('tvDenoise', 'Total Variation Denoise') },
-              { label: 'Median Filter…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('medianDenoise', 'Median Filter') },
+              { label: 'Surface Blur…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'surfaceBlur', 'Surface Blur') },
+              { label: 'Denoise (Non-Local Means)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'denoiseImage', 'Denoise (Non-Local Means)') },
+              { label: 'Retinex (MSRCR)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'retinexImage', 'Retinex (MSRCR)') },
+              { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
+              { label: 'Total Variation Denoise…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'tvDenoise', 'Total Variation Denoise') },
+              { label: 'Median Filter…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'medianDenoise', 'Median Filter') },
               { label: 'Equalize', disabled: !canCutPixels, onSelect: () => actions?.equalizeImage() },
             ],
           },
           {
             label: 'Artistic',
             children: [
-              { label: 'Pixel Sort…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('pixelSortImage', 'Pixel Sort') },
-              { label: 'Quantize Colors…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('quantizeColors', 'Quantize Colors') },
-              { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('ditherImage', 'Dither (Floyd–Steinberg)') },
-              { label: 'Superpixel Mosaic…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('superpixelMosaic', 'Superpixel Mosaic') },
-              { label: 'Low Poly…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('lowPolyImage', 'Low Poly') },
-              { label: 'Ink Sketch (XDoG)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('inkSketch', 'Ink Sketch (XDoG)') },
-              { label: 'Stipple (Weighted Voronoi)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('stippleImage', 'Stipple (Weighted Voronoi)') },
-              { label: 'Painterly (Anisotropic Kuwahara)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('oilPaintImage', 'Painterly (Anisotropic Kuwahara)') },
-              { label: 'CMYK Halftone…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('halftoneImage', 'CMYK Halftone') },
-              { label: 'Crosshatch Sketch…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('crosshatchImage', 'Crosshatch Sketch') },
-              { label: 'Pixel Art…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('pixelArtImage', 'Pixel Art') },
+              { label: 'Pixel Sort…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'pixelSortImage', 'Pixel Sort') },
+              { label: 'Quantize Colors…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'quantizeColors', 'Quantize Colors') },
+              { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'ditherImage', 'Dither (Floyd–Steinberg)') },
+              { label: 'Superpixel Mosaic…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'superpixelMosaic', 'Superpixel Mosaic') },
+              { label: 'Low Poly…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'lowPolyImage', 'Low Poly') },
+              { label: 'Ink Sketch (XDoG)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'inkSketch', 'Ink Sketch (XDoG)') },
+              { label: 'Stipple (Weighted Voronoi)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'stippleImage', 'Stipple (Weighted Voronoi)') },
+              { label: 'Painterly (Anisotropic Kuwahara)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'oilPaintImage', 'Painterly (Anisotropic Kuwahara)') },
+              { label: 'CMYK Halftone…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'halftoneImage', 'CMYK Halftone') },
+              { label: 'Crosshatch Sketch…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'crosshatchImage', 'Crosshatch Sketch') },
+              { label: 'Pixel Art…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'pixelArtImage', 'Pixel Art') },
             ],
           },
-          { label: 'Canny Edges…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('cannyEdges', 'Canny Edges') },
-          { label: 'Normal Map…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('generateNormalMap', 'Normal Map') },
+          { label: 'Canny Edges…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'cannyEdges', 'Canny Edges') },
+          { label: 'Normal Map…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'generateNormalMap', 'Normal Map') },
         ],
       },
       {

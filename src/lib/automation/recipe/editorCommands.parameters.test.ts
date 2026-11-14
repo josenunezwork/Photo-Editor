@@ -116,7 +116,7 @@ describe('editor command parameters — a declared command completes without UI'
   });
 
   it('accepts a valid record with no allowUi and passes it to run', async () => {
-    const run = vi.fn();
+    const run = vi.fn((_parameters?: unknown) => ({ sideEffect: 'document', documentRevisionBefore: 1, documentRevisionAfter: 2 }));
     const source = colorRangeSource({ run });
     const prepared = prepareEditorCommandExecution([source], {
       id: COLOR_RANGE_ID,
@@ -141,6 +141,11 @@ describe('editor command parameters — a declared command completes without UI'
 
     expect(prepared.parameters).toBeNull();
     expect(prepared.errors).toEqual([]);
+  });
+
+  it.each([undefined, false, {}, { status: 'applied' }, { sideEffect: 'document', documentRevisionBefore: 2, documentRevisionAfter: 1 }])('refuses an unwitnessed parameterized result: %j', async (result) => {
+    const prepared = prepareEditorCommandExecution([colorRangeSource({ run: () => result })], { id: COLOR_RANGE_ID, parameters: VALID_COLOR_RANGE });
+    await expect(executePreparedEditorCommand(prepared)).rejects.toMatchObject({ code: 'run-result-unverified' });
   });
 
   it('keeps confirmation a separate gate from input', () => {

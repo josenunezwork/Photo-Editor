@@ -2,13 +2,14 @@ import type { AutomationCreateAndRunRecipeJsonPayload, AutomationCreateAndRunRec
 import { aiTreatmentPlanLookPresetSnapshots, type AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import type { AiTreatmentPlanReplayProvenance, AutomationReportSource } from '@/lib/automation/recipe/reports';
 import { parseAutomationCommand, type AutomationPanelCommand } from '@/lib/automation/recipe/commands';
-import type { AutomationEditorCommandRunRequest } from '@/lib/automation/recipe/editorCommands';
-import { executePreparedEditorCommand, prepareEditorCommandExecution, type AutomationEditorCommand, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import type { AutomationEditorCommandRunRequest, EditorCommandOutcomeV1 } from '@/lib/automation/recipe/editorCommands';
+import { EditorCommandRefusalError, executePreparedEditorCommand, prepareEditorCommandExecution, type AutomationEditorCommand, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { type AutomationRunResult, type AutomationRuntime, type AutomationRuntimeSession, type AutomationVariantRunResult, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import { type AutomationRecipe, type AutomationRecipeVariables, type AutomationVariantJob } from '@/lib/automation/recipe/recipeTypes';
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationToolCallAdapterResult } from '@/lib/automation/recipe/toolCalls';
+import { isRecord } from '@/lib/guards';
 
 /**
  * The sole editor-mutation entry point for the browser bridge. Public methods
@@ -33,7 +34,7 @@ export interface AutomationMutationExecutorDeps {
 
 export interface EditorCommandAutomationResult {
   command: AutomationEditorCommand;
-  outcome: 'completed' | 'invoked' | 'opened-ui';
+  outcome: EditorCommandOutcomeV1;
   receipt: unknown;
   status: AutomationEditorStatus;
   statusBefore: AutomationEditorStatus;
@@ -127,14 +128,28 @@ export class AutomationMutationExecutor {
     // Preparation intentionally happens after acquisition: enabled/disabled state
     // may have changed while this command waited in the queue.
     const prepared = prepareEditorCommandExecution(this.deps.getEditorCommands(), request);
-    if (!prepared.command || !prepared.descriptor) throw new Error(prepared.errors.join('\n'));
     const statusBefore = this.deps.getStatus();
     const execution = await executePreparedEditorCommand(prepared);
-    // A dialog command completed from validated parameters really ran, so it
-    // reports as a run rather than as an opened dialog — which is what makes it
-    // count as an executed step downstream instead of a guaranteed no-progress call.
+    if (!prepared.descriptor) throw new Error('Editor command descriptor is unavailable.');
+    const status = this.deps.getStatus();
+    const documentChanged = status.document?.id !== statusBefore.document?.id
+      || status.document?.revision !== statusBefore.document?.revision;
+    const receipt = execution.result;
+    if (prepared.parameters !== null && (!documentChanged
+      || !isRecord(receipt)
+      || receipt.documentRevisionBefore !== statusBefore.document?.revision
+      || receipt.documentRevisionAfter !== status.document?.revision
+      || statusBefore.document?.id !== status.document?.id)) {
+      throw new EditorCommandRefusalError('run-result-unverified', prepared.descriptor.title + ' did not publish the requested document change.');
+    }
     const openedUi = prepared.descriptor.requiresInput && prepared.parameters === null;
-    return { command: prepared.descriptor, outcome: openedUi ? 'opened-ui' : execution.awaited ? 'completed' : 'invoked', receipt: execution.result, status: this.deps.getStatus(), statusBefore };
+    const changed = JSON.stringify(statusBefore) !== JSON.stringify(status);
+    const mutationExpected = prepared.descriptor.sideEffect === 'reversible-edit' || prepared.descriptor.sideEffect === 'destructive';
+    const outcome: EditorCommandOutcomeV1 = openedUi ? 'opened-ui'
+      : prepared.parameters !== null || documentChanged ? 'completed'
+        : changed && !mutationExpected ? execution.awaited ? 'completed' : 'invoked'
+          : 'unverified';
+    return { command: prepared.descriptor, outcome, receipt: execution.result, status, statusBefore };
   }
 
   async runRecipeInSession(

@@ -40,4 +40,8 @@ describe('the whole-layer filter tables agree', () => {
     // who has already run the filter, so it is pinned rather than left to a copy pass.
     expect(WHOLE_LAYER_FILTER_CATALOG.halftoneImage.successMsg).toContain('not a color separation');
   });
+
+  it('does not claim a fixed palette size for a parameterized quantization', () => {
+    expect(WHOLE_LAYER_FILTER_CATALOG.quantizeColors.successMsg).not.toMatch(/\d/);
+  });
 });

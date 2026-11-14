@@ -94,7 +94,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
+import { MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
@@ -1224,9 +1224,8 @@ export function AutomationPanel() {
       try {
         const result = await mutationExecutor.runEditorCommand(command.request);
         setAgentCommandResult(agentCommandResultText(result));
-        const outcome = result.outcome;
-        const outcomeLabel = outcome === 'completed' ? 'Completed' : outcome === 'opened-ui' ? 'Opened UI for' : 'Invoked';
-        actions?.showToast(outcomeLabel + ' editor command: ' + result.command.title, 'success');
+        const feedback = editorCommandFeedback(result.outcome, result.command.title);
+        actions?.showToast(feedback.message, feedback.tone);
       } catch (error) {
         const message = errorMessage(error, 'Editor command failed.');
 
