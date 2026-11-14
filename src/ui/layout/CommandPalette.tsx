@@ -76,8 +76,9 @@ const MATCH_PAGE_SIZE = 60;
 // discipline the IMP62 Curves deviation recorded.
 const ANNOUNCEMENT_SETTLE_MS = 350;
 
-// MAGIC2 P1: the on-device planner, fetched once per page with the Agent chunk the first time Search Commands
-// opens where Ask exists. Held here so a second open answers on the first keystroke.
+// MAGIC2 P1: the on-device planner, fetched once per page with the Agent chunk the first time the words typed
+// could be a request (no command title matches them, or Ask is already offered) where Ask exists — so an
+// ordinary search ("blur", "levels") never fetches it. Held here so a later open answers on the first keystroke.
 let requestProbeLoad: Promise<CommandPaletteRequestProbe | null> | null = null;
 function loadRequestProbeOnce(): Promise<CommandPaletteRequestProbe | null> {
   requestProbeLoad ??= loadCommandPaletteRequestProbe().then((probe) => {
@@ -346,9 +347,10 @@ export function CommandPalette({
     }
   }, [open]);
 
-  const askAvailable = agentOpenCommand?.enabled === true;
+  const mayBeRequest = agentOffer !== null || (hasQuery && !scopedMatches.some((match) => match.ranges.length > 0));
+  const wantsRequestProbe = open && agentOpenCommand?.enabled === true && !missingGroup && mayBeRequest;
   useEffect(() => {
-    if (!__AGENT_RUNS__ || !open || !askAvailable || requestProbe) return undefined;
+    if (!__AGENT_RUNS__ || !wantsRequestProbe || requestProbe) return undefined;
     let current = true;
     void loadRequestProbeOnce().then((probe) => {
       if (current && probe) setRequestProbe(() => probe);
@@ -356,7 +358,7 @@ export function CommandPalette({
     return () => {
       current = false;
     };
-  }, [askAvailable, open, requestProbe]);
+  }, [requestProbe, wantsRequestProbe]);
 
   useEffect(() => {
     const settle = window.setTimeout(() => setAnnouncement(announcementText), ANNOUNCEMENT_SETTLE_MS);
