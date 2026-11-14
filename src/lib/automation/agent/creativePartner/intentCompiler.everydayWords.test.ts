@@ -4,6 +4,7 @@ import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { creativeAssignmentFieldChangesV1, interpretCreativeAssignmentForModelV1, interpretCreativeAssignmentLocallyV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
 import { parseCreativeAssignmentCp2OperationValueV1 } from './assignmentValidation';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
+import { describeCreativeAssignmentDraftReplyV1 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 const cases = [
@@ -36,8 +37,8 @@ const refused = [
   'shadows', 'highlights', 'dehaze', 'noise', 'hdr', 'duotone', 'neon',
   'crop', 'rotate', 'straighten', 'flip', 'remove a person', 'whiten teeth', 'smooth skin', 'blur the background',
   'make the sky bluer', 'make the grass greener', 'enhance', 'fix the lighting', 'auto', 'make it better', 'kodak', 'polaroid',
-  'make it look like film', 'vintage film look', 'golden hour with grain', 'pastel sky', 'noir with vignette',
-  'warm sunset', 'dramatic', 'cool cinematic', 'not warmer', 'more magenta and less green', 'too matte', 'way too faded', 'a bit too matte',
+  'make it look like film', 'vintage film look', 'pastel sky',
+  'warm sunset', 'dramatic', 'cool cinematic', 'not warmer', 'too matte', 'way too faded', 'a bit too matte',
 ];
 function request(text: string, graph = EMPTY, origin: 'local' | 'model' = 'local') {
   return { attempt: { ...creativeAssignmentAttemptFixtureV1(), origin }, brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] },
@@ -123,7 +124,7 @@ describe('complaints and ambiguity', () => {
     }
     expect(run(`not so ${word}`).graph.operations).toHaveLength(1);
     expect(run(`not so ${word}`).graph.operations[0]).toMatchObject({ [field]: sign * small });
-    for (const text of [`too more ${word}`, `too ${word} 20%`, `too ${word} with grain`]) expect(run(text).graph).toEqual(EMPTY);
+    for (const text of [`too more ${word}`, `too ${word} 20%`]) expect(run(text).graph).toEqual(EMPTY);
   });
   it('keeps a bare desaturate absolute and a qualified desaturate partial', () => {
     expect(run('desaturate it').graph.operations[0]).toMatchObject({ saturationPermille: -1000 });
@@ -134,5 +135,64 @@ describe('complaints and ambiguity', () => {
     const result = interpretCreativeAssignmentLocallyV1({ ...request('tone it down', after),
       conversation: { lastChange: { before: EMPTY, after, wordings: ['warmer'] }, lastStep: { before: EMPTY, after } } });
     expect(result.code === 'interpreted' && result.graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 320 }]);
+  });
+});
+
+const combinations = [
+  ['noir with vignette', ['brightness-contrast', 'vibrance', 'vignette'], 'Noir, with a vignette'],
+  ['golden hour with grain', ['exposure', 'temperature', 'vibrance', 'film-grain'], 'Golden hour, with grain'],
+  ['black and white with grain', ['vibrance', 'film-grain'], 'Black and white, with grain'],
+  ['sepia and vignette', ['vignette', 'sepia'], 'Sepia, with a vignette'],
+  ['warmer with a soft glow', ['temperature', 'glow'], 'Warmer, with a soft glow'],
+  ['vintage plus grain', ['brightness-contrast', 'temperature', 'vibrance', 'film-grain'], 'Vintage feel, with grain'],
+  ['cinematic and vignette', ['brightness-contrast', 'temperature', 'vibrance', 'vignette'], 'Cinematic feel, with a vignette'],
+  ['pastel plus glow', ['brightness-contrast', 'vibrance', 'glow'], 'Pastel, with a glow'],
+  ['autumn tones with sepia', ['temperature', 'vibrance', 'sepia'], 'Autumn tones, with sepia'],
+  ['high key and grain', ['exposure', 'brightness-contrast', 'film-grain'], 'High key, with grain'],
+  ['low key plus vignette', ['exposure', 'brightness-contrast', 'vignette'], 'Low key, with a vignette'],
+  ['night look with grain', ['exposure', 'temperature', 'vibrance', 'film-grain'], 'Night look, with grain'],
+  ['matte fade with vignette', ['brightness-contrast', 'temperature', 'vibrance', 'vignette'], 'Matte Fade look, with a vignette'],
+  ['warmer plus more magenta', ['temperature'], null],
+  ['more contrast and punchier', ['brightness-contrast', 'vibrance'], null],
+] as const;
+
+describe('combined requests', () => {
+  it.each(combinations)('drafts both sides of %s', (text, kinds, reply) => {
+    const input = request(text);
+    const before = structuredClone(input);
+    const result = run(text);
+    expect(input).toEqual(before);
+    expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+    expect(result.graph.operations.map(operation => operation.kind)).toEqual(kinds);
+    if (reply) expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: result.graph })?.text).toBe(reply);
+    const model = run(text, EMPTY, 'model');
+    expect(model.graph).toEqual(EMPTY);
+    for (const clause of model.brief.clauses) if (clause.support === 'executable') expect(parseCreativeAssignmentCp2OperationValueV1(clause.operation)).not.toBeNull();
+  });
+  it.each([
+    ['warmer with cooler', 'needs-clarification'],
+    ['noir and more saturation', 'needs-clarification'],
+    ['pastel plus more contrast', 'needs-clarification'],
+    ['golden hour with winter', 'needs-clarification'],
+    ['more grain with less grain', 'needs-clarification'],
+  ] as const)('refuses opposite fields in %s with %s', (text, reason) => {
+    const result = run(text);
+    expect(result.graph).toEqual(EMPTY);
+    expect(result.brief.clauses.every(clause => clause.support === reason)).toBe(true);
+  });
+  it('counts the expanded operations before combining repeated recipes', () => {
+    expect(interpretCreativeAssignmentLocallyV1(request('golden hour and golden hour and golden hour'))).toEqual({ code: 'refused', reason: 'clause-budget' });
+    expect(run('golden hour and golden hour').graph.operations).toHaveLength(3);
+  });
+  it('keeps distinct absolute numbers ambiguous instead of adding them', () => {
+    const result = run('temperature 10% and temperature 20%');
+    expect(result.graph).toEqual(EMPTY);
+    expect(result.brief.clauses.every(clause => clause.support === 'needs-clarification')).toBe(true);
+  });
+  it('merges independent fields and matching directions without losing either value', () => {
+    expect(run('warmer plus more magenta').graph.operations).toMatchObject([{ temperaturePermille: 480, tintPermille: 150 }]);
+    expect(run('more contrast and punchier').graph.operations).toMatchObject([{ contrastPermille: 270 }, { vibrancePermille: 250 }]);
+    expect(run('more magenta and less green').graph.operations).toMatchObject([{ tintPermille: 200 }]);
+    expect(run('a soft glow').graph.operations).toMatchObject([{ glowPermille: 170 }]);
   });
 });

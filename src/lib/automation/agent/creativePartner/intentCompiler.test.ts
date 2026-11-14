@@ -45,8 +45,10 @@ describe('bounded local assignment interpretation', () => {
       expect(result.brief.clauses.map(clause => clause.support), text).toEqual(['executable']);
     }
   });
-  it('still asks rather than guesses when a starting point word is paired with another treatment', () => {
-    expect(interpret(request('more vivid and more saturated')).brief.clauses.every(clause => clause.support === 'executable')).toBe(false);
+  it('combines a starting point with a treatment pointing in the same direction', () => {
+    const result = interpret(request('more vivid and more saturated'));
+    expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+    expect(result.graph.operations).toMatchObject([{ kind: 'vibrance', vibrancePermille: 300, saturationPermille: 270 }]);
   });
   it('compiles natural compound wording into canonical native order without mutating input', () => {
     const input = request('Please make this photo warmer and a little brighter'); const before = structuredClone(input);
@@ -110,10 +112,11 @@ describe('bounded local assignment interpretation', () => {
     const result = interpret(steer(first, 'Set temperature to 8'));
     expect(result.graph).toEqual(first.graph); expect(result.brief.clauses[result.brief.clauses.length - 1]!.support).toBe('needs-clarification');
   });
-  it('retains duplicate instructions as unresolved clauses without applying either', () => {
+  it('combines matching directions into a single native slot', () => {
     const result = interpret(request('Warm it and make it warmer'));
-    expect(result.graph.operations).toHaveLength(0); expect(result.brief.clauses).toHaveLength(2);
-    expect(result.brief.clauses.every(clause => clause.support === 'needs-clarification')).toBe(true);
+    expect(result.graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 960 }]);
+    expect(result.brief.clauses).toHaveLength(1);
+    expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
   });
   it('refuses stale assignment correlation and excessive compound requests', () => {
     const input = request('Warm it');
