@@ -36,7 +36,7 @@ describe('private marketplace cutout', () => {
     expect(applySubjectAlpha(rgba, alpha)).toEqual(new Uint8Array([1, 2, 3, 128, 4, 5, 6, 0]));
     expect(rgba[7]).toBe(255); expect(alpha).toEqual(new Uint8Array([255, 0]));
   });
-  it.each([new Uint8Array(), new Uint8Array([255]), new Uint8Array([0, 0]), new Uint8Array([255, 255])])('rejects empty, mismatched, or unseparated masks: %s', alpha => {
+  it.each([new Uint8Array(), new Uint8Array([255]), new Uint8Array([255, 0, 255]), new Uint8Array([0, 0]), new Uint8Array([255, 255])])('rejects empty, mismatched, or unseparated masks: %s', alpha => {
     expect(() => applySubjectAlpha(pixels().rgba, alpha)).toThrow();
   });
   it('loads only on invocation and returns a reusable PNG copy after inference', async () => {
