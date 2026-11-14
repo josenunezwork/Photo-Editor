@@ -1,6 +1,7 @@
 // End-to-end batch tests over three generated images (white JPEG, cluttered JPEG, PNG with alpha)
 // with `--sam none`, using the real host `python3 -I` cutout child.
 import { spawn } from 'node:child_process';
+import { unlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,7 +43,7 @@ describe('marketplace batch over generated images (--sam none)', () => {
     const sheet = PNG.sync.read(await readFile(png.contactSheets[0]!));
     expect(sheet.width).toBeGreaterThan(0);
     expect(png.report.images.map(image => image.error)).toEqual([null, null, null]);
-    expect(png.report.images.map(image => (image.segmentation as { method?: string } | null)?.method)).toEqual(['white-fast-path', 'border-difference', 'alpha-input']);
+    expect(png.report.images.map(image => (image.segmentation as { method?: string } | null)?.method)).toEqual(['plain-background', 'border-difference', 'alpha-input']);
   });
 
   it('writes a report.json that lane A\'s validator accepts, with one preset hash for every output', async () => {
@@ -135,7 +136,10 @@ child.on('close', (code) => process.exit(code ?? 1));
 
 describe('marketplace batch drift reference', () => {
   it('measures drift against the independently resampled source, so a changed core pixel fails', async () => {
-    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'core-edit'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1']), {
+    const maskDir = join(root, 'supplied-mask');
+    await mkdir(maskDir);
+    await writeFile(join(maskDir, 'a-white.png'), await readFile(join(root, 'png', png.report.images[0]!.segmentation!.mattePath!)));
+    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'core-edit'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1', '--mask-dir', maskDir]), {
       spawnChild: (command, args) => spawn(process.execPath, ['-e', CORE_EDIT_PROXY, command, ...args], { stdio: ['pipe', 'pipe', 'pipe'] }),
     });
     const output = run.report.images[0]!.outputs[0]!;
@@ -149,6 +153,23 @@ describe('marketplace batch drift reference', () => {
 });
 
 describe('marketplace batch subject evidence', () => {
+  it('reports unavailable native inference and continues with a local matte without downloading a model', async () => {
+    const outDir = join(root, 'unavailable-model');
+    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', outDir, '--profile', 'shopify', '--limit', '1', '--sam', 'sam31', '--sam31-python', join(root, 'missing-python'), '--sam31-checkpoint', join(root, 'missing-model'), '--sam31-code-root', join(root, 'missing-code')]));
+    expect(JSON.parse(await readFile(join(outDir, 'preflight.json'), 'utf8'))).toMatchObject({ model: expect.stringContaining('unavailable'), providerRequests: 0, providerSpend: 0 });
+    expect(run.report.images[0]!.segmentation!.route).toBe('plain-background');
+    expect(run.report.images[0]!.outputs).toHaveLength(1);
+  }, 60_000);
+  it('continues when one source disappears after inventory and retains its unreadable error row', async () => {
+    const dir = join(root, 'disappearing-input');
+    await mkdir(dir);
+    await writeFixtureFolder(dir);
+    const run = await runMarketplaceBatch(parseBatchArgs(['--in', dir, '--out', join(root, 'disappearing-output'), '--profile', 'shopify']), {
+      log: line => { if (line.startsWith('separation preflight:')) unlinkSync(join(dir, 'a-white.jpg')); },
+    });
+    expect(run.report.images[0]).toMatchObject({ source: { sha256: '' }, error: expect.stringContaining('source-unreadable'), outputs: [] });
+    expect(run.report.images.slice(1).every(image => image.outputs.length === 1)).toBe(true);
+  }, 60_000);
   it('fails a background-only photo whose every mask fails the polarity test, with the reason in the report', async () => {
     // A blocky texture with no product: the border flood and the border-difference mask both keep the frame.
     const dir = join(root, 'texture-in');
@@ -161,10 +182,10 @@ describe('marketplace batch subject evidence', () => {
     await writeFile(join(dir, 'texture.jpg'), jpeg.encode({ width, height, data: rgba }, 95).data);
     const run = await runMarketplaceBatch(parseBatchArgs(['--in', dir, '--out', join(root, 'texture-out'), '--profile', 'amazon-main', '--sam', 'none']));
     const image = run.report.images[0]!;
-    expect(image.segmentation).toMatchObject({ status: 'uncertain', reason: expect.stringMatching(/final matte: mask/) as unknown });
+    expect(image.segmentation).toMatchObject({ route: 'source-retained', status: 'uncertain', reason: expect.stringMatching(/source retained without cropping/) as unknown });
     const output = image.outputs[0]!;
     expect(output.verdict.overall).toBe('fail');
-    expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')).toMatchObject({ verdict: 'fail', limit: expect.stringMatching(/^segmentation uncertain: final matte/) as unknown });
+    expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')).toMatchObject({ verdict: 'fail', limit: expect.stringMatching(/^segmentation uncertain: frame-or-background-subject/) as unknown });
   }, 60_000);
 
   it('reports source evidence for confident mattes, and no frame contact for an alpha input', () => {

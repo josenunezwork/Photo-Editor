@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "26304dc0ca518632c93ea10663dcf2973f0d75f8",
-  "editorRevision": "26304dc0ca518632c93ea10663dcf2973f0d75f8",
+  "qualifiedBase": "7dc5b72067a4d4b4bf7938bbc745ec20c06b5138",
+  "editorRevision": "7dc5b72067a4d4b4bf7938bbc745ec20c06b5138",
   "files": [
     {
       "path": "index.html",
@@ -2041,8 +2041,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/args.ts",
-      "sha256": "4d202cec6e74850278183930c153d0fc12944dc3347b2f0d6459474108512d6a",
-      "bytes": 5861
+      "sha256": "638d0a092d854e614be7f3317d2ffd4a7ef540614f9b08cdf1adf44dfdf2ed4f",
+      "bytes": 6686
     },
     {
       "path": "scripts/marketplaceBatch/cli.ts",
@@ -2056,8 +2056,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/csv.ts",
-      "sha256": "d78e1d4f830f4b5721e84d124794853867cfe16ea7745ab2f8d8d12813de70c0",
-      "bytes": 3767
+      "sha256": "a891e3bb2a8592044348181edf6308fe1f7cea5b56f02f0b68601841e6abc6b6",
+      "bytes": 3900
     },
     {
       "path": "scripts/marketplaceBatch/decode.ts",
@@ -2076,8 +2076,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/pipeline.ts",
-      "sha256": "4cb50c9354c2558babe13c292668f4b79a842c56fb88e7ee9cdc5e7528200e3c",
-      "bytes": 29779
+      "sha256": "b7b601966ca4b5308c431e97cd6ec6219eb0fdf9985ae3263b30f227e97893bc",
+      "bytes": 33066
     },
     {
       "path": "scripts/marketplaceBatch/pythonChild.ts",
@@ -2086,8 +2086,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/segmentation.ts",
-      "sha256": "0077f77d3e6fc2c6edf0fc1d68f54c4f951633a6dc8c0b6532ed13085ee3494f",
-      "bytes": 26710
+      "sha256": "f562f85c773004d159f66255d200f69bf7a15d2e7202c5285b0493993ef19dde",
+      "bytes": 27922
     },
     {
       "path": "scripts/mcp-companion.ts",
@@ -2626,8 +2626,8 @@
     },
     {
       "path": "src/automationRuntime/AutomationBridge.tsx",
-      "sha256": "0c060c23b55478d8c9c539f2cc12030f5b1acf4a35445d78c8312e5a7d3ae2c5",
-      "bytes": 47999
+      "sha256": "0b1694071a9dfd4da714d73092546ddb7a2a9d3e1d13e64963baccd9e2045eda",
+      "bytes": 47702
     },
     {
       "path": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
@@ -3761,8 +3761,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/photoStatistics.ts",
-      "sha256": "ed8b2d2bc691ba68255f4298af0cd6806dc88f57722aaefd8f2a9035a7fd90e3",
-      "bytes": 8896
+      "sha256": "a3078b0ab9eafb2780428f5695aef30ec6df646d949c8d82487f329111216551",
+      "bytes": 7663
     },
     {
       "path": "src/lib/automation/agent/creativePartner/providerAdapter.ts",
@@ -3958,11 +3958,6 @@
       "path": "src/lib/automation/agent/creativePartner/taste/tasteVeto.ts",
       "sha256": "64aa1153998038e7573f6b893e7785062e5ac696695c9d50120dd2dd1a961737",
       "bytes": 3013
-    },
-    {
-      "path": "src/lib/automation/agent/creativePartner/tonePolicy.ts",
-      "sha256": "c0a69b4710ffd7a65db72460f4f5e4d1f935bf78c358d2b89d0fbae482bc6f23",
-      "bytes": 12775
     },
     {
       "path": "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
@@ -4171,8 +4166,8 @@
     },
     {
       "path": "src/lib/automation/agent/mcp/mcpToolCatalog.ts",
-      "sha256": "20fb312d2b5a826a1cbbeaf685629eb5e291020c5cae3a839542abf9e47d8109",
-      "bytes": 23781
+      "sha256": "58a1821a7b26d7480191b124b88d5f0712b380fca4236dfd6f296138be0c7e42",
+      "bytes": 23388
     },
     {
       "path": "src/lib/automation/agent/operation/agentOperationAllowlist.ts",
@@ -5806,13 +5801,13 @@
     },
     {
       "path": "src/lib/automation/recipe/agentCapabilities.ts",
-      "sha256": "79eef164e5a9302431edd0bff5cb24662f99e74a983d79916e137d0276585df8",
-      "bytes": 21938
+      "sha256": "74266a190b9df4ec60e46c9878f3718706548c2fd14bba2a174f1a01e2a0b928",
+      "bytes": 21119
     },
     {
       "path": "src/lib/automation/recipe/agentCommandSchema.ts",
-      "sha256": "2c6f7412a5f3a7a4169ea5bb8be8f1aa991ed7482c59cbe48a4668a2536f5075",
-      "bytes": 15499
+      "sha256": "bda0639f380d4fdd3bf6e8f59057fdadd23e78061028cb33ff54acff343835b3",
+      "bytes": 13570
     },
     {
       "path": "src/lib/automation/recipe/agentPlaybook.ts",
@@ -5836,13 +5831,13 @@
     },
     {
       "path": "src/lib/automation/recipe/commandManifest.ts",
-      "sha256": "5d973371e747ca657d099e7a2262e90cf2dd6401706c6173324f9b7967eaa2d8",
-      "bytes": 15555
+      "sha256": "dd6f515c0b2f5739771d91f568785156794de1dafa32e349841fd4e44a871a15",
+      "bytes": 15353
     },
     {
       "path": "src/lib/automation/recipe/commands.ts",
-      "sha256": "9b14f9a3e9dc478e503edaaa78f862ceabff2b584d55ea72024d866c93b42317",
-      "bytes": 32494
+      "sha256": "b463dc4a46d82f2b3b7bdb76126edd704a1e1b1e54ffe098782c79457b55267a",
+      "bytes": 32087
     },
     {
       "path": "src/lib/automation/recipe/creativeBriefPlan.ts",
@@ -5941,8 +5936,8 @@
     },
     {
       "path": "src/lib/automation/recipe/recipes.surfacePin.json",
-      "sha256": "6a569310f4ed73b863ba5cfc8caf4891d0f666e76017aeab351ad6c5e209993d",
-      "bytes": 845801
+      "sha256": "dc3f5c088c3ce17c2e8631ebe830d652192cedabfc0dc9fc23180b3d2ad1778e",
+      "bytes": 831611
     },
     {
       "path": "src/lib/automation/recipe/recipes.ts",
@@ -7136,8 +7131,8 @@
     },
     {
       "path": "src/lib/marketplace/checker.ts",
-      "sha256": "86e6e8f1e3b52f4aa425154f670ca6c9835bc8d0fdc645e8b10f4a7806c677dc",
-      "bytes": 36143
+      "sha256": "fbf9f33c46cde052ec91377aa7690c0b6b79fd2c659e41108a0f91663406f4c4",
+      "bytes": 36437
     },
     {
       "path": "src/lib/marketplace/color.ts",
@@ -7165,6 +7160,11 @@
       "bytes": 3978
     },
     {
+      "path": "src/lib/marketplace/productSeparation.ts",
+      "sha256": "358e927f0aa00ba6e199f64b8e6e9af666f3612cc047a0b2af25942a3d637479",
+      "bytes": 12695
+    },
+    {
       "path": "src/lib/marketplace/profiles.ts",
       "sha256": "c5f11ea5487a0f4841228875860ac1933712db69739c3b6cda5c4edcf595be21",
       "bytes": 21671
@@ -7176,8 +7176,8 @@
     },
     {
       "path": "src/lib/marketplace/report.ts",
-      "sha256": "23e2444fb271f14b463b93cfbeb6252fd2288a1d02407960d77a995dfac5a29d",
-      "bytes": 12266
+      "sha256": "1be47e68f8a02e47b38e0c8fc6ffe83e61ed21680fced30a9f1543bf6249963d",
+      "bytes": 12567
     },
     {
       "path": "src/lib/marketplace/resample.ts",
@@ -7196,8 +7196,8 @@
     },
     {
       "path": "src/lib/marketplace/subject.ts",
-      "sha256": "043f79cdfd94d8a8b837a1473bb31c86b7bd550342b80ed4a9d1959633e5f29d",
-      "bytes": 11563
+      "sha256": "84c7f44a39874e56cbbea906368c2415e8cc5042db8641844389f540e8a7810d",
+      "bytes": 11660
     },
     {
       "path": "src/lib/marketplace/testFixtures.ts",
@@ -10211,8 +10211,8 @@
     },
     {
       "path": "src/ui/automation/shared/automationMutationExecutor.ts",
-      "sha256": "573b1067ab4c24c019422f9031a8e682cedde9fccd9957306cd0ff9f27ada2e8",
-      "bytes": 13277
+      "sha256": "d407c773089e6bd0314c79c1e3ae25476fcb39ef7baa0b6f6167b2d13ec1944c",
+      "bytes": 12815
     },
     {
       "path": "src/ui/automation/shared/automationProjectCommands.ts",
@@ -10225,19 +10225,9 @@
       "bytes": 584
     },
     {
-      "path": "src/ui/automation/shared/correctPhotoTone.ts",
-      "sha256": "0b0712912c3aa3f82ead89a9609298df3132ae0b56a5b96518042c1d8a4d05fc",
-      "bytes": 2184
-    },
-    {
       "path": "src/ui/automation/shared/librarySummaries.ts",
       "sha256": "f29865383f1f4efcd13d0c31f98437c83befdca41477513c05511f0c7f041f06",
       "bytes": 5408
-    },
-    {
-      "path": "src/ui/automation/shared/photoToneCopy.ts",
-      "sha256": "f04efd1a6cecb0a2f3decabd71984ca04f79585457267f71140adb7ee3ca145f",
-      "bytes": 534
     },
     {
       "path": "src/ui/canvas/CanvasActionsContext.tsx",
@@ -12021,8 +12011,8 @@
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
-      "sha256": "e9f307e20045fb1b572eb3ee0fc1befbf6d4ee4325d97af7f6421b2481f3c1e3",
-      "bytes": 129231
+      "sha256": "e55bb73f8d8beae89eade62545ee241602590c18b16251db3f6e1a431eb89900",
+      "bytes": 129008
     },
     {
       "path": "src/ui/panels/ChannelsPanel.tsx",
@@ -13376,8 +13366,8 @@
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/marketplaceBatchCopy.ts",
-      "sha256": "b4209fcd95d03ae16a0b64bdd85c1dd04f14c623ce938184aba95c255d6a2e1f",
-      "bytes": 6303
+      "sha256": "643ce06b916b9107fe6c1a0d6eda2f930992601e40c66288e443fc38a9996fed",
+      "bytes": 6345
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/marketplaceBatchModel.ts",

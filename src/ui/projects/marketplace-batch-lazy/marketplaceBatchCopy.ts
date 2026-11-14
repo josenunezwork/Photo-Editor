@@ -4,6 +4,7 @@ import type { MarketplaceSkipReason } from './marketplaceRun';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const RULE_LABELS: Readonly<Record<RuleId, string>> = {
+  debris: 'Disconnected parts or debris',
   background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centred', halo: 'Edge halo', fringe: 'Edge colour fringe', holes: 'Filled holes', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Enlargement', segmentation: 'Cutout confidence', specks: 'Specks', subjectContrast: 'Product/background contrast', backdropLeak: 'Backdrop showing through',
 };
 export const SKIP_LABELS: Readonly<Record<MarketplaceSkipReason, string>> = {

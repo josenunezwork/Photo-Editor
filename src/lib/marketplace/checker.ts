@@ -96,7 +96,7 @@ export const NOT_CHECKED = Object.freeze(['text', 'props', 'packaging-claims'] a
 
 export type RuleId =
   | 'background' | 'fill' | 'size' | 'aspect' | 'centre' | 'halo' | 'fringe' | 'holes' | 'components' | 'shadow' | 'drift'
-  | 'subjectArea' | 'subjectVisible' | 'sourceFrame' | 'enlargement' | 'segmentation' | 'specks' | 'subjectContrast' | 'backdropLeak';
+  | 'subjectArea' | 'subjectVisible' | 'sourceFrame' | 'enlargement' | 'segmentation' | 'specks' | 'subjectContrast' | 'backdropLeak' | 'debris';
 
 /** `empty`: no core pixel to compare (fails). `notMeasured`: the core is too small a part of the product (warns). */
 export type DriftStatus = 'measured' | 'notMeasured' | 'empty';
@@ -658,6 +658,8 @@ function judgeSubject(m: MarketplaceImageMetrics, profile: MarketplaceProfile, r
     return;
   }
   const contact = src.borderContact;
+  if (src.separation) rules.push(rule('debris', src.separation.retainedComponents > 1 ? 'fail' : 'pass', src.separation.retainedComponents,
+    'one connected product; disconnected parts or debris require review; removed compact specks ' + src.separation.removedPixels.toString()));
   rules.push(rule('sourceFrame', contact === null ? 'pass' : contact > s.borderContactFail ? 'fail' : contact > s.borderContactWarn ? 'warn' : 'pass', contact,
     contact === null ? 'not applicable: the source is an alpha cutout, so its frame is not a photograph edge'
       : `matte touches <= ${s.borderContactWarn.toString()} (warn above), <= ${s.borderContactFail.toString()} (fail above) of the source frame ring`));

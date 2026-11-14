@@ -54,7 +54,7 @@ beforeEach(async () => { cacheDir = await mkdtemp(join(tmpdir(), 'mkt-seg-')); }
 afterEach(async () => { await rm(cacheDir, { recursive: true, force: true }); });
 
 function input(ports: SegmenterPorts, overrides: Partial<SegmentInput> = {}): SegmentInput {
-  return { source: { width: W, height: H, rgba: scene() }, alphaMask: null, stem: 's', sourceDigest: 'b'.repeat(64), maskDir: null, cacheDir, sam: 'sam31', textPrompt: 'product', ports, samLock: <T>(work: () => Promise<T>) => work(), ...overrides };
+  return { source: { width: W, height: H, rgba: scene() }, alphaMask: null, stem: 's', sourceDigest: 'b'.repeat(64), maskDir: null, cacheDir, sam: 'sam31', textPrompt: 'product', ports, samLock: <T>(work: () => Promise<T>) => work(), skipWhite: true, ...overrides };
 }
 
 function same(a: Uint8Array | null, b: Uint8Array): boolean {
@@ -73,6 +73,37 @@ describe('mask polarity test', () => {
 });
 
 describe('marketplace segmentation candidate choice', () => {
+  it('preserves generated model interiors and binds the hole policy to cached masks', async () => {
+    const ring = PRODUCT.slice();
+    for (let y = 15; y < 25; y++) for (let x = 25; x < 35; x++) ring[y * W + x] = 0;
+    let calls = 0;
+    const sam31 = { segment: async (request: Sam31Request) => { calls++; return sam31Response(request, [[ring, 0.9]]); } };
+    const opened = await segmentSource(input({ sam31 }));
+    expect(opened.mask![20 * W + 30]).toBe(0);
+    const preserved = await segmentSource(input({ sam31 }, { holePolicy: 'preserve' }));
+    expect(calls).toBe(2);
+    expect(preserved.mask![20 * W + 30]).toBe(255);
+    expect(preserved.reason).toContain('preserved-model-interiors');
+    const cached = await segmentSource(input({ sam31 }, { holePolicy: 'preserve' }));
+    expect(cached.route).toBe('mask-cache');
+    expect(cached.mask![20 * W + 30]).toBe(255);
+    expect(calls).toBe(2);
+  });
+  it('keeps the local uncertain candidate when configured inference fails', async () => {
+    const source = { width: W, height: H, rgba: scene() };
+    for (let y = 15; y < 25; y++) for (let x = 25; x < 35; x++) source.rgba.set([90, 140, 60, 255], (y * W + x) * 4);
+    const result = await segmentSource(input({ sam31: { segment: async () => { throw new Error('sam31-timeout'); } } }, { source, skipWhite: false }));
+    expect(result.route).toBe('plain-background');
+    expect(result.mask).not.toBeNull();
+    expect(result.status).toBe('uncertain');
+    expect(result.reason).toContain('qualified-local-model-failed');
+  });
+
+  it('uses a plain local matte without calling a configured model', async () => {
+    const result = await segmentSource(input({ sam31: { segment: async () => { throw new Error('must not be called'); } } }, { skipWhite: false }));
+    expect(result.route).toBe('plain-background');
+    expect(result.reason).toBeNull();
+  });
   it('takes the complement when SAM 3.1 returns the backdrop for a box prompt', async () => {
     const result = await segmentSource(input({ sam31: interactiveOnly(() => [[BACKDROP, 0.97]]) }));
     expect([result.route, result.status, result.candidate]).toEqual(['sam31-box', 'ok', 'sam31-box#0-complement']);
@@ -153,8 +184,8 @@ describe('white fast path', () => {
     expect(fraction).toBeCloseTo(1 - 60 / 704, 6);
     expect(fraction).toBeGreaterThanOrEqual(WHITE_FAST_PATH_BORDER_FRACTION);
     expect(fraction).toBeLessThan(0.97);
-    const result = await segmentSource({ ...input({}), source: { width, height, rgba } });
-    expect(result.route).toBe('white-fast-path');
+    const result = await segmentSource({ ...input({}), skipWhite: false, source: { width, height, rgba } });
+    expect(result.route).toBe('plain-background');
     // Not white: the median border colour is more than ΔE2000 10 from white.
     expect(whiteBorderFraction({ width: W, height: H, rgba: scene() })).toBe(0);
   });

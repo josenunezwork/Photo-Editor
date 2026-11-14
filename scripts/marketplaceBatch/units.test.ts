@@ -24,6 +24,12 @@ function solid(width: number, height: number, rgb: readonly [number, number, num
 }
 
 describe('marketplace batch arguments', () => {
+  it('admits only explicit subject and hole policies', () => {
+    const base = ['--in', 'a', '--out', 'b', '--profile', 'shopify'];
+    expect(parseBatchArgs([...base, '--subject-policy', 'reflective', '--hole-policy', 'preserve'])).toMatchObject({ subjectPolicy: 'reflective', holePolicy: 'preserve' });
+    expect(() => parseBatchArgs([...base, '--subject-policy', 'guess'])).toThrow(UsageError);
+    expect(() => parseBatchArgs([...base, '--hole-policy', 'fill-all'])).toThrow(UsageError);
+  });
   it('parses the spec command line', () => {
     const args = parseBatchArgs(['--in', 'a', '--out', 'b', '--profile', 'amazon-main,walmart', '--walmart-min', '1500', '--shadow', 'contact-soft', '--format', 'jpeg', '--concurrency', '3', '--limit', '5']);
     expect(args).toMatchObject({ inDir: 'a', outDir: 'b', profiles: ['amazon-main', 'walmart'], walmartMin: 1500, shadow: 'contact-soft', format: 'jpeg', sam: 'none', concurrency: 3, limit: 5, textPrompt: 'product' });
@@ -143,7 +149,7 @@ describe('marketplace SAM routing', () => {
         for (let y = 10; y < 30; y++) for (let x = 20; x < 44; x++) alpha[y * width + x] = 255;
         return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width, height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'interactive', masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), score: 0.9, scoreKind: 'predicted-iou' }], detectedCount: 1, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
       } };
-      const input = { source: { width, height, rgba }, alphaMask: null, stem: 's', sourceDigest: 'a'.repeat(64), maskDir: null, cacheDir, sam: 'sam31' as const, textPrompt: 'product', ports: { sam31 }, samLock: <T>(work: () => Promise<T>) => work() };
+      const input = { source: { width, height, rgba }, alphaMask: null, stem: 's', sourceDigest: 'a'.repeat(64), maskDir: null, cacheDir, sam: 'sam31' as const, textPrompt: 'product', ports: { sam31 }, samLock: <T>(work: () => Promise<T>) => work(), skipWhite: true };
       const first = await segmentSource(input);
       expect([first.route, first.status, first.candidate]).toEqual(['sam31-box', 'ok', 'sam31-box#0']);
       // The caller's prompt first, then the fixed nouns, then the SAM 3.1 box.

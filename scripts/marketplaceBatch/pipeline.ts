@@ -15,13 +15,15 @@ import {
 } from '@/lib/marketplace';
 
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { retainProductSource } from '@/lib/marketplace/productSeparation';
 import { UsageError, type BatchArgs } from './args';
 import { CELL_IMAGE_BOX, CELL_INSET_BOX, orderCells, renderContactSheets, thumbnail, type SheetCell, type SheetRaster, type SheetVerdict } from './contactSheet';
 import { buildCsv } from './csv';
 import { decodeSource } from './decode';
 import { encodeOutput, redecode } from './exportImage';
-import { CutoutChild, type ChildSpawn } from './pythonChild';
-import { borderDifferenceMask, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
+import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
+import { borderDifferenceMask, encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
 
 export const MARKETPLACE_BATCH_CLI_REVISION = 'marketplace-batch-cli-v1';
 const INPUT_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png']);
@@ -45,6 +47,9 @@ export interface BatchResult {
 
 /** The report's segmentation record: lane A's route plus how the mask was obtained. */
 export interface BatchSegmentation {
+  readonly foregroundPath?: string;
+  readonly mattePath?: string;
+  readonly evidence?: Readonly<Record<string, unknown>>;
   readonly route: NonNullable<MarketplaceReportImage['segmentation']>['route'];
   /** The CLI-level route, including 'border-flood' and 'mask-cache', which map onto A's five routes. */
   readonly method: CoarseMask['route'];
@@ -219,7 +224,7 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   const child = new CutoutChild({ ...(deps.spawnChild ? { spawn: deps.spawnChild } : {}), ...(deps.python ? { python: deps.python } : {}) });
   const ownsSam = deps.samPorts === undefined;
   const sam31 = ownsSam && args.sam === 'sam31' && args.sam31 ? new Sam31Runner(args.sam31) : undefined;
-  const samPorts: SegmenterPorts = deps.samPorts ?? { ...(sam31 ? { sam31 } : {}) };
+  let samPorts: SegmenterPorts = deps.samPorts ?? {};
   const samLock = serialLock();
   const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
   const works: (ImageWork | undefined)[] = new Array(files.length);
@@ -229,6 +234,14 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
     if (!hello.ok) throw new Error('marketplace cutout child refused hello: ' + String(hello.error));
     if (typeof hello.revision === 'string') toolRevisions.cutoutChild = hello.revision;
     if (hello.helpers && typeof hello.helpers === 'object') for (const [key, value] of Object.entries(hello.helpers as Record<string, unknown>)) if (typeof value === 'string') toolRevisions[key] = value;
+    if (sam31) {
+      await sam31.warmup(AbortSignal.timeout(120_000));
+      if (sam31.snapshot().state === 'ready') samPorts = { sam31 };
+    }
+    const preflight = { local: 'full-resolution-typescript', model: samPorts.sam31 ? 'qualified-sam31' : args.sam === 'none' ? 'disabled' : 'unavailable: requires pinned SAM 3.1 runtime and Apple MPS', providerRequests: 0, providerSpend: 0, subjectPolicy: args.subjectPolicy ?? 'auto', holePolicy: args.holePolicy ?? 'background' };
+    await mkdir(cacheDir, { recursive: true });
+    await writeFile(join(outDir, 'preflight.json'), JSON.stringify(preflight, null, 2) + '\n');
+    log('separation preflight: ' + preflight.local + '; model ' + preflight.model + '; provider requests 0');
     if (samPorts.sam31) toolRevisions.sam31 = 'sam3.1-multiplex';
 
     await pool(files, args.concurrency, async (file, index) => {
@@ -264,6 +277,8 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   if (!validation.ok) throw new Error('report.json failed the marketplace-batch-report-v1 validator: ' + validation.errors.slice(0, 5).join('; '));
   await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
   await writeFile(join(outDir, 'report.csv'), buildCsv(report, profiles.map(profile => profile.id)));
+  const exceptions = images.filter(image => image.error || image.segmentation?.status === 'uncertain' || image.outputs.some(output => output.verdict.overall !== 'pass'));
+  await writeFile(join(outDir, 'exceptions.jsonl'), exceptions.map(image => JSON.stringify({ stem: image.stem, source: image.source, error: image.error, segmentation: image.segmentation, outputs: image.outputs.map(output => ({ path: output.path, verdict: output.verdict })) })).join('\n') + (exceptions.length ? '\n' : ''));
 
   const cells: SheetCell[] = works.map(work => sheetCell(work!));
   const sheets = renderContactSheets(cells);
@@ -296,7 +311,9 @@ interface ProcessInput {
 }
 
 const A_ROUTE: Record<CoarseMask['route'], BatchSegmentation['route']> = {
-  'mask-dir': 'mask-dir', 'alpha-input': 'alpha-input', 'white-fast-path': 'white', 'sam31-text': 'sam31-text', 'sam31-box': 'sam31-box',
+  'plain-background': 'plain-background',
+  'source-retained': 'source-retained',
+  'mask-dir': 'mask-dir', 'alpha-input': 'alpha-input', 'sam31-text': 'sam31-text', 'sam31-box': 'sam31-box',
   'border-flood': 'border-flood',
   'border-difference': 'border-difference',
   // A cached mask reports the model route that produced it; an unlabelled cache entry counts as a supplied mask.
@@ -308,7 +325,11 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
   const timings: Record<string, number> = {};
   const time = async <T>(step: string, work: () => Promise<T> | T): Promise<T> => { const t0 = performance.now(); try { return await work(); } finally { timings[step] = Math.round((performance.now() - t0) * 10) / 10; } };
   const path = join(args.inDir, file);
-  const bytes = new Uint8Array(await readFile(path));
+  let bytes: Uint8Array;
+  try { bytes = new Uint8Array(await readFile(path)); }
+  catch {
+    return { image: { stem, source: { path, sha256: '', width: 0, height: 0, orientation: 1 }, segmentation: null, outputs: [], error: 'source-unreadable: source bytes could not be read; digest unavailable', timingsMs: timings }, outputs: [] };
+  }
   const digest = sha256Hex(bytes);
   const decoded = await time('decode', () => decodeSource(bytes));
   const sourceRecord = (width: number, height: number, orientation: number) => ({ path, sha256: digest, width, height, orientation });
@@ -324,21 +345,24 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
   let segmentation: BatchSegmentation | null = null;
   try {
     const pixels = source.width * source.height;
-    const segmentArgs = { source: raster, stem, sourceDigest: digest, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, extraPrompts: input.promptMap.get(stem) ?? [], ports: input.samPorts, samLock: input.samLock };
+    const segmentArgs = { source: raster, stem, sourceDigest: digest, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, extraPrompts: input.promptMap.get(stem) ?? [], ports: input.samPorts, samLock: input.samLock, subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy };
     let coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: source.alphaInput ? maskFromAlpha(source) : null, maskDir: args.maskDir }));
-    const cutoutRequest = (mask: CoarseMask) => child.request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: mask.route === 'border-flood' ? 'white' : 'auto' } });
+    const cutoutRequest = async (mask: CoarseMask): Promise<ChildResponse> => {
+      if (mask.local) {
+        const foreground = new Uint8Array(pixels * 3);
+        for (let i = 0; i < pixels; i++) for (let c = 0; c < 3; c++) foreground[i * 3 + c] = mask.local.foreground[i * 4 + c]!;
+        return { id: 'local', ok: true, alphaF32Base64: b64(Float32Array.from(mask.local.alpha, value => value / 255)), foregroundRgbBase64: b64(foreground), measurements: mask.local.evidence };
+      }
+      return child.request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: mask.route === 'border-flood' ? 'white' : 'auto' } });
+    };
+    if (args.holePolicy === 'preserve' && coarse.route === 'border-flood') {
+      const local = retainProductSource(raster, 'hole-policy-preserve: no qualified matte; source retained');
+      coarse = { route: 'source-retained', local, mask: local.alpha, status: 'uncertain', reason: local.evidence.reasons[0]!, notes: coarse.notes };
+    }
     // The polarity test on the final matte: a flood or a mask that kept the backdrop is not a product.
     const matteSanity = (response: Awaited<ReturnType<typeof cutoutRequest>>) => (response.ok ? judgeMatte(float32(response.alphaF32Base64, pixels, 'alphaF32Base64'), source) : null);
     let cut = await time('cutout', () => cutoutRequest(coarse));
     let sanity = matteSanity(cut);
-    if (coarse.route === 'white-fast-path' && ((!cut.ok && /coarse_mask required/.test(cut.error ?? '')) || sanity?.sane === false)) {
-      // The child refused the fast path, or its flood kept the backdrop: take the next route.
-      const why = cut.ok ? 'white flood failed the polarity test (' + String(sanity?.reason) + ')' : 'cutout child refused the white fast path';
-      coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: null, maskDir: null, skipWhite: true }));
-      coarse = { ...coarse, notes: [why, ...coarse.notes] };
-      cut = await time('cutout', () => cutoutRequest(coarse));
-      sanity = matteSanity(cut);
-    }
     if (coarse.route === 'border-flood' && (!cut.ok || sanity?.sane === false)) {
       // The border-colour flood found no clean background or kept the backdrop (cluttered scene,
       // SAM off or empty): fall back to the border-difference saliency mask so the image is still
@@ -346,10 +370,15 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
       const mask = borderDifferenceMask(raster);
       if (mask) {
         const why = cut.ok ? 'border flood failed the polarity test (' + String(sanity?.reason) + ')' : 'border flood failed (' + String(cut.error) + ')';
-        coarse = { route: 'border-difference', mask, status: 'ok', reason: null, notes: [...coarse.notes, why + '; border-difference saliency mask'] };
+        coarse = { route: 'border-difference', mask, status: 'uncertain', reason: coarse.reason ?? 'nonuniform-background: heuristic candidate needs review', notes: [...coarse.notes, why + '; border-difference saliency mask'] };
         cut = await time('cutout', () => cutoutRequest(coarse));
         sanity = matteSanity(cut);
       }
+    }
+    if (sanity && (sanity.coverage > 0.85 || sanity.borderContact > 0.2) && coarse.route !== 'alpha-input' && coarse.route !== 'mask-dir' && !coarse.local) {
+      const local = retainProductSource(raster, 'frame-or-background-subject: source retained without cropping');
+      coarse = { route: 'source-retained', local, mask: local.alpha, status: 'uncertain', reason: local.evidence.reasons[0]!, notes: [...coarse.notes, 'unsafe crop retained at full frame'] };
+      cut = await cutoutRequest(coarse);
     }
     // Supplied masks and alpha inputs are the owner's; every derived matte must pass the polarity test.
     const finalSanity = coarse.route === 'alpha-input' || coarse.route === 'mask-dir' ? null : sanity;
@@ -358,17 +387,23 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     segmentation = { route: coarse.route === 'mask-cache' && coarse.cachedRoute ? A_ROUTE[coarse.cachedRoute] : A_ROUTE[coarse.route], method: coarse.route, status, reason, notes: coarse.notes, ...(coarse.candidate === undefined ? {} : { candidate: coarse.candidate }), ...(coarse.samScore === undefined ? {} : { samScore: coarse.samScore }), ...(cut.measurements && typeof cut.measurements === 'object' ? { cutout: cut.measurements as Record<string, unknown> } : {}) };
     if (!cut.ok) throw new Error('cutout failed: ' + String(cut.error));
     const alpha = float32(cut.alphaF32Base64, pixels, 'alphaF32Base64');
+    const mattePath = join('masks', digest + '.matte.png');
+    await writeFile(join(input.outDir, mattePath), encodeMaskPng(Uint8Array.from(alpha, value => Math.round(value * 255)), source.width, source.height));
+    segmentation = { ...segmentation, mattePath, ...(coarse.local ? { evidence: { ...coarse.local.evidence } } : {}) };
     const foregroundRgb = fromB64(cut.foregroundRgbBase64, 'foregroundRgbBase64');
     if (foregroundRgb.byteLength !== pixels * 3) throw new Error('foregroundRgbBase64 has the wrong length');
     const foreground = new Uint8Array(pixels * 4);
     for (let i = 0; i < pixels; i++) { foreground[i * 4] = foregroundRgb[i * 3]!; foreground[i * 4 + 1] = foregroundRgb[i * 3 + 1]!; foreground[i * 4 + 2] = foregroundRgb[i * 3 + 2]!; foreground[i * 4 + 3] = 255; }
+    const foregroundPath = join('masks', digest + '.foreground.png');
+    await writeFile(join(input.outDir, foregroundPath), encodeRgba8Png({ width: source.width, height: source.height, data: foreground }));
+    segmentation = { ...segmentation, foregroundPath };
     // Lane A plans the layout from the sub-pixel 0.5 crossing (alphaExtent), not the integer bbox.
     const bbox = alphaExtent(alpha, source);
     if (!bbox) throw new Error('empty-matte: the cutout found no product pixels (alpha >= 0.5)');
 
     // Source-grid subject evidence for the checker; an alpha input's frame is not a photograph's edge.
     const subject = measureSourceSubject(alpha, source, 1, { status, reason }, rgba);
-    const subjectBase: SourceSubjectEvidence = coarse.route === 'alpha-input' ? { ...subject, borderContact: null } : subject;
+    const subjectBase: SourceSubjectEvidence = { ...subject, ...(coarse.route === 'alpha-input' ? { borderContact: null } : {}), ...(coarse.local ? { separation: coarse.local.evidence } : {}) };
     const outputs: OutputWork[] = [];
     for (const profile of input.profiles) outputs.push(await renderProfile({ ...input, profile, sourceRgba: rgba, sourceSize: source, foreground, alpha, bbox, subject: subjectBase, timings }));
     return { image: { stem, source: sourceRecord(source.width, source.height, source.orientation), segmentation, outputs: outputs.map(entry => entry.output), error: null, timingsMs: timings }, outputs };

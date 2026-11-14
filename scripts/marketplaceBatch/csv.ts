@@ -8,7 +8,7 @@ export const CSV_COLUMNS = [
   'bgExact255Fraction', 'bgMinChannel', 'bgNon255Count', 'fillLongest', 'fillArea', 'centreOffsetX', 'centreOffsetY',
   'haloResidualP95', 'haloDarkeningP95', 'fringeInnerMean', 'enclosedHoles', 'suspectedFilledHoles', 'backdropLeaks', 'specks',
   'driftP99', 'driftMax', 'driftCoreCoverage', 'components', 'shadowFootprintFraction', 'shadowMaxDarkening',
-  'segmentationStatus', 'opaqueShare', 'visibleFraction', 'sourceBorderContact', 'enlargement', 'subjectContrast', 'canvasReason', 'path', 'error',
+  'segmentationStatus', 'opaqueShare', 'visibleFraction', 'sourceBorderContact', 'enlargement', 'subjectContrast', 'canvasReason', 'path', 'error', 'segmentationReason', 'mattePath',
 ] as const;
 
 function cell(value: unknown): string {
@@ -44,6 +44,7 @@ export function buildCsv(report: MarketplaceBatchReportV1, profileIds: readonly 
         sourceBorderContact: m.source?.borderContact, enlargement: m.source?.enlargement,
         subjectContrast: m.source?.contrast?.measured ? m.source.contrast.edgeRatio : null, canvasReason: output.canvasChoice?.reason,
         path: output.path, error: null,
+        segmentationReason: image.segmentation?.reason, mattePath: image.segmentation?.mattePath,
       };
       lines.push(CSV_COLUMNS.map(column => cell(row[column])).join(','));
     }

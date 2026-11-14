@@ -80,6 +80,7 @@ export function maskSanity(mask: ArrayLike<number>, size: Size): MaskSanity {
 
 /** What the caller knows about the subject on the source grid; the checker judges it. */
 export interface SourceSubjectEvidence {
+  readonly separation?: { readonly retainedComponents: number; readonly removedPixels: number };
   /**
    * Fraction of the source's outermost pixel ring where the final matte is
    * `>= 0.5`; `null` when the frame is not a photograph's edge (an alpha input).

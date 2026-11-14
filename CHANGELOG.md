@@ -21,6 +21,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Changed
 
 - **Automation uses the values you supply.** Color Range and all 21 parameterized photo filters complete without opening controls, preserve their result receipts, and retain native Undo. Empty Color Range matches respect Replace and Intersect. Command results distinguish unverified callbacks from witnessed edits, and preparation refusals retain their machine-readable codes.
+- **Local batch cutouts carry uncertainty.** Marketplace preparation tries a full-resolution plain-background flood before an explicitly configured local model, saves mattes and foregrounds, removes compact debris, refines and decontaminates edges, and writes review exceptions for ambiguous holes, thin parts, shadows and clutter. Subject and hole policies are explicit; provider requests remain zero.
 
 - **Blend modes explain empty results.** Modes that blend only over content below explain the checkerboard and point to adding content below or choosing Normal, without changing blend math.
 

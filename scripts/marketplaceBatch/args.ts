@@ -4,6 +4,7 @@
 export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir> --profile amazon-main[,shopify,ebay,walmart,<custom.json>]
   [--shadow none|contact-soft|contact-firm|drop-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
   [--sam none|sam31] [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"] [--prompt-map stems.json]
+  [--subject-policy auto|opaque|thin|transparent|reflective] [--hole-policy background|preserve]
   [--concurrency 2] [--limit N]`;
 
 export class UsageError extends Error {
@@ -13,6 +14,8 @@ export class UsageError extends Error {
 export interface SamRuntimeArgs { readonly python: string; readonly checkpoint: string; readonly codeRoot: string }
 
 export interface BatchArgs {
+  readonly subjectPolicy?: 'auto' | 'opaque' | 'thin' | 'transparent' | 'reflective';
+  readonly holePolicy?: 'background' | 'preserve';
   readonly inDir: string;
   readonly outDir: string;
   /** Profile ids, or paths ending in `.json` for custom profiles, in the order given. */
@@ -31,7 +34,7 @@ export interface BatchArgs {
   readonly limit: number | null;
 }
 
-const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit']);
+const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit', '--subject-policy', '--hole-policy']);
 
 function positiveInteger(flag: string, value: string, maximum: number): number {
   const number = Number(value);
@@ -81,7 +84,12 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   if (sam === 'sam31' && !sam31) throw new UsageError('--sam sam31 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root.');
   const textPrompt = values.get('--text-prompt') ?? 'product';
   if (textPrompt.length > 120) throw new UsageError('--text-prompt is limited to 120 characters.');
+  const subjectPolicy = values.get('--subject-policy') ?? 'auto';
+  if (subjectPolicy !== 'auto' && subjectPolicy !== 'opaque' && subjectPolicy !== 'thin' && subjectPolicy !== 'transparent' && subjectPolicy !== 'reflective') throw new UsageError('--subject-policy must be auto, opaque, thin, transparent or reflective.');
+  const holePolicy = values.get('--hole-policy') ?? 'background';
+  if (holePolicy !== 'background' && holePolicy !== 'preserve') throw new UsageError('--hole-policy must be background or preserve.');
   return {
+    subjectPolicy, holePolicy,
     inDir, outDir, profiles,
     shadow: values.get('--shadow') ?? 'none',
     format,
