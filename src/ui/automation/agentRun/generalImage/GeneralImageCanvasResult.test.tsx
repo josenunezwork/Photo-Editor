@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { canvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
@@ -41,12 +42,37 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     expect(frame.style.left).toBe('5px'); expect(frame.style.width).toBe('200px');
   });
 
-  it('reveals the result to the right of the slider, starting in the middle', () => {
+  it('shows the full result first and starts comparison at the far edge', () => {
     show();
     const image = screen.getByAltText(COPY.resultAlt);
-    expect(image.style.clipPath).toBe('inset(0 0 0 50%)');
+    expect(image.style.clipPath).toBe('inset(0 0 0 0%)');
+    expect(screen.queryByLabelText(COPY.slider)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.compare }));
+    expect(screen.getByLabelText(COPY.slider)).toHaveProperty('value', '0');
     fireEvent.change(screen.getByLabelText(COPY.slider), { target: { value: '20' } });
     expect(image.style.clipPath).toBe('inset(0 0 0 20%)');
+  });
+
+  it('holds Before with pointer or keyboard and never Keeps while Before is held', () => {
+    const { props, view } = show();
+    const before = screen.getByRole('button', { name: COPY.before });
+    const image = screen.getByAltText(COPY.resultAlt);
+    const keep = screen.getByRole('button', { name: 'Keep This Result' });
+    expect(canvasDraftPresent()).toBe(true);
+    for (const key of [' ', 'Enter']) {
+      fireEvent.keyDown(before, { key });
+      expect(image.style.clipPath).toBe('inset(0 0 0 100%)');
+      expect(keep).toHaveProperty('disabled', true);
+      fireEvent.click(keep);
+      expect(props.onKeep).not.toHaveBeenCalled();
+      fireEvent.keyUp(before, { key });
+      expect(image.style.clipPath).toBe('inset(0 0 0 0%)');
+    }
+    fireEvent.pointerDown(before, { button: 0 });
+    fireEvent.blur(before);
+    expect(keep).toHaveProperty('disabled', false);
+    view.unmount();
+    expect(canvasDraftPresent()).toBe(false);
   });
 
   it('offers Keep, Try Again with one-tap reasons, and Discard', () => {

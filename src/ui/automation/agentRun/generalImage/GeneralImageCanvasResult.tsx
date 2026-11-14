@@ -5,6 +5,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { useEditorStore } from '@/state/editorStore';
+import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
 
@@ -108,6 +109,11 @@ export function GeneralImageCanvasProgress({ step, deadlineAt, latest, documentI
   const url = useResultUrl(latest?.pixels ?? null);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
+  const presented = host !== null && openDocument !== null && openDocument.id === documentId;
+  useEffect(() => {
+    publishCanvasDraftPresence(presented);
+    return () => publishCanvasDraftPresence(false);
+  }, [presented]);
   if (!host || openDocument === null || openDocument.id !== documentId) return null;
   const drawn = latest !== null && url !== null && showAttempt && resultMatchesDocument(openDocument, documentId, latest.pixels);
   // Regions are placed by proportion of the source they were found in, so they need a source of the photo's shape.
@@ -154,28 +160,39 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, head
   const openDocument = useEditorStore(state => state.document);
   const [host, setHost] = useState<HTMLElement | null>(null);
   const url = useResultUrl(pixels);
-  const [split, setSplit] = useState(50);
+  const [split, setSplit] = useState(0);
+  const [comparing, setComparing] = useState(false);
+  const [before, setBefore] = useState(false);
   const [choosingReason, setChoosingReason] = useState(false);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
-  useEffect(() => { setSplit(50); setChoosingReason(false); }, [candidateId]);
+  useEffect(() => { setSplit(0); setComparing(false); setBefore(false); setChoosingReason(false); }, [candidateId]);
   const presented = host !== null && url !== null && resultMatchesDocument(openDocument, documentId, pixels);
   usePresentedReport(presented ? candidateId : null, null, onPresentedChange);
+  useEffect(() => {
+    publishCanvasDraftPresence(presented);
+    return () => publishCanvasDraftPresence(false);
+  }, [presented]);
   if (!presented) return null;
   const frame = generalImageCanvasResultFrame(viewport, openDocument!);
   // The photo stays in view: the actions are one compact bar at the top of the canvas area and the slider sits on the
   // image's own bottom edge. (A live run showed a card over the lower half of the photo hiding what was being judged.)
-  return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
+  return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden" onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} onKeyUp={event => event.stopPropagation()}>
     <div className="absolute" style={frame}>
-      <img alt={COPY.resultAlt} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ clipPath: `inset(0 0 0 ${String(split)}%)` }} />
-      <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
+      <img alt={COPY.resultAlt} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ clipPath: `inset(0 0 0 ${String(before ? 100 : comparing ? split : 0)}%)` }} />
+      {comparing ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
-      <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => setSplit(Number(event.target.value))} />
+      <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => setSplit(Number(event.target.value))} /></> : null}
     </div>
     <div data-general-image-canvas-result-bar="true" className="pointer-events-auto absolute inset-x-8 top-8 mx-auto grid w-fit max-w-[calc(100%-4rem)] gap-2 rounded-lg border border-border bg-panel-raised px-3 py-2 shadow-xl">
       <div className="flex flex-wrap items-center gap-2">
         {headline ? <p className="min-w-0 flex-1 basis-40 text-[12px] font-medium leading-4 text-primary">{headline}</p> : null}
-        {keepLabel ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={busy} onClick={onKeep}>{keepLabel}</button> : null}
+        <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={before} onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); setBefore(true); }}
+          onPointerUp={() => setBefore(false)} onPointerCancel={() => setBefore(false)} onLostPointerCapture={() => setBefore(false)} onBlur={() => setBefore(false)}
+          onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setBefore(true); } }}
+          onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setBefore(false); } }}>{COPY.before}</button>
+        <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={comparing} onClick={() => { setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
+        {keepLabel ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={busy || before} onClick={onKeep}>{keepLabel}</button> : null}
         <button type="button" className={ASK_CONTROL_CLASS} aria-expanded={choosingReason} disabled={busy} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>
       </div>
