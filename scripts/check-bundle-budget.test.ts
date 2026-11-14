@@ -244,44 +244,44 @@ function cleanReport(overrides: Partial<BundleReport> = {}): BundleReport {
 }
 
 describe('summarizeAgentSatelliteAttribution', () => {
-  const [regions, steps] = AGENT_SATELLITE_SOURCE_PREFIXES;
+  const [regions] = AGENT_SATELLITE_SOURCE_PREFIXES;
 
   it('attributes a fixture sourcemap to the right satellite, pro rata by source', () => {
     const report = cleanReport({
       onDemandChunkGzipBytes: {
-        'agent-lazy': { 'agentRunWorkspace-abc.js': 1000, 'stepsPause-def.js': 300, 'unmapped-ghi.js': 50 },
+        'agent-lazy': { 'AgentWorkspaceShell-abc.js': 1000, 'sharedReview-def.js': 300, 'unmapped-ghi.js': 50 },
         'agent-learn-lazy': { 'provenance-jkl.js': 200 },
         'agent-look-lazy': {},
       },
       allChunkSources: {
         // Four sources, one under regions/: a quarter of 1000.
-        'agent-lazy/agentRunWorkspace-abc.js': [
-          'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
+        'agent-lazy/AgentWorkspaceShell-abc.js': [
+          'src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx',
           `${regions}LocalRegionCleanupWorkspace.tsx`,
           'src/ui/automation/agentRun/hooks/useRegionPause.ts',
           'node_modules/react/index.js',
         ],
-        // Every source under steps/: all 300.
-        'agent-lazy/stepsPause-def.js': [
-          `${steps}ReviewedProcedureWorkspace.tsx`,
-          `${steps}ReviewedProcedureWorkspaceV3.tsx`,
+        // Unrelated review sources contribute no regional attribution.
+        'agent-lazy/sharedReview-def.js': [
+          'src/lib/automation/agent/review/agentReviewInbox.ts',
+          'src/lib/automation/procedure/agentProcedureProvenanceV1.ts',
         ],
         'agent-lazy/unmapped-ghi.js': null,
-        // Half under steps/: 100.
+        // Half under regions/: 100.
         'agent-learn-lazy/provenance-jkl.js': [
-          `${steps}ProcedureProvenanceCard.tsx`,
+          `${regions}LocalRegionSuggestionPanel.tsx`,
           'src/lib/automation/procedure/agentProcedureProvenanceV1.ts',
         ],
       },
     });
     expect(summarizeAgentSatelliteAttribution(report)).toEqual([
-      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 250, [steps]: 300 } },
-      { root: 'agent-learn-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 100 } },
-      { root: 'agent-look-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 0 } },
+      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 250 } },
+      { root: 'agent-learn-lazy', gzipBytesByPrefix: { [regions]: 100 } },
+      { root: 'agent-look-lazy', gzipBytesByPrefix: { [regions]: 0 } },
     ]);
     expect(formatAgentSatelliteLines(summarizeAgentSatelliteAttribution(report))).toEqual([
-      '  agent-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.25 kB, autopilot/steps/ 0.30 kB',
-      '  agent-learn-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.00 kB, autopilot/steps/ 0.10 kB',
+      '  agent-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.25 kB',
+      '  agent-learn-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.10 kB',
     ]);
   });
 
@@ -306,14 +306,14 @@ describe('summarizeAgentSatelliteAttribution', () => {
       },
     });
     expect(summarizeAgentSatelliteAttribution(report)).toEqual([
-      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 0 } },
-      { root: 'project-automation-lazy', gzipBytesByPrefix: { [regions]: 200, [steps]: 0 } },
-      { root: 'segmentation-lazy', gzipBytesByPrefix: { [regions]: 120, [steps]: 0 } },
-      { root: 'editor-chrome-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 0 } },
+      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 0 } },
+      { root: 'project-automation-lazy', gzipBytesByPrefix: { [regions]: 200 } },
+      { root: 'segmentation-lazy', gzipBytesByPrefix: { [regions]: 120 } },
+      { root: 'editor-chrome-lazy', gzipBytesByPrefix: { [regions]: 0 } },
     ]);
     expect(formatAgentSatelliteLines(summarizeAgentSatelliteAttribution(report))).toEqual([
-      '  project-automation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.20 kB, autopilot/steps/ 0.00 kB',
-      '  segmentation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.12 kB, autopilot/steps/ 0.00 kB',
+      '  project-automation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.20 kB',
+      '  segmentation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.12 kB',
     ]);
   });
 
@@ -442,10 +442,7 @@ describe('evaluateBundleBudget', () => {
       cleanReport({ onDemandChunkGzipBytes: { 'agent-brief-lazy': { 'agent-brief-abc.js': 301 * KB } } }),
       budget,
     );
-    // The 430 kB Agent budget, never the 232 kB non-Agent aggregate — and the
-    // failure text answers "which family?" without a second command.
-    // (The literals above are the SHIPPED fences, quoted for orientation; this
-    // case runs against the synthetic `budget` fixture, not against them.)
+    // The diagnostic names the charged family independently of the other aggregate.
     expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
     expect(errors[0]).toContain('agent-brief-lazy');
     expect(errors.join('\n')).not.toContain('Non-Agent on-demand JavaScript');
@@ -666,69 +663,14 @@ describe('evaluateBundleBudget', () => {
     expect(errors.join('\n')).toContain('No JavaScript chunks');
   });
 
-  it('keeps the shipped budgets above the measured baseline', () => {
-    // IMP13 Lane D baseline: entry 269.05 kB, boot 455.46 kB, total 953.51 kB
-    // gzip. Guard against someone tightening the constants below the real
-    // build (which would red-CI main).
-    expect(ENTRY_GZIP_BUDGET_BYTES).toBeGreaterThan(270 * KB);
-    expect(BOOT_GZIP_BUDGET_BYTES).toBeGreaterThan(456 * KB);
-    // ADR 0024 integration repriced 1050 -> 1080 against 1065.21 kB. The
-    // shipped offline repair then corrected a mislabeled boot dependency and
-    // repriced 1080 -> 1115 against 1102.04 kB. IMP55 repriced 1115 -> 1118
-    // against 1117.10 kB: +1.02 kB for the exact PNG writer that stopped
-    // `.gimpshop`/`.ora` saves quantizing straight alpha, and +2.06 kB for the
-    // `recipes.ts` decomposition. The AX program repriced 1118 -> 1120 against
-    // a measured 1117.97 kB: hash-cascade accounting overhead across 25+ lanes
-    // plus the ADR 0060 authority-profile literal had spent all but 0.03 kB of
-    // the prior reprice's headroom, with AX17 and several more lanes still to
-    // land. Changing this literal must stay a deliberate edit with a
-    // measurement behind it, which is the whole point of pinning it here —
-    // and this test doing its job is how the IMP55 reprice got caught.
-    // Repriced to 1124 kB on 2026-09-01 (owner decision) against a measured
-    // 1123.39 kB, buying IMP62 wave 4a's three correctness fixes for 1.53 kB.
-    // No new precached chunk appeared, so there was nothing structural to
-    // evict; see the justification on the constant itself.
-    // Second reprice of 2026-09-01 (owner decision), 1124 -> 1126 kB against a
-    // measured 1124.68 kB for IMP62 wave 4b. The constant carries the trend
-    // note: a third reprice must do eviction work first.
-    // Current owner-approved measurement and reduction audit: fence history § 6.
-    // 2026-11-13 feature reprice 1460 -> 1466 kB (orchestrator decision) against
-    // a measured 1459.68 kB plus the Next-strip lane's +1.28 kB entry growth;
-    // argument on the constant.
+  it('pins the measured aggregate limits and the unchanged entry and boot policy', () => {
+    expect(ENTRY_GZIP_BUDGET_BYTES).toBe(340 * KB);
+    expect(BOOT_GZIP_BUDGET_BYTES).toBe(700 * KB);
     expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1466 * KB);
-    // The AX program repriced ON_DEMAND 300 -> 355 against a measured 293.29 kB
-    // and a lane-by-lane forecast of 53.04 kB for the remaining work, ~12 kB of
-    // which is already-written unmounted code whose weight arrives with its
-    // first consumer (AX6 measured 0.00 at landing and charged 3.10 two lanes
-    // later). The full argument, its alternatives, and its honest user cost are
-    // in the constant's own comment. This pin caught that reprice, which is the
-    // point of it: the literal moves only as a deliberate edit with a
-    // measurement behind it. PRECACHED and BOOT deliberately did NOT move in
-    // the same change — seven forecast lanes overrun those, and none of their
-    // overrunning bytes lands on the on-demand fence.
-    //
-    // Repriced again 355 -> 430 kB on 2026-09-03 (owner decision, Canvas
-    // Reply) against a measured 350.81 kB with CR3b's rail landed: a sourcemap
-    // audit of the family found no duplication and no dead code worth deleting
-    // (largest candidate 0.26 kB), so bundle-audit §5.7's fix order was
-    // exhausted at step 2 and step (iii) — escalate with the measurement — is
-    // what this number is. It prices first-use fetch of a surface the visitor
-    // explicitly opened, and PRECACHED and BOOT again did NOT move: this pin is
-    // what makes that pair of facts checkable in one assertion block.
-    // Creative Continuity's final mounted artifact measures 483.900 kB;
-    // root accepted ceil(actual + 2.5 kB churn) under delegated owner authority.
-    // The constant records all five deltas, the no-duplication/source-boundary
-    // audit and the unchanged entry/boot/install/non-Agent fences.
-    // 2026-11-13 maintenance reprice 735 -> 736 kB: restores headroom lost to a
-    // pre-existing overrun after deletion passes (fence history § 20).
-    // 2026-11-13 feature reprice 736 -> 760 kB (orchestrator decision) against
-    // a measured 743.97 kB after MAGIC1's speed and language lanes, with the
-    // assistant panel and follow-up features landing; argument on the constant.
-    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(760 * KB);
-    expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(1005 * KB);
-    // And the split-era fence directions hold: entry tighter than the 420 kB
-    // monolith fence, with the shape guard's prefixes still in force.
-    expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);
+    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(375 * KB);
+    expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(730 * KB);
+    expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(543 * KB);
+    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(549 * KB);
     expect(ENTRY_FORBIDDEN_SOURCE_PREFIXES.length).toBeGreaterThan(0);
   });
 
@@ -879,7 +821,7 @@ describe('evaluateBundleBudget', () => {
 describe('optionalAggregateBudgetForMode', () => {
   it('keeps standalone and hosted at the common optional aggregates', () => {
     const expected = {
-      onDemandGzipBytes: 760 * KB,
+      onDemandGzipBytes: 375 * KB,
       nonAgentOnDemandGzipBytes: 543 * KB,
     };
     expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
@@ -891,11 +833,11 @@ describe('optionalAggregateBudgetForMode', () => {
     process.env.VITE_AGENTIC_BUILD = 'true';
     try {
       expect(optionalAggregateBudgetForMode('standalone')).toEqual({
-        onDemandGzipBytes: 760 * KB,
+        onDemandGzipBytes: 375 * KB,
         nonAgentOnDemandGzipBytes: 543 * KB,
       });
       expect(optionalAggregateBudgetForMode('agentic')).toEqual({
-        onDemandGzipBytes: 1005 * KB,
+        onDemandGzipBytes: 730 * KB,
         nonAgentOnDemandGzipBytes: 549 * KB,
       });
     } finally {
@@ -904,10 +846,24 @@ describe('optionalAggregateBudgetForMode', () => {
     }
   });
 
+  it.each(['standalone', 'hosted', 'agentic'] as const)(
+    'accepts the exact Agent-family limit and rejects one byte over in %s',
+    (mode) => {
+      const selected = { ...budget, ...optionalAggregateBudgetForMode(mode) };
+      const report = (bytes: number) => cleanReport({
+        onDemandChunkGzipBytes: { 'agent-lazy': { 'ask.js': bytes } },
+      });
+      expect(evaluateBundleBudget(report(selected.onDemandGzipBytes), selected, mode)).toEqual([]);
+      expect(evaluateBundleBudget(report(selected.onDemandGzipBytes + 1), selected, mode)).toEqual([
+        expect.stringContaining('On-demand Agent Run JavaScript'),
+      ]);
+    },
+  );
+
   it('uses the selected values in the evaluator and CLI diagnostics', () => {
     const agenticBudget = { ...budget, ...optionalAggregateBudgetForMode('agentic') };
     const atThreshold = cleanReport({
-      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 1005 * KB } },
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 730 * KB } },
       nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 549 * KB } },
     });
     expect(evaluateBundleBudget(atThreshold, agenticBudget, 'agentic')).toEqual([]);
@@ -917,13 +873,13 @@ describe('optionalAggregateBudgetForMode', () => {
         expect.stringContaining('Non-Agent on-demand JavaScript'),
       ]);
     expect(evaluateBundleBudget(cleanReport({
-      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 1005 * KB + 1 } },
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 730 * KB + 1 } },
       nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 549 * KB + 1 } },
     }), agenticBudget, 'agentic')).toEqual([
       expect.stringContaining('On-demand Agent Run JavaScript'),
       expect.stringContaining('Non-Agent on-demand JavaScript'),
     ]);
-    expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 1005.00 kB');
+    expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 730.00 kB');
     expect(formatBundleBudgetLimits(agenticBudget)).toContain('non-Agent on-demand <= 549.00 kB');
   });
 });

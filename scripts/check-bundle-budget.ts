@@ -72,9 +72,9 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 //     install — the tightest fence in this file, and the one that actually bounds the
 //     startup-resident set. Its current argument is above the constant; its prior values are
 //     in docs/plan/18-bundle-fence-history.md § 2.
-//   • ON_DEMAND fences the separately emitted Agent Run segment. It is not
+//   • ON_DEMAND fences the separately emitted Ask and image-engine family. It is not
 //     install-time cost, but lazy loading is not permission for unbounded
-//     growth; it caps the provider-free workspace with measured headroom. The
+//     growth; it caps these first-use graphs with measured headroom. The
 //     number and its argument are at ON_DEMAND_JS_GZIP_BUDGET_BYTES.
 //
 // IF THIS GATE JUST WENT RED: the fix order is docs/agents/bundle-audit.md § 5.7 — move the
@@ -84,7 +84,7 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 // AGENTS.md guardrail it states. BOOT is the number to defend hardest, and defend it for what
 // it measures: docs/agents/bundle-audit.md § 1.1.
 //
-// Raising a budget is allowed. It costs a measured argument, in this comment, with the
+// Raising or lowering a budget costs a measured argument, in this comment, with the
 // alternatives you rejected and their numbers. That cost IS the mechanism: it is what stops a
 // fence drifting upward one convenient kilobyte at a time. The argument a constant currently
 // stands on lives above it; the ones it has outgrown are in
@@ -133,29 +133,24 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1466 * KB;
 // Per-lane escalation still applies independently of available headroom; see
 // docs/agents/bundle-audit.md § 5.2 and the attribution in the fence history.
 //
-// ── ON_DEMAND (standalone/hosted Agent family), 736 -> 760 kB. Feature reprice, orchestrator decision, 2026-11-13. ──
-//
-// Node 24.20.0 full verification pass: 735.35 kB after round UX14; 737.77 kB after MAGIC1's
-// speed lane (a faster Keep check and background photo admission, +2.42); 743.97 kB after
-// MAGIC1's language lane (relative follow-ups, a strength input, a reply line and a wider
-// vocabulary for the on-device assistant, +6.21) — already 7.97 kB over 736. Since that
-// measurement the assistant's rebuilt panel (+3.98 kB, measured by its lane) and language polish
-// have merged, and a strength control, follow-up chips and working on a selection are landing.
-// Three deletion passes already removed every unread copy key and unreached member they could
-// prove dead, so the growth is features the owner asked for on 2026-11-13 ("focus on making
-// experience feel magical… the best feeling editor that integrates AI amazingly"): this is a
-// feature reprice, not headroom lost to churn. bundle-audit § 5.2's 2 kB per-lane escalation
-// still applies. No other byte ceiling, root, or source-shape guard moves.
-// The superseded 735 -> 736 kB argument: docs/plan/18-bundle-fence-history.md § 20.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 760 * KB;
-// Reachable local integration combines a reviewed proposal with its exact parent
-// inside the first-use Agent family. The measured 1001971-byte artifact leaves
-// 3029 bytes for emitted-reference and compression variation at this limit.
-// Root assigns the finite allowance within the requested implementation, not as
-// separate owner approval of a numeric limit or a loading-speed improvement.
-// Source-shape, privacy, routing, authority and every other byte ceiling still apply.
-// Measurements and alternatives: docs/plan/18-bundle-fence-history.md section 17.
-export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 1005 * KB;
+// Repriced 2026-11-14 after ADR 0101 removes the legacy reviewed-run workspace,
+// Autopilot grants and procedure UI. The standalone build measures 333,846 bytes
+// (333.85 kB) on Node 26.12.1 / zlib 1.2.12. Measured + 12%, rounded to the
+// nearest 5 kB, is 375 kB: 41,154 bytes (12.33%) for the on-device Ask operations
+// and wording now in flight, plus emitted-reference and compression variation.
+// Keeping 760 kB leaves 127.65% headroom and no useful growth warning; pricing
+// only hash churn would ignore the requested Ask work. This changes no emitted
+// bytes, roots, consent, spending or document authority. The previous argument
+// and both artifact measurements are in docs/plan/18-bundle-fence-history.md § 21.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 375 * KB;
+// Repriced 2026-11-14 after the same ADR 0101 retirement. The agentic build
+// retains the optional image engine and measures 652,004 bytes (652.00 kB)
+// on Node 26.12.1 / zlib 1.2.12. Measured + 12%, rounded to the nearest 5 kB,
+// is 730 kB: 77,996 bytes (11.96%) for the Ask work and build variation above.
+// Keeping 1005 kB leaves 54.14% headroom; inheriting the standalone cap would
+// reject the retained image engine. No other ceiling or authority changes.
+// Prior rationale and measurements: docs/plan/18-bundle-fence-history.md § 21.
+export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays
@@ -1678,15 +1673,13 @@ export function evaluateStartupResidency(
 // ── 7. JavaScript Bundle Evaluation ───────────────────────────────────────────
 
 /**
- * The two satellites of the one Agent surface (ADR 0088): the region pause
- * and the steps pause, each a directory under `agentRun/autopilot/`. The
- * per-root report attributes gzip bytes to them so a lane can say which
- * satellite spent the bytes without a second build. Measurement only: no
- * budget reads these numbers, and adding a prefix here changes no fence.
+ * Shared regional review remains reachable after ADR 0101 retires the
+ * reviewed-run and procedure workspaces. Attribute its first-use bytes by
+ * source prefix without treating the historical directory name as a surface.
+ * Measurement only: no budget reads these numbers.
  */
 export const AGENT_SATELLITE_SOURCE_PREFIXES = [
   'src/ui/automation/agentRun/autopilot/regions/',
-  'src/ui/automation/agentRun/autopilot/steps/',
 ] as const;
 
 export interface AgentSatelliteAttribution {
