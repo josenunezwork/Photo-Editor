@@ -22,6 +22,12 @@ export function askDraftBarLayout(width: number) {
   };
 }
 
+export function askDraftBarReply(name: string, overflow: boolean): string {
+  if (!overflow) return name;
+  const clauses = name.split(/[,;]\s*/u).filter(Boolean);
+  return clauses.length > 1 ? `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}` : name;
+}
+
 function useCanvasWidth(host: HTMLElement | null): number {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -60,6 +66,17 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const host = useCanvasArea();
   const layout = askDraftBarLayout(useCanvasWidth(host));
   const statusId = useId();
+  const fullNameRef = useRef<HTMLParagraphElement | null>(null);
+  const [nameOverflow, setNameOverflow] = useState(false);
+  useLayoutEffect(() => {
+    const label = fullNameRef.current;
+    if (!label) return undefined;
+    const measure = () => setNameOverflow(label.scrollHeight > 32);
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(label);
+    return () => observer?.disconnect();
+  }, [host, name, layout.stacked, layout.slider, layout.percent]);
   const holdingRef = useRef(holding);
   holdingRef.current = holding;
   // A hold never outlives the bar.
@@ -92,8 +109,10 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
     } as CSSProperties}
     className={`pointer-events-auto absolute left-1/2 z-[9] grid max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
-    <div className="grid min-w-0 leading-4">
-      <p className="line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name} aria-label={name}>{name}</p>
+    <div className="relative grid min-w-0 leading-4">
+      <p ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
+        className="pointer-events-none invisible absolute inset-x-0 top-0 break-words text-[12px] font-medium leading-4">{name}</p>
+      <p className="line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={name} aria-label={name}>{askDraftBarReply(name, nameOverflow)}</p>
       <p id={statusId} className={layout.secondary || statusKind !== 'draft' || keep.pending ? 'truncate text-[11px] text-secondary' : 'sr-only'} data-ask-draft-status={statusKind}>{status}</p>
     </div>
     <div className="flex shrink-0 items-center gap-2" data-ask-draft-controls="true">

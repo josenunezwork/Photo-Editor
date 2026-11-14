@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AskDraftBar, askDraftBarLayout, type AskDraftBarProps } from './AskPhotoDraft';
+import { AskDraftBar, askDraftBarLayout, askDraftBarReply, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskStrengthControlView } from './AskStrength';
 import { ASK_COPY } from './askCopy';
 
@@ -109,4 +109,30 @@ it('retains checking, before and no-change explanations when the draft subtitle 
   }
   rendered.rerender(<AskDraftBar {...props} />);
   expect(bar.querySelector('[data-ask-draft-status]')?.className).toBe('sr-only');
+});
+
+it('shortens only overflowing multi-clause replies, at a clause boundary', () => {
+  const clauses = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'];
+  const full = clauses.join(', ');
+  expect(askDraftBarReply(full, false)).toBe(full);
+  expect(askDraftBarReply(full, true)).toBe(`${clauses[0]} ${ASK_COPY.draftMoreParts(2)}`);
+  expect(askDraftBarReply(clauses[0]!, true)).toBe(clauses[0]);
+});
+
+it('remeasures the full reply and keeps it available when the visible summary fits', () => {
+  const { bar, props, rendered, resize } = mountBar(572);
+  const name = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'].join(', ');
+  rendered.rerender(<AskDraftBar {...props} name={name} />);
+  const full = bar.querySelector<HTMLElement>('[data-ask-full-draft-name]')!;
+  const visible = bar.querySelector<HTMLElement>('[data-ask-draft-name]')!;
+  Object.defineProperty(full, 'scrollHeight', { configurable: true, value: 48 });
+  resize(764);
+  expect(visible.textContent).toBe(askDraftBarReply(name, true));
+  expect(visible.title).toBe(name);
+  expect(visible.getAttribute('aria-label')).toBe(name);
+  expect(full.getAttribute('aria-hidden')).toBe('true');
+  Object.defineProperty(full, 'scrollHeight', { configurable: true, value: 32 });
+  resize(572);
+  expect(visible.textContent).toBe(name);
+  expect(visible.title).toBe(name);
 });

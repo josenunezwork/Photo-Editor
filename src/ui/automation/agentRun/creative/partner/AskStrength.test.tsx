@@ -73,7 +73,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     const view = await drafted({ reply: { kind: 'draft', text: 'Back to your photo.', parts: [] }, strength: { percent: 0 } });
     const zero: CreativeAssignmentViewV1 = { ...view, actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } };
     render(<AskExperience {...props(zero)} />);
-    expect(within(bar()).getByText('Back to your photo.')).not.toBeNull();
+    expect(within(bar()).getByLabelText('Back to your photo.')).not.toBeNull();
     const keep = within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
     expect(keep.disabled).toBe(true);
     const status = within(bar()).getByText(ASK_COPY.samePhoto);
@@ -144,7 +144,7 @@ describe('MAGIC1 A2 item 1: one dispatch per frame', () => {
 describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', () => {
   it('shows the reply line in the conversation and as the bar’s name', async () => {
     render(<AskExperience {...props(await drafted())} />);
-    expect(within(bar()).getByText('Warmer, +48 %')).not.toBeNull();
+    expect(within(bar()).getByLabelText('Warmer, +48 %')).not.toBeNull();
     const reply = document.querySelector('[data-ask-reply="true"]')!;
     expect(reply.textContent).toBe('Warmer, +48 %');
     expect(screen.queryByText('Here’s a draft.')).toBeNull();
@@ -157,7 +157,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
       reply: { kind: 'hint', reason: 'not-understood', text: 'I can’t make that change here yet.' } };
     rendered.rerender(<AskExperience {...props(hint)} />);
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('I can’t make that change here yet.');
-    expect(within(bar()).getByText('Warmer, +48 %')).not.toBeNull();
+    expect(within(bar()).getByLabelText('Warmer, +48 %')).not.toBeNull();
     expect((within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
     // The refusal keeps its own sentence (R27).
     expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY.unsupported);
