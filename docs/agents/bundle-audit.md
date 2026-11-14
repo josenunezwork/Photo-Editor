@@ -39,10 +39,11 @@ alternative does not qualify the failing environment.
 The install-precache limit is **1466 kB** for offline artifacts. The current on-demand
 JavaScript gzip limits are:
 
-| Artifact | Agent family | Non-Agent aggregate |
-|---|---:|---:|
-| `standalone` / `hosted` | **760 kB** | **510 kB** |
-| `agentic` | **1005 kB** | **511 kB** |
+| Artifact | Entry | Boot | Install precache | On-demand Agent Run | Non-Agent on-demand |
+|---|---:|---:|---:|---:|---:|
+| `standalone` | **340 kB** | **700 kB** | **1466 kB** | **760 kB** | **543 kB** |
+| `hosted` | **340 kB** | **700 kB** | Not enforced | **760 kB** | **543 kB** |
+| `agentic` | **340 kB** | **700 kB** | **1466 kB** | **1005 kB** | **549 kB** |
 
 `optionalAggregateBudgetForMode` in `scripts/check-bundle-budget.ts` selects these limits from
 the built artifact's classified mode, not ambient build variables. The executable constants
