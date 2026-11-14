@@ -7,6 +7,7 @@ import {
   createProcedureSkillVersionV1,
   INTERACTIVE_ACTION_BY_CAPABILITY,
   parseOutcomeTaskProfileV1,
+  parseOutcomeExemplarV1,
   parseProcedureSkillVersionV1,
   procedureSkillParameterValuesMatchV1,
   verifyOutcomeExemplarV1,
@@ -55,6 +56,7 @@ export interface AutomationMemoryDatabaseOptions {
   readonly openTimeoutMs?: number;
   readonly now?: () => number;
   readonly policy?: Partial<AutomationMemoryPolicy>;
+  readonly beforeExpiredDelete?: () => void;
   readonly openDatabase?: (name: string, version: number) => IDBOpenDBRequest;
 }
 
@@ -139,6 +141,34 @@ async function deleteCursorMatches(request: IDBRequest<IDBCursorWithValue | null
         deleted += 1;
         cursor.continue();
       };
+    };
+  });
+}
+
+const EXPIRED_EXEMPLARS_PER_PASS = 64;
+
+async function deleteExpiredExemplars(
+  request: IDBRequest<IDBCursorWithValue | null>,
+  now: number,
+  limit: number,
+  beforeDelete?: () => void,
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let deleted = 0;
+    let visited = 0;
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor || visited >= limit || (typeof cursor.key === 'number' && cursor.key > now)) { resolve(deleted); return; }
+      visited += 1;
+      const exemplar = parseOutcomeExemplarV1(cursor.value);
+      if (!exemplar || exemplar.expiresAt > now) { cursor.continue(); return; }
+      try {
+        beforeDelete?.();
+        const removal = cursor.delete();
+        removal.onerror = () => reject(removal.error);
+        removal.onsuccess = () => { deleted += 1; cursor.continue(); };
+      } catch (error) { reject(error); }
     };
   });
 }
@@ -359,6 +389,8 @@ export class AutomationMemoryDatabase {
       if (skillRaw === undefined) return { status: 'missing-skill' };
       const skill = parseProcedureSkillVersionV1(skillRaw);
       if (!skill || skill.artifactDigest !== verifiedSkill.artifactDigest) return { status: 'skill-mismatch' };
+      await deleteExpiredExemplars(outcomes.index('bySkillVersion').openCursor([lineage.skillId, lineage.skillVersion]), exemplar.createdAt, Infinity);
+      await deleteExpiredExemplars(outcomes.index('byExpiresAt').openCursor(), exemplar.createdAt, this.policy.maxOutcomeExemplars);
       const existing = await requestResult(outcomes.get(exemplar.exemplarDigest));
       if (existing !== undefined) return { status: 'conflict' };
       const [total, perVersion] = await Promise.all([
@@ -382,6 +414,8 @@ export class AutomationMemoryDatabase {
     if (lineage.kind !== 'interactive-agent-run-v1') return { status: 'ineligible' };
     return this.transact(OUTCOME_EXEMPLARS_STORE, 'readwrite', async ({ store }) => {
       const outcomes = store(OUTCOME_EXEMPLARS_STORE);
+      await deleteExpiredExemplars(outcomes.index('byCapabilityId').openCursor(lineage.capabilityId), exemplar.createdAt, Infinity);
+      await deleteExpiredExemplars(outcomes.index('byExpiresAt').openCursor(), exemplar.createdAt, this.policy.maxOutcomeExemplars);
       if (await requestResult(outcomes.get(exemplar.exemplarDigest)) !== undefined) return { status: 'conflict' };
       const [total, perCapability] = await Promise.all([
         requestResult(outcomes.count()),
@@ -393,6 +427,18 @@ export class AutomationMemoryDatabase {
       await requestResult(outcomes.add(exemplar));
       return { status: 'created', exemplar };
     });
+  }
+
+  async garbageCollect(): Promise<{ deletedExemplars: number; failed: boolean }> {
+    try {
+      const now = this.now;
+      const deletedExemplars = await this.transact(OUTCOME_EXEMPLARS_STORE, 'readwrite', ({ store }) =>
+        deleteExpiredExemplars(store(OUTCOME_EXEMPLARS_STORE).index('byExpiresAt').openCursor(),
+          now, EXPIRED_EXEMPLARS_PER_PASS, this.options.beforeExpiredDelete));
+      return { deletedExemplars, failed: false };
+    } catch {
+      return { deletedExemplars: 0, failed: true };
+    }
   }
 
   async listOutcomeExemplars(): Promise<OutcomeExemplarListResult> {

@@ -376,4 +376,64 @@ describe('AutomationMemoryDatabase', () => {
     now += 1;
     expect((await limited.recordOutcomeExemplar(outcomeDraft(saved.skill.artifactDigest, 'product-cleanup'))).status).toBe('quota-exceeded');
   });
+  it.each(['procedure', 'interactive'])('reclaims expired %s outcomes atomically before quota checks', async (kind) => {
+    database = new AutomationMemoryDatabase({ databaseName: name, indexedDb: factory, now: () => now,
+      policy: { maxOutcomeExemplars: 1, maxOutcomeExemplarsPerSkillVersion: 1 } });
+    const saved = await database.saveProcedureSkillVersion(skillDraft());
+    if (saved.status !== 'created') throw new Error('expected skill');
+    const write = () => kind === 'procedure'
+      ? database.recordOutcomeExemplar(outcomeDraft(saved.skill.artifactDigest))
+      : database.recordInteractiveRunOutcome(interactiveEligibility());
+    expect((await write()).status).toBe('created');
+    now += OUTCOME_EXEMPLAR_RETENTION_MS - 1;
+    expect((await write()).status).toBe('quota-exceeded');
+    now += 1;
+    expect((await write()).status).toBe('created');
+    expect(await database.listOutcomeExemplars()).toMatchObject({ expiredCount: 0, exemplars: [expect.anything()] });
+  });
+
+  it('reclaims other capabilities at the global cap without dropping live outcomes', async () => {
+    database = new AutomationMemoryDatabase({ databaseName: name, indexedDb: factory, now: () => now,
+      policy: { maxOutcomeExemplars: 1, maxOutcomeExemplarsPerSkillVersion: 1 } });
+    expect((await database.recordInteractiveRunOutcome(interactiveEligibility())).status).toBe('created');
+    const other = interactiveEligibility({ capabilityId: 'canvas-size', action: 'canvas-resize', parameters: [] });
+    now += OUTCOME_EXEMPLAR_RETENTION_MS - 1;
+    expect((await database.recordInteractiveRunOutcome(other)).status).toBe('quota-exceeded');
+    now += 1;
+    expect((await database.recordInteractiveRunOutcome(other)).status).toBe('created');
+  });
+
+  it('bounds maintenance and measures reclamation of 200 expired outcomes', async () => {
+    database = new AutomationMemoryDatabase({ databaseName: name, indexedDb: factory, now: () => now,
+      policy: { maxOutcomeExemplarsPerSkillVersion: 512 } });
+    for (let index = 0; index < 200; index += 1) {
+      now += 1;
+      expect((await database.recordInteractiveRunOutcome(interactiveEligibility())).status).toBe('created');
+    }
+    const before = await database.listOutcomeExemplars();
+    const bytes = new TextEncoder().encode(JSON.stringify(before.exemplars)).byteLength - 2;
+    now += OUTCOME_EXEMPLAR_RETENTION_MS;
+    expect(await database.garbageCollect()).toEqual({ deletedExemplars: 64, failed: false });
+    expect((await database.listOutcomeExemplars()).expiredCount).toBe(136);
+    for (let pass = 0; pass < 3; pass += 1) await database.garbageCollect();
+    expect((await database.listOutcomeExemplars()).expiredCount).toBe(0);
+    console.info(`EXEMPLAR_RETENTION records=200->0 serializedArrayPayloadBytes=${bytes}->0 passes=4`);
+    expect((await database.recordInteractiveRunOutcome(interactiveEligibility())).status).toBe('created');
+    expect(await database.garbageCollect()).toEqual({ deletedExemplars: 0, failed: false });
+  });
+
+  it('rolls back a failed maintenance pass and still accepts the next outcome', async () => {
+    await database.recordInteractiveRunOutcome(interactiveEligibility());
+    now += 1;
+    await database.recordInteractiveRunOutcome(interactiveEligibility());
+    now += OUTCOME_EXEMPLAR_RETENTION_MS;
+    let deletions = 0;
+    const failing = new AutomationMemoryDatabase({ databaseName: name, indexedDb: factory, now: () => now,
+      beforeExpiredDelete: () => { if (++deletions === 2) throw new Error('injected deletion failure'); } });
+    expect(await failing.garbageCollect()).toEqual({ deletedExemplars: 0, failed: true });
+    expect((await database.listOutcomeExemplars()).expiredCount).toBe(2);
+    expect((await database.recordInteractiveRunOutcome(interactiveEligibility())).status).toBe('created');
+    expect((await database.listOutcomeExemplars()).expiredCount).toBe(0);
+  });
+
 });
