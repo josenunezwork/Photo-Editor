@@ -118,6 +118,11 @@ describe('everyday reply labels', () => {
     expect(draft('tint it green')).toMatchObject({ parts: [{ quality: 'tint', direction: 'less' }] });
     expect(draft('less yellow')?.text).toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.lessColor('yellow')}, −16 %`);
   });
+  it('keeps the full description when a color correction accompanies another change', () => {
+    const reply = draft('less yellow and brighter');
+    expect(reply?.text).not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.lessColor('yellow'));
+    expect(reply).toMatchObject({ parts: [{ quality: 'brightness' }, { quality: 'warmth' }] });
+  });
   it('gives whole Look names priority but preserves property words', () => {
     expect(creativeAssignmentNamedTreatmentV1('Cool Cinematic')).toMatchObject({ kind: 'look', look: { id: 'cool-cinema' } });
     expect(creativeAssignmentNamedTreatmentV1('vivid')).toBeNull();

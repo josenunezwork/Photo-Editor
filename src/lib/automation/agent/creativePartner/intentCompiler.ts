@@ -437,7 +437,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     unknown = true;
   }
   if (looks.size > 0) {
-    if (looks.size > 1 || properties.size > 0 || reading.numbers.length > 0 || unknown || increase || decrease || down || small) return failure(unknown ? 'unsupported' : 'needs-clarification');
+    if (looks.size > 1 || properties.size > 0 || reading.numbers.length > 0 || unknown || increase || decrease || down || small || complaint) return failure(unknown ? 'unsupported' : 'needs-clarification');
     return look([...looks.values()][0]!, request, scope);
   }
   if (film && !(properties.size === 1 && properties.has('monochrome'))) unknown = true;

@@ -37,7 +37,7 @@ const refused = [
   'crop', 'rotate', 'straighten', 'flip', 'remove a person', 'whiten teeth', 'smooth skin', 'blur the background',
   'make the sky bluer', 'make the grass greener', 'enhance', 'fix the lighting', 'auto', 'make it better', 'kodak', 'polaroid',
   'make it look like film', 'vintage film look', 'golden hour with grain', 'pastel sky', 'noir with vignette',
-  'warm sunset', 'dramatic', 'cool cinematic', 'not warmer', 'more magenta and less green',
+  'warm sunset', 'dramatic', 'cool cinematic', 'not warmer', 'more magenta and less green', 'too matte', 'way too faded', 'a bit too matte',
 ];
 function request(text: string, graph = EMPTY, origin: 'local' | 'model' = 'local') {
   return { attempt: { ...creativeAssignmentAttemptFixtureV1(), origin }, brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] },
@@ -89,7 +89,9 @@ describe('everyday recipe steering', () => {
       expect(result.code).toBe('interpreted');
       if (result.code !== 'interpreted') continue;
       expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
-      for (const change of creativeAssignmentFieldChangesV1(after, result.graph)) {
+      const changes = creativeAssignmentFieldChangesV1(after, result.graph);
+      expect(changes.length).toBeGreaterThan(0);
+      for (const change of changes) {
         const initial = creativeAssignmentFieldChangesV1(EMPTY, after).find(item => item.kind === change.kind && item.field === change.field)!;
         expect(Math.sign(change.to - change.from)).toBe(Math.sign(initial.to) * (follow === 'more' ? 1 : -1));
       }
@@ -106,7 +108,6 @@ describe('everyday recipe steering', () => {
     }
   });
 });
-
 
 describe('complaints and ambiguity', () => {
   it.each([
