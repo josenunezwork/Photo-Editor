@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { projectContextMaterialFixtureV1, seriesPublicationJournalFixtureV1, seriesDraftManifestFixtureV1, seriesPreparationStateFixtureV1, creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
-import { parseCreativeAssignmentDemonstrationV1, parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextMaterialV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesTargetColorIntentV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
+import { parseCreativeAssignmentDemonstrationV1, parseCreativeAssignmentEvaluationV1, parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentRegionV1, parseCreativeAssignmentSourceV1, parseProjectContextMaterialV1, parseProjectContextPayloadV1, parseSeriesPublicationJournalV1, parseSeriesDraftManifestV1, parseSeriesTargetColorIntentV1, parseSeriesKeepReviewV1, parseSeriesPreparationScopeV1, parseSeriesPreparationStateV1, parseSeriesWorkBudgetV1, parseProjectContextManifestV1 } from './assignmentValidation';
 
 describe('Creative Partner finite detached contracts', () => {
   it('detaches and recursively freezes a native-order global/local graph', () => {
@@ -26,7 +26,9 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseCreativeAssignmentGraphV1(Object.assign(Object.create(null), graph))).toEqual(graph);
   });
   it('rejects nonfinite, out-of-range and nonintegral parameters without clamping', () => {
-    for (const exposureMilliEv of [NaN, Infinity, 2001, -2001, 0.25, -0]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'exposure', exposureMilliEv })).toBeNull();
+    for (const exposureMilliEv of [NaN, Infinity, 8001, -8001, 0.25, -0]) expect(parseCreativeAssignmentOperationValueV1({ kind: 'exposure', exposureMilliEv })).toBeNull();
+    // ADR 0099: the CP2 § 2 parser a model proposal goes through still stops at ±2 EV.
+    for (const exposureMilliEv of [2001, -2001]) expect(parseCreativeAssignmentCp2OperationValueV1({ kind: 'exposure', exposureMilliEv })).toBeNull();
     expect(parseCreativeAssignmentOperationValueV1({ kind: 'temperature', temperaturePermille: 0, tintPermille: 0 })).not.toBeNull();
     expect(parseCreativeAssignmentOperationValueV1({ kind: 'sharpen', stdDevMilliPixels: 239, scalePermille: 100, thresholdPermille: 0 })).toBeNull();
   });

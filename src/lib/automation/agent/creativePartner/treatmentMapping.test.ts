@@ -12,24 +12,27 @@ describe('Creative Partner native treatment mapping', () => {
     });
   });
 
-  it.each([-2000, 0, 2000])('admits the qualified exposure boundary %s', exposureMilliEv => {
+  // ADR 0099: the on-device boundaries are the native effect's own (exposure −8…8 stops).
+  it.each([-8000, -2000, 0, 2000, 8000])('admits the qualified exposure boundary %s', exposureMilliEv => {
     expect(mapCreativeAssignmentTreatmentV1({ kind: 'exposure', exposureMilliEv }, 'e')?.params.exposure).toBe(exposureMilliEv / 1000);
   });
 
-  it.each([-600, 0, 600])('retains explicit temperature %s, including its native zero pass', temperaturePermille => {
+  it.each([-1000, -600, 0, 600, 1000])('retains explicit temperature %s, including its native zero pass', temperaturePermille => {
     expect(mapCreativeAssignmentTreatmentV1({ kind: 'temperature', temperaturePermille, tintPermille: 0 }, 't')?.params.temperature).toBe(temperaturePermille / 1000);
   });
 
   it.each<CreativeAssignmentOperationValueV1>([
-    { kind: 'exposure', exposureMilliEv: 2001 }, { kind: 'exposure', exposureMilliEv: -2001 },
+    { kind: 'exposure', exposureMilliEv: 8001 }, { kind: 'exposure', exposureMilliEv: -8001 },
     { kind: 'exposure', exposureMilliEv: NaN }, { kind: 'exposure', exposureMilliEv: Infinity },
     { kind: 'exposure', exposureMilliEv: .5 },
-    { kind: 'temperature', temperaturePermille: 601, tintPermille: 0 },
-    { kind: 'temperature', temperaturePermille: -601, tintPermille: 0 },
+    { kind: 'temperature', temperaturePermille: 1001, tintPermille: 0 },
+    { kind: 'temperature', temperaturePermille: -1001, tintPermille: 0 },
     { kind: 'temperature', temperaturePermille: .1, tintPermille: 0 },
     { kind: 'temperature', temperaturePermille: 0, tintPermille: 251 },
-    { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 301 },
-    { kind: 'vibrance', vibrancePermille: 401, saturationPermille: 0 },
+    { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 1001 },
+    { kind: 'vibrance', vibrancePermille: 1001, saturationPermille: 0 },
+    { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1001 },
+    { kind: 'clarity', amountPermille: 1001, radiusPixels: 8 },
     { kind: 'clarity', amountPermille: 100, radiusPixels: 65 },
     { kind: 'gaussian-blur', stdDevMilliPixels: 24001 },
     { kind: 'sharpen', stdDevMilliPixels: 239, scalePermille: 600, thresholdPermille: 0 },
@@ -50,6 +53,13 @@ describe('Creative Partner native treatment mapping', () => {
     [{ kind: 'brightness-contrast', brightnessPermille: -300, contrastPermille: 300 }, 'brightness-contrast', { brightness: -.3, contrast: .3 }],
     [{ kind: 'vibrance', vibrancePermille: -400, saturationPermille: 400 }, 'vibrance', { vibrance: -.4, saturation: .4 }],
     [{ kind: 'clarity', amountPermille: -300, radiusPixels: 64 }, 'clarity', { amount: -.3, radius: 64 }],
+    // ADR 0099: the native extremes map to the native extremes, exactly.
+    [{ kind: 'temperature', temperaturePermille: -1000, tintPermille: 0 }, 'color-temperature', { temperature: -1, tint: 0 }],
+    [{ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }, 'vibrance', { vibrance: 0, saturation: -1 }],
+    [{ kind: 'vibrance', vibrancePermille: 1000, saturationPermille: 1000 }, 'vibrance', { vibrance: 1, saturation: 1 }],
+    [{ kind: 'brightness-contrast', brightnessPermille: 1000, contrastPermille: -1000 }, 'brightness-contrast', { brightness: 1, contrast: -1 }],
+    [{ kind: 'clarity', amountPermille: 1000, radiusPixels: 8 }, 'clarity', { amount: 1, radius: 8 }],
+    [{ kind: 'exposure', exposureMilliEv: -8000 }, 'exposure', { exposure: -8, blackLevel: 0 }],
     [{ kind: 'gaussian-blur', stdDevMilliPixels: 24000 }, 'gaussian-blur', { stdDevX: 24, stdDevY: 24 }],
     [{ kind: 'sharpen', stdDevMilliPixels: 240, scalePermille: 1500, thresholdPermille: 100 }, 'sharpen', { stdDev: .24, scale: 1.5, threshold: .1 }],
   ])('maps bounded %j to its literal native units and parameters', (value, type, params) => {

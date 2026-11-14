@@ -2,7 +2,7 @@ import {
   parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1,
   parseCreativeAssignmentFrameV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1,
   parseCreativeAssignmentSourceV1, parseCreativeAssignmentEvidenceV1, parseCreativeAssignmentEvaluationV1,
-  parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentDemonstrationV1,
+  parseCreativeAssignmentPublicationReviewV1, parseCreativeAssignmentDemonstrationV1, creativeAssignmentGraphWithinCp2BoundsV1,
   parseProjectContextManifestV1, parseProjectContextMaterialV1, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1,
 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -377,7 +377,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   function candidateMatches(attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1): boolean {
     return draft.assignmentId === attempt.assignmentId && draft.intentRevision === attempt.intentRevision
       && draft.parentBranchId === attempt.parentBranchId && draft.sourceDigest === state.graph?.sourceDigest
-      && draft.graph.sourceDigest === state.graph?.sourceDigest;
+      && draft.graph.sourceDigest === state.graph?.sourceDigest
+      // ADR 0099: the native ranges are for what a person types on the device. A model-backed draft
+      // is held to CP2 § 2 for every value it proposes; only values carried in unchanged are exempt.
+      && (attempt.origin !== 'model' || !!state.graph && creativeAssignmentGraphWithinCp2BoundsV1(draft.graph, state.graph));
   }
   function frameMatches(attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1, frame: CreativeAssignmentFrameV1): boolean {
     return frame.quality === 'exact' && frame.branchId === draft.branchId && frame.graphDigest === draft.graphDigest
@@ -517,6 +520,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const brief = parseCreativeAssignmentBriefV1(interpreted.brief);
       const interpretedGraph = parseCreativeAssignmentGraphV1(interpreted.graph);
       if (!brief || !interpretedGraph || brief.assignmentId !== attempt.assignmentId
+        || attempt.origin === 'model' && !creativeAssignmentGraphWithinCp2BoundsV1(interpretedGraph, request.graph)
         || brief.intentRevision !== attempt.intentRevision || interpretedGraph.sourceDigest !== request.graph.sourceDigest
         || canonicalStableJson(brief.context, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) !== canonicalStableJson(contextSnapshot?.manifest ?? null, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
         stageRefused('invalid-input'); return;

@@ -20,6 +20,11 @@ Streaming evidence retains exhaustive pixel/channel coverage, canonical orientat
 
 Keep remains ADR 0080's exact private publication. Existing V1 tolerances, mask handles and source fences stay intact; new native backends qualify separately. No numerical/resource/bundle fence is weakened to claim readiness.
 
+*Amendment, 2026-11-13:* [ADR 0099](0099-on-device-ask-uses-native-ranges.md) widens the numeric bounds for one
+origin only — a request a person typed that is drafted on the device — to the native effects' own ranges, after
+native qualification at their extremes. What a model may propose keeps the CP0/CP2 bounds above, and the seven-operation
+grammar, exact Keep and its proof are unchanged.
+
 ## Evidence and rollout
 
 The [CP execution ledger](../../.codex/cp-execution-ledger.md) records exact implementation, native, mounted, artifact and quality evidence separately. [CP4](../../.codex/cp4-execution-and-verification.md) defines packet ownership and blocking joins. Preserve legacy behavior until each new path qualifies; the existence of this record does not make an unmounted feature complete.

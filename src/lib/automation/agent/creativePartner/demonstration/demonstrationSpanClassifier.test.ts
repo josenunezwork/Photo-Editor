@@ -178,7 +178,8 @@ describe('explicit trusted manual span classification', () => {
     expect(command.do).not.toHaveBeenCalled(); expect(command.undo).not.toHaveBeenCalled();
   });
 
-  it.each([0.2505, 2.001, Infinity])('refuses nonrepresentable or out-of-catalog exposure %s', value => {
+  // ADR 0099: a person's own manual exposure is admitted on the native range (−8…8 stops); past it is out of catalog.
+  it.each([0.2505, 8.001, Infinity])('refuses nonrepresentable or out-of-catalog exposure %s', value => {
     tune(value);
     expect(classifyDemonstrationSpanV1(selection(), snapshot())).toMatchObject({ code: 'refused' });
   });

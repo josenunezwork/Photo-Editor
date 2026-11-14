@@ -1,6 +1,7 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
+import { creativeAssignmentLookV1 } from './treatmentMapping';
 import {
   CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentFieldChangeV1,
@@ -33,6 +34,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** MAGIC1 L2 item 4: the request would move a value already at the edge of what Ask may set. */
   atLimit: (qualities: readonly string[]) => `That’s as far as Ask can take ${joinWords(qualities, 'and')} here.`,
   alreadyThere: 'The draft already looks like that.',
+  /** MAGIC1 L3: "black and white film" drafts black and white; the film look (grain, vignette) is in Looks. */
+  filmInLooks: (label: string) => `For grain and a vignette too, use “${label}” in Looks`,
 });
 
 type Words = Readonly<{ quality: string; more: string; less: string; lessOfMore: string; lessOfLess: string }>;
@@ -120,7 +123,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const spec = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label);
     const first = spec?.steps[0];
     const forward = first ? changes.some(item => item.field === first[1] && Math.sign(item.to - item.from) === Math.sign(first[2])) : true;
-    return reply(forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label);
+    const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(input.text) ? creativeAssignmentLookV1('bw-film') : null;
+    const said = forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label;
+    return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
   }
   if (listed.length === 0) return reply(copy.noChange);
   if (listed.length === 1 && !listed[0]!.reduction) return reply(`${capitalise(listed[0]!.words)}, ${amount(listed[0]!.change)}`);

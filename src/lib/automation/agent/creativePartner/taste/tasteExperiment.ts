@@ -1,5 +1,5 @@
 import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentDraftV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { canonicalCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 
 export type TasteAxisV1 = 'exposure' | 'temperature';
@@ -40,8 +40,9 @@ export function replaceTasteCoordinateV1(graph: CreativeAssignmentGraphV1, insta
   return parseCreativeAssignmentGraphV1({ ...original,
     operations: original.operations.map(item => item.instanceId === instanceId ? replacement : item) });
 }
+/** ADR 0099: a taste probe is Ask's own proposal, not words a person typed, so it keeps CP2 § 2's ranges. */
 function admitted(axis: TasteAxisV1, value: number): boolean {
-  return parseCreativeAssignmentOperationValueV1(axis === 'exposure'
+  return parseCreativeAssignmentCp2OperationValueV1(axis === 'exposure'
     ? { kind: axis, exposureMilliEv: value } : { kind: axis, temperaturePermille: value, tintPermille: 0 }) !== null;
 }
 /** Find the admitted endpoint without duplicating CP01's numeric catalog limits. */

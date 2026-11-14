@@ -249,6 +249,13 @@ Whole-photo requests map to seven treatments: **Exposure**, **Brightness and Con
 **Sharpen**. A correction aimed at a reviewed area is narrower — exposure and warmth only — and
 tint is a whole-photo quality.
 
+Ask's quick edits reach as far as the Inspector's own sliders: warmth, vibrance, saturation,
+brightness, contrast and clarity up to ±100 %, exposure up to ±8 stops. Each **more** goes further
+until the slider's end, and Ask then says that is as far as it goes. **Black and white**
+(**monochrome**, **grayscale**) removes all colour, and **more colour** brings some back; the
+**B&W Film** look, with grain and a vignette, stays in Looks. A model-drafted request keeps
+narrower limits.
+
 There is one edge worth knowing: while an assignment holds exactly one reviewed area and no
 protected area, whole-photo requests are limited to exposure and warmth too. Adding a protected
 area, or a second reviewed area, moves the assignment onto the wider set.

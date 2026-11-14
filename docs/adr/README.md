@@ -88,7 +88,7 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0079 | [Reviewed Per-Target Creative Adaptation Manifests](0079-creative-adaptive-series.md) |
 | 0080 | [Continuous Creative Partner Graphs and Exact Keep](0080-creative-partner-continuous-graphs.md) |
 | 0081 | [Finite Covered Creative Exploration](0081-creative-partner-covered-exploration.md) |
-| 0082 | [Composed Photographic Operations and Reviewed Regions](0082-creative-partner-operations-and-regions.md) |
+| 0082 | [Composed Photographic Operations and Reviewed Regions](0082-creative-partner-operations-and-regions.md) — bounds amended by 0099 for on-device requests |
 | 0083 | [Explicit Local Creative Context and Revocation](0083-creative-partner-local-context.md) |
 | 0084 | [Detached Series Drafts and Exact Set Keep](0084-creative-partner-draft-series.md) |
 | 0085 | [Explicit Bounded Manual Demonstration](0085-creative-partner-manual-demonstration.md) |
@@ -105,3 +105,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0096 | [Task-Bound SAM Regions and Native Compositions](0096-task-bound-sam-regions.md) |
 | 0097 | [Engine Connection Kept for the Tab and Offered by Link](0097-engine-connection-for-the-tab.md) |
 | 0098 | [SAM 3.1 as the Only Segmenter](0098-sam-3-1-only-segmenter.md) — supersedes 0095's model choice |
+| 0099 | [On-Device Ask Uses the Native Effect Ranges](0099-on-device-ask-uses-native-ranges.md) — amends 0082's bounds for person-typed, on-device requests |

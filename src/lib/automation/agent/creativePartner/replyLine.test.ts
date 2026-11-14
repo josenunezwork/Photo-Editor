@@ -44,7 +44,7 @@ describe('MAGIC1 L5: the reply line describes the draft from its graph', () => {
     expect(draft('a bit less', warm, conversation)?.text).toBe('A little less warm');
     expect(draft('less', warm, conversation)?.text).toBe('Less warm');
     expect(draft('a bit less warm', warm, conversation)?.text).toBe('A little less warm');
-    expect(draft('more', warm, conversation)?.text).toBe('Warmer, +60 %');
+    expect(draft('more', warm, conversation)?.text).toBe('Warmer, +72 %');
     expect(draft('half as much', warm, conversation)?.text).toBe('Less warm');
     const cool = graphFor('Make it cooler');
     expect(draft('a bit warmer', cool)?.text).toBe('A little less cool');
@@ -77,7 +77,7 @@ describe('MAGIC1 L1/L4: a hint says what to ask instead', () => {
     ['a bit more', 'unsupported', null, 'no-last-change'],
     ['undo that', 'unsupported', nothing, 'nothing-to-undo'],
     ['go back', 'unsupported', kept, 'already-kept'],
-    ['Make it black and white', 'unsupported', null, 'look-elsewhere'],
+    ['Teal and Orange', 'unsupported', null, 'look-elsewhere'],
     ['Make it lomo', 'unsupported', unkept, 'look-elsewhere'],
     ['Give it a vintage film look', 'unsupported', null, 'not-understood'],
     ['yes', 'unsupported', unkept, 'not-understood'],
@@ -86,7 +86,7 @@ describe('MAGIC1 L1/L4: a hint says what to ask instead', () => {
   });
   it('words each hint in one sentence', () => {
     expect(hint('less', 'unsupported', nothing)?.text).toBe('Say what to change first, for example “Make it warmer” or “More contrast”.');
-    expect(hint('Make it black and white', 'unsupported', null)?.text).toBe('“B&W Film” is in Looks; Ask can’t draft that look on the photo yet.');
+    expect(hint('Make it lomo', 'unsupported', null)?.text).toBe('“Lomo” is in Looks; Ask can’t draft that look on the photo yet.');
     expect(hint('go back', 'unsupported', kept)?.text).toBe('That change is already kept. You can undo it in History.');
     expect(hint('yes', 'unsupported', null)?.text).toBe('I can’t make that change here yet; try “Make it warmer” or “More contrast”.');
   });

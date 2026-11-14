@@ -94,8 +94,8 @@ describe('MAGIC1 L1: follow-ups through the coordinator', () => {
     expect(f.view().reply?.text).toBe('A little less warm');
     // "More" is more of the quality the person named, not more of the correction.
     await f.say('more');
-    expect(f.warmth()).toBe(600);
-    expect(f.view().reply?.text).toBe('Warmer, +60 %');
+    expect(f.warmth()).toBe(640);
+    expect(f.view().reply?.text).toBe('Warmer, +64 %');
     await f.say('undo that');
     expect(f.warmth()).toBe(400);
     expect(f.view().reply?.text).toBe('Took back “more”');
@@ -155,7 +155,7 @@ describe('MAGIC1 L1: follow-ups through the coordinator', () => {
 });
 
 describe('MAGIC1 L2: the strength input', () => {
-  it.each([[0, 0, 0], [50, 240, 175], [100, 480, 350], [200, 600, 700]] as const)('sets the draft to %d %% of its request and checks it before Keep', async (percent, warmth, exposure) => {
+  it.each([[0, 0, 0], [50, 240, 175], [100, 480, 350], [200, 960, 700]] as const)('sets the draft to %d %% of its request and checks it before Keep', async (percent, warmth, exposure) => {
     const f = fixture();
     await f.say('Make it warmer and brighter');
     expect(f.view().strength).toEqual({ percent: 100 });

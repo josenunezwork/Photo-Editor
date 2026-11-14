@@ -1570,3 +1570,74 @@ describe('Creative Partner carried clauses, host preview and protection proof', 
     expect(f.stages.evaluate).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * ADR 0099: on the device a person's request may set the native effect's own range; a model-backed
+ * route is still held to `.codex/cp2-runtime-and-capabilities.md` § 2 for every value it proposes.
+ */
+describe('ADR 0099: Ask’s numeric bounds split by origin', () => {
+  const temperature = (temperaturePermille: number) => ({ instanceId: 'temperature', scope: { kind: 'whole-photo' as const }, kind: 'temperature' as const, temperaturePermille, tintPermille: 0 });
+  const saturation = (saturationPermille: number) => ({ instanceId: 'colour', scope: { kind: 'whole-photo' as const }, kind: 'vibrance' as const, vibrancePermille: 0, saturationPermille });
+  const interpretAs = (f: ReturnType<typeof fixture>, operations: readonly CreativeAssignmentGraphV1['operations'][number][]) =>
+    f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted', brief: request.brief, graph: { ...request.graph, operations: [...operations] } }));
+  const proposeAs = (f: ReturnType<typeof fixture>, operations: readonly CreativeAssignmentGraphV1['operations'][number][]) =>
+    f.stages.propose.mockImplementationOnce(async (request) => {
+      const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `branch-${request.attempt.intentRevision}`,
+        parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph: { ...request.graph, operations: [...operations] } });
+      return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
+    });
+
+  it.each([[1000], [-1000], [601]])('drafts a person’s on-device warmth of %d ‰, inside the native range', async (value) => {
+    const f = fixture();
+    interpretAs(f, [temperature(value)]);
+    f.send('Make it warmer'); await finished(f.controller);
+    expect(f.controller.client.getView().refusal).toBeNull();
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+    expect(f.controller.client.getView().currentDraft?.graph.operations).toEqual([temperature(value)]);
+  });
+
+  it('drafts full desaturation on the device', async () => {
+    const f = fixture();
+    interpretAs(f, [saturation(-1000)]);
+    f.send('black and white'); await finished(f.controller);
+    expect(f.controller.client.getView().currentDraft?.graph.operations).toEqual([saturation(-1000)]);
+  });
+
+  it.each([[601], [-601], [1000]])('refuses a model interpretation that moves warmth to %d ‰, past CP2 § 2', async (value) => {
+    const f = fixture(false, { getOrigin: () => 'model' });
+    interpretAs(f, [temperature(value)]);
+    f.send('Make it warmer'); await until(f.controller, (view) => view.refusal !== null);
+    expect(f.controller.client.getView().refusal).toBe('invalid-input');
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.stages.render).not.toHaveBeenCalled();
+  });
+
+  it('refuses a model-proposed draft past CP2 § 2 before anything renders, and admits one at its edge', async () => {
+    const over = fixture(false, { getOrigin: () => 'model' });
+    interpretAs(over, []); proposeAs(over, [saturation(-401)]);
+    over.send('Less colour'); await until(over.controller, (view) => view.refusal !== null);
+    expect(over.controller.client.getView().refusal).toBe('invalid-input');
+    expect(over.stages.render).not.toHaveBeenCalled();
+    const edge = fixture(false, { getOrigin: () => 'model' });
+    interpretAs(edge, []); proposeAs(edge, [saturation(-400)]);
+    edge.send('Less colour'); await finished(edge.controller);
+    expect(edge.controller.client.getView().refusal).toBeNull();
+    expect(edge.stages.render).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a model request carry a value the person set on the device unchanged, but never move it', async () => {
+    let origin: 'local' | 'model' = 'local';
+    const f = fixture(false, { getOrigin: () => origin });
+    interpretAs(f, [saturation(-1000)]);
+    f.send('black and white'); await finished(f.controller);
+    expect(f.controller.client.getView().currentDraft?.graph.operations).toEqual([saturation(-1000)]);
+    origin = 'model';
+    const carried = [{ instanceId: 'exposure', scope: { kind: 'whole-photo' as const }, kind: 'exposure' as const, exposureMilliEv: 250 }, saturation(-1000)];
+    interpretAs(f, carried); proposeAs(f, carried);
+    f.send('Brighter'); await until(f.controller, (view) => view.execution === 'idle' && view.currentDraft?.graph.operations.length === 2 || view.refusal !== null);
+    expect(f.controller.client.getView().refusal).toBeNull();
+    interpretAs(f, [carried[0]!, saturation(-900)]);
+    f.send('A bit of colour back'); await until(f.controller, (view) => view.refusal !== null);
+    expect(f.controller.client.getView().refusal).toBe('invalid-input');
+  });
+});

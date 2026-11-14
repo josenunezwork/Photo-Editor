@@ -12,8 +12,9 @@ export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 = Object.freeze(['exposure
  * Maps an admitted semantic value to one actual native node, never an accumulated
  * scalar. In particular, explicit zero temperature is retained: its native shader
  * clamps HDR input, whereas an absent temperature instance performs no such pass.
- * The CP01 parser owns wire validation; this mapper additionally checks its narrower
- * authored-value range and the live registry so registry drift cannot silently alter the recipe.
+ * The CP01 parser owns wire validation (the on-device ranges of ADR 0099; a model proposal is held to
+ * CP2 § 2 before it gets here); this mapper additionally checks the live registry so registry drift
+ * cannot silently alter the recipe or admit a value the native effect does not accept.
  */
 export function mapCreativeAssignmentTreatmentV1(
   operation: CreativeAssignmentOperationValueV1,
