@@ -27,6 +27,13 @@ describe('a preview at the image’s own size', () => {
     expect(metadata(request(1024, 512, 'critic')).map(entry => entry.fullResolution ?? false)).toEqual([false, false, false]);
   });
 
+  it('is not offered to the critic for inspection, while a downsampled image and the planner keep inspections', () => {
+    const kinds = (value: GeneralImageModelRequest) => ((prepareGeneralImageModelContract(value).schema as { properties: { proposal: { anyOf: { properties: { kind: { enum: string[] } } }[] } } }).properties.proposal.anyOf).map(variant => variant.properties.kind.enum[0]);
+    expect(kinds(request(480, 480, 'critic'))).toEqual(['critique']);
+    expect(kinds(request(1024, 512, 'critic'))).toEqual(['critique', 'inspect']);
+    expect(kinds(request(480, 480, 'planner'))).toContain('inspect');
+  });
+
   it('tells both roles that inspecting such a preview returns the pixels they already have', () => {
     for (const role of ['planner', 'critic'] as const) expect(prepareGeneralImageModelContract(request(480, 480, role)).instructions).toContain('fullResolution true already shows every pixel of that image at its own size');
   });

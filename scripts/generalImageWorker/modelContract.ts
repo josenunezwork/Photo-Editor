@@ -259,6 +259,17 @@ function localizedEvidenceSchema(requirementIds: readonly string[]): Record<stri
   return closed({ version: { type: 'string', enum: [GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA] }, viewSetDigest: { type: ['string', 'null'], pattern: '^[0-9a-f]{64}$' }, findings: { type: 'array', maxItems: GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings, items: { anyOf: findings } } });
 }
 
+/**
+ * The critic already holds every pixel of an asset whose whole preview is at full resolution, so an inspection of it can
+ * only return pixels it has. Told so in words, the critic still opened 3 of 3 reviews with such an inspection (once a 1x1
+ * crop), each a full extra model turn; the asset is simply not offered for inspection. The whole preview is itself a
+ * citable individual-full quality view, so findings keep their matched source/candidate pair. Larger photos, whose
+ * previews are downsampled, keep every inspection.
+ */
+function criticHasEveryPixel(request: GeneralImageModelRequest, id: string): boolean {
+  return request.previews.some(preview => preview.assetId === id && previewAtFullResolution(request, preview));
+}
+
 function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[] {
   if (!request.shareEvidence || request.remainingInspections === 0) return [];
   const localRepair = localRepairInputContext(request);
@@ -272,7 +283,7 @@ function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[
     ...(continuation?[continuation.assetId]:[]),
     ...(localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID ? [GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID] : []),
     ...(request.regions ?? []).flatMap(region => region.overlayPreviewId === null ? [] : [region.overlayPreviewId]),
-  ])].filter(id => !isDiagnosticCandidateId(id) && (id !== GENERAL_IMAGE_CURRENT_ASSET_ID || currentAllowed) && (id !== GENERAL_IMAGE_REPAIR_ASSET_ID || repairAllowed) && (id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)&&(id!==GENERAL_IMAGE_CONTINUATION_PARENT_ID||continuation!==null));
+  ])].filter(id => !isDiagnosticCandidateId(id) && !(request.role === 'critic' && criticHasEveryPixel(request, id)) && (id !== GENERAL_IMAGE_CURRENT_ASSET_ID || currentAllowed) && (id !== GENERAL_IMAGE_REPAIR_ASSET_ID || repairAllowed) && (id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)&&(id!==GENERAL_IMAGE_CONTINUATION_PARENT_ID||continuation!==null));
 }
 
 /**
