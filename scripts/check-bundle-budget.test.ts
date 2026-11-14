@@ -244,44 +244,44 @@ function cleanReport(overrides: Partial<BundleReport> = {}): BundleReport {
 }
 
 describe('summarizeAgentSatelliteAttribution', () => {
-  const [regions, steps] = AGENT_SATELLITE_SOURCE_PREFIXES;
+  const [regions] = AGENT_SATELLITE_SOURCE_PREFIXES;
 
   it('attributes a fixture sourcemap to the right satellite, pro rata by source', () => {
     const report = cleanReport({
       onDemandChunkGzipBytes: {
-        'agent-lazy': { 'agentRunWorkspace-abc.js': 1000, 'stepsPause-def.js': 300, 'unmapped-ghi.js': 50 },
+        'agent-lazy': { 'AgentWorkspaceShell-abc.js': 1000, 'sharedReview-def.js': 300, 'unmapped-ghi.js': 50 },
         'agent-learn-lazy': { 'provenance-jkl.js': 200 },
         'agent-look-lazy': {},
       },
       allChunkSources: {
         // Four sources, one under regions/: a quarter of 1000.
-        'agent-lazy/agentRunWorkspace-abc.js': [
-          'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
+        'agent-lazy/AgentWorkspaceShell-abc.js': [
+          'src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx',
           `${regions}LocalRegionCleanupWorkspace.tsx`,
           'src/ui/automation/agentRun/hooks/useRegionPause.ts',
           'node_modules/react/index.js',
         ],
-        // Every source under steps/: all 300.
-        'agent-lazy/stepsPause-def.js': [
-          `${steps}ReviewedProcedureWorkspace.tsx`,
-          `${steps}ReviewedProcedureWorkspaceV3.tsx`,
+        // Unrelated review sources contribute no regional attribution.
+        'agent-lazy/sharedReview-def.js': [
+          'src/lib/automation/agent/review/agentReviewInbox.ts',
+          'src/lib/automation/procedure/agentProcedureProvenanceV1.ts',
         ],
         'agent-lazy/unmapped-ghi.js': null,
-        // Half under steps/: 100.
+        // Half under regions/: 100.
         'agent-learn-lazy/provenance-jkl.js': [
-          `${steps}ProcedureProvenanceCard.tsx`,
+          `${regions}LocalRegionSuggestionPanel.tsx`,
           'src/lib/automation/procedure/agentProcedureProvenanceV1.ts',
         ],
       },
     });
     expect(summarizeAgentSatelliteAttribution(report)).toEqual([
-      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 250, [steps]: 300 } },
-      { root: 'agent-learn-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 100 } },
-      { root: 'agent-look-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 0 } },
+      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 250 } },
+      { root: 'agent-learn-lazy', gzipBytesByPrefix: { [regions]: 100 } },
+      { root: 'agent-look-lazy', gzipBytesByPrefix: { [regions]: 0 } },
     ]);
     expect(formatAgentSatelliteLines(summarizeAgentSatelliteAttribution(report))).toEqual([
-      '  agent-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.25 kB, autopilot/steps/ 0.30 kB',
-      '  agent-learn-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.00 kB, autopilot/steps/ 0.10 kB',
+      '  agent-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.25 kB',
+      '  agent-learn-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.10 kB',
     ]);
   });
 
@@ -306,14 +306,14 @@ describe('summarizeAgentSatelliteAttribution', () => {
       },
     });
     expect(summarizeAgentSatelliteAttribution(report)).toEqual([
-      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 0 } },
-      { root: 'project-automation-lazy', gzipBytesByPrefix: { [regions]: 200, [steps]: 0 } },
-      { root: 'segmentation-lazy', gzipBytesByPrefix: { [regions]: 120, [steps]: 0 } },
-      { root: 'editor-chrome-lazy', gzipBytesByPrefix: { [regions]: 0, [steps]: 0 } },
+      { root: 'agent-lazy', gzipBytesByPrefix: { [regions]: 0 } },
+      { root: 'project-automation-lazy', gzipBytesByPrefix: { [regions]: 200 } },
+      { root: 'segmentation-lazy', gzipBytesByPrefix: { [regions]: 120 } },
+      { root: 'editor-chrome-lazy', gzipBytesByPrefix: { [regions]: 0 } },
     ]);
     expect(formatAgentSatelliteLines(summarizeAgentSatelliteAttribution(report))).toEqual([
-      '  project-automation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.20 kB, autopilot/steps/ 0.00 kB',
-      '  segmentation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.12 kB, autopilot/steps/ 0.00 kB',
+      '  project-automation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.20 kB',
+      '  segmentation-lazy satellites (gzip, pro rata by sourcemap source): autopilot/regions/ 0.12 kB',
     ]);
   });
 

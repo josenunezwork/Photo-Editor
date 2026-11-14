@@ -84,7 +84,7 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 // AGENTS.md guardrail it states. BOOT is the number to defend hardest, and defend it for what
 // it measures: docs/agents/bundle-audit.md § 1.1.
 //
-// Raising a budget is allowed. It costs a measured argument, in this comment, with the
+// Raising or lowering a budget costs a measured argument, in this comment, with the
 // alternatives you rejected and their numbers. That cost IS the mechanism: it is what stops a
 // fence drifting upward one convenient kilobyte at a time. The argument a constant currently
 // stands on lives above it; the ones it has outgrown are in
@@ -1678,15 +1678,13 @@ export function evaluateStartupResidency(
 // ── 7. JavaScript Bundle Evaluation ───────────────────────────────────────────
 
 /**
- * The two satellites of the one Agent surface (ADR 0088): the region pause
- * and the steps pause, each a directory under `agentRun/autopilot/`. The
- * per-root report attributes gzip bytes to them so a lane can say which
- * satellite spent the bytes without a second build. Measurement only: no
- * budget reads these numbers, and adding a prefix here changes no fence.
+ * Shared regional review remains reachable after ADR 0101 retires the
+ * reviewed-run and procedure workspaces. Attribute its first-use bytes by
+ * source prefix without treating the historical directory name as a surface.
+ * Measurement only: no budget reads these numbers.
  */
 export const AGENT_SATELLITE_SOURCE_PREFIXES = [
   'src/ui/automation/agentRun/autopilot/regions/',
-  'src/ui/automation/agentRun/autopilot/steps/',
 ] as const;
 
 export interface AgentSatelliteAttribution {
