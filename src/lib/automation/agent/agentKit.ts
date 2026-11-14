@@ -1,3 +1,4 @@
+import { HEADLESS_KIT_PATHS, HEADLESS_SUPERVISOR, HEADLESS_TASK, headlessLaunchRecipe, headlessRules } from './agentHeadlessKit';
 import {
   AUTOMATION_CREATIVE_BRIEF_SCHEMA,
   automationCreativeBriefExample,
@@ -239,6 +240,7 @@ export function automationManifestPayload(generatedAt?: string): AutomationManif
       command: 'npm run automation:agent-kit -- --out-dir ./automation-agent-kit',
       files: [
         'README.md',
+        ...HEADLESS_KIT_PATHS,
         'manifest/agent-capabilities.json',
         'manifest/agent-run-capabilities.json',
         'manifest/openai-tools.json',
@@ -826,6 +828,7 @@ function validationCommandsMarkdown(): string {
     'Run these before asking a browser agent to mutate the editor.',
     '',
     '```bash',
+    'npm run automation:agent-preflight',
     'npm run automation:validate -- --manifest',
     'npm run automation:validate -- --recipe ./client-launch-square.gimpshop-recipe.json',
     'npm run automation:validate -- --command ./agent-command.json',
@@ -856,6 +859,8 @@ function readmeMarkdown(manifest: AutomationManifestPayload): string {
     '# GIMPshop Web Automation Agent Kit',
     '',
     'This folder is a local, offline handoff for LLMs and browser agents working with GIMPshop Web automation.',
+    '',
+    'Read AGENT_RULES.md first for local batch work. Run npm run automation:agent-preflight, then use prompts/headless-codex.md or prompts/headless-antigravity.md with the shared prompts/headless-task.md. These coding-agent recipes run the same offline pipelines.',
     '',
     '## Start Here',
     '',
@@ -918,7 +923,7 @@ function openAiSmokeReportExampleJson(): string {
   });
 }
 
-export function automationAgentKit(generatedAt?: string): AutomationAgentKit {
+export function automationAgentKit(generatedAt?: string, cataloguePrepare = false): AutomationAgentKit {
   const manifest = automationManifestPayload(generatedAt);
   const agentRunCapabilities = agentRunCapabilityManifestV1();
   const prompt = automationLlmPrompt();
@@ -962,6 +967,11 @@ export function automationAgentKit(generatedAt?: string): AutomationAgentKit {
   };
   const files: AutomationAgentKitFile[] = [
     { path: 'README.md', content: readmeMarkdown(manifest) },
+    { path: 'AGENT_RULES.md', content: headlessRules(cataloguePrepare) },
+    { path: 'prompts/headless-task.md', content: HEADLESS_TASK },
+    { path: 'prompts/headless-codex.md', content: headlessLaunchRecipe('codex') },
+    { path: 'prompts/headless-antigravity.md', content: headlessLaunchRecipe('antigravity') },
+    { path: 'prompts/run-headless.mjs', content: HEADLESS_SUPERVISOR },
     { path: 'manifest/agent-capabilities.json', content: prettyJson(manifest.agentCapabilities) },
     { path: 'manifest/agent-run-capabilities.json', content: prettyJson(agentRunCapabilities) },
     { path: 'manifest/openai-tools.json', content: prettyJson(manifest.apiToolDefinitions) },

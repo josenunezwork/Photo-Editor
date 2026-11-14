@@ -82,7 +82,7 @@ function writeAgentKit(outDir: string | undefined): void {
     'docs/generated/gimpshop-automation-tools.json',
   );
   const canonicalManifest = readFileSync(canonicalManifestPath, 'utf8');
-  const kit = automationAgentKit(canonicalManifestGeneratedAt(canonicalManifest));
+  const kit = automationAgentKit(canonicalManifestGeneratedAt(canonicalManifest), Object.hasOwn(JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')).scripts, 'catalogue:prepare'));
   const generatedManifest = kit.files.find(
     (file) => file.path === AUTOMATION_MANIFEST_RELATIVE_PATH,
   );

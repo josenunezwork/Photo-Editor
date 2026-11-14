@@ -71,6 +71,7 @@
     "hosted:test:db": "npx -y supabase@2.109.1 test db",
     "hosted:test:capacity": "node supabase/tests/concurrent_capacity.mjs",
     "stats": "vite-node scripts/stats.ts",
+    "automation:agent-preflight": "vite-node scripts/automation-agent-preflight.ts",
     "automation:agent-kit": "vite-node scripts/write-automation-agent-kit.ts",
     "automation:planning-contracts": "PLANNING_CONTRACT_CLI=1 vite-node scripts/evaluate-planning-contracts.ts",
     "automation:planning-contracts:win": "set PLANNING_CONTRACT_CLI=1&& vite-node scripts/evaluate-planning-contracts.ts",

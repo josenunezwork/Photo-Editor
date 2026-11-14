@@ -1,5 +1,7 @@
 # GIMPshop Web — Project Spec & Conventions (read this first)
 
+Batch coding agents: read [automation-agent-kit/AGENT_RULES.md](automation-agent-kit/AGENT_RULES.md) in full first.
+
 A browser-based, Photoshop-class photo editor whose **image-processing core faithfully
 ports GIMP / GEGL algorithms** (blend modes, tone and color operations, spatial filters,
 selections, and color management). The default static build processes images entirely in the

@@ -2,6 +2,43 @@
 
 GIMPshop Web's automation layer is built around closed, locally validated contracts. Recipes describe repeatable editor work; Ask prepares checked drafts, and AI Treatment has its own review and execution rules ([ADR 0101](adr/0101-ask-only-ai-surface.md)). This reference explains those boundaries for contributors and integrators. It does not establish deployment status, provider availability, or a production-service guarantee; use [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md), the relevant ADR, and current configuration for those decisions.
 
+## Coding-agent CLI batch work
+
+Start with `automation-agent-kit/AGENT_RULES.md`, a generated agent-neutral rules
+file kept below 16 KB. Its pointer is near the top of `AGENTS.md` so it survives
+Antigravity's observed 24,000-byte instruction cut. For implementation work,
+read the full repository contract in chunks as well.
+
+Run `npm run automation:agent-preflight` from the checkout. It prints installed
+Codex/Antigravity versions, Node against the package engine minimum (the local
+pipelines require Node 20+), and the pointer byte-cut check, each with a remedy.
+It exits nonzero only when neither CLI reports a usable version; authentication,
+model access, quota and pipeline input admission still require the actual run.
+
+Use the generated `prompts/headless-codex.md` or
+`prompts/headless-antigravity.md` under `automation-agent-kit/`. Both use the same
+`prompts/headless-task.md` and a POSIX process-group supervisor with an explicit
+time limit. The task runs the shipped local `graphics:pack` pipeline, saves a
+SHA-bound manifest, fits full frames to 800 × 800 px on white, then verifies the
+pack. Choose fresh output children beneath an existing private output parent;
+`graphics:pack` refuses an existing destination, even when empty. Compare saved
+PNG bytes separately from time/path-bearing reports. These synthetic inputs prove
+CLI operation and repeatability, not photograph quality.
+
+The generator checks this checkout's `package.json`: it advertises the
+`catalogue:prepare` entry only when installed. Otherwise the short rules direct
+agents to the existing pipelines listed in [scripts/README.md](../scripts/README.md).
+The browser command surface remains closed and manifest-owned; a local pipeline
+job does not grant extra editor or provider authority. Local image processing
+uploads nothing, and the coding CLI session does not authorize an image-service
+call. Paid/provider work still requires the person's explicit choice and limit.
+
+Antigravity recipes use the verified 1.5.9 invocation without `--mode auto`;
+`--sandbox` is not a read-only guarantee. A tracked background task keeps its
+headless session open, so stop every process started. Quota exhaustion is a
+nonzero `AGY_ERROR` with `RESOURCE_EXHAUSTED` on stderr. Capture exit status,
+stdout, stderr and wall time; a failed run is not output parity evidence.
+
 ## Designer Loops
 
 The built-in recipes target the repetitive work graphic designers run all day:
@@ -1642,4 +1679,4 @@ the moment it happens.
 
 Automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.
 
-The current batch runner is browser-native: choose multiple PNG/JPEG/WebP files in the Automation panel, then Run Batch opens each file locally, applies the selected recipe, and triggers that recipe's export steps. Browser download prompts may still ask where files should land.
+The Automation panel batch runner is browser-native (offline command-line pipelines are listed above): choose multiple PNG/JPEG/WebP files in the Automation panel, then Run Batch opens each file locally, applies the selected recipe, and triggers that recipe's export steps. Browser download prompts may still ask where files should land.

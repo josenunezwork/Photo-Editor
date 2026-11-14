@@ -1,0 +1,70 @@
+# Rules for coding agents doing batch image work
+
+Read this file whole before a batch. It is the short, agent-neutral entry to this
+repository, including when a CLI truncates AGENTS.md. For implementation work,
+read AGENTS.md in full in chunks. This kit is generated; never edit it by hand.
+
+## Choose the path
+
+Use the installed offline pipelines under scripts/ for unattended local files.
+Start with npm run automation:agent-preflight. Read scripts/README.md for the
+available commands and the linked pipeline document before constructing inputs.
+This checkout has no catalogue:prepare npm script. Use the shipped pipelines below; do not invent that command.
+
+- graphics:pack: approved local PNG/JPEG masters to exact sizes on white, full
+  frame, no crop/upscale. Read docs/GRAPHICS_PACK.md for the manifest and limits.
+- marketplace:batch: product segmentation, layout and marketplace checks. Read
+  its script documentation; this changes product framing, not just image size.
+- graphics:prepare and the other scripts/README.md pipelines: use their own
+  input, review and verification contracts; do not silently normalize inputs.
+
+For an open editor, use the closed command surface from
+src/lib/automation/recipe/commandManifest.ts. The generated discovery copy is
+manifest/gimpshop-automation-tools.json; manifest/agent-capabilities.json picks
+commands. Follow playbook/agent-playbook.md and validation/commands.md. There is
+no generic shell/script authority inside that surface. CLI pipelines are a
+separate, explicitly requested local-file path, not extra browser authority.
+
+## Keep these promises
+
+- On-device processing uploads nothing. Do not upload images, project files or
+  words to a provider without the person's explicit visible choice and spending
+  limit. Do not call a paid model/image service unless explicitly asked. A coding
+  CLI's own authorized model session does not authorize an image service call.
+- Nothing changes an editor document without the person's action on that change.
+  Previews write no History; one Keep is one History command with exact Undo.
+  Adjustments remain non-destructive nodes. Never bypass publication checks.
+- Credentials never ship or log. Preserve command ids, shortcuts and formats.
+- Report and continue past independent refused items when the pipeline supports
+  partial results. Record each failure, preserve inputs, and never label a partial
+  batch complete. Stop dependent work on an invalid plan or uncertain side effect.
+- Use deterministic output names and parameters, stable asset/target ids, sorted
+  inputs and original-byte SHA-256 bindings. Reuse originals, not derivatives.
+  Compare image bytes separately from time/path-bearing reports. Do not promise
+  that reports containing timestamps are byte-identical.
+- Never scrape panel DOM for results or use fixed-delay sleeps for readiness.
+  Wait on resolved return values, events or a polled predicate with a deadline.
+- Work only in the requested directory and output root. Do not modify the source
+  repository, install packages, commit, push, delete stored data or start a server
+  for a pipeline job. Stop every process you start before returning. No subagents
+  are needed for the small headless recipe.
+
+## Outputs and exit status
+
+Use an existing private output parent and fresh child directories. Preserve
+originals and prior runs. graphics:pack refuses even an empty existing destination;
+write its input plan beside the destination, then use --out <output-root>/pack.
+It saves manifest.json, report.json, proof.html, PNGs and completion/verification
+receipts. Run its --verify command and check planned/completed/withheld counts.
+A shell success alone is not proof all items succeeded.
+
+Exit codes are command-specific: automation:validate uses 0 valid / 1 invalid;
+graphics:pack uses 0 complete / 2 verified partial / 1 invalid or corrupt;
+marketplace:batch uses 0 completed report (inspect per-image verdicts) / 2 usage or
+fatal failure. Preflight uses 0 when at least one CLI can report a valid version,
+1 when neither can; Node/pointer problems are advisory with remedies, not claims
+of pipeline readiness. The headless supervisor returns the CLI code, 124 on its
+timeout, 127 on launch failure, and terminates its process group on exit.
+Capture stdout, stderr, wall time and exit status. Antigravity quota exhaustion
+is nonzero with AGY_ERROR and status RESOURCE_EXHAUSTED on stderr; retain and
+report that failure, never claim output equality when one run produced nothing.
