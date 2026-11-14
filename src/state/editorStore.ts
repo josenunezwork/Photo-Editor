@@ -3058,12 +3058,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     before: Document,
     after: Document,
     mint: OperatorHistoryRecipeMintV1 | null,
+    icon?: Command['icon'],
   ): void => {
     if (after === before) return;
     const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
     const afterSelectedLayerIds = normalizeSelectedLayerIds(after, beforeSelectedLayerIds);
     const command: Command = {
       label,
+      ...(icon ? { icon } : {}),
       do: () => setDocumentFromCommand(after, undefined, afterSelectedLayerIds),
       undo: () => setDocumentFromCommand(before, undefined, beforeSelectedLayerIds),
     };
@@ -4153,9 +4155,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           || (state.savedSelections[expected.document.id] ?? EMPTY_SAVED_SELECTIONS) !== expected.savedSelections)) {
           throw new Error(SAVED_SELECTION_METADATA_COPY.stale);
         }
-        cleanHistory.save(state.history);
+        if (destination !== 'downloaded') cleanHistory.save(state.history);
         return {
-          dirty: false,
+          dirty: destination === 'downloaded' ? state.dirty : false,
           savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
           savedProjectDestination: destination === undefined ? state.savedProjectDestination : destination,
         };
@@ -6468,6 +6470,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         before,
         after,
         operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId),
+        'adjustment',
       );
     },
     resetEffectParams: (layerId, nodeId) => {
@@ -6538,6 +6541,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const before = draft.before;
       const selectedLayerIds = draft.beforeSelectedLayerIds;
       const command: Command = {
+        icon: 'adjustment',
         label: draft.kind === 'opacity' ? 'Change effect opacity' : effectParameterHistoryLabel(
           findLayerEffect(before, draft.layerId, draft.nodeId),
           Object.keys(findLayerEffect(committed, draft.layerId, draft.nodeId)?.params ?? {}).filter((name) =>

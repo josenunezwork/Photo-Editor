@@ -9,7 +9,9 @@ import { CLOSE_DOCUMENT_DIALOG_COPY } from './CloseDocumentDialog.copy';
 export interface CloseDocumentRequest {
   canSave: boolean;
   canSwitchToSave?: boolean;
-  resolve: (action: 'cancel' | 'discard' | 'save' | 'switch-to-save') => void;
+  canSaveCopy?: boolean;
+  feedback?: string;
+  resolve: (action: 'cancel' | 'discard' | 'save' | 'switch-to-save' | 'save-copy') => void;
   title: string;
 }
 
@@ -26,11 +28,12 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
   const lines = request?.canSave === false && request.canSwitchToSave
     ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave]
     : request?.canSave === false
-    ? [CLOSE_DOCUMENT_DIALOG_COPY.noFile, CLOSE_DOCUMENT_DIALOG_COPY.saveProjectAs]
+    ? [CLOSE_DOCUMENT_DIALOG_COPY.noFile, CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
     : [];
   const description = (
     <>
       <span className="block">{CLOSE_DOCUMENT_DIALOG_COPY.description(title)}</span>
+      {request?.feedback ? <span className="mt-2 block" role="status">{request.feedback}</span> : null}
       {lines.map((line) => <span className="mt-1 block" key={line}>{line}</span>)}
     </>
   );
@@ -38,18 +41,16 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
   // that text while Radix finishes the exit animation.
   const lastDescriptionRef = useRef(description);
   if (request) lastDescriptionRef.current = description;
-  // One primary, last. With a save route that is the save; without one, the
-  // destructive close is the only way forward and keeps its danger fill. When it
-  // is not the primary it keeps a danger outline, never the accent.
+  // Keep action order stable through the exit animation.
   const lastSavePrimaryRef = useRef(false);
-  if (request) lastSavePrimaryRef.current = request.canSave || request.canSwitchToSave === true;
+  if (request) lastSavePrimaryRef.current = request.canSave || request.canSwitchToSave === true || request.canSaveCopy !== false;
   const savePrimary = lastSavePrimaryRef.current;
   const primaryClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover`;
   const discardButton = (
     <button
       aria-label={CLOSE_WITHOUT_SAVING_LABEL}
       className={savePrimary
-        ? `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-input px-3 text-[12px] text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface`
+        ? `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-input px-3 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-danger-surface`
         : `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`}
       onClick={() => request?.resolve('discard')}
       type="button"
@@ -90,6 +91,11 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
         {request?.canSave === false && request.canSwitchToSave ? (
           <button className={primaryClass} onClick={() => request.resolve('switch-to-save')} type="button">
             Switch to Tab to Save
+          </button>
+        ) : null}
+        {request?.canSave === false && !request.canSwitchToSave && request.canSaveCopy !== false ? (
+          <button className={primaryClass} onClick={() => request.resolve('save-copy')} type="button">
+            {CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
           </button>
         ) : null}
         {savePrimary ? null : discardButton}

@@ -24,7 +24,7 @@ export interface DocumentTabsState {
   setTransitioning: (transitioning: boolean) => void;
   setAutomationLease: (lease: unknown) => void;
   setAutomationIsolation: (isolation: unknown) => void;
-  /** Clears dirty only when the completed save still names this exact document object. */
+  /** Records delivery for this exact document; only a completed file write clears dirty. */
   markSavedDocument: (tabId: string, document: Document, projectName: string, destination?: DocumentSaveDestination) => boolean;
 }
 
@@ -74,16 +74,16 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
     if (!tab || tab.session?.document !== document) return false;
     const session = {
       ...tab.session,
-      dirty: false,
+      dirty: destination === 'on-disk' ? false : tab.session.dirty,
       savedProjectName: projectName,
       savedProjectDestination: destination,
     } as NonNullable<typeof tab.session>;
     const savedDocumentByTabId = new Map(get().savedDocumentByTabId);
-    savedDocumentByTabId.set(tabId, document);
+    if (destination === 'on-disk') savedDocumentByTabId.set(tabId, document);
     set({
       tabs: get().tabs.map((candidate) => candidate.id === tabId ? {
         ...candidate,
-        dirty: false,
+        dirty: session.dirty,
         saveDestination: destination,
         title: document.name.trim() || projectName.replace(/(?:\.gimpshop)+$/i, '') || 'Untitled',
         session,

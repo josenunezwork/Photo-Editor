@@ -1,3 +1,4 @@
+import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
@@ -1918,8 +1919,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
-  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<
+  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string): Promise<
     | { action: 'cancel' | 'discard' }
+    | { action: 'save-copy'; tabId: string; document: EditorDocument }
     | { action: 'save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
     | { action: 'switch-to-save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
   > => {
@@ -1967,14 +1969,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // for the exact writable file capability bound to this active tab.
         canSave: Boolean(saveDocument && saveHandle),
         canSwitchToSave: Boolean(switchSaveDocument && switchSaveHandle),
+        canSaveCopy: Boolean(saveDocument || switchSaveDocument),
+        feedback,
         resolve: (action) => {
           setCloseDocumentRequest(null);
           if (action === 'save' && saveDocument && saveHandle) {
             resolve({ action, tabId: tab.id, document: saveDocument, handle: saveHandle });
           } else if (action === 'switch-to-save' && switchSaveDocument && switchSaveHandle) {
             resolve({ action, tabId: tab.id, document: switchSaveDocument, handle: switchSaveHandle });
+          } else if (action === 'save-copy' && (saveDocument || switchSaveDocument)) {
+            resolve({ action, tabId: tab.id, document: (saveDocument ?? switchSaveDocument)! });
           } else {
-            resolve({ action: action === 'save' || action === 'switch-to-save' ? 'cancel' : action });
+            resolve({ action: action === 'save' || action === 'switch-to-save' || action === 'save-copy' ? 'cancel' : action });
           }
         },
         title: tab.title,
@@ -2068,7 +2074,29 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       closeInFlightRef.current = true;
       try {
-        const closeChoice = await confirmCloseDocumentTab(closingTab);
+        let closeChoice = await confirmCloseDocumentTab(closingTab);
+        while (closeChoice.action === 'save-copy') {
+          const copy = closeChoice;
+          if (activeDocumentTabIdRef.current !== tabId) await switchDocumentTab(tabId);
+          const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+          if (!currentTab || activeDocumentTabIdRef.current !== tabId
+            || useEditorStore.getState().document !== copy.document) {
+            outcome = { disposition: 'refused', code: 'changed', reason: CLOSE_DOCUMENT_DIALOG_COPY.copyChanged };
+            showToast(outcome.reason!, 'info');
+            return;
+          }
+          let feedback = CLOSE_DOCUMENT_DIALOG_COPY.copyFailed as string;
+          await saveProject(projectDownloadName(copy.document), undefined,
+            (reason) => { feedback = reason; },
+            (receipt) => {
+              if (receipt.delivery === 'download-requested' && receipt.editorCompletion === 'complete') {
+                feedback = CLOSE_DOCUMENT_DIALOG_COPY.copyRequested;
+              }
+            });
+          const latestTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+          if (!latestTab) return;
+          closeChoice = await confirmCloseDocumentTab(latestTab, feedback);
+        }
         if (closeChoice.action === 'cancel') {
           outcome = { disposition: 'cancelled', code: 'none' };
           return;
@@ -2677,7 +2705,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         if (savedTab && exactSaveSource()) {
-          void clearRecoveryCheckpointAfterCompletedAction(savingTabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
+          if (destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction(savingTabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
           // dialog, is the same code path as a file that landed. "Saved to …"

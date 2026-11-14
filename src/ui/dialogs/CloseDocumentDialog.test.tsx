@@ -36,27 +36,37 @@ describe('CloseDocumentDialog', () => {
     expect(resolve).toHaveBeenCalledWith('discard');
   });
 
-  it('names Save Project As when this document has no file to write back to', () => {
+  it('offers a direct copy action without offering Save and Close for an imported image', async () => {
+    const user = userEvent.setup();
     const resolve = vi.fn();
     render(<CloseDocumentDialog request={{ canSave: false, resolve, title: 'Untitled' }} />);
 
-    const description = screen.getByRole('alertdialog').textContent ?? '';
-
-    // Split into short sentences, with every fact of the old 31-word one kept.
-    expect(description).toContain(CLOSE_DOCUMENT_DIALOG_COPY.description('Untitled'));
     expect(screen.getByText(CLOSE_DOCUMENT_DIALOG_COPY.noFile)).toBeTruthy();
-    expect(screen.getByText(CLOSE_DOCUMENT_DIALOG_COPY.saveProjectAs)).toBeTruthy();
-    expect(description).toContain('no file on this device');
-    expect(description).toContain('Cancel and use Save Project As…');
-    expect(description).toContain('Save Project As…');
-    expect(description).toContain('Save and Close is unavailable');
-    // The clause tests/e2e/editor-canary.spec.ts matches on is still present.
-    expect(description).toContain('Unsaved changes will be lost');
+    expect(screen.getByText(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save and Close' })).toBeNull();
-    // With no save route the destructive close is the primary, last, filled.
-    const discard = screen.getByRole('button', { name: 'Close without saving' });
-    expect(discard.className).toContain('bg-danger-action');
-    expect(discard.parentElement?.lastElementChild).toBe(discard);
+    const copy = screen.getByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy });
+    expect(copy.className).toContain('bg-action');
+    expect(copy.parentElement?.lastElementChild).toBe(copy);
+    expect(screen.getByRole('button', { name: 'Close without saving' }).className).not.toContain('bg-danger-action');
+    await user.click(copy);
+    expect(resolve).toHaveBeenCalledWith('save-copy');
+    expect(resolve).not.toHaveBeenCalledWith('discard');
+  });
+
+  it('shows the copy outcome and keeps Cancel available for the next close decision', async () => {
+    const user = userEvent.setup();
+    const resolve = vi.fn();
+    render(<CloseDocumentDialog request={{ canSave: false, resolve, title: 'Untitled', feedback: CLOSE_DOCUMENT_DIALOG_COPY.copyRequested }} />);
+    expect(screen.getByRole('status').textContent).toBe(CLOSE_DOCUMENT_DIALOG_COPY.copyRequested);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(resolve).toHaveBeenCalledWith('cancel');
+    expect(resolve).not.toHaveBeenCalledWith('discard');
+  });
+
+  it('does not offer a copy when the request has no matching document', () => {
+    render(<CloseDocumentDialog request={{ canSave: false, canSaveCopy: false, resolve: vi.fn(), title: 'Unavailable' }} />);
+    expect(screen.queryByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
   });
 
   it('keeps the short sentence when the document can be saved in place', () => {
@@ -66,7 +76,7 @@ describe('CloseDocumentDialog', () => {
     const description = screen.getByRole('alertdialog').textContent ?? '';
 
     expect(description).toContain(CLOSE_DOCUMENT_DIALOG_COPY.description('Untitled'));
-    expect(description).not.toContain('Save Project As…');
+    expect(screen.queryByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy })).toBeNull();
     expect(description).not.toContain(CLOSE_DOCUMENT_DIALOG_COPY.noFile);
     expect(screen.getByRole('button', { name: 'Save and Close' })).toBeTruthy();
   });

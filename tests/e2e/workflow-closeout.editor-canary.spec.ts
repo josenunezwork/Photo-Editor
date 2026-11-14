@@ -1,3 +1,4 @@
+import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { readFile } from 'node:fs/promises';
 
 import { expect, test, type Page } from '@playwright/test';
@@ -66,6 +67,7 @@ test('chosen tabs survive filtering and close separately through native dirty de
   const cancel = native.getByRole('button', { name: REUSE.cancel, exact: true });
   await expect(cancel).toBeFocused();
   await expect(native.getByRole('button', { name: 'Save and Close', exact: true })).toHaveCount(0);
+  await expect(native.getByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy, exact: true })).toBeVisible();
   await cancel.press('Enter');
   await expect(native).toBeHidden();
   await expect(review.getByText(CLOSE.attempt(1, { disposition: 'cancelled', code: 'none' }), { exact: true })).toBeVisible();

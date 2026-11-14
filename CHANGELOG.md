@@ -14,12 +14,6 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
-- Undo and Redo now track the exact opened or saved state for the unsaved mark, including trimmed and coalesced History.
-
-- New effect-parameter History entries name the effect and edited control, including slider drags.
-
-- Hub photo drops and image pastes open a visible document while canvas imports still place a layer.
-
 ### Changed
 
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.
@@ -91,6 +85,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Search more naturally.** Search Commands recognizes additional phrases for lighting, white balance, monochrome, crops and marketplace images.
 
 ### Fixed
+
+- Hub photo drops and image pastes open a visible document while canvas imports still place a layer.
+- Undo and Redo track the exact opened or saved state for the unsaved mark, including trimmed and coalesced History.
+- Unsaved-close offers Save a Copy and returns to the close decision after delivery; browser downloads keep unsaved state and recovery data until a confirmed file write.
+- New effect-parameter History entries name the effect and edited control, including slider drags.
+
 
 - **Discard in Ask drops the whole unkept draft.** The next request no longer builds on values that were discarded.
 - The Layers list shows only whole rows in both workspaces, its scrollbar no longer narrows the rows, and the status line shortens to the layer name when the canvas is narrow.

@@ -1,3 +1,4 @@
+import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { openCompactLayerPanelDocument } from './compact-editor-fixtures';
 import {
   GPU_PHASE_TIMEOUT_MS,
@@ -251,6 +252,7 @@ test('document tabs preserve layered pixels and require confirmation before clos
   await page.getByRole('button', { name: 'Close Untitled, unsaved changes' }).click();
   const firstCloseDialog = page.getByRole('alertdialog', { name: 'Close Document' });
   await expect(firstCloseDialog).toBeVisible();
+  await expect(firstCloseDialog.getByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy, exact: true })).toBeVisible();
   await expect(firstCloseDialog).toContainText('Untitled');
   await firstCloseDialog.getByRole('button', { name: 'Cancel', exact: true }).focus();
   await page.keyboard.press('Enter');

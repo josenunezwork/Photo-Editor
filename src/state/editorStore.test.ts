@@ -2408,6 +2408,16 @@ describe('editorStore effect-param preview revisions', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(count + 2);
   });
 
+  it('keeps specifically named parameter edits in the adjustment History category', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('posterize');
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const node = activeLayer().effects[0]!;
+    useEditorStore.getState().setEffectParam(layerId, node.id, 'levels', 6);
+    expect(topUndoLabel()).toBe('Posterize: Levels');
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.icon).toBe('adjustment');
+  });
+
   it('labels an opacity-slider drag "Change effect opacity" regardless of input method', () => {
     const { layerId, nodeId } = setupEffectDraft();
 

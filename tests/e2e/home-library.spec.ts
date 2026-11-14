@@ -1,3 +1,4 @@
+import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { expect, test, type Page } from '@playwright/test';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
@@ -135,6 +136,7 @@ test('Project Hub renders with zero documents and yields to the canvas on Quick 
   await page.getByRole('button', { name: 'Close Untitled, unsaved changes' }).click();
   const closeDialog = page.getByRole('alertdialog', { name: 'Close Document' });
   await expect(closeDialog).toBeVisible();
+  await expect(closeDialog.getByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy, exact: true })).toBeVisible();
   const discardButton = closeDialog.getByRole('button', { name: 'Close without saving' });
   await discardButton.focus();
   await page.keyboard.press('Enter');
