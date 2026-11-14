@@ -150,7 +150,7 @@ this is not optical depth-of-field simulation. Similar subject/background
 colours, fine strands absent from the model grid, and strong structures hidden
 behind the subject remain limitations.
 
-`tests/e2e/subjectPortraitFixture.ts` generates shaded face, hair, neck and cloth,
+`src/lib/automation/agent/creativePartner/regions/subjectPortrait.testFixture.ts` generates shaded face, hair, neck and cloth,
 textured multicolour surroundings, and bright hard-edged objects beside the
 silhouette. It supplies exact coverage and the background with the subject
 removed. This is a procedural stress scene, not a photograph or evidence of

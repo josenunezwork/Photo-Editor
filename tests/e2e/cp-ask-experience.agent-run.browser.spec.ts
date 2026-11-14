@@ -7,7 +7,7 @@ import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/re
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact as canvasArtifact, cpDocumentContent, cpIsAgentFamilyRequest, keepPublicAsk, openCpFixtureAsDocument, openPublicAsk, returnToAskFromEditorPanels, startMarkAreaFromOptions, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor, revealAskOptions } from './helpers';
-import { createSubjectPortrait } from './subjectPortraitFixture';
+import { createSubjectPortrait } from '@/lib/automation/agent/creativePartner/regions/subjectPortrait.testFixture';
 
 test('CP18 public Ask: reviewed local Keep survives later global Keep and native Undo/Redo', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
@@ -677,7 +677,7 @@ async function installPortraitMaskFixture(page: Page) {
   if (process.env.ASK_PORTRAIT_REAL_MODEL === '1') return;
   await page.route(/\/subjectCutout\.ts(?:\?.*)?$/, route => route.fulfill({
     contentType: 'application/javascript',
-    body: `import { createSubjectPortrait, downsampleSubjectAlpha } from '/tests/e2e/subjectPortraitFixture.ts';
+    body: `import { createSubjectPortrait, downsampleSubjectAlpha } from '/src/lib/automation/agent/creativePartner/regions/subjectPortrait.testFixture.ts';
       import { refineSubjectCutout } from '/src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts';
       import { chooseMarketplaceCutout } from '/src/lib/marketplace/plainBackgroundCutout.ts';
       export async function computeSubjectCutout(pixels, signal, onInference = () => {}) {

@@ -22,7 +22,7 @@ describe('portrait background sampling', () => {
           (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
           (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
           (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
-          (0, eval)('import("/tests/e2e/subjectPortraitFixture.ts")') as Promise<typeof import('../../../tests/e2e/subjectPortraitFixture')>,
+          (0, eval)('import("/src/lib/automation/agent/creativePartner/regions/subjectPortrait.testFixture.ts")') as Promise<typeof import('@/lib/automation/agent/creativePartner/regions/subjectPortrait.testFixture')>,
           (0, eval)('import("/src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts")') as Promise<typeof import('@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement')>,
           (0, eval)('import("/src/model/Selection.ts")') as Promise<typeof import('@/model/Selection')>,
           (0, eval)('import("/src/lib/color/color.ts")') as Promise<typeof import('@/lib/color/color')>,
