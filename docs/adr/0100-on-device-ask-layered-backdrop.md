@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-11-13 by the owner, who assigned ADR 0100 to this implementation.
+Accepted 2026-11-13 by the planning session, under the owner's standing delegation of product decisions for the continuous UI rounds; the owner has not reviewed this decision individually.
 This amends the source-topology bound in [CP2 § 10](../../.codex/cp2-runtime-and-capabilities.md)
 and [ADR 0082](0082-creative-partner-operations-and-regions.md) for person-typed,
 on-device whole-photo requests only. Historical CP specifications remain unchanged.

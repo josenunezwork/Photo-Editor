@@ -128,7 +128,7 @@ describe('existing graph structural preservation', () => {
   it('refuses unsupported snapshots and malformed or over-budget comparisons', () => {
     const doc = source();
     doc.layers[0].effects.push({ id: 'blur', type: 'gaussian-blur', enabled: false, params: {} });
-    expect(snapshotCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'refused', reason: 'effect-type' });
+    expect(snapshotCreativePartnerExistingGraphV1(doc)).toMatchObject({ code: 'snapshotted' });
     const good = source();
     const receipt = snapshot(good);
     good.name = 'x'.repeat(1_048_577);

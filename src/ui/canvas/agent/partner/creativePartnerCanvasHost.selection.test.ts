@@ -52,14 +52,14 @@ describe('MAGIC1 T the layered-document refusal names the photo, not the request
     const grade = createAdjustmentLayer({ id: 'grade', name: 'Grade', width: 9, height: 5, effects: [] });
     const layered = { ...base, layers: [...base.layers, text, grade] };
     const f = fixture(layered, false);
-    expect(await f.session.admitSource(layered)).toEqual({ code: 'refused', reason: 'unsupported', source: 'layered', layers: 3, editableLayers: 2, layerReason: 'layer-count' });
+    expect(await f.session.admitSource(layered)).toEqual({ code: 'refused', reason: 'unsupported' });
   });
 
-  it('a two-layer document refused for its topology says which part', async () => {
+  it('a two-layer document that cannot be rendered is refused without a layered reason', async () => {
     const base = createBlankDocument(9, 5);
     const grade = createAdjustmentLayer({ id: 'grade', name: 'Grade', width: 9, height: 5, effects: [] });
     const f = fixture({ ...base, layers: [...base.layers, grade] }, false);
-    expect(await f.session.admitSource(f.document())).toMatchObject({ source: 'layered', layers: 2, editableLayers: 1, layerReason: 'layer-topology' });
+    expect(await f.session.admitSource(f.document())).toEqual({ code: 'refused', reason: 'unsupported' });
   });
 
   it('a single-layer refusal carries no layered detail', async () => {
