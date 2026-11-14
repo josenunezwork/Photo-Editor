@@ -2965,6 +2965,13 @@ export function createGeneralImageTaskController(
 
   // ── 6. Public controls and publication ────────────────────────────────
   return {
+    async prewarmPhoto(source, signal) {
+      if (disposed || running || transition !== null || !worker.prewarmPhoto || signal.aborted) return false;
+      try {
+        await worker.prewarmPhoto(source, signal);
+        return !disposed && !signal.aborted;
+      } catch { return false; }
+    },
     methodEvidence(methodId, contentDigest) {
       return canExportMethod() ? methods.evidence(methodId, contentDigest, view.taskId!, view.intentRevision, eligibleMethodCandidates()) : null;
     },

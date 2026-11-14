@@ -5,6 +5,7 @@
 // 4. Listener lifecycle — startup and shutdown
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
+import { parseGeneralImagePhotoWarmupRequest } from '@/lib/automation/generalImage/photoWarmup';
 import { GeneralImageDeliveryGateCache, deliveryGateStatus, parseDeliveryGateOperation } from './deliveryGate';
 import { ImageVariantsBatch, imageVariantsCapacity } from './imageVariants';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantsCapability, type GeneralImageImageVariantSelectionBackend, type GeneralImageImageVariantsRevokeResult, type GeneralImageImageVariantReceipt } from '@/lib/automation/generalImage/imageVariantTypes';
@@ -100,7 +101,7 @@ export interface GeneralImageComputeRunner {
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
 }
-export interface Sam31WorkerRunner { snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
+export interface Sam31WorkerRunner { prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
   readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
@@ -221,6 +222,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     if (ids.size >= MAX_TASK_TOMBSTONES && !ids.has(id)) for (const old of ids) if (!grants.has(old)) { ids.delete(old); break; }
     ids.add(id);
   };
+  const prewarmShutdown = new AbortController();
   const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler();
   let statusControls = 0; let cancelControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const capacity=new GeneralImageChildCapacity();
@@ -511,7 +513,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const requestsRepairStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_REPAIR_INPUT_SCHEMA),requestsQualityStatus=validFeatures&&requestedFeatures.includes(GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA);
       // Parent Stop shares the cancel controls so queued parent work cannot exhaust its admission slots.
       const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
-      const isOperation = request.method === 'POST' && ['/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isOperation = request.method === 'POST' && ['/v1/sam/prewarm','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
@@ -549,6 +551,18 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (!beforeDeadline()) throw new Error('cancelled');
+      if (path === '/v1/sam/prewarm') {
+        const parsed = parseGeneralImagePhotoWarmupRequest(value);
+        if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        if (!options.sam31?.prewarmPhoto) { send(response, 503, { code: 'sam-unavailable' }, origin); return; }
+        releaseSlot = await scheduler.acquireNative(controller.signal);
+        if (!beforeDeadline()) throw new Error('cancelled');
+        const source = parsed.source;
+        const sourceSha256 = createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex');
+        await options.sam31.prewarmPhoto({ width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 }, controller.signal, prewarmShutdown.signal);
+        if (beforeDeadline()) send(response, 200, { version: parsed.version, ready: true, sourceSha256, width: source.width, height: source.height }, origin);
+        return;
+      }
       if (path === '/v1/delivery-gate/prepare' || path === '/v1/delivery-gate/evaluate') {
         const parsed = parseDeliveryGateOperation(path, value);
         if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -1457,6 +1471,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); }),
     async close() {
       closing = true;
+      prewarmShutdown.abort();
       clearInterval(expirySweep);
       collection?.revokeAll();
       for (const [id,grant] of grants) {retireGrant(grant);const child=finiteChild(id);if(child)child.finish();idleRetirements.add(id);}

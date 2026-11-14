@@ -51,6 +51,7 @@ export interface LiveTaskOptions {
   readonly sam31: Readonly<{ python: string; checkpoint: string; codeRoot: string }> | null;
   /** The port this process's worker listens on; 48732 unless a running engine already holds it. */
   readonly port: number;
+  readonly prewarmPhoto: boolean;
 }
 
 /** Parses this tool's own flags; the launcher's planner and image flags are read from the same argument list separately. */
@@ -73,7 +74,7 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   const portValue = value('--port'), port = portValue === null ? WORKER_PORT : Number(portValue);
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
   return Object.freeze({
-    image, mask, goal, out, port, dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
+    image, mask, goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
   });
 }
@@ -83,6 +84,9 @@ export function liveTaskImageServiceCheck(options: Pick<LiveTaskOptions, 'maxIma
   if (options.maxImageCostMicros > 0 && planner.imageCost === null) throw new Error('--max-image-cost-micros needs an image service: pass --image-cost-micros (and --image-provider).');
   if (options.maxImageCostMicros > 0 && planner.imageCost !== null && options.maxImageCostMicros < planner.imageCost) throw new Error('--max-image-cost-micros must cover at least one image request (--image-cost-micros).');
 }
+
+/** Private ports reconcile only their own containers; the default port retains the normal worker namespace. */
+export function liveTaskWorkerNamespace(port: number): string | undefined { return port === WORKER_PORT ? undefined : `live-task-${String(port)}`; }
 
 /** Seconds since the task started, to a tenth, for the receipt's steps; 0 before it starts. */
 export function liveTaskSeconds(startedAt: number | null, now: number): number {
@@ -105,6 +109,10 @@ export function refusedRequest(body: unknown): unknown {
 
 export interface LiveTimelineEvent { readonly kind: 'model-turn' | 'provider' | 'worker' | 'sam' | 'docker' | 'experiment'; readonly startMs: number; readonly endMs: number; readonly [detail: string]: unknown }
 
+export function rebaseLiveTimelineEvent(event: LiveTimelineEvent, offsetMs: number): LiveTimelineEvent {
+  return { ...event, startMs: event.startMs - offsetMs, endMs: event.endMs - offsetMs, ...(typeof event.headersMs === 'number' ? { headersMs: event.headersMs - offsetMs } : {}) };
+}
+
 /** Wall time not covered by any timed step, ranked: the gaps between steps, in milliseconds. */
 export function liveTimelineGaps(events: readonly Pick<LiveTimelineEvent, 'startMs' | 'endMs'>[], endMs: number): { readonly coveredMs: number; readonly gaps: readonly { readonly startMs: number; readonly ms: number }[] } {
   const spans = events.map(event => [Math.max(0, event.startMs), Math.min(endMs, event.endMs)] as const).filter(([start, end]) => end > start).sort((a, b) => a[0] - b[0]);
@@ -124,6 +132,7 @@ export function providerUsage(text: string): Record<string, number | string> | n
     const usage = value.usage as Record<string, unknown> | undefined;
     const out: Record<string, number | string> = {};
     if (typeof value.model === 'string') out.model = value.model;
+    if (isRecord(value.reasoning) && typeof value.reasoning.effort === 'string') out.reasoningEffort = value.reasoning.effort;
     if (typeof value.input_tokens === 'number') out.inputTokens = value.input_tokens;
     if (usage && typeof usage.input_tokens === 'number') out.inputTokens = usage.input_tokens;
     if (usage && typeof usage.output_tokens === 'number') out.outputTokens = usage.output_tokens;
@@ -191,7 +200,8 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     child.once('close', code => { timeline.push({ kind: 'docker', command: args.slice(2, args[2] === 'container' || args[2] === 'image' ? 4 : 3).join(' '), startMs, endMs: ms(), code }); });
     return child;
   };
-  const runner = new GeneralImageDockerRunner({ dockerSocket: options.dockerSocket, ...toolkit, spawn: spawnDocker, ...(options.port === WORKER_PORT ? {} : { namespace: 'live-task' }) });
+  const namespace = liveTaskWorkerNamespace(options.port);
+  const runner = new GeneralImageDockerRunner({ dockerSocket: options.dockerSocket, ...toolkit, spawn: spawnDocker, ...(namespace ? { namespace } : {}) });
   if (!await runner.available()) throw new Error('The sandbox is unavailable: start the container runtime and check --docker-socket and --toolkit-image.');
   const steps: unknown[] = [];
   // Set just before the task starts; each step carries its seconds since then.
@@ -235,8 +245,9 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(`${workerOrigin}#${token}`), createQualificationCanvasStub().port, { createTaskId: () => 'live-task' });
     let firstCandidateSeconds: number | null = null;
     const watch = controller.subscribe(() => { if (firstCandidateSeconds === null && controller.getSnapshot().candidates.length > 0) firstCandidateSeconds = at(); });
+    if (options.prewarmPhoto && !await controller.prewarmPhoto?.(source, new AbortController().signal)) throw new Error('Photo warmup did not complete.');
     const started = Date.now(); taskStartedAt = started;
-    for (const event of timeline) Object.assign(event, { startMs: event.startMs - (started - timelineZero), endMs: event.endMs - (started - timelineZero) });
+    for (const event of timeline) Object.assign(event, rebaseLiveTimelineEvent(event, started - timelineZero));
     timelineZero = started;
     await controller.start({ goal: options.goal, assets: mask ? [source, mask] : [source], binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros });
     watch();
@@ -258,7 +269,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
     const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
     await writeFile(join(options.out, 'model-outputs.json'), JSON.stringify(providerOutputs, null, 2) + '\n');
-    await writeFile(join(options.out, 'timeline.json'), JSON.stringify({ wallMs, ...liveTimelineGaps(inTask, wallMs), events: inTask }, null, 2) + '\n');
+    await writeFile(join(options.out, 'timeline.json'), JSON.stringify({ wallMs, ...liveTimelineGaps(inTask, wallMs), events: inTask, setupEvents: timeline.filter(event => event.endMs <= 0) }, null, 2) + '\n');
     process.stdout.write(JSON.stringify({ ...receipt, steps: steps.length }) + '\n');
     controller.dispose();
   } finally {

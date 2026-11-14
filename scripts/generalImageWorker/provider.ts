@@ -81,6 +81,7 @@ export interface GeneralImageProviderOptions {
   readonly fetcher?: typeof fetch;
   readonly imageService?: GeneralImageImageServiceConfiguration | null;
   readonly model?: string;
+  readonly reasoningEffort?: import('./providerRouting').GeneralImageRoutingConfiguration['reasoningEffort'];
   readonly workerId: string;
   readonly maxRepairCallsPerTask?: number;
   readonly maxConcurrentModelCalls?: number;
@@ -257,7 +258,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
   const key = apiKey(options.environment);
   const imageService = serviceConfiguration(options.imageService);
   const fetcher = options.fetcher ?? fetch;
-  const configuration = { model: options.model, maxRepairCallsPerTask: options.maxRepairCallsPerTask, maxConcurrentModelCalls: options.maxConcurrentModelCalls };
+  const configuration = { model: options.model, reasoningEffort: options.reasoningEffort, maxRepairCallsPerTask: options.maxRepairCallsPerTask, maxConcurrentModelCalls: options.maxConcurrentModelCalls };
   const unavailableCore = { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, repair: { model: 'unavailable', maxCostMicrosPerCall: 410_000 }, critic: { model: 'unavailable', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'unavailable', maxCostMicrosPerCall: 410_000 }, maxRepairCallsPerTask: options.maxRepairCallsPerTask ?? 24, maxConcurrentModelCalls: options.maxConcurrentModelCalls ?? 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
   const unavailablePolicy: GeneralImageModelRoutingPolicy = Object.freeze({ policyId: createHash('sha256').update(JSON.stringify(unavailableCore)).digest('hex'), ...unavailableCore, routine: Object.freeze(unavailableCore.routine), repair: Object.freeze(unavailableCore.repair), critic: Object.freeze(unavailableCore.critic), 'expert-critic': Object.freeze(unavailableCore['expert-critic']) });
   let resolution: { controller: AbortController; promise: Promise<GeneralImageModelRoutingPolicy>; waiters: number; settled: boolean } | null = null;
@@ -320,7 +321,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       active();
       if (request.routingPolicyId !== modelRouting.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused', null, 'the request names a different routing policy or route than the worker serves');
       const selected = modelRouting[request.routing.route];
-      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: contract.schema } }, max_output_tokens: modelRouting.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField(request.role, request.routing.route, request.taskId) };
+      const body = { model: selected.model, ...(selected.reasoningEffort ? { reasoning: { effort: selected.reasoningEffort } } : {}), instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: contract.schema } }, max_output_tokens: modelRouting.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField(request.role, request.routing.route, request.taskId) };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
       let countValue: unknown;
       let countStatus: number | null = null;
@@ -393,7 +394,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const selected = policy.routine;
       if (request.routingPolicyId !== policy.policyId || request.model !== selected.model || request.modelCeilingMicros !== selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
       const content = [{ type: 'input_text', text: contract.metadata }, { type: 'input_text', text: contract.preview.metadata }, { type: 'input_image', image_url: contract.preview.dataUrl, detail: 'high' }];
-      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_cohort_selection', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField('cohort-selection', 'routine', request.selectionId) };
+      const body = { model: selected.model, ...(selected.reasoningEffort ? { reasoning: { effort: selected.reasoningEffort } } : {}), instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_cohort_selection', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField('cohort-selection', 'routine', request.selectionId) };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
       const count = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, maximumResponseBytes: 65_536 });
       active();
@@ -437,7 +438,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (request.routingPolicyId !== policy.policyId || request.model !== selected.model || request.modelCeilingMicros !== selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
       const content: Array<Record<string, string>> = [{ type: 'input_text', text: contract.metadata }];
       for (const preview of contract.previews) content.push({ type: 'input_text', text: preview.metadata }, { type: 'input_image', image_url: preview.dataUrl, detail: 'high' });
-      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_collection_repair', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField('collection-repair', 'routine', request.taskId) };
+      const body = { model: selected.model, ...(selected.reasoningEffort ? { reasoning: { effort: selected.reasoningEffort } } : {}), instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_collection_repair', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField('collection-repair', 'routine', request.taskId) };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
       const count = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, deadlineAt, maximumResponseBytes: 65_536 });
       active();

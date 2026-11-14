@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { access, lstat, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 import { SamCleanupUncertainError } from './samCleanup';
 
 const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';
@@ -24,6 +24,7 @@ export class Sam31Runner {
   private buffer = '';
   private stderrBytes = 0;
   private pending: Pending | null = null;
+  private encodedSourceKey: string | null = null;
   private ready: Ready | null = null;
   private initialized: Promise<boolean> | null = null;
   private unavailable = false;
@@ -45,6 +46,15 @@ export class Sam31Runner {
 
   /** Called only by the worker lifecycle while it holds the shared native permit. */
   async warmup(signal: AbortSignal): Promise<void> { await this.available(signal); }
+
+  /** Once a warmup starts, finish under the native permit; changing photos must not kill the shared child. */
+  async prewarmPhoto(source: Sam31Source, signal: AbortSignal, shutdownSignal = new AbortController().signal): Promise<void> {
+    signal.throwIfAborted();
+    const request: Sam31Request = { version: SAM31_VERSION, requestId: 'photo-warmup', source, mode: 'interactive', prompts: { foreground: [[0.5, 0.5]], background: [], box: null } };
+    if (!parseSam31Request(request) || createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex') !== source.sha256) throw new Error('sam31-invalid-source');
+    if (this.snapshot().state === 'ready' && this.encodedSourceKey === `${source.sha256}:${source.width}x${source.height}`) return;
+    await this.segment(request, shutdownSignal);
+  }
 
   async segment(value: Sam31Request, signal: AbortSignal): Promise<Sam31Response> {
     const request = parseSam31Request(value);
@@ -128,6 +138,7 @@ export class Sam31Runner {
       }
       const parsed = parseSam31Response(value); const pending = this.pending;
       if (!parsed || !pending || parsed.requestId !== pending.request.requestId || parsed.sourceSha256 !== pending.request.source.sha256 || parsed.width !== pending.request.source.width || parsed.height !== pending.request.source.height || parsed.mode !== pending.request.mode) { this.fail(new Error('sam31-invalid-output')); return; }
+      this.encodedSourceKey = `${pending.request.source.sha256}:${pending.request.source.width}x${pending.request.source.height}`;
       this.pending = null; pending.resolve(parsed);
     }
   }

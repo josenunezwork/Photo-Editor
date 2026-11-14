@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTimelineGaps, providerUsage, refusedRequest } from './liveTask';
+import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTaskWorkerNamespace, liveTimelineGaps, providerUsage, rebaseLiveTimelineEvent, refusedRequest } from './liveTask';
 
 const base = ['--allow-live', '--image', '/tmp/photo.png', '--goal', 'Ground the product.', '--out', '/tmp/run'];
 
@@ -47,6 +47,15 @@ describe('live task options', () => {
     expect(refusedRequest(undefined)).toBeNull();
   });
 
+  it('isolates private-port container cleanup from the shared worker and other private ports', () => {
+    expect(liveTaskWorkerNamespace(48732)).toBeUndefined();
+    expect(liveTaskWorkerNamespace(48798)).toBe('live-task-48798');
+    expect(liveTaskWorkerNamespace(48798)).not.toBe(liveTaskWorkerNamespace(48799));
+  });
+  it('warms the supplied photo only when requested', () => {
+    expect(liveTaskOptions(base).prewarmPhoto).toBe(false);
+    expect(liveTaskOptions([...base, '--prewarm-photo']).prewarmPhoto).toBe(true);
+  });
   it('serves on 48732 unless another port is named, so it can run beside a running engine', () => {
     expect(liveTaskOptions(base).port).toBe(48732);
     expect(liveTaskOptions([...base, '--port', '48799']).port).toBe(48799);
@@ -59,10 +68,18 @@ describe('live task options', () => {
     expect(result.gaps).toEqual([{ startMs: 400, ms: 500 }, { startMs: 1000, ms: 200 }, { startMs: 20, ms: 80 }]);
   });
 
+  it('moves setup timestamps to the task clock without changing elapsed durations or inventing headers', () => {
+    const event = { kind: 'worker' as const, startMs: 100, headersMs: 120, endMs: 150, elapsedMs: 50 };
+    expect(rebaseLiveTimelineEvent(event, 200)).toEqual({ kind: 'worker', startMs: -100, headersMs: -80, endMs: -50, elapsedMs: 50 });
+    expect(event.headersMs).toBe(120);
+    expect(rebaseLiveTimelineEvent({ kind: 'sam', startMs: 100, endMs: 150 }, 200)).toEqual({ kind: 'sam', startMs: -100, endMs: -50 });
+  });
+
   it('reads token counts from a provider body and nothing else', () => {
     expect(providerUsage(JSON.stringify({ model: 'm', output_text: 'secret', usage: { input_tokens: 10, output_tokens: 5, input_tokens_details: { cached_tokens: 2 }, output_tokens_details: { reasoning_tokens: 3 } } })))
       .toEqual({ model: 'm', inputTokens: 10, outputTokens: 5, cachedTokens: 2, reasoningTokens: 3 });
     expect(providerUsage(JSON.stringify({ input_tokens: 7 }))).toEqual({ inputTokens: 7 });
+    expect(providerUsage(JSON.stringify({ reasoning: { effort: 'none' } }))).toEqual({ reasoningEffort: 'none' });
     expect(providerUsage('{')).toBeNull();
   });
 });

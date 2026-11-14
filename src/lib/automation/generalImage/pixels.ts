@@ -105,8 +105,18 @@ export function countGeneralImageChangedPixels(source: GeneralImagePixels, candi
   return changed;
 }
 
+/** One preview per live pixel object; exact source fields prevent reuse after caller mutation. */
+const previewMemo = new WeakMap<GeneralImagePixels, Readonly<{
+  sourceWidth: number; sourceHeight: number; rgbaBase64: string;
+  width: number; height: number; dataUrl: string;
+}>>();
+
 /** Preview downsampling has no publication authority; native candidates retain their original bytes. */
 export async function createGeneralImagePreview(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role']): Promise<GeneralImagePreview> {
+  const cached = previewMemo.get(pixels);
+  if (cached && cached.sourceWidth === pixels.width && cached.sourceHeight === pixels.height && cached.rgbaBase64 === pixels.rgbaBase64) {
+    return { assetId, role, width: cached.width, height: cached.height, dataUrl: cached.dataUrl };
+  }
   const bytes = decodeGeneralImagePixels(pixels);
   if (!bytes) throw new Error('Invalid image pixels.');
   const scale = Math.min(1, 512 / Math.max(pixels.width, pixels.height));
@@ -121,7 +131,9 @@ export async function createGeneralImagePreview(pixels: GeneralImagePixels, asse
     }
   }
   const png = encodeRgba8Png({ width, height, data });
-  return { assetId, role, width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
+  const dataUrl = `data:image/png;base64,${bytesToBase64(png)}`;
+  previewMemo.set(pixels, { sourceWidth: pixels.width, sourceHeight: pixels.height, rgbaBase64: pixels.rgbaBase64, width, height, dataUrl });
+  return { assetId, role, width, height, dataUrl };
 }
 
 /** Downsamples review marks with block-OR so a single changed pixel stays visible. */

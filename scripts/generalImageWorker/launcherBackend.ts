@@ -1,3 +1,4 @@
+import type { GeneralImageRoutingConfiguration } from './providerRouting';
 import { isAbsolute } from 'node:path';
 import { createGeneralImageProviderBackend } from './provider';
 import { createGeminiGeneralImageProviderBackend } from './geminiProvider';
@@ -23,6 +24,7 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly imageCost: number | null;
   readonly originalReference?: boolean;
   readonly model?: string;
+  readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
   readonly maxRepairCallsPerTask: number;
   readonly maxConcurrentModelCalls: number;
 }
@@ -53,7 +55,15 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (plannerProvider !== 'openai' && imageProvider === 'openai' && imageCost !== null) throw new Error('The OpenAI image service needs --planner-provider openai; select --image-provider gemini or omit --image-cost-micros.');
   const originalReference = stringArgument('--image-original-reference') ?? 'disabled';
   if (!['disabled', 'enabled'].includes(originalReference) || originalReference === 'enabled' && (imageProvider !== 'gemini' || imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
+  const reasoningEffort: Record<string, string> = {};
+  for (const route of ['routine', 'repair', 'critic', 'expert-critic']) {
+    const value = stringArgument(`--${route}-reasoning-effort`);
+    if (value === null) continue;
+    if (plannerProvider !== 'openai' || !['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value)) throw new Error('Invalid OpenAI reasoning effort.');
+    reasoningEffort[route] = value;
+  }
   const configuration: GeneralImageLauncherBackendConfiguration = {
+    ...(Object.keys(reasoningEffort).length ? { reasoningEffort: reasoningEffort as GeneralImageRoutingConfiguration['reasoningEffort'] } : {}),
     plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }), imageProvider, imageCost, ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: stringArgument('--routine-model') ?? undefined,
     maxRepairCallsPerTask: boundedNumber('--model-repair-calls', 24, 24),
     maxConcurrentModelCalls: boundedNumber('--model-concurrency', 4, 8),
@@ -66,7 +76,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
 export function createGeneralImageLauncherBackend(configuration: GeneralImageLauncherBackendConfiguration, environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string }>, workerId: string, fetcher?: typeof fetch): GeneralImageWorkerBackend {
   if (configuration.plannerProvider !== 'openai' && configuration.imageProvider === 'openai' && configuration.imageCost !== null) throw new Error('The OpenAI image service needs the OpenAI planner.');
   if (configuration.originalReference && (configuration.imageProvider !== 'gemini' || configuration.imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
-  const common = { workerId, fetcher, model: configuration.model, maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls };
+  const common = { workerId, fetcher, model: configuration.model, reasoningEffort: configuration.reasoningEffort, maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls };
   // One --routine-model value names the model for every CLI route; without it each provider keeps its own route defaults.
   const cliRoutes = configuration.model === undefined ? undefined : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).map(route => [route, { model: configuration.model }])) as ClaudeCliRouteConfiguration & CodexCliRouteConfiguration;
   const approved = configuration.plannerExecutableProfile;
