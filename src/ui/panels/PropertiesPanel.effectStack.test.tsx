@@ -255,7 +255,7 @@ describe('PropertiesPanel effect stack', () => {
 
     expect(effectById(fixture.vibranceId).params.vibrance).toBe(0.35);
     expect(effectById(fixture.brightnessId).params.brightness).toBe(0);
-    expect(lastHistoryLabel()).toBe('Change effect parameter');
+    expect(lastHistoryLabel()).toBe('Vibrance: Vibrance');
   });
 
   it('removes the selected node and recomputes both boundaries for the survivor', () => {

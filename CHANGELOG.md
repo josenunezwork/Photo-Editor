@@ -95,6 +95,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- Hub photo drops and image pastes open a visible document while canvas imports still place a layer.
+- Undo and Redo track the exact opened or saved state for the unsaved mark, including trimmed and coalesced History.
+- Unsaved-close offers Save a Copy and returns to the close decision after delivery; browser downloads keep unsaved state and recovery data until a confirmed file write.
+- New effect-parameter History entries name the effect and edited control, including slider drags.
+
+
 - **Discard in Ask drops the whole unkept draft.** The next request no longer builds on values that were discarded.
 - The Layers list shows only whole rows in both workspaces, its scrollbar no longer narrows the rows, and the status line shortens to the layer name when the canvas is narrow.
 - Ask keeps learning after its remembered examples expire, and unreferenced region masks are reclaimed with their storage limit enforced while live workspaces stay protected.

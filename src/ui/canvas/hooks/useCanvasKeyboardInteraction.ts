@@ -6,6 +6,8 @@
  */
 import { useEffect } from 'react';
 
+import { imageImportIntent } from '@/lib/document/imageImportIntent';
+
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
 
@@ -17,6 +19,7 @@ export interface CanvasKeyboardInteractionPorts {
     compareEffectsPeek: boolean;
     effectSoloTarget: unknown;
     document: unknown;
+    hubOpen: boolean;
   }>;
   readonly spacePressedRef: { current: boolean };
   readonly setSpacePanning: (active: boolean) => void;
@@ -62,7 +65,7 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
           .find((candidate): candidate is File => candidate !== null);
       if (!file) return;
       event.preventDefault();
-      ports.openImage(file, ports.getViewState().document ? 'place' : 'open').catch(ports.showError);
+      ports.openImage(file, imageImportIntent(ports.getViewState())).catch(ports.showError);
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);

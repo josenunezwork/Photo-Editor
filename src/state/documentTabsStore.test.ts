@@ -46,6 +46,14 @@ describe('documentTabsStore', () => {
     expect(useDocumentTabsStore.getState().tabs[1].dirty).toBe(true);
   });
 
+  it('records a requested download without creating a confirmed savepoint or clearing dirty', () => {
+    const current = tab('current', 9);
+    useDocumentTabsStore.getState().publish([current], 'current');
+    expect(useDocumentTabsStore.getState().markSavedDocument('current', current.session!.document!, 'copy.gimpshop', 'downloaded')).toBe(true);
+    expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: true, session: { dirty: true, savedProjectName: 'copy.gimpshop' } });
+    expect(activeTabSavepointMatches(useDocumentTabsStore.getState(), current.session!.document)).toBe(false);
+  });
+
   it('does not clear a divergent branch that happens to reuse the saved revision', () => {
     const current = tab('current', 9);
     useDocumentTabsStore.getState().publish([current], 'current');
@@ -57,7 +65,7 @@ describe('documentTabsStore', () => {
   it('keeps an exact savepoint clean when a later publication recaptures stale dirty state', () => {
     const current = tab('current', 9);
     useDocumentTabsStore.getState().publish([current], 'current');
-    useDocumentTabsStore.getState().markSavedDocument('current', current.session!.document!, 'current.gimpshop');
+    useDocumentTabsStore.getState().markSavedDocument('current', current.session!.document!, 'current.gimpshop', 'on-disk');
     useDocumentTabsStore.getState().publish([{ ...current, dirty: true, session: { ...current.session!, dirty: true } }], 'current');
     expect(useDocumentTabsStore.getState().tabs[0].dirty).toBe(false);
   });
@@ -67,7 +75,7 @@ describe('documentTabsStore', () => {
     const saved = current.session!.document!;
     const divergent = { ...saved };
     useDocumentTabsStore.getState().publish([current], 'current');
-    expect(useDocumentTabsStore.getState().markSavedDocument('current', saved, 'current.gimpshop')).toBe(true);
+    expect(useDocumentTabsStore.getState().markSavedDocument('current', saved, 'current.gimpshop', 'on-disk')).toBe(true);
 
     useEditorStore.getState().setDocument(divergent, { dirty: true });
     expect(activeTabSavepointMatches(useDocumentTabsStore.getState(), useEditorStore.getState().document)).toBe(false);

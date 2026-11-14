@@ -1,3 +1,5 @@
+import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
+import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { replacementMemoryReservation } from './replaceContentsMemory';
@@ -1917,29 +1919,20 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
-  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<
+  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string): Promise<
     | { action: 'cancel' | 'discard' }
+    | { action: 'save-copy'; tabId: string; document: EditorDocument }
     | { action: 'save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
     | { action: 'switch-to-save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
   > => {
-    if (!tab.dirty) {
-      return { action: 'discard' };
-    }
-
-    // Only the active tab may observe the live editor document. If it just
-    // committed a normal immutable successor, synchronize that exact tab
-    // before capturing the dialog capability. Inactive tabs never borrow the
-    // active document or its handle.
-    const liveDocument = tab.id === activeDocumentTabIdRef.current
-      ? useEditorStore.getState().document
-      : null;
-    const boundDocument = documentFileHandleDocumentsRef.current.get(tab.id);
-    if (liveDocument && boundDocument && boundDocument !== liveDocument
-      && documentsSharePublishedLineage(boundDocument, liveDocument)) {
-      documentFileHandleDocumentsRef.current.set(tab.id, liveDocument);
+    // Close decisions read the active session before its deferred tab projection.
+    // Otherwise a recent edit can bypass confirmation or lose its copy route.
+    if (tab.id === activeDocumentTabIdRef.current) {
       syncLiveDocumentTab(tab.id);
       tab = documentTabsRef.current.find((candidate) => candidate.id === tab.id) ?? tab;
     }
+    if (!tab.dirty) return { action: 'discard' };
+
     // Capture a concrete save capability at the instant the dialog is opened.
     // A later H1 -> H2 replacement, tab switch, or document replacement must
     // not turn the user's confirmation into authority over a different file.
@@ -1966,14 +1959,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // for the exact writable file capability bound to this active tab.
         canSave: Boolean(saveDocument && saveHandle),
         canSwitchToSave: Boolean(switchSaveDocument && switchSaveHandle),
+        canSaveCopy: Boolean(saveDocument || switchSaveDocument),
+        feedback,
         resolve: (action) => {
           setCloseDocumentRequest(null);
           if (action === 'save' && saveDocument && saveHandle) {
             resolve({ action, tabId: tab.id, document: saveDocument, handle: saveHandle });
           } else if (action === 'switch-to-save' && switchSaveDocument && switchSaveHandle) {
             resolve({ action, tabId: tab.id, document: switchSaveDocument, handle: switchSaveHandle });
+          } else if (action === 'save-copy' && (saveDocument || switchSaveDocument)) {
+            resolve({ action, tabId: tab.id, document: (saveDocument ?? switchSaveDocument)! });
           } else {
-            resolve({ action: action === 'save' || action === 'switch-to-save' ? 'cancel' : action });
+            resolve({ action: action === 'save' || action === 'switch-to-save' || action === 'save-copy' ? 'cancel' : action });
           }
         },
         title: tab.title,
@@ -2067,7 +2064,29 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       closeInFlightRef.current = true;
       try {
-        const closeChoice = await confirmCloseDocumentTab(closingTab);
+        let closeChoice = await confirmCloseDocumentTab(closingTab);
+        while (closeChoice.action === 'save-copy') {
+          const copy = closeChoice;
+          if (activeDocumentTabIdRef.current !== tabId) await switchDocumentTab(tabId);
+          const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+          if (!currentTab || activeDocumentTabIdRef.current !== tabId
+            || useEditorStore.getState().document !== copy.document) {
+            outcome = { disposition: 'refused', code: 'changed', reason: CLOSE_DOCUMENT_DIALOG_COPY.copyChanged };
+            showToast(outcome.reason!, 'info');
+            return;
+          }
+          let feedback = CLOSE_DOCUMENT_DIALOG_COPY.copyFailed as string;
+          await saveProject(projectDownloadName(copy.document), undefined,
+            (reason) => { feedback = reason; },
+            (receipt) => {
+              if (receipt.delivery === 'download-requested' && receipt.editorCompletion === 'complete') {
+                feedback = CLOSE_DOCUMENT_DIALOG_COPY.copyRequested;
+              }
+            });
+          const latestTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+          if (!latestTab) return;
+          closeChoice = await confirmCloseDocumentTab(latestTab, feedback);
+        }
         if (closeChoice.action === 'cancel') {
           outcome = { disposition: 'cancelled', code: 'none' };
           return;
@@ -2676,7 +2695,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
 
         if (savedTab && exactSaveSource()) {
-          void clearRecoveryCheckpointAfterCompletedAction(savingTabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
+          if (destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction(savingTabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
           // dialog, is the same code path as a file that landed. "Saved to …"
@@ -3242,6 +3261,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
   ): Promise<void> => {
+    const intent = imageImportIntent(useEditorStore.getState());
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const handleForFile = (index: number): FileSystemFileHandle | undefined => {
       const handle = dropHandles[index];
@@ -3267,7 +3287,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const { file, handle } = openable[0];
       await openFileByMode(
         file,
-        useEditorStore.getState().document
+        intent === 'place'
           && !isProjectArchiveFileCandidate(file)
           && !isGimpshopProjectFile(file)
           && !isOpenRasterFile(file)

@@ -1,3 +1,5 @@
+import { createDocumentCleanHistory } from './documentCleanHistory';
+import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
@@ -1300,6 +1302,12 @@ interface SavedSelectionMetadataPublication {
 
 export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const savedSelectionHistory = createSavedSelectionHistory();
+  const cleanHistory = createDocumentCleanHistory();
+  const createDocumentHistory = (clean: boolean): HistoryState => {
+    const history = createHistoryState();
+    cleanHistory.initialize(history, clean);
+    return history;
+  };
   const retiredSavedSelectionRequests = new WeakSet<SavedSelectionDialogRequest>();
   const issuedEffectTokens = new WeakSet<EffectDraftToken>();
   const settledEffectTokens = new WeakSet<EffectDraftToken>();
@@ -1787,11 +1795,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       documentId: held.documentId,
       reason: 'restore-integrity-failed',
     });
+    cleanHistory.invalidate(quarantineHistory ?? get().history);
     const publish = (): boolean => {
       try {
         set({
           automationDocumentIsolationActive: true,
           automationIsolationQuarantine: quarantine,
+          dirty: get().document !== null,
           ...(quarantineHistory ? { history: quarantineHistory } : {}),
         });
       } catch (error) {
@@ -2395,6 +2405,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       try {
         set((state) => {
           const plan = planPushCommand(state.history, contextualCommand);
+          cleanHistory.push(state.history, plan.history, contextualCommand);
           planRef.value = plan;
           if (plan.trimSignal) {
             buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
@@ -2534,6 +2545,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           documentStartContext: contextual.consumesFreshCanvas ? null : state.documentStartContext,
           history: (() => {
             const plan = planPushCommand(state.history, contextual.command);
+            cleanHistory.push(state.history, plan.history, contextual.command);
             planRef.value = plan;
             if (plan.trimSignal) {
               buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
@@ -3046,12 +3058,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     before: Document,
     after: Document,
     mint: OperatorHistoryRecipeMintV1 | null,
+    icon?: Command['icon'],
   ): void => {
     if (after === before) return;
     const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
     const afterSelectedLayerIds = normalizeSelectedLayerIds(after, beforeSelectedLayerIds);
     const command: Command = {
       label,
+      ...(icon ? { icon } : {}),
       do: () => setDocumentFromCommand(after, undefined, afterSelectedLayerIds),
       undo: () => setDocumentFromCommand(before, undefined, beforeSelectedLayerIds),
     };
@@ -3808,7 +3822,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           selectedLayerIds: installedDocument?.activeLayerId ? [installedDocument.activeLayerId] : [],
           vectorSelection: null,
           cursor: null,
-          history: createHistoryState(),
+          history: createDocumentHistory(!(options?.dirty ?? false)),
           historyThumbnailCache,
           historyThumbnailVersion: 0,
           historyThumbnailCaptureTarget: null,
@@ -4130,6 +4144,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     markDocumentDirty: () => {
       assertHistoryTransactionIdle();
+      assertDocumentMutationAllowed();
+      cleanHistory.invalidate(get().history);
       bumpCurrentDocument();
     },
     markDocumentSaved: (projectName, destination, expected) => {
@@ -4139,8 +4155,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           || (state.savedSelections[expected.document.id] ?? EMPTY_SAVED_SELECTIONS) !== expected.savedSelections)) {
           throw new Error(SAVED_SELECTION_METADATA_COPY.stale);
         }
+        if (destination !== 'downloaded') cleanHistory.save(state.history);
         return {
-          dirty: false,
+          dirty: destination === 'downloaded' ? state.dirty : false,
           savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
           savedProjectDestination: destination === undefined ? state.savedProjectDestination : destination,
         };
@@ -4168,7 +4185,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
           vectorSelection: null,
           cursor: null,
-          history: createHistoryState(),
+          history: createDocumentHistory(false),
           historyThumbnailCache,
           historyThumbnailVersion: 0,
           historyThumbnailCaptureTarget: null,
@@ -4492,7 +4509,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (!reconciled) {
           cursorPublicationHistory = result.history;
           try {
-            set({ history: result.history, dirty: get().document !== null });
+            set({ history: result.history, dirty: get().document !== null
+              && !cleanHistory.replay(historyBefore, result.history, result.command, 'undo') });
           } catch (error) {
             const expectedDocument = witness?.before ?? resourceWitness?.undoDocument;
             if (!expectedDocument || get().history !== result.history || get().document !== expectedDocument) throw error;
@@ -4639,7 +4657,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (!reconciled) {
           cursorPublicationHistory = result.history;
           try {
-            set({ history: result.history, dirty: get().document !== null });
+            set({ history: result.history, dirty: get().document !== null
+              && !cleanHistory.replay(historyBefore, result.history, result.command, 'redo') });
           } catch (error) {
             const expectedDocument = witness?.after ?? resourceWitness?.redoDocument;
             if (!expectedDocument || get().history !== result.history || get().document !== expectedDocument) throw error;
@@ -4739,6 +4758,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Detach first. A throwing GPU disposer must never leave timeline entries
       // installed after their resources have been released.
       const detached = detachHistory(history);
+      cleanHistory.carry(history, detached);
       let publicationError: unknown = null;
       try {
         set({ history: detached, historyThumbnailCaptureTarget: null });
@@ -6446,10 +6466,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!before) return;
       const after = setEffectParamValue(before, layerId, nodeId, paramName, value);
       runOperatorDocumentCommand(
-        'Change effect parameter',
+        effectParameterHistoryLabel(findLayerEffect(before, layerId, nodeId), [paramName]),
         before,
         after,
         operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId),
+        'adjustment',
       );
     },
     resetEffectParams: (layerId, nodeId) => {
@@ -6520,7 +6541,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const before = draft.before;
       const selectedLayerIds = draft.beforeSelectedLayerIds;
       const command: Command = {
-        label: draft.kind === 'opacity' ? 'Change effect opacity' : 'Change effect parameter',
+        icon: 'adjustment',
+        label: draft.kind === 'opacity' ? 'Change effect opacity' : effectParameterHistoryLabel(
+          findLayerEffect(before, draft.layerId, draft.nodeId),
+          Object.keys(findLayerEffect(committed, draft.layerId, draft.nodeId)?.params ?? {}).filter((name) =>
+            !Object.is(findLayerEffect(before, draft.layerId, draft.nodeId)?.params[name],
+              findLayerEffect(committed, draft.layerId, draft.nodeId)?.params[name])),
+        ),
         do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
         undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };

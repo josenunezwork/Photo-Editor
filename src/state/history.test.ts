@@ -126,6 +126,14 @@ describe('pushCommand / undo / redo', () => {
 });
 
 describe('history timeline filtering', () => {
+  it('renders retained generic parameter labels without rewriting them', () => {
+    const legacy = cmd('Change effect parameter');
+    const history = pushCommand(createHistoryState(), legacy);
+    expect(historyTimelineEntries(history).at(-1)?.label).toBe(legacy.label);
+    expect(historyTimelineEntries(undoCommand(history).history).at(-1)?.label).toBe(legacy.label);
+    expect(historyIconForCommand(legacy)).toBe('adjustment');
+  });
+
   it('includes the opened-document baseline and preserves command indices', () => {
     let h = createHistoryState();
     h = pushCommand(h, cmd('Add layer'));
