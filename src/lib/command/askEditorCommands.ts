@@ -1,0 +1,18 @@
+import { commandAliasKeywords } from './commandAliases';
+import { joinCommandKeywords } from './commandPaletteCore';
+import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
+
+const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Reuse Search Commands' first result; additional choices must name the exact same alias. */
+export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
+  const query = normalized(words);
+  if (!query) return [];
+  const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), words, commands.length);
+  const alias = matches[0]?.matchHint;
+  const exactAlias = alias?.kind === 'keyword' && normalized(alias.label) === query;
+  return matches.filter((match, index) => index === 0
+    || normalized(match.command.title) === query
+    || exactAlias && match.matchHint?.kind === 'keyword' && normalized(match.matchHint.label) === query)
+    .slice(0, 3).map(match => commands.find(command => command.id === match.command.id)!);
+}

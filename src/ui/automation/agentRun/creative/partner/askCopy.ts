@@ -20,6 +20,9 @@ const ASK_TREATMENTS = Object.values(ASK_TREATMENT_COPY);
 const ASK_TREATMENT_LIST = `${ASK_TREATMENTS.slice(0, -1).join(', ')}, and ${ASK_TREATMENTS.at(-1) ?? ''}`;
 
 export const ASK_COPY = Object.freeze({
+  editorTools: 'That’s a tool in the editor.',
+  editorToolsAlternative: 'Or use the editor’s tool',
+  editorToolApplied: (title: string) => `${title} applied.`,
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
   selectedArea: 'Selected Area',
