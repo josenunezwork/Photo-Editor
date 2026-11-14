@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type Ref } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount, askComposerLabel } from './askCopy';
@@ -25,10 +25,35 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  const previousRequest = useRef<string | null>(null);
+  const recalled = useRef(false);
+  const [sent, setSent] = useState(false);
+  const bindInput = useCallback((node: HTMLTextAreaElement | null) => {
+    fieldRef.current = node;
+    if (typeof inputRef === 'function') inputRef(node);
+    else if (inputRef) (inputRef as { current: HTMLTextAreaElement | null }).current = node;
+  }, [inputRef]);
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    field.style.height = 'auto';
+    field.style.height = `${Math.min(field.scrollHeight, 122)}px`;
+  }, [text]);
+  const sendable = canSubmit && text.trim().length > 0;
+  const showHint = !sent && !continuation;
+  const submit = () => {
+    if (!sendable || composing.current || compositionActive) return;
+    previousRequest.current = text;
+    recalled.current = false;
+    setSent(true);
+    onSubmit();
+    fieldRef.current?.focus({ preventScroll: true });
+  };
   const [example, setExample] = useState(0);
   const describedReason = disabledReason ? `${id}-reason` : reasonId ?? null;
   return <form className={`grid shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
-    onSubmit={(event) => { event.preventDefault(); if (canSubmit && !composing.current) onSubmit(); }}>
+    onSubmit={(event) => { event.preventDefault(); submit(); }}>
     {/* The label keeps naming the field for assistive technology at every height; a
         short viewport just stops spending a visible line on it, and the placeholder
         carries the same words. The textarea also carries the SAME sentence as its
@@ -36,31 +61,51 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
         textarea is honoured by browsers but not by every name resolver that reads
         this surface, and the field may never be the anonymous control. */}
     <label className={`text-[13px] font-medium text-primary ${ASK_SHORT_CHROME.hideLine}`} htmlFor={id}>{askComposerLabel(continuation)}</label>
-    <textarea id={id} ref={inputRef} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
-      className={`focus-ring min-h-20 w-full resize-y rounded border border-control bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted ${ASK_SHORT_CHROME.inputFloor} ${ASK_SHORT_CHROME.inputPadding}`}
-      aria-describedby={`${id}-hint${describedReason ? ` ${describedReason}` : ''}`}
+    <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
+      className={`focus-ring min-h-[42px] max-h-[122px] w-full resize-none overflow-y-auto rounded border border-control bg-input px-3 py-2.5 text-[13px] leading-5 text-primary placeholder:text-muted`}
+      aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
       placeholder={ASK_COPY.composerExamples[example]}
       onBlur={() => { if (!composing.current) setExample(index => (index + 1) % ASK_COPY.composerExamples.length); }}
-      onChange={(event) => onChange(event.currentTarget.value)}
+      onChange={(event) => { recalled.current = false; onChange(event.currentTarget.value); }}
       onCompositionStart={() => { composing.current = true; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) return;
-        if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
-        event.preventDefault(); event.stopPropagation();
-        if (canSubmit) onSubmit();
+        if (event.nativeEvent.isComposing || composing.current || compositionActive || event.nativeEvent.keyCode === 229) {
+          event.stopPropagation();
+          return;
+        }
+        if (event.key === 'Escape' && text.length === 0) return;
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          recalled.current = false;
+          onChange('');
+        } else if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
+          && event.key === 'ArrowUp' && text.length === 0 && previousRequest.current !== null) {
+          event.preventDefault();
+          recalled.current = true;
+          onChange(previousRequest.current);
+        } else if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
+          && event.key === 'ArrowDown' && recalled.current && text === previousRequest.current) {
+          event.preventDefault();
+          recalled.current = false;
+          onChange('');
+        } else if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          submit();
+        }
       }} />
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span aria-hidden="true" className="numeric text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span>
-      <div className="flex flex-wrap gap-2">
+      {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
+      <div className="ml-auto flex flex-wrap gap-2">
         {/* Offered only while there are words to clear; an empty box has nothing to undo. */}
         {text.length > 0 ? <button className={ASK_CONTROL_CLASS} type="button" disabled={compositionActive}
           onClick={event => { if (!composing.current) onClear(event.currentTarget); }}>{ASK_COPY.clearUnsentWords}</button> : null}
-        <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!canSubmit}>{submitLabel}</button>
+        <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!sendable || compositionActive}>{submitLabel}</button>
       </div>
     </div>
-    <p id={`${id}-hint`} className={`text-[11px] text-muted ${ASK_SHORT_CHROME.hideLine}`}>{ASK_COPY.shortcut}</p>
+    {showHint ? <p id={`${id}-hint`} className="text-[11px] text-muted">{ASK_COPY.shortcut}</p> : null}
   </form>;
 }

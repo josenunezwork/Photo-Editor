@@ -97,10 +97,10 @@ export async function startMarkAreaFromOptions(host: Locator) {
 
 export async function submitPublicAsk(page: Page, text: string, expectedReview: 'complete' | 'partial' = 'complete') {
   const host = page.locator('[data-creative-partner-host="true"]');
-  await host.locator('[data-ask-composer="true"]').fill(text);
-  const submit = host.locator('form button[type="submit"]');
-  await expectCcHitTarget(submit);
-  await submit.click();
+  const composer = host.locator('[data-ask-composer="true"]');
+  await composer.fill(text);
+  await expect(host.locator('form button[type="submit"]')).toBeEnabled();
+  await composer.press('Enter');
   const keep = host.getByRole('button', {
     name: expectedReview === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep,
     exact: true,

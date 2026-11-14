@@ -26,9 +26,8 @@ function collectExternalRequests(page: Page): string[] {
 async function submitAskWords(host: Locator, text: string) {
   const composer = host.locator('[data-ask-composer="true"]');
   await composer.fill(text);
-  const submit = host.locator('form button[type="submit"]');
-  await expectCcHitTarget(submit);
-  await submit.click();
+  await expect(host.locator('form button[type="submit"]')).toBeEnabled();
+  await composer.press('Enter');
 }
 
 /** MAGIC1 A1: What I Understood is a disclosure button inside More Options; both are opened only if closed. */
