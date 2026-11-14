@@ -5,15 +5,14 @@ import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
-import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { AlertCircle, ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { errorMessage } from '@/lib/platform/errors';
-import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
@@ -194,47 +193,6 @@ const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await im
 // recomputes with the synonyms the moment the table lands.
 export type CommandAliasLookup = (title: string) => string | undefined;
 const importCommandAliases = () => import('@/lib/command/commandAliases');
-
-export class CommandPaletteLoadBoundary extends Component<{ children: ReactNode; onFailure: () => void }, { error: Error | null }> {
-  state = { error: null };
-
-  static getDerivedStateFromError(error: Error): { error: Error } {
-    return { error };
-  }
-
-  componentDidCatch(error: Error): void {
-    if (isModulePreloadError(error)) {
-      this.props.onFailure();
-    }
-  }
-
-  render(): ReactNode {
-    if (this.state.error) {
-      // A failed dynamic import is recoverable with a reload; rendering or
-      // state faults are not. Re-throw the latter for AppErrorBoundary.
-      if (!isModulePreloadError(this.state.error)) {
-        throw this.state.error;
-      }
-      return null;
-    }
-    return this.props.children;
-  }
-}
-
-export function CommandPaletteLoadFailureNotice({ onDismiss, onReload }: { onDismiss: () => void; onReload: () => void }) {
-  return (
-    <div aria-atomic="true" aria-live="assertive" className="fixed bottom-10 left-1/2 z-[60] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded border border-danger bg-danger-surface px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30" role="alert">
-      <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
-      <p className="min-w-0 flex-1">{ASK_ENTRY_COPY.searchLoadFailure}</p>
-      {/* Reloading is not neutral in a photo editor, so the non-destructive
-          option comes first in the tab walk and wears no danger fill. */}
-      <button className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] font-medium text-secondary transition-colors hover:bg-hover hover:text-primary" onClick={onDismiss} type="button">Later</button>
-      {/* A blue accent ring on a saturated-red fill is the clash
-          `.focus-ring-danger` exists to prevent. */}
-      <button className="focus-ring-danger shrink-0 rounded border border-danger-action bg-danger-action px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-danger-action-hover" onClick={onReload} type="button">Reload App</button>
-    </div>
-  );
-}
 
 // ── 2. Dialog and recipe loaders ─────────────────────────────────────────────
 
@@ -631,7 +589,6 @@ export function MenuBar() {
   const rememberCommandPaletteSearch = useCallback((snapshot: CommandPaletteSearchSnapshot | null) => {
     commandPaletteSearchRef.current = snapshot;
   }, []);
-  const [commandPaletteLoadFailed, setCommandPaletteLoadFailed] = useState(false);
   const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
   const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
   const [marketplaceBatchOpen, setMarketplaceBatchOpen] = useState(false);
@@ -823,19 +780,6 @@ export function MenuBar() {
     const canvasWorkspace = globalThis.document.getElementById('canvas-workspace');
 
     (visibleLauncher ?? canvasWorkspace ?? launchers.find((launcher) => launcher !== null))?.focus();
-  }, []);
-
-  const handleCommandPaletteLoadFailure = useCallback(() => {
-    setCommandPaletteLoadFailed(true);
-    setCommandPaletteOpen(false);
-    // The lazy boundary is allowed to fail while offline only after the
-    // browser has discarded an install asset. Restore the synchronous launcher
-    // rather than leaving focus in a vanished focus scope.
-    window.setTimeout(focusCommandPaletteLauncher, 0);
-  }, [focusCommandPaletteLauncher]);
-
-  const reloadAfterCommandPaletteLoadFailure = useCallback(() => {
-    globalThis.location.reload();
   }, []);
 
   const hasDocument = document !== null;
@@ -3862,7 +3806,6 @@ export function MenuBar() {
       ) : null}
       {documentNavigatorLoadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={dismissDocumentNavigatorLoadFailure} /> : null}
       {commandPaletteOpen ? (
-        <CommandPaletteLoadBoundary onFailure={handleCommandPaletteLoadFailure}>
           <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening command palette…</p>}>
             <CommandPalette
               commands={hubScopedPaletteCommands}
@@ -3877,9 +3820,7 @@ export function MenuBar() {
               open
             />
           </Suspense>
-        </CommandPaletteLoadBoundary>
       ) : null}
-      {commandPaletteLoadFailed ? <CommandPaletteLoadFailureNotice onDismiss={() => setCommandPaletteLoadFailed(false)} onReload={reloadAfterCommandPaletteLoadFailure} /> : null}
       {/* Mount, placement and persistence live with the strip; MenuBar hands over what only the catalog knows. */}
       <ContextualActionBarMount
         commandCount={hubScopedPaletteCommands.length}

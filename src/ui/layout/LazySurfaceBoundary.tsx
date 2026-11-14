@@ -52,7 +52,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
   </div>;
   return presentation === 'dialog'
     ? <Dialog open title={name} onOpenChange={(open) => { if (!open) onClose?.(); }}>{body}</Dialog>
-    : <section aria-label={name} className="min-w-0 border border-border bg-panel p-3" onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose?.(); } }}>{body}</section>;
+    : <section aria-label={name} className="min-w-0 border border-border bg-panel p-3" onKeyDown={(event) => { if (event.key === 'Escape' && onClose) { event.stopPropagation(); onClose(); } }}>{body}</section>;
 }
 
 interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }

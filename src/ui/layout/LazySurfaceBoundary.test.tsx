@@ -49,6 +49,14 @@ describe('retryable lazy surfaces', () => {
     expect(close).toHaveBeenCalledWith(false);
   });
 
+  it('hides a settled import failure until its seat becomes active', () => {
+    function Missing(): never { throw failure(); }
+    const view = render(<LazySurfaceBoundary visible={false} name="Export"><Missing /></LazySurfaceBoundary>);
+    expect(screen.queryByRole('alert')).toBeNull();
+    view.rerender(<LazySurfaceBoundary visible name="Export"><Missing /></LazySurfaceBoundary>);
+    expect(screen.getByRole('alert').textContent).toBe(COPY.message('Export'));
+  });
+
   it('offers an honest reload after two failures without retrying or reloading automatically', async () => {
     const load = vi.fn().mockRejectedValue(failure());
     const Surface = retryableLazy(load);

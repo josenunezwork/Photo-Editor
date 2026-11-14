@@ -85,6 +85,15 @@ describe('Ask optional workspace load recovery', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('lets Escape leave a failed Ask sheet', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    function Missing(): never { throw new TypeError('Failed to fetch dynamically imported module: ask'); }
+    const close = vi.fn();
+    render(<AskWorkspaceLoadBoundary presentation="sheet" onReturnToEditor={close}><Missing /></AskWorkspaceLoadBoundary>);
+    fireEvent.keyDown(await screen.findByRole('alert'), { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('offers reload after a second failed import without changing the editor', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const load = vi.fn().mockRejectedValue(new TypeError('Failed to fetch dynamically imported module: ask'));
