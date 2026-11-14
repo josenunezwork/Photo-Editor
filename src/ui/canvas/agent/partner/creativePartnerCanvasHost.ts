@@ -882,6 +882,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   });
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
     prepareSource: () => { preparationEnabled = true; schedulePreparation(); },
+    pausePreparation: () => { preparationEnabled = false; discardPrepared(); photoStatistics.invalidate(); },
     subjectBackground: {
       getFailure: () => subjectBackground?.getFailure() ?? null,
       hasDraft: () => controller.client.getView().currentDraft?.graph.regions.some(region =>

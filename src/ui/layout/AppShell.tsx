@@ -548,13 +548,19 @@ export function AppShell() {
     if (photoDocumentId !== pendingPhotoId || hubOpen) {
       queueMicrotask(() => {
         if (useAgentWorkspaceStore.getState().pendingPhotoId === pendingPhotoId
-          && useEditorStore.getState().document?.id !== pendingPhotoId) state.reservePhoto(null);
+          && (useEditorStore.getState().document?.id !== pendingPhotoId || useEditorStore.getState().hubOpen)) state.reservePhoto(null);
       });
       return;
     }
     return loadAskAtIdle(importAskWorkspace, available => {
-      if (available) useAgentWorkspaceStore.getState().revealPhoto(pendingPhotoId);
-      else useAgentWorkspaceStore.getState().reservePhoto(null);
+      const editor = useEditorStore.getState();
+      const ask = useAgentWorkspaceStore.getState();
+      if (available && editor.document?.id === pendingPhotoId && !editor.hubOpen && !editor.zenMode
+        && editor.showPanels && ask.dockBesideAsk && !useCreativeStudioLayoutStore.getState().open
+        && !agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight)
+        && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
+          toolbarWidth: editor.experienceMode === 'pro' ? 88 : 52, dockWidth: editor.panelWidth }) !== null) ask.revealPhoto(pendingPhotoId);
+      else if (ask.pendingPhotoId === pendingPhotoId) ask.reservePhoto(null);
     });
   }, [pendingPhotoId, photoEligible, photoDocumentId, hubOpen, creativeStudioOpen]);
   const AgentWorkspaceMountedVisible = agentWorkspaceOpen || photoReserved;

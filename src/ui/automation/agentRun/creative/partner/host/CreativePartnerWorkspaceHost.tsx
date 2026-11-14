@@ -422,6 +422,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
 
   useEffect(() => {
     if (active && preparationEnabled) session?.prepareSource?.();
+    else session?.pausePreparation?.();
   }, [active, preparationEnabled, session]);
 
   useEffect(() => {
@@ -795,7 +796,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
             if (layerId) keptUndo.admit(historyBefore, layerId);
           }
         }}
-        photo={active ? photoPorts : undefined}
+        photo={photoPorts}
         keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => {
           if (!keptUndo.undo()) return;
           setUndone(true);

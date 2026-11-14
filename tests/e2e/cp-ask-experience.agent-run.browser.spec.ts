@@ -915,3 +915,17 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     expect(await page.evaluate(() => localStorage.getItem('gimpshop:showAskOnPhotoOpen'))).toBe('true');
   });
 }
+
+test('closing Ask retains the labelled unkept draft and reopens the same review', async ({ page }) => {
+  await openFreshEditor(page);
+  const original = await importCcFixture(page, 'Retained close draft');
+  const host = await openPublicAsk(page);
+  await submitPublicAsk(page, 'Make it warmer');
+  await host.getByRole('button', { name: ASK_COPY.close, exact: true }).click();
+  await expect(host.locator('[data-ask-composer]')).toBeHidden();
+  await expect(page.locator('[data-ask-draft-bar]')).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(original);
+  await openPublicAsk(page);
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+  expect(await readCcDocument(page)).toEqual(original);
+});

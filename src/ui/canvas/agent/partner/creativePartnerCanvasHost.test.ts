@@ -529,3 +529,20 @@ it.each([true, false])('automatic preparation deferral is %s', async deferred =>
   }
   vi.useRealTimers();
 });
+
+it('pauses new source preparation while preserving the session', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  f.session.pausePreparation?.();
+  const capture = vi.fn(() => ({ width: 9, height: 5, data: new Uint8Array(180).fill(255) }));
+  f.environment.renderer = { captureCompositeSample: capture } as unknown as Compositor;
+  useEditorStore.setState({ document: { ...f.document, revision: f.document.revision + 1 } });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(capture).not.toHaveBeenCalled();
+  expect(mocked.create).not.toHaveBeenCalled();
+  f.session.prepareSource?.();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(capture).toHaveBeenCalledOnce();
+  expect(mocked.create).toHaveBeenCalledOnce();
+  vi.useRealTimers();
+});

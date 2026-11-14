@@ -215,6 +215,7 @@ export type CreativePartnerSourceRefusalDetailV1 =
  */
 export interface CreativePartnerCanvasSessionV1 {
   prepareSource?: () => void;
+  pausePreparation?: () => void;
   readonly subjectBackground?: CreativePartnerSubjectBackgroundControls;
   readonly reviewedAreas: ReviewedAreasControlsV1;
   readonly client: CreativeAssignmentClientV1;
