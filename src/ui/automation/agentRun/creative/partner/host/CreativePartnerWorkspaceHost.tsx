@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentRefusalV1, ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { useAskWorkspaceDraftStore, consumeAskWorkspaceDraft, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
+import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -45,6 +45,7 @@ import { createAskPhotoPreviewUrl } from '@/ui/automation/agentRun/creative/part
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
+import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest } from './useAskInitialRequest';
 import { useAskDraftReplacement } from './useAskDraftReplacement';
 import { AskDraftReplacementReview } from './AskDraftReplacementReview';
@@ -206,16 +207,6 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   // Observe occupation releases so rendered reuse eligibility follows the live guard.
   useAskWorkspaceDraftStore(state => state.composerOccupied);
   useEffect(() => () => setAskWorkspaceComposerOccupied(false), []);
-  useEffect(() => {
-    if (!active || draft.text.trim() || !pendingDraft) return;
-    const text = consumeAskWorkspaceDraft(pendingDraft.sequence);
-    if (text !== null) {
-      editDraft();
-      setAskWorkspaceComposerOccupied(true);
-      const next = { text, context: null };
-      publishDraft(next);
-    }
-  }, [active, draft.text, editDraft, pendingDraft, publishDraft]);
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [generalImageOpen, setGeneralImageOpen] = useState(false);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
@@ -569,8 +560,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     if (input.type === 'submit' && !live.client.getView().source) {
       const request = initialRequest.begin(live, input.text);
       if (!request) return { code: 'refused' as const, reason: 'busy' as const };
+      const requestedDocument = useEditorStore.getState().document;
       void admitSource().then(admitted => {
-        if (!initialRequest.settle(request, sessionRef.current, admitted)) return;
+        if (!initialRequest.settle(request, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) return;
         const rebound = { type: 'submit' as const, text: request.text, context: live.client.getView().inputContext };
         const result = live.client.dispatch(rebound);
         if (result.code === 'refused') setFailure(ASK_REFUSAL_COPY[result.reason]);
@@ -603,6 +595,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     }
     return result;
   };
+  useAskWorkspaceIngress({ active, pending: pendingDraft, document: currentDocumentRevision, session,
+    occupied: draft.text.trim().length > 0, onInput, onDraft: text => {
+      editDraft();
+      setAskWorkspaceComposerOccupied(true);
+      publishDraft({ text, context: null });
+    } });
   // ASK2: once this person has set up one engine task in this page session, a first request from Ask's own box
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
   // MAGIC1 addition A: quick edits stay on the device. The on-device planner reads the words first; only a request it
