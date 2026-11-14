@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { commandAliasKeywords } from './commandAliases';
-import { joinCommandKeywords } from './commandPaletteCore';
+import { commandPaletteToolTitle, joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
 /** The composition the palette performs: curated aliases joined onto a command's base keywords. */
@@ -580,5 +580,28 @@ describe('spelled-out joiner phrases', () => {
   it.each(JOINED_TITLES)('keeps %s’s phrase contiguous after de-duplication', (title, phrase) => {
     expect(mergeCommandKeywords(title), title).toContain(phrase);
     expect(mergeCommandKeywords(title, 'tool select'), title).toContain(phrase);
+  });
+});
+
+describe('whole-photo and brush blur requests', () => {
+  const commands = ['Box Blur', 'Motion Blur', 'Gaussian Blur', 'Blur / Sharpen Brush'].map(title =>
+    makeCommand(title, title.endsWith('Brush') ? 'Tools' : 'Filter', commandAliasKeywords(title)));
+
+  it('prefers Gaussian Blur for blur regardless of registration order or recent brush use', () => {
+    for (const corpus of [commands, [...commands].reverse()]) {
+      const matches = rankPaletteCommands(corpus, 'blur', 60, ['Tools:Blur / Sharpen Brush']);
+      expect(matches[0]?.command.title).toBe('Gaussian Blur');
+      expect(matches.some(match => match.command.title === 'Blur / Sharpen Brush')).toBe(true);
+    }
+  });
+
+  it.each(['blur brush', 'blur and sharpen', 'Blur / Sharpen Brush'])('keeps the brush first for explicit %s', query => {
+    expect(rankPaletteCommands(commands, query)[0]?.command.title).toBe('Blur / Sharpen Brush');
+  });
+
+  it('names only the local blur tool as a brush', () => {
+    expect(commandPaletteToolTitle('blurSharpen', 'Blur / Sharpen')).toBe('Blur / Sharpen Brush');
+    expect(commandPaletteToolTitle('text', 'Text')).toBe('Text');
+    expect(commandPaletteToolTitle('brush', 'Brush')).toBe('Brush');
   });
 });

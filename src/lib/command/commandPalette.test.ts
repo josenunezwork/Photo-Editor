@@ -249,12 +249,12 @@ describe('rankPaletteCommands', () => {
 
   it('prefers direct title highlighting over keyword hints', () => {
     const result = rankPaletteCommands(
-      [command({ id: 'blur', title: 'Gaussian Blur', group: 'Filter', keywords: 'blur soften smooth' })],
+      [command({ id: 'blur', title: 'Box Blur', group: 'Filter', keywords: 'blur soften smooth' })],
       'blur',
     );
 
     expect(result[0]?.matchHint).toBeUndefined();
-    expect(result[0]?.ranges).toEqual([[9, 13]]);
+    expect(result[0]?.ranges).toEqual([[4, 8]]);
   });
 
   it('respects the result limit', () => {
@@ -1101,7 +1101,7 @@ describe('rankPaletteCommands over the registered catalog', () => {
   }));
 
   it.each([
-    ['blur', 'Blur / Sharpen'],
+    ['blur', 'Gaussian Blur'],
     ['crop', 'Crop'],
     ['exp', 'Exposure'],
     ['hue', 'Hue-Saturation'],

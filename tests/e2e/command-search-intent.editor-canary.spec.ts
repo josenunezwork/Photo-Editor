@@ -32,4 +32,32 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     expect(after.history).toEqual(before.history);
     errors.assertClean();
   });
+
+  test(`blur distinguishes the photo filter from its brush at ${width} × ${height}`, async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await page.setViewportSize({ width, height });
+    await openFreshEditor(page);
+    await page.locator('input[type="file"]').first().setInputFiles(resolve('samples/scene.png'));
+    await expect.poll(async () => (await getStatus(page)).document?.name).toBe('scene');
+    const before = await getStatus(page);
+    await page.getByRole('button', { name: /^Open Search Commands/ }).first().click();
+    const dialog = page.getByRole('dialog', { name: ASK_ENTRY_COPY.searchTitle, exact: true });
+    const input = dialog.getByRole('combobox');
+    await input.pressSequentially('blur');
+    await expect(dialog.getByRole('option').first()).toHaveAccessibleName(/^Gaussian Blur,/);
+    await expect(dialog.getByRole('option', { name: /^Blur \/ Sharpen Brush,/ })).toBeVisible();
+    await input.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect.poll(async () => (await getStatus(page)).activeLayer?.effectCount).toBe(1);
+    const filtered = await getStatus(page);
+    expect(filtered.activeTool).toBe(before.activeTool);
+    expect(filtered.history.undoCount).toBe(before.history.undoCount + 1);
+    await page.getByRole('button', { name: /^Open Search Commands/ }).first().click();
+    await input.pressSequentially('blur brush');
+    await expect(dialog.getByRole('option').first()).toHaveAccessibleName(/^Blur \/ Sharpen Brush,/);
+    await dialog.getByRole('option').first().click();
+    await expect.poll(async () => (await getStatus(page)).activeTool).toBe('blurSharpen');
+    expect((await getStatus(page)).history).toEqual(filtered.history);
+    errors.assertClean();
+  });
 }

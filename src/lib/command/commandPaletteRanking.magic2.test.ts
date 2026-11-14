@@ -50,11 +50,11 @@ describe('MAGIC2 P2: ordinary command searches rank as before', () => {
     expect(Object.fromEntries(ORDINARY_QUERIES.map((query) => [query, top(query)]))).toMatchInlineSnapshot(`
       {
         "blur": [
+          "Filter > Gaussian Blur",
           "Filter > Box Blur",
           "Filter > Motion Blur",
           "Filter > Radial Blur",
           "Image > Surface Blur",
-          "Filter > Gaussian Blur",
           "Image > Edge-Preserving Smooth (Anisotropic)",
           "Select > Feather",
           "Filter > Tilt-Shift",

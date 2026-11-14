@@ -320,7 +320,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   // Both labels are spoken with "and" and written with a slash, so the spelled-out
   // phrase leads the value: it is the only route from what a user types to the tool.
   'dodge / burn': 'dodge and burn lighten darken exposure range highlights midtones shadows',
-  'blur / sharpen': 'blur and sharpen soften crisp detail rate',
+  'blur / sharpen brush': 'blur and sharpen brush local soften crisp detail rate',
   text: 'type font label caption write',
   pen: 'pen path bezier vector shape rectangle ellipse polygon anchor curve outline draw',
   shape: 'pen path bezier vector shape rectangle ellipse polygon square circle line star primitive draw',
@@ -360,6 +360,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 
 /** Exact requests share one preference order across Search Commands and Ask. */
 export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
+  'gaussian blur': ['blur'],
+  'blur / sharpen brush': ['blur brush', 'blur and sharpen', 'blur sharpen brush'],
   'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
   'crop: 4:3': ['crop 4:3'],
   'crop: 4:5': ['crop 4:5', 'instagram portrait'],
@@ -398,6 +400,7 @@ export function commandPhraseRank(title: string, query: string): number | null {
  */
 export function commandAliasKeywords(title: string): string | undefined {
   const key = normalizeTitle(title)
+    .replace(/^blur \/ sharpen$/, 'blur / sharpen brush')
     .replace(/^export as$/, 'export for web')
     .replace(/^compare effects$/, 'show before/after effects')
     .replace(/^focus properties panel$/, 'focus inspector panel')
