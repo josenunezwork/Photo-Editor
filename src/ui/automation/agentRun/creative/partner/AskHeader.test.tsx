@@ -147,3 +147,16 @@ describe('AskHeader short-viewport compaction', () => {
     expect(secondary().lastElementChild?.className).not.toContain(ASK_SHORT_CHROME.hideMeaningLine);
   });
 });
+
+
+describe('Ask selected area label', () => {
+  it('names the selected target and restores the ordinary label when it is absent', () => {
+    const selectedArea = { getView: () => ({ target: 'selected-area' as const, status: 'available' as const, clipsDraft: false, regionId: null }), accept: vi.fn() };
+    const rendered = render(<AskHeader {...props({ selectedArea })} />);
+    expect(screen.getByText(ASK_COPY.selectedArea)).toBeTruthy();
+    expect(screen.queryByText(ASK_COPY.wholePhoto)).toBeNull();
+    rendered.rerender(<AskHeader {...props()} />);
+    expect(screen.queryByText(ASK_COPY.selectedArea)).toBeNull();
+    expect(screen.getByText(ASK_COPY.wholePhoto)).toBeTruthy();
+  });
+});

@@ -1,3 +1,4 @@
+import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { MutableRefObject, ReactNode, Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
@@ -108,6 +109,7 @@ export interface AskSlots {
 
 export interface AskExperienceProps {
   readonly view: CreativeAssignmentViewV1;
+  readonly selectedArea?: CreativePartnerSelectedAreaControlsV1;
   readonly draft: AskDraft;
   readonly onDraftChange: (draft: AskDraft) => void;
   readonly onInput: (input: CreativeAssignmentInputV1) => CreativeAssignmentDispatchResultV1 | void;

@@ -759,7 +759,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           <p id={`${askIds}-pending-request-meaning`} className="text-[11px] leading-4 text-secondary">{COPY.pendingRequestMeaning}</p>
         </> : null}
       </div> : null}
-      <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={askInput}
+      <AskExperience view={view} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === view.viewRevision ? draftReplacement.state.notice : null,

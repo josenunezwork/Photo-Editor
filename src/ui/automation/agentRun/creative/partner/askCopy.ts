@@ -21,6 +21,7 @@ const ASK_TREATMENT_LIST = `${ASK_TREATMENTS.slice(0, -1).join(', ')}, and ${ASK
 export const ASK_COPY = Object.freeze({
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
+  selectedArea: 'Selected Area',
   wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
   useWholePhoto: 'Use Whole Photo',
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',

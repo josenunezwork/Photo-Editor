@@ -33,7 +33,7 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 export const ASK_STARTER_HOVER_MS = 120;
 
 export function AskExperience(props: AskExperienceProps) {
-  const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
+  const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, documentLayerCount, onFlattenImage, onSendToEngine, onOpenEngine, engineImageServiceAllowed = false, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, photo, keptUndo = null } = props;
@@ -400,7 +400,7 @@ export function AskExperience(props: AskExperienceProps) {
   const statusShown = currentFailure !== null || engineReply;
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
-    header={<AskHeader view={view} onInput={input => { emit(input); }}
+    header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
       canAdmitCurrentPhoto={canAdmitCurrentPhoto}
       simplifiedEmpty={simplifiedEmpty}
