@@ -140,3 +140,62 @@ describe('menu effect presets', () => {
     }
   });
 });
+
+
+it('prepares exact auto values without showing or changing the document, then reuses them', () => {
+  const capture = vi.fn(() => histogram);
+  useEditorStore.setState({ resourceBridge: { captureHistogram: capture } as unknown as NonNullable<ReturnType<typeof useEditorStore.getState>['resourceBridge']> });
+  const before = useEditorStore.getState();
+  const render = vi.fn(() => true);
+  const binding = menuEffectPreviewBinding({ auto: 'contrast' }, 'Auto Contrast', render, vi.fn());
+  expect(binding.preview.prepare()).toBe(true);
+  expect(binding.preview.prepare()).toBe(true);
+  expect(capture).toHaveBeenCalledOnce();
+  expect(render).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+  expect(binding.preview.show()).toBe(true);
+  expect(capture).toHaveBeenCalledOnce();
+  expect(render).toHaveBeenCalledOnce();
+});
+
+it('does not prepare without a document or while another draft owns the canvas', () => {
+  const capture = vi.fn(() => histogram);
+  useEditorStore.setState({ resourceBridge: { captureHistogram: capture } as unknown as NonNullable<ReturnType<typeof useEditorStore.getState>['resourceBridge']> });
+  const before = useEditorStore.getState();
+  const render = vi.fn(() => true);
+  const binding = menuEffectPreviewBinding({ auto: 'contrast' }, 'Auto Contrast', render, vi.fn());
+  useEditorStore.setState({ document: null });
+  expect(binding.preview.prepare()).toBe(false);
+  useEditorStore.setState({ document: before.document });
+  publishCanvasDraftPresence(true);
+  expect(binding.preview.prepare()).toBe(false);
+  expect(capture).not.toHaveBeenCalled();
+  expect(render).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().history).toBe(before.history);
+});
+
+
+it('keeps the normal click handler when values were prepared without an audition', () => {
+  const fallback = vi.fn();
+  const before = useEditorStore.getState();
+  const binding = menuEffectPreviewBinding({ type: 'film-grain' }, 'Film Grain', () => true, fallback);
+  expect(binding.preview.prepare()).toBe(true);
+  binding.onSelect();
+  expect(fallback).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+});
+
+it('requires a new audition before applying newly prepared values after source drift', () => {
+  const fallback = vi.fn();
+  const before = useEditorStore.getState();
+  const binding = menuEffectPreviewBinding({ type: 'film-grain' }, 'Film Grain', () => true, fallback);
+  expect(binding.preview.show()).toBe(true);
+  binding.preview.hide();
+  useEditorStore.setState({ documentReplacementEpoch: before.documentReplacementEpoch + 1 });
+  expect(binding.preview.prepare()).toBe(true);
+  binding.onSelect();
+  expect(fallback).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().history).toBe(before.history);
+});

@@ -51,9 +51,11 @@ export function menuEffectPreviewBinding(
   label: string,
   preview: (request: LookPresetPreviewRequest) => boolean,
   fallback: () => unknown,
+  captureHistogram?: (state: MenuPreviewState) => HistogramData | null | undefined,
 ) {
   let prepared: { state: ReturnType<typeof useEditorStore.getState>; preset: OpPreset; layerId: string } | null = null;
   let shown = false;
+  let auditionRequested = false;
   const current = () => {
     if (!prepared) return false;
     const state = useEditorStore.getState();
@@ -63,18 +65,24 @@ export function menuEffectPreviewBinding(
     if (shown && prepared) preview({ kind: 'hide', layerId: prepared.layerId, presetId: prepared.preset.id });
     shown = false;
   };
+  const prepare = () => {
+    const state = useEditorStore.getState();
+    const layer = activeLayerOf(state.document);
+    if (!layer || layer.type === 'group' || !previewAvailable(state)) return false;
+    if (!current()) {
+      const preset = menuEffectPreviewPreset(source, label, () => captureHistogram ? captureHistogram(state) : state.resourceBridge?.captureHistogram(layer));
+      if (!preset) return false;
+      prepared = { state, preset, layerId: layer.id };
+      auditionRequested = false;
+    }
+    return current();
+  };
   return {
     preview: {
+      prepare,
       show: () => {
-        const state = useEditorStore.getState();
-        const layer = activeLayerOf(state.document);
-        if (!layer || layer.type === 'group' || !previewAvailable(state)) return false;
-        if (!current()) {
-          const preset = menuEffectPreviewPreset(source, label, () => state.resourceBridge?.captureHistogram(layer));
-          if (!preset) return false;
-          prepared = { state, preset, layerId: layer.id };
-        }
-        if (!current() || !prepared) return false;
+        if (!prepare() || !prepared) return false;
+        auditionRequested = true;
         shown = preview({ kind: 'show', layerId: prepared.layerId, preset: prepared.preset });
         return shown;
       },
@@ -82,7 +90,7 @@ export function menuEffectPreviewBinding(
     },
     onSelect: () => {
       hide();
-      if (!prepared) return fallback();
+      if (!prepared || !auditionRequested) return fallback();
       if (!current()) return;
       const { state, preset, layerId } = prepared;
       const before = state.document!;
@@ -108,17 +116,25 @@ export function useMenuEffectPreviewBindings(preview: (request: LookPresetPrevie
   transport.current = preview;
   const cache = useRef(new Map<string, ReturnType<typeof menuEffectPreviewBinding>>());
   const sourceState = useRef<ReturnType<typeof useEditorStore.getState> | null>(null);
+  const histogram = useRef<{ state: MenuPreviewState; value: HistogramData | null | undefined } | null>(null);
   return useCallback((source: MenuEffectSource, label: string, fallback: () => unknown) => {
     const state = useEditorStore.getState();
     const before = sourceState.current;
     if (!before || !samePreviewSource(state, before)) {
       cache.current.clear();
+      histogram.current = null;
       sourceState.current = state;
     }
     const key = 'type' in source ? source.type : 'auto-' + source.auto;
     let binding = cache.current.get(key);
     if (!binding) {
-      binding = menuEffectPreviewBinding(source, label, request => transport.current(request), fallback);
+      binding = menuEffectPreviewBinding(source, label, request => transport.current(request), fallback, current => {
+        if (!histogram.current?.value?.sampleCount || !samePreviewSource(current, histogram.current.state)) {
+          const layer = activeLayerOf(current.document);
+          histogram.current = { state: current, value: layer ? current.resourceBridge?.captureHistogram(layer) : null };
+        }
+        return histogram.current.value;
+      });
       cache.current.set(key, binding);
     }
     return binding;

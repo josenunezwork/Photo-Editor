@@ -10,16 +10,17 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 async function setup(options: { coarse?: boolean; disabled?: boolean; accepted?: boolean } = {}) {
   vi.stubGlobal('matchMedia', () => ({ matches: options.coarse ?? false }));
   const show = vi.fn(() => options.accepted ?? true);
+  const prepare = vi.fn(() => true);
   const hide = vi.fn();
   const select = vi.fn();
   const result = render(<Dropdown trigger={<button>Image</button>} items={[
-    { label: 'Auto Contrast', disabled: options.disabled, preview: { show, hide }, onSelect: select },
+    { label: 'Auto Contrast', disabled: options.disabled, preview: { prepare, show, hide }, onSelect: select },
     { label: 'Unpreviewable' },
   ]} />);
   await userEvent.click(screen.getByRole('button', { name: 'Image' }));
   const item = screen.getByRole('menuitem', { name: /^Auto Contrast/ });
   vi.useFakeTimers();
-  return { ...result, item, show, hide, select };
+  return { ...result, item, prepare, show, hide, select };
 }
 
 it('waits 120 ms, explains an accepted preview, ends on leave, and only selects on click', async () => {
@@ -94,4 +95,61 @@ it('ends the audition on window blur and document visibility changes', async () 
   fireEvent(document, new Event('visibilitychange'));
   expect(screen.queryByText(MENU_PREVIEW_COPY.hint)).toBeNull();
   expect(hide).toHaveBeenCalled();
+});
+
+
+it('prepares only after opening, in idle time, without auditioning or selecting', async () => {
+  const callbacks: Array<() => void> = [];
+  vi.stubGlobal('requestIdleCallback', (callback: () => void) => { callbacks.push(callback); return callbacks.length; });
+  const prepare = vi.fn(() => true);
+  const show = vi.fn(() => true);
+  const select = vi.fn();
+  render(<Dropdown trigger={<button>Image</button>} items={[
+    { label: 'Auto Contrast', preview: { prepare, show, hide: vi.fn() }, onSelect: select },
+  ]} />);
+  expect(callbacks).toHaveLength(0);
+  expect(prepare).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Image' }));
+  expect(callbacks).toHaveLength(1);
+  expect(prepare).not.toHaveBeenCalled();
+  act(() => { callbacks.forEach(callback => callback()); });
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(show).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+});
+
+it('cancels preparation on close even if an already queued callback is delivered', async () => {
+  let callback = () => {};
+  vi.stubGlobal('requestIdleCallback', (next: () => void) => { callback = next; return 7; });
+  const cancel = vi.fn();
+  vi.stubGlobal('cancelIdleCallback', cancel);
+  const { item, prepare } = await setup();
+  fireEvent.keyDown(item, { key: 'Escape' });
+  act(() => { callback(); });
+  expect(cancel).toHaveBeenCalledWith(7);
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+it.each([{ coarse: true }, { disabled: true }])('does not queue preparation with %j', async options => {
+  const idle = vi.fn();
+  vi.stubGlobal('requestIdleCallback', idle);
+  const { prepare } = await setup(options);
+  expect(idle).not.toHaveBeenCalled();
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+it('queues submenu preparation only when that submenu opens', async () => {
+  const callbacks: Array<() => void> = [];
+  vi.stubGlobal('requestIdleCallback', (callback: () => void) => { callbacks.push(callback); return callbacks.length; });
+  const prepare = vi.fn(() => true);
+  render(<Dropdown trigger={<button>Filter</button>} items={[
+    { label: 'Blur', children: [{ label: 'Gaussian Blur', preview: { prepare, show: () => true, hide: vi.fn() } }] },
+  ]} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
+  expect(callbacks).toHaveLength(0);
+  fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Blur' }), { key: 'ArrowRight' });
+  expect(screen.getByRole('menuitem', { name: 'Gaussian Blur' })).toBeTruthy();
+  expect(callbacks).toHaveLength(1);
+  act(() => { callbacks.forEach(callback => callback()); });
+  expect(prepare).toHaveBeenCalledOnce();
 });
