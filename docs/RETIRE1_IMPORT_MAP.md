@@ -1,26 +1,31 @@
 # Agent Run retirement import map
 
-Status: **stopped before product edits**, 2026-11-13. This is the map requested by
-`.codex/retire1-20261113-one-ai-surface.md`, not a completed retirement.
+Status: **second pass in progress**, 2026-11-13, on `cx/retirea`.
+The original source inventory below was measured at `f9d5487a8` before removal.
 
-Checkout: `cx/retirea`, base `53f7e28e3a6063fd557de984e2f536af32f1ed4e`.
-The worktree was clean before this map. No other checkout was edited.
+## Current retirement record
 
-## Decision and stopping condition
+- Workspace focus opens Ask; the shell no longer mounts the legacy workspace.
+- Ask's legacy exit, project-brief handoff, Creative Studio handoff, parked-assignment
+  inbox navigation, and Jobs recovery launches are removed. Saved briefs and
+  checkpoint inspection remain available.
+- The legacy browser group and its project are removed. Its Ask composer case is
+  retained in `cp-composer-options.agent-run.browser.spec.ts`. Additional creative
+  journeys that entered through the legacy workspace are retired as well.
+- Mixed artifact suites retain Ask, provider-key, privacy, offline loading, project
+  brief storage, Jobs, and engine coverage. The retired live evaluator's historical
+  source is hash-checked from the committed pre-retirement tree; its dated evidence
+  and immutable manifests are unchanged.
+- No saved records are deleted, migrated, re-keyed, or assigned new retention rules.
+  Jobs and AutomationMemoryDatabase keep their existing maintenance unchanged.
+- The 243 candidate modules below are still the source-removal queue. Shared
+  modules and newly verified retained consumers remain protected.
 
-The task explicitly says to stop and report when a persisted-record reader is
-shared. That condition holds. The shared Jobs database still imports maintenance
-that opens and prunes the procedure/outcome memory database. Removing that reader
-would cross the retained Ask/engine storage boundary; leaving its behavior as-is
-would not establish the requested guarantee that retired saved records remain
-untouched and unread. No reader, record, entry point, command, test, or chunk was
-removed. No retirement ADR has been minted or existing ADR superseded.
+## Original first-pass evidence
 
-The owner must resolve the shared-storage boundary before a full removal proceeds.
-The concrete follow-up is to separate maintenance of retired procedure/outcome
-records from retained Jobs, series and spatial-mask maintenance, preserving all
-existing records, before deleting legacy UI and consumers. This report does not
-choose a migration, retention-policy change, or replacement reader.
+The following measurements and observations describe the first pass only.
+Second-pass storage ruling R1 permits retirement without changing shared hygiene;
+the original shared-reader stopping condition is no longer applicable.
 
 ## Method and limits
 

@@ -199,14 +199,11 @@ export default tseslint.config(
   {
     files: ['scripts/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],
     ignores: [
-      'scripts/agent-run-live-admission.ts',
-      'scripts/agent-run-live-browser-eval.ts',
       'scripts/local-ai-companion-plugin.ts',
       'scripts/local-planning-harness-contract.ts',
       'scripts/mcp-companion.ts',
       'tests/e2e/agent-run-live-fixtures.ts',
       'tests/e2e/agent-run-live-score.ts',
-      'tests/e2e/agent-run.live-gemini.spec.ts',
       'tests/e2e/live-gemini-evidence-publication.ts',
     ],
     rules: {

@@ -435,7 +435,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Agent Run browser canary (${{ matrix.name }})
-        run: npm run test:e2e:agent-run -- --project=chromium-agent-run --project=chromium-agent-run-legacy ${{ matrix.args }}
+        run: npm run test:e2e:agent-run -- --project=chromium-agent-run ${{ matrix.args }}
 
       - name: Upload Agent Run diagnostics
         if: always()

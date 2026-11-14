@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { posix, resolve as resolveFileSystemPath } from 'node:path';
@@ -1462,6 +1464,34 @@ async function productionSourceFiles(repositoryRoot: string): Promise<Set<string
     && !path.includes('.spec.')));
 }
 
+/** Retired evaluator source stays inspectable in the committed pre-retirement tree. */
+const RETIRED_SOURCE_REVISION = 'f9d5487a858bab850c1fa0a7448f195dbf9fc520';
+const RETIRED_SOURCE_SHA256: Readonly<Record<string, string>> = {
+  'playwright.agent-live.config.ts': 'c03387cf989be9be2795c631d66b5d1b90f1ebc7d2c7d6b02351eb4b0d0f1257',
+  'scripts/agent-run-live-admission.ts': '22947c16ee984ef82372ba7ee4b7cd8218c9fe6c88014b852716553f62b3d803',
+  'scripts/agent-run-live-admission.test.ts': '09ad6f9fa33c94bd3aaee16400d232a37118bbac96726808a062b2fb741b12f8',
+  'scripts/agent-run-live-browser-eval.ts': '6992e13d70168224ece123fca2c249cf5f47451d9afeb6364a81da159f294248',
+  'scripts/agent-run-live-browser-eval.test.ts': 'd0ee9cc9a5503dcfbbf9dc744d3ae8640e64c14cc94d45bf39449652ddfbea9e',
+  'tests/e2e/agent-run.live-gemini.spec.ts': 'd696a9162afebbe41607742a9af0302dad97565b54dd98e84de5970c4c8f3569'
+};
+
+export function retiredSourceExists(path: string, repositoryRoot: string): boolean {
+  const digest = RETIRED_SOURCE_SHA256[path];
+  if (!digest) return false;
+  try {
+    const source = execFileSync('git', ['cat-file', 'blob', `${RETIRED_SOURCE_REVISION}:${path}`],
+      { cwd: repositoryRoot, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 10 * 1024 * 1024 });
+    return createHash('sha256').update(source).digest('hex') === digest;
+  } catch {
+    return false;
+  }
+}
+
+export function retiredHistoricalSourcePinExists(entry: SourcePinEntry, repositoryRoot: string): boolean {
+  return entry.dependents.length === 1 && entry.dependents[0] === 'sha-pin:historical'
+    && retiredSourceExists(entry.path, repositoryRoot);
+}
+
 export async function danglingSourcePinEntries(
   inventory: SourcePinInventory,
   repositoryRoot = DEFAULT_REPOSITORY_ROOT,
@@ -1480,7 +1510,8 @@ export async function danglingSourcePinEntries(
           ? sourceFiles.has(entry.path)
           : [...sourceFiles].some((path) => path.startsWith(entry.path)));
     const exactPinExists = !entry.matches.includes('exact')
-      || await exactEntryExists(repositoryRoot, entry.path);
+      || await exactEntryExists(repositoryRoot, entry.path)
+      || retiredHistoricalSourcePinExists(entry, repositoryRoot);
     if (!chunkPinExists || !exactPinExists) dangling.push(entry);
   }
   return dangling;

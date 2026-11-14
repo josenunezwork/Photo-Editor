@@ -1,6 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
-import { inspectLibraryProjectBriefGoalBlockV1 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
 import { CREATIVE_PARTNER_SHARING_COPY } from '@/ui/automation/agentRun/creative/partner/creativePartnerSharingCopy';
 import { CREATIVE_PARTNER_PROPOSAL_TOOL_V1, CREATIVE_PARTNER_REVIEW_TOOL_V1 } from '@/lib/automation/agent/creativePartner/providerPrompt';
 import { join } from 'node:path';
@@ -10,7 +9,6 @@ import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { RECOVERY_REVIEW_COPY } from '@/ui/canvas/recoverySessionCopy';
 import { ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
-import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { PROVIDER_KEY_CONTROL_COPY } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
 
@@ -48,32 +46,6 @@ const GEMINI_ORIGIN = 'https://generativelanguage.googleapis.com';
  */
 const SYNTHETIC_PROVIDER_KEY = 'z'.repeat(48);
 
-/** Non-spatial goal: a spatial goal routes to Local Region Review, not a turn. */
-const PROVIDER_GOAL = 'Warm up this photo.';
-
-/** The same composite goal the shipped suite drives its keyless plan with. */
-const R2_BACKGROUND_GOAL = 'Select the background, mask it, and add a vignette.';
-
-/**
- * One valid OpenAI Responses reply carrying exactly one declared function call.
- * `gimpshop_finish_agent_run` is the api-safe spelling of
- * `gimpshop.finish_agent_run`; the harness collapses it into the closed
- * `finish` proposal, which is the cheapest complete round trip that still
- * exercises the real translator, normalizer, envelope, and review path.
- */
-const CANNED_PROVIDER_REPLY = {
-  id: 'resp_agentic_e2e',
-  output: [
-    {
-      arguments: JSON.stringify({ outcomeCode: 'completed' }),
-      call_id: 'call_agentic_e2e',
-      name: 'gimpshop_finish_agent_run',
-      type: 'function_call',
-    },
-  ],
-  status: 'completed',
-};
-
 /** The slice of the shipped automation status this suite reads. */
 interface AgenticStatus {
   document: { name: string; revision: number; width: number; height: number } | null;
@@ -85,13 +57,6 @@ interface AgenticStatus {
 
 interface AgenticAutomationWindow {
   gimpshopAutomation?: { getStatus: () => AgenticStatus };
-}
-
-/** One observed outbound provider request, recorded by the route handler. */
-interface ProviderDispatch {
-  readonly authorization: string;
-  readonly method: string;
-  readonly url: string;
 }
 
 interface BrowserErrorCollector {
@@ -137,10 +102,6 @@ async function agenticStatus(page: Page): Promise<AgenticStatus> {
   });
 }
 
-function agentRunWorkspace(page: Page): Locator {
-  return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
-}
-
 function agentRunShortcut(page: Page): Locator {
   return page.locator('[data-agent-run-topbar-shortcut]').and(page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true }));
 }
@@ -183,26 +144,6 @@ async function prepareProLayeredDocument(page: Page): Promise<void> {
   await expect(agentRunShortcut(page)).toBeVisible();
 }
 
-async function enterSpecializedLegacy(page: Page): Promise<void> {
-  const host = page.locator('[data-creative-partner-host="true"]');
-  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
-  // ASK6: Advanced Details folded into Ask's one More Options disclosure, below the box.
-  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
-  await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true }).click();
-  // The Ask host stays mounted hidden while the specialized legacy workspace owns the surface.
-  await expect(host).toBeHidden();
-}
-
-async function openWorkspace(page: Page): Promise<Locator> {
-  await prepareProLayeredDocument(page);
-  await agentRunShortcut(page).click();
-  await enterSpecializedLegacy(page);
-  const workspace = agentRunWorkspace(page);
-  await expect(workspace).toBeVisible();
-  await expect(workspace.getByLabel('Agent Run goal')).toBeVisible();
-  return workspace;
-}
-
 async function waitForCanvasToFit(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => {
     const status = (window as AgenticAutomationWindow).gimpshopAutomation?.getStatus();
@@ -240,16 +181,6 @@ async function openProviderKeys(workspace: Locator): Promise<Locator> {
   return disclosure;
 }
 
-function runSources(workspace: Locator): Locator {
-  return workspace.getByTestId('agent-run-source-disclosure');
-}
-
-async function openRunSources(workspace: Locator): Promise<Locator> {
-  const disclosure = runSources(workspace);
-  await openDisclosure(disclosure, disclosure.locator("summary[aria-label^='Run source — ']"));
-  return disclosure;
-}
-
 /**
  * Saves a key and waits for the row's confirmed listing state. The workspace
  * reads provider listing metadata after the durable write; selectable sources
@@ -275,87 +206,6 @@ async function storeProviderKey(
   await expect(field).toHaveValue('');
 }
 
-async function chooseRunSource(workspace: Locator, source: string): Promise<void> {
-  const disclosure = await openRunSources(workspace);
-  const radio = disclosure.getByTestId(`agent-run-source-${source}`);
-  await expect(radio).toBeEnabled();
-  await radio.check();
-  await expect(radio).toBeChecked();
-}
-
-function primaryAction(workspace: Locator): Locator {
-  return workspace.locator('[data-agent-run-primary-action]');
-}
-
-async function waitForQuietGround(workspace: Locator): Promise<void> {
-  const primary = primaryAction(workspace);
-  await expect
-    .poll(async () => (await primary.count()) === 1 && (await primary.isEnabled()))
-    .toBe(true);
-}
-
-/**
- * Prepares the exact preview and gives transfer consent for the currently
- * selected source. Keyed on the consent checkbox's testid rather than its
- * wording, so the spec does not pin copy.
- *
- * It deliberately does NOT wait for the primary action to become enabled:
- * preview consent is not key consent, and for a BYO-key source the run stays
- * refused until the separate arming gesture. Waiting on "enabled" here would
- * bake the assumption that those two decisions are one.
- */
-async function prepareAndConsent(workspace: Locator, goal: string): Promise<void> {
-  const reviewPace = workspace.locator('[data-agent-run-pace="review"]');
-  await reviewPace.check();
-  await expect(reviewPace).toBeChecked();
-  await workspace.getByLabel('Agent Run goal').fill(goal);
-  const prepare = workspace.getByRole('button', { name: 'Prepare Exact Preview' });
-  await expect(prepare).toBeEnabled();
-  await prepare.click();
-  const consent = workspace.getByTestId('agent-run-interactive-s-consent');
-  await expect(consent).toBeVisible({ timeout: 30_000 });
-  await consent.check();
-  await expect(consent).toBeChecked();
-  await expect(primaryAction(workspace)).toHaveCount(1);
-}
-
-/** The per-run arming gesture: ADR 0046's second, separate decision. */
-async function armRun(workspace: Locator): Promise<void> {
-  const arm = workspace.getByTestId('agent-browser-provider-arm-input');
-  await expect(arm).toBeVisible();
-  await expect(arm).not.toBeChecked();
-  await arm.check();
-  await expect(arm).toBeChecked();
-}
-
-/**
- * Serves the canned reply for every provider request and records what actually
- * crossed the wire. Registered BEFORE `page.goto` — controllers pull on mount,
- * and a route added later would miss an early dispatch.
- */
-async function routeProviderOrigin(
-  page: Page,
-  dispatches: ProviderDispatch[],
-  body: unknown,
-  status = 200,
-): Promise<void> {
-  await page.route(`${OPENAI_ORIGIN}/**`, async (route: Route) => {
-    const request = route.request();
-    const headers = await request.allHeaders();
-    dispatches.push({
-      authorization: headers.authorization ?? '',
-      method: request.method(),
-      url: request.url(),
-    });
-    await route.fulfill({
-      body: typeof body === 'string' ? body : JSON.stringify(body),
-      contentType: 'application/json',
-      headers: { 'access-control-allow-origin': '*' },
-      status,
-    });
-  });
-}
-
 /** Every request that left the page's own origin, whatever the destination. */
 function watchForeignRequests(page: Page, origin: string): string[] {
   const foreign: string[] = [];
@@ -363,59 +213,6 @@ function watchForeignRequests(page: Page, origin: string): string[] {
     if (new URL(request.url()).origin !== origin) foreign.push(request.url());
   });
   return foreign;
-}
-
-async function awaitFinishedRun(workspace: Locator): Promise<void> {
-  await expect
-    .poll(() => workspace.locator("[data-agent-run-stage='finished']").count(), {
-      timeout: 90_000,
-    })
-    .toBe(1);
-}
-
-/**
- * The shipped suite's keyless composite plan, replayed verbatim in this
- * artifact. It is the parity claim of test 1: an agentic build with no key
- * stored must behave exactly like the standalone build.
- */
-async function startStandingConsentPlan(workspace: Locator): Promise<void> {
-  await chooseRunSource(workspace, 'local-planner');
-  // OAS M6 — Plan Mode is the pace's "Review the plan, then run" position.
-  const planPace = workspace.locator('[data-agent-run-pace="plan"]');
-  await expect(planPace).toBeEnabled();
-  await planPace.check();
-  await expect(planPace).toBeChecked();
-  await workspace.getByLabel('Agent Run goal').fill(R2_BACKGROUND_GOAL);
-  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
-  const runConsent = workspace.getByTestId('agent-run-interactive-s-consent');
-  await expect(runConsent).toBeVisible({ timeout: 30_000 });
-  await expect(runConsent).toHaveAccessibleName(/Nothing leaves the browser/u);
-  await runConsent.check();
-  await waitForQuietGround(workspace);
-  const primary = primaryAction(workspace);
-  await expect(primary).toHaveAccessibleName('Ask Local Planner For A Proposal');
-  await primary.click();
-  const card = workspace.getByTestId('agent-run-plan-review');
-  await expect(card).toBeVisible();
-  const planHeading = card.getByRole('heading', { name: 'Review This Plan' });
-  await expect(planHeading).toBeFocused();
-  const steps = card.locator('[data-agent-plan-step-tool]');
-  await expect(steps).toHaveCount(5);
-  await card
-    .getByRole('checkbox', {
-      name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
-    })
-    .check();
-  await card.getByRole('button', { name: 'Approve Plan' }).click();
-  await expect(workspace.getByTestId('agent-run-plan-preview-consent-chip')).toBeVisible();
-  const conversation = workspace.getByRole('region', {
-    exact: true,
-    name: 'Agent Run Conversation',
-  });
-  const approveRead = conversation.getByRole('button', { name: 'Approve' });
-  await expect(approveRead).toBeVisible();
-  await approveRead.click();
-  await expect(approveRead).toHaveCount(0);
 }
 
 /** Reads one directive's value list out of a serialized CSP. */
@@ -428,316 +225,56 @@ function cspDirective(policy: string, name: string): string[] {
   return (directive ?? '').split(/\s+/u).slice(1);
 }
 
-test('offers no BYO-key source until a key is stored, and runs the keyless local plan exactly as the standalone artifact does', async ({
-  page,
-}) => {
+async function openAskProviderControls(page: Page, fresh = true): Promise<Locator> {
+  if (fresh) await prepareProLayeredDocument(page);
+  await agentRunShortcut(page).click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
+  await expect(host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.model, exact: true })).toBeVisible();
+  return host;
+}
+
+test('Ask shows no stored provider keys and opening setup sends nothing', async ({ page }) => {
   const errors = collectBrowserErrors(page);
-  const origin = new URL(test.info().project.use.baseURL as string).origin;
-  const foreignRequests = watchForeignRequests(page, origin);
-  const workspace = await openWorkspace(page);
-
-  // 1. The key surface exists in this artifact (it does not in the standalone
-  //    one) but reports nothing stored.
-  const disclosure = await openProviderKeys(workspace);
-  await expect(workspace.getByTestId('agent-browser-provider-summary')).toHaveText(
-    'No key stored',
-  );
-  await expect(
-    disclosure.getByTestId('agent-browser-provider-state-openai-browser'),
-  ).toHaveText('No key');
-  await expect(
-    disclosure.getByTestId('agent-browser-provider-state-gemini-browser'),
-  ).toHaveText('No key');
-
-  // 2. Neither BYO-key source is offered, and the arming control is absent —
-  //    it renders only when the effective run source IS a BYO-key source.
-  const sources = await openRunSources(workspace);
-  await expect(sources.getByTestId('agent-run-source-local-planner')).toHaveCount(1);
-  await expect(sources.getByTestId('agent-run-source-openai-browser')).toHaveCount(0);
-  await expect(sources.getByTestId('agent-run-source-gemini-browser')).toHaveCount(0);
-  await expect(workspace.getByTestId('agent-browser-provider-arm')).toHaveCount(0);
-  await expect(workspace.getByTestId('agent-browser-provider-arm-input')).toHaveCount(0);
-
-  // 3. Keyless parity: the shipped suite's composite plan runs here unchanged,
-  //    and nothing leaves the page's own origin while it does.
-  await startStandingConsentPlan(workspace);
-  await awaitFinishedRun(workspace);
-  expect(foreignRequests).toEqual([]);
+  const foreign = watchForeignRequests(page, new URL(test.info().project.use.baseURL as string).origin);
+  const host = await openAskProviderControls(page);
+  const disclosure = await openProviderKeys(host);
+  await expect(host.getByTestId('agent-browser-provider-summary')).toHaveText(PROVIDER_KEY_CONTROL_COPY.storedCount(0));
+  for (const provider of ['openai-browser', 'gemini-browser']) {
+    await expect(disclosure.getByTestId(`agent-browser-provider-state-${provider}`)).toHaveText('No key');
+  }
+  expect(foreign).toEqual([]);
   errors.assertClean();
 });
 
-test('stores a key, which makes the OpenAI source selectable and survives a reload', async ({
-  page,
-}) => {
+test('Ask stores a provider key without displaying it and retains it after reload', async ({ page }) => {
   const errors = collectBrowserErrors(page);
-  const workspace = await openWorkspace(page);
-
-  await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
-  await expect(workspace.getByTestId('agent-browser-provider-summary')).toHaveText(
-    PROVIDER_KEY_CONTROL_COPY.storedCount(1),
-  );
-
-  // Storing one key offers exactly that one source. Gemini stays absent: the
-  // picker is driven by which providers have a key, never by the artifact.
-  const sources = await openRunSources(workspace);
-  await expect(sources.getByTestId('agent-run-source-openai-browser')).toHaveCount(1);
-  await expect(sources.getByTestId('agent-run-source-gemini-browser')).toHaveCount(0);
-  await expect(
-    sources.getByRole('radio', { name: /OpenAI \(your API key\)/u }),
-  ).toHaveCount(1);
-
-  // The key lives in the client-only `gimpshop-library` IndexedDB scope, so a
-  // reload — which returns to the Project Hub and rebuilds the whole workspace
-  // — must still find it. `page.goto('/')`'s init script clears localStorage on
-  // every navigation; IndexedDB is deliberately untouched by it.
+  const host = await openAskProviderControls(page);
+  await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
+  await expect(host.getByTestId('agent-browser-provider-summary')).toHaveText(PROVIDER_KEY_CONTROL_COPY.storedCount(1));
   await page.reload();
   await expect(page.locator('#project-hub')).toBeVisible();
   await awaitAutomationBridge(page);
   await openAgenticLayeredSample(page);
   await enterProWorkspace(page);
-  await agentRunShortcut(page).click();
-  await enterSpecializedLegacy(page);
-  const reopened = agentRunWorkspace(page);
-  await expect(reopened).toBeVisible();
-  const reopenedKeys = await openProviderKeys(reopened);
-  await expect(
-    reopenedKeys.getByTestId('agent-browser-provider-state-openai-browser'),
-  ).toHaveText('Key stored');
-  await expect(
-    (await openRunSources(reopened)).getByTestId('agent-run-source-openai-browser'),
-  ).toHaveCount(1);
+  const reopened = await openAskProviderControls(page, false);
+  const keys = await openProviderKeys(reopened);
+  await expect(keys.getByTestId('agent-browser-provider-state-openai-browser')).toHaveText('Key stored');
+  await expect(keys.getByTestId('agent-browser-provider-state-gemini-browser')).toHaveText('No key');
+  await expect(keys.getByTestId('agent-browser-provider-key-openai-browser')).toHaveValue('');
   errors.assertClean();
 });
 
-test('treats a stored key as storage, not consent: no provider request until the run is armed', async ({
-  page,
-}) => {
-  const dispatches: ProviderDispatch[] = [];
-  await routeProviderOrigin(page, dispatches, CANNED_PROVIDER_REPLY);
-  const workspace = await openWorkspace(page);
-  await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
-  await chooseRunSource(workspace, 'openai-browser');
-
-  // The arming control appears with the source, un-ticked. Its presence is what
-  // makes the negative below meaningful: the operator CAN consent, and has not.
-  const arm = workspace.getByTestId('agent-browser-provider-arm-input');
-  await expect(arm).toBeVisible();
-  await expect(arm).not.toBeChecked();
-
-  await prepareAndConsent(workspace, PROVIDER_GOAL);
-
-  // Preview consent is not key consent. Un-armed, the run must be refused
-  // VISIBLY — a disabled action carrying a stated reason, never an enabled
-  // button whose click silently does nothing, which reads to a person as broken.
-  const primary = primaryAction(workspace);
-  await expect(primary).toHaveCount(1);
-  await expect(primary).toBeDisabled();
-  // Located by the id the disabled button's own `aria-describedby` points at,
-  // so this asserts the reason a screen reader would actually announce.
-  await expect(workspace.locator('#agent-run-prepare-reason')).toContainText(
-    /stored key/i,
-  );
-  const beforeArming = dispatches.length;
-
-  // The positive control for that negative, in the same test: the ONLY thing
-  // that changes below is the arming tick, and the identical action then does
-  // reach the provider. Without this the "no request" claim could pass because
-  // the action was dead for some unrelated reason.
-  await armRun(workspace);
-  await waitForQuietGround(workspace);
-  await primary.click();
-  await expect
-    .poll(() => dispatches.length, {
-      message: 'The armed run never reached the provider origin.',
-      timeout: 60_000,
-    })
-    .toBeGreaterThan(0);
-  expect(
-    beforeArming,
-    'A provider request was dispatched before the operator armed the run.',
-  ).toBe(0);
-});
-
-test('dispatches an armed run to the provider origin with the operator key and reviews the returned proposal', async ({
-  page,
-}) => {
-  const dispatches: ProviderDispatch[] = [];
-  await routeProviderOrigin(page, dispatches, CANNED_PROVIDER_REPLY);
-  const workspace = await openWorkspace(page);
-  await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
-  await chooseRunSource(workspace, 'openai-browser');
-  await prepareAndConsent(workspace, PROVIDER_GOAL);
-  await armRun(workspace);
-  await waitForQuietGround(workspace);
-  await primaryAction(workspace).click();
-
-  // 1. The request was really issued to the provider origin, by the page.
-  await expect
-    .poll(() => dispatches.filter((dispatch) => dispatch.method === 'POST').length, {
-      message: 'No POST reached the provider origin.',
-      timeout: 60_000,
-    })
-    .toBe(1);
-  const posted = dispatches.find((dispatch) => dispatch.method === 'POST');
-  expect(posted?.url).toBe(`${OPENAI_ORIGIN}/v1/responses`);
-  // 2. It carried the operator's own key in the vendor's auth header. Asserted
-  //    as the exact bearer value: this is the whole ADR 0046 claim — the key the
-  //    operator pasted, and nothing else, is what authenticates the call.
-  expect(posted?.authorization).toBe(`Bearer ${SYNTHETIC_PROVIDER_KEY}`);
-
-  // 3. The canned reply came back through the real translator/normalizer pair
-  //    and became a locally reviewed proposal, exactly like a companion or
-  //    hosted turn. A provider proposal carries no authority: the run pauses
-  //    for a human Approve before it is allowed to finish.
-  const conversation = workspace.getByRole('region', {
-    exact: true,
-    name: 'Agent Run Conversation',
-  });
-  const approve = conversation.getByRole('button', { name: 'Approve' });
-  await expect(approve).toBeVisible({ timeout: 60_000 });
-  const before = await agenticStatus(page);
-  await approve.click();
-  await awaitFinishedRun(workspace);
-
-  // 4. `finish` proposes an end, not an edit: no document revision, no history.
-  const after = await agenticStatus(page);
-  expect(after.document?.revision ?? 0).toBe(before.document?.revision ?? 0);
-  expect(after.history.undoCount).toBe(before.history.undoCount);
-});
-
-test('fails closed onto the ordinary refusal path when the provider returns a malformed reply', async ({
-  page,
-}) => {
-  const dispatches: ProviderDispatch[] = [];
-  // Well-formed JSON, wrong shape: no `output`, no function call. The closed
-  // taxonomy must absorb it — provider prose never reaches the UI.
-  await routeProviderOrigin(page, dispatches, { unexpected: 'shape' });
-  const workspace = await openWorkspace(page);
-  await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
-  await chooseRunSource(workspace, 'openai-browser');
-  await prepareAndConsent(workspace, PROVIDER_GOAL);
-  await armRun(workspace);
-  await waitForQuietGround(workspace);
-  await primaryAction(workspace).click();
-
-  await expect
-    .poll(() => dispatches.filter((dispatch) => dispatch.method === 'POST').length, {
-      message: 'No POST reached the provider origin.',
-      timeout: 60_000,
-    })
-    .toBeGreaterThan(0);
-  // The run stops on a closed code from the EXISTING hosted taxonomy — ADR 0046
-  // §3 reuses those six codes rather than extending them, so a browser-transport
-  // failure is indistinguishable downstream from a companion one. No provider
-  // prose, no new code, no partial edit.
-  const status = workspace.locator('[data-agent-run-status-code]');
-  await expect
-    .poll(async () => status.first().getAttribute('data-agent-run-status-code'), {
-      message: 'A malformed provider reply did not fail closed onto invalid-plan.',
-      timeout: 60_000,
-    })
-    .toBe('invalid-plan');
-  await expect(workspace.locator("[data-agent-run-stage='stopped']")).toHaveCount(1);
-});
-
-test('states the run request ceiling on the arming card before anything is sent (AX8)', async ({
-  page,
-}) => {
+test('Ask forgets a provider key and withdraws its stored-key controls', async ({ page }) => {
   const errors = collectBrowserErrors(page);
-  const workspace = await openWorkspace(page);
-  await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
-  await chooseRunSource(workspace, 'openai-browser');
-
-  // The spend statement renders with the source selection itself — before any
-  // preview, consent, arming, or request. The default grant is 20 turns at 2
-  // requests per turn: the same 40-request arithmetic docs/AUTOMATION.md
-  // publishes, now stated where the operator decides to spend their key.
-  const spend = workspace.getByTestId('agent-browser-provider-spend');
-  await expect(spend).toBeVisible();
-  await expect(spend).toContainText('at most 40 requests to OpenAI');
-  await expect(spend).toContainText('never a cost or a price');
-  // Guard B's currency pin, held at the artifact boundary too: counts are the
-  // whole disclosure, and no money figure appears anywhere on the workspace.
-  await expect(workspace.getByText(/[$€£]/u)).toHaveCount(0);
-  errors.assertClean();
-});
-
-test('reframes a refused request as a setup error naming the real recipient (AX8)', async ({
-  page,
-}) => {
-  const dispatches: ProviderDispatch[] = [];
-  // 401 is what a mistyped or revoked key actually produces. It collapses onto
-  // `provider-unavailable` (ADR 0046 §3's closed taxonomy stays closed) — the
-  // COPY, not a new code, is what must read as a setup question. The body is
-  // sentinel provider prose that must never surface in the UI.
-  await routeProviderOrigin(
-    page,
-    dispatches,
-    { error: { message: 'sentinel provider prose that must never surface' } },
-    401,
-  );
-  const workspace = await openWorkspace(page);
-  await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
-  await chooseRunSource(workspace, 'openai-browser');
-  await prepareAndConsent(workspace, PROVIDER_GOAL);
-  await armRun(workspace);
-  await waitForQuietGround(workspace);
-  await primaryAction(workspace).click();
-
-  await expect
-    .poll(() => dispatches.length, {
-      message: 'The armed run never reached the provider origin.',
-      timeout: 60_000,
-    })
-    .toBeGreaterThan(0);
-  const status = workspace.locator('[data-agent-run-status-code]');
-  await expect
-    .poll(async () => status.first().getAttribute('data-agent-run-status-code'), {
-      message: 'A refused key did not fail closed onto provider-unavailable.',
-      timeout: 60_000,
-    })
-    .toBe('provider-unavailable');
-
-  // The BYO-key setup framing, on screen: the recipient that actually refused
-  // the bytes, and the stored key named as the most common cause…
-  await expect(status.first()).toContainText(
-    'The request to OpenAI was refused or did not arrive',
-  );
-  await expect(status.first()).toContainText('stored key');
-  // …and none of the companion-era clauses that are wrong here: not the other
-  // company, not a transience claim, not wait-and-retry advice.
-  await expect(status.first()).not.toContainText('Gemini');
-  await expect(status.first()).not.toContainText('Wait a moment');
-  // Provider error prose is discarded at the normalizer boundary (ADR 0046 §3).
-  await expect(workspace).not.toContainText(
-    'sentinel provider prose that must never surface',
-  );
-});
-
-test('forgets a stored key, withdrawing the source from the selector', async ({ page }) => {
-  const errors = collectBrowserErrors(page);
-  const workspace = await openWorkspace(page);
-  await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
-  await chooseRunSource(workspace, 'openai-browser');
-  await expect(workspace.getByTestId('agent-browser-provider-arm-input')).toBeVisible();
-
-  const disclosure = await openProviderKeys(workspace);
-  const forget = disclosure.getByTestId('agent-browser-provider-forget-openai-browser');
-  await expect(forget).toBeVisible();
+  const host = await openAskProviderControls(page);
+  await storeProviderKey(host, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
+  const keys = await openProviderKeys(host);
+  const forget = keys.getByTestId('agent-browser-provider-forget-openai-browser');
   await forget.click();
-
-  await expect(
-    disclosure.getByTestId('agent-browser-provider-state-openai-browser'),
-  ).toHaveText('No key');
-  await expect(workspace.getByTestId('agent-browser-provider-summary')).toHaveText(
-    'No key stored',
-  );
-  const sources = await openRunSources(workspace);
-  await expect(sources.getByTestId('agent-run-source-openai-browser')).toHaveCount(0);
-  // Forgetting the key also withdraws any arming predicated on it: with no
-  // BYO-key source effective, the arming control is gone entirely.
-  await expect(workspace.getByTestId('agent-browser-provider-arm')).toHaveCount(0);
-  // The Forget control itself only exists for a stored key.
+  await expect(keys.getByTestId('agent-browser-provider-state-openai-browser')).toHaveText('No key');
+  await expect(host.getByTestId('agent-browser-provider-summary')).toHaveText(PROVIDER_KEY_CONTROL_COPY.storedCount(0));
   await expect(forget).toHaveCount(0);
   errors.assertClean();
 });
@@ -1607,26 +1144,6 @@ const AGENTIC_BRIEF_SUCCESS = ['Every photo reads as one evening set'];
 
 type AgenticBriefField = 'objective' | 'keep' | 'avoid' | 'successChecks';
 
-function agenticBriefGoalBlock(): string {
-  const inspection = inspectLibraryProjectBriefGoalBlockV1(
-    AGENTIC_BRIEF_PROJECT,
-    {
-      avoid: AGENTIC_BRIEF_CONSTRAINTS,
-      keep: AGENTIC_BRIEF_KEEP,
-      objective: AGENTIC_BRIEF_OBJECTIVE,
-      successChecks: AGENTIC_BRIEF_SUCCESS,
-      updatedAt: 0,
-    },
-    [],
-  );
-  if (!inspection.ok) {
-    throw new Error(
-      `The fixture brief is not publishable by the product compiler: ${inspection.code}`,
-    );
-  }
-  return inspection.text;
-}
-
 /**
  * Opens Ask's header and advanced options where they are closed: a settled draft keeps Stop
  * there. A local copy of `revealAskOptions` in `tests/e2e/helpers.ts`, for the reason the module header gives.
@@ -1667,10 +1184,10 @@ async function fillAgenticBrief(editor: Locator): Promise<void> {
   await agenticBriefField(editor, 'avoid').fill(AGENTIC_BRIEF_CONSTRAINTS.join('\n'));
   await agenticBriefField(editor, 'successChecks').fill(AGENTIC_BRIEF_SUCCESS.join('\n'));
   // Blur the last field so the editor's own `onBlur` flush runs before reload.
-  await editor.locator('[data-project-brief-publish="true"]').focus();
+  await agenticBriefField(editor, 'successChecks').focus();
 }
 
-test('CP3 §12 Standing Brief in the agentic artifact: a member document reveals the compiled goal, the brief persists and clears, and no provider is contacted', async ({
+test('CP3 project brief in the agentic artifact persists and clears without provider traffic or document edits', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -1701,29 +1218,14 @@ test('CP3 §12 Standing Brief in the agentic artifact: a member document reveals
   const hubDetail = await openAgenticProjectDetail(page, project.id);
   const editor = await openAgenticBriefEditor(hubDetail);
 
-  // Disclosure: the consent sentence is displayed and the publish control is
-  // described by that exact element.
   const consent = editor.locator('#project-brief-consent-copy');
   await expect(consent).toBeVisible();
-  expect((await consent.innerText()).trim().length).toBeGreaterThan(0);
-  const publish = editor.locator('[data-project-brief-publish="true"]');
-  await expect(publish).toHaveAttribute('aria-describedby', 'project-brief-consent-copy');
-
   await fillAgenticBrief(editor);
-  await expect(publish).toHaveAttribute('aria-disabled', 'false');
-  await publish.click();
-
-  // The handoff opened the LEGACY workspace with the compiled brief drafted and
-  // started nothing: no history entry, no document revision, no dispatch.
-  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
-  const workspace = agentRunWorkspace(page);
-  await expect(workspace).toBeVisible();
-  await expect(workspace.getByLabel('Agent Run goal')).toHaveValue(agenticBriefGoalBlock());
-  expect(agenticBriefGoalBlock()).toContain(AGENTIC_BRIEF_PROJECT);
-  const afterHandoff = await agenticStatus(page);
-  expect(afterHandoff.history).toEqual(beforeHandoff.history);
-  expect(afterHandoff.document?.revision).toBe(beforeHandoff.document?.revision);
-  expect(provider.dispatched(), 'drafting a goal is not a provider conversation').toEqual([]);
+  await expect(detail.locator('[data-project-brief-toggle="true"]')).toContainText('Brief set');
+  await expect(editor.locator('[data-project-brief-publish="true"]')).toHaveCount(0);
+  const afterSave = await agenticStatus(page);
+  expect(afterSave.history).toEqual(beforeHandoff.history);
+  expect(afterSave.document?.revision).toBe(beforeHandoff.document?.revision);
 
   // Persistence across a full reload of the built agentic artifact.
   await page.reload();
@@ -1760,7 +1262,7 @@ test('CP3 §12 Standing Brief in the agentic artifact: a member document reveals
   errors.assertClean();
 });
 
-test('CP3 §12 Standing Brief in the agentic artifact: a non-member document gets the honest inbox position, not the goal', async ({
+test('CP3 saving another project brief in the agentic artifact leaves the current document unchanged', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -1786,26 +1288,13 @@ test('CP3 §12 Standing Brief in the agentic artifact: a non-member document get
   const project = await createAgenticProject(page, AGENTIC_BRIEF_PROJECT);
   const detail = await openAgenticProjectDetail(page, project.id);
   const editor = await openAgenticBriefEditor(detail);
+  const beforeSave = await agenticStatus(page);
   await fillAgenticBrief(editor);
 
-  const publish = editor.locator('[data-project-brief-publish="true"]');
-  await publish.click();
-
-  // The open document is not a member of this project, so the goal is NOT
-  // revealed: the hub keeps the surface and the legacy workspace never takes it.
-  await expect(editor.locator('[data-project-brief-notice="success"]')).toBeVisible();
+  await expect(detail.locator('[data-project-brief-toggle="true"]')).toContainText('Brief set');
+  await expect(editor.locator('[data-project-brief-publish="true"]')).toHaveCount(0);
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
-  await expect(agentRunWorkspace(page)).toHaveCount(0);
-
-  // A second copy cannot overwrite the waiting one: the honest answer is a
-  // queue position, and it still starts nothing.
-  await publish.click();
-  const queued = editor.locator('[data-project-brief-notice="neutral"]');
-  await expect(queued).toBeVisible();
-  await expect(queued).toContainText('1');
-  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
-  await expect(agentRunWorkspace(page)).toHaveCount(0);
-
+  expect(await agenticStatus(page)).toEqual(beforeSave);
   expect(provider.dispatched()).toEqual([]);
   errors.assertClean();
 });

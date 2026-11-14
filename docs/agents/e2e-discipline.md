@@ -16,7 +16,7 @@ The root Playwright configs and their project names below are the supported rout
 | `npm run test:e2e:agent-run:agentic` | [`playwright.agentic.config.ts`](../../playwright.agentic.config.ts) | `chromium-agentic` | agentic `npm run build && npm run preview` (`dist-agentic`) | 4295 |
 | `node scripts/run-agent-colocation-canary.mjs` | [`playwright.agent-colocation.config.ts`](../../playwright.agent-colocation.config.ts) | `chromium-agent-colocation` | Runner builds and previews an isolated Agentic output before Playwright starts | 4296 |
 | `npm run docs:screenshots` | [`playwright.docs.config.ts`](../../playwright.docs.config.ts) | *(none — see below)* | `npm run dev` | 4180 |
-| `npm run automation:agent-gemini-browser-eval -- …` | [`playwright.agent-live.config.ts`](../../playwright.agent-live.config.ts) | *(none — see below)* | `npm run automation:agent-companion` | 4197 |
+| `npm run automation:agent-gemini-browser-eval -- …` | [`playwright.agent-live.config.ts`](../RETIRE1_IMPORT_MAP.md) | *(none — see below)* | `npm run automation:agent-companion` | 4197 |
 
 - **Two of the seven declare no `projects` array at all** (`playwright.docs.config.ts`,
   `playwright.agent-live.config.ts`). They select specs with a *top-level* `testMatch` and run

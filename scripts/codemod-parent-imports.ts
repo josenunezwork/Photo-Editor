@@ -58,14 +58,11 @@ const CODEMOD_ROOTS = ['src', 'scripts', 'tests'] as const;
 // evaluator files byte-for-byte; the Vite config imports the companion plugin while the config
 // itself is being bundled, before its `resolve.alias` can apply.
 const RETAINED_PATH_REASONS = new Map<string, ParentImportRetention['reason']>([
-  ['scripts/agent-run-live-admission.ts', 'historical-source-pin'],
-  ['scripts/agent-run-live-browser-eval.ts', 'historical-source-pin'],
   ['scripts/local-ai-companion-plugin.ts', 'vite-config-bootstrap'],
   ['scripts/local-planning-harness-contract.ts', 'vite-config-bootstrap'],
   ['scripts/mcp-companion.ts', 'vite-config-bootstrap'],
   ['tests/e2e/agent-run-live-fixtures.ts', 'historical-source-pin'],
   ['tests/e2e/agent-run-live-score.ts', 'historical-source-pin'],
-  ['tests/e2e/agent-run.live-gemini.spec.ts', 'historical-source-pin'],
   ['tests/e2e/live-gemini-evidence-publication.ts', 'historical-source-pin'],
 ]);
 

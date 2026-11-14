@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildSourcePinInventory,
   danglingSourcePinEntries,
+  retiredHistoricalSourcePinExists,
   filterSourcePinInventory,
   formatSourcePinInventory,
   isDirectSourcePinEntry,
@@ -593,5 +594,19 @@ describe('live source-pin inventory', () => {
       'source-reader:src/ui/automation/shared/qr1abExhaustiveDeps.behavior.test.ts',
     );
     expect(await danglingSourcePinEntries(inventory, repositoryRoot)).toEqual([]);
+  });
+});
+
+
+describe('retired evaluator source pins', () => {
+  const entry = { path: 'tests/e2e/agent-run.live-gemini.spec.ts', matches: ['exact' as const], dependents: ['sha-pin:historical' as const] };
+  it('resolves only the exact retired historical source from its committed revision', () => {
+    expect(retiredHistoricalSourcePinExists(entry, repositoryRoot)).toBe(true);
+    expect(retiredHistoricalSourcePinExists({ ...entry, path: 'tests/e2e/unknown.spec.ts' }, repositoryRoot)).toBe(false);
+  });
+  it('does not excuse current readers, browser imports, or unavailable history', () => {
+    expect(retiredHistoricalSourcePinExists({ ...entry, dependents: ['sha-pin:current'] }, repositoryRoot)).toBe(false);
+    expect(retiredHistoricalSourcePinExists({ ...entry, dependents: ['sha-pin:historical', 'browser-module:active.spec.ts'] }, repositoryRoot)).toBe(false);
+    expect(retiredHistoricalSourcePinExists(entry, tmpdir())).toBe(false);
   });
 });

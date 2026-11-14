@@ -20,7 +20,7 @@ import {
   missingGlossaryPaths,
 } from './check-docs-indexes';
 import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
-import { assertSourcePinTargetsExist } from './list-source-pins';
+import { assertSourcePinTargetsExist, retiredSourceExists } from './list-source-pins';
 
 // Raw `vite-node` removes its target from argv. Mark this one supported import
 // so the standalone checker's raw-CLI compatibility path stays side-effect-free.
@@ -210,14 +210,8 @@ const HISTORICAL_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'tests/e2e/live-gemini-evidence-publication.ts': '0a9d0985652a7a1e52081206ab03307e9d74e98e40b2f27b6f12ee53b4341e6d',
 });
 const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
-  'playwright.agent-live.config.ts': 'c03387cf989be9be2795c631d66b5d1b90f1ebc7d2c7d6b02351eb4b0d0f1257',
-  'scripts/agent-run-live-admission.test.ts': '09ad6f9fa33c94bd3aaee16400d232a37118bbac96726808a062b2fb741b12f8',
-  'scripts/agent-run-live-admission.ts': '22947c16ee984ef82372ba7ee4b7cd8218c9fe6c88014b852716553f62b3d803',
-  'scripts/agent-run-live-browser-eval.test.ts': 'd0ee9cc9a5503dcfbbf9dc744d3ae8640e64c14cc94d45bf39449652ddfbea9e',
-  'scripts/agent-run-live-browser-eval.ts': '6992e13d70168224ece123fca2c249cf5f47451d9afeb6364a81da159f294248',
   'tests/e2e/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
   'tests/e2e/agent-run-live-score.ts': '351b7b99c8169b1a21e36386dccd7df7c5a46dadeb84eafafdeb66118cdf5b5a',
-  'tests/e2e/agent-run.live-gemini.spec.ts': 'd696a9162afebbe41607742a9af0302dad97565b54dd98e84de5970c4c8f3569',
   'tests/e2e/live-gemini-evidence-publication.ts': 'aa218258539cd08b9fe89f7e0ef5d90476ee37c8163ba33e96c8f2d1e3cd9f93',
 });
 const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
@@ -334,7 +328,10 @@ export async function checkMarkdownReferences(
     if (!target) continue;
 
     const absoluteTarget = resolve(dirname(absoluteFile), target);
-    await assertExactPath(absoluteTarget, repositoryRoot);
+    const historicalSource = reference.alt === null
+      && /^(?:\.codex|docs\/(?:adr|plan|evidence))\//u.test(file)
+      && retiredSourceExists(relative(repositoryRoot, absoluteTarget).split(sep).join('/'), repositoryRoot);
+    if (!historicalSource) await assertExactPath(absoluteTarget, repositoryRoot);
     if (reference.alt !== null) imageTargets.add(absoluteTarget);
   }
 
@@ -1013,7 +1010,7 @@ export function citedSourcePaths(markdown: string): string[] {
 export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> = {
   '.codex/ax11-decision-surfaces.md': 1,
   '.codex/ax13-reference-attachments.md': 7,
-  '.codex/ax14-region-briefs.md': 2,
+  '.codex/ax14-region-briefs.md': 4,
   '.codex/ax15-standing-project-brief.md': 5,
   '.codex/ax16-scope-pill.md': 7,
   '.codex/ax17-project-fanout.md': 4,
@@ -1021,7 +1018,7 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/ax2-region-seam.md': 1,
   '.codex/ax20-overnight-shift.md': 1,
   '.codex/ax22-numeric-verification.md': 1,
-  '.codex/ax23-segment-consent.md': 2,
+  '.codex/ax23-segment-consent.md': 3,
   '.codex/ax25-informed-repair.md': 1,
   '.codex/ax29-ghost-run.md': 1,
   '.codex/ax30-critic-bench.md': 1,
@@ -1032,7 +1029,7 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/ax6-assignment-record.md': 2,
   '.codex/ax7-trust-track-record.md': 1,
   '.codex/ax8-cost-disclosure.md': 6,
-  '.codex/ax9-park-and-resume.md': 2,
+  '.codex/ax9-park-and-resume.md': 5,
   '.codex/fa1a-deadline.md': 3,
   '.codex/fa7-task-success-benchmark.md': 1,
   '.codex/fa7a-benchmark.md': 4,
@@ -1062,28 +1059,28 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/imp53-tool-registry.md': 2,
   '.codex/imp55-audit-remainder.md': 1,
   '.codex/imp57-on-device-cognition-and-autonomy.md': 2,
-  '.codex/imp59-the-remainder.md': 1,
-  '.codex/imp60b-budget.md': 11,
+  '.codex/imp59-the-remainder.md': 2,
+  '.codex/imp60b-budget.md': 12,
   '.codex/imp60d-blur.md': 11,
   '.codex/imp61b-plan-observation-budget.md': 9,
   '.codex/imp61c-undo-net-scale.md': 6,
   '.codex/imp61e-provider-cliffs.md': 10,
-  '.codex/imp61f-proposal-identity-and-grammar.md': 8,
+  '.codex/imp61f-proposal-identity-and-grammar.md': 10,
   '.codex/j1-response-plan.md': 8,
   // SPLIT (2026-09-17): `tests/e2e/editor-canary.spec.ts` became three
   // `<topic>.editor-canary.spec.ts` shards (see nightly.yml's browser matrix).
   // Historical specs that cite the old file are not rewritten, so the four
   // entries below carry one dangling citation each for it (north-star's one
   // on top of its thirty).
-  '.codex/north-star-ux-agent-improvements.md': 31,
-  '.codex/rh1-consumer-audit/verify-docs-tests.md': 1,
+  '.codex/north-star-ux-agent-improvements.md': 32,
+  '.codex/rh1-consumer-audit/verify-docs-tests.md': 11,
   '.codex/ux5-20260914-finish-what-you-start.md': 1,
   '.codex/ux6-20260914-check-the-thing-itself.md': 1,
   // OAS M2 (ADR 0088): this RH1 audit file pins seven citations to commit
   // ff15e7f8's tree, where the region rung still lived at
   // `src/ui/automation/localRegion/`. Historical audit evidence is not
   // repointed, so it is recorded here rather than rewritten.
-  '.codex/rh1-consumer-audit/baseline-candidates.txt': 7,
+  '.codex/rh1-consumer-audit/baseline-candidates.txt': 8,
   '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 1,
   'docs/adr/0056-bounded-transport-retry-on-rate-limit.md': 4,
   'docs/adr/0058-agent-assignment-record.md': 5,
@@ -1093,8 +1090,25 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   'docs/adr/0065-durable-trust-graduation.md': 3,
   'docs/adr/0066-centaur-turn-human-step.md': 2,
   'docs/adr/0067-numeric-verification-evidence.md': 2,
-  'docs/plan/08-creative-studio-and-designer-team.md': 1,
+  'docs/plan/08-creative-studio-and-designer-team.md': 2,
   'docs/plan/17-comment-audit-2026-09-16.md': 1,
+  // Historical citations retain their pre-retirement source revision in the retirement import map.
+  '.codex/ac1-turn-two-consent-fence.md': 1,
+  '.codex/ax10-goal-composition.md': 1,
+  '.codex/cr1-canvas-reply.md': 7,
+  '.codex/cr2-numbers-are-our-job.md': 2,
+  '.codex/cr3-the-handle.md': 9,
+  '.codex/cr4-undo-is-the-consent.md': 3,
+  '.codex/cr5-the-fan.md': 4,
+  '.codex/cr6-marks-on-the-photo.md': 7,
+  '.codex/cr7-circle-it.md': 5,
+  '.codex/cr8-the-critics-speak.md': 2,
+  '.codex/north-star-canvas-reply.md': 1,
+  '.codex/north-star-frontier-agency-plan.md': 1,
+  '.codex/rh1-consumer-audit/REPORT.md': 1,
+  '.codex/rh1-consumer-audit/service-worker.md': 1,
+  '.codex/rh1-consumer-audit/tests.md': 1,
+  '.codex/rh1-consumer-audit/verify-package-dotfiles.md': 1,
 };
 
 export interface DanglingCitation {

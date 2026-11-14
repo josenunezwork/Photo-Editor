@@ -7,72 +7,16 @@ import { expect, test, type Page, type Request } from '@playwright/test';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { contextualActionBarMoreActionsMeta } from '@/lib/shell/contextualActionBar';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 
-import {
-  canonicalScreenshotNames,
-  type CanonicalScreenshotName,
-} from '../../scripts/docs-screenshot-manifest';
+import { canonicalScreenshotNames, type CanonicalScreenshotName } from '../../scripts/docs-screenshot-manifest';
 
-import {
-  assertNoViewportOverflow,
-  canvasArtifact,
-  collectBrowserErrors,
-  expectCanvasArtifactsEqual,
-  getStatus,
-  libraryApi,
-  openFreshEditor,
-  openLayeredSample,
-  selectAgentIntakePace,
-  settleRender,
-} from './helpers';
+import { assertNoViewportOverflow, canvasArtifact, collectBrowserErrors, expectCanvasArtifactsEqual, getStatus, libraryApi, openFreshEditor, openLayeredSample, settleRender } from './helpers';
 
 const screenshotDirectory = resolve('docs/screenshots');
 const moreActionsLabelPattern = new RegExp(
   '^' + contextualActionBarMoreActionsMeta(0, '').ariaLabel.split(',')[0] + ',',
   'u',
 );
-
-/**
- * Ask is the public general entry now. This documented journey is the
- * specialized legacy Agent Run workflow, so it takes Ask's own explicit exit
- * rather than assuming a top-bar control that opens the legacy workspace.
- */
-async function openLegacyAgentRunThroughAsk(page: Page): Promise<void> {
-  const entry = page.locator('[data-agent-run-topbar-shortcut]');
-  await expect(entry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
-  await entry.click();
-  const host = page.locator('[data-creative-partner-host="true"]');
-  await expect(host).toBeVisible();
-  const legacy = host.getByRole('button', {
-    name: CREATIVE_PARTNER_HOST_COPY.legacy,
-    exact: true,
-  });
-  // A live session keeps the exit inside Ask's one More Options disclosure
-  // (ASK6 folded Advanced Details into it), whose closed <details> hides it
-  // from the accessibility tree entirely; the host's own loading/failure state
-  // offers the same exit directly.
-  const advanced = host.getByText(ASK_COPY.moreOptions, { exact: true });
-  await expect
-    .poll(async () => (await advanced.count()) + (await legacy.count()))
-    .toBeGreaterThan(0);
-  // `<details open>` is DOM state, not React state: a live session's own
-  // re-render remounts the disclosure and closes it again, which detached the
-  // exit between `toBeEnabled` and `click` and hung the whole atlas refresh.
-  // Reopen and retry rather than assume one click sticks; the outcome asserted
-  // is unchanged — Ask is no longer displayed and the legacy workspace is.
-  await expect
-    .poll(async () => {
-      if (await legacy.isVisible().catch(() => false)) {
-        await legacy.click({ timeout: 2_000 }).catch(() => undefined);
-      } else if (await advanced.isVisible().catch(() => false)) {
-        await advanced.click({ timeout: 2_000 }).catch(() => undefined);
-      }
-      return host.isHidden();
-    }, { timeout: 20_000 })
-    .toBe(true);
-  await expect(host).toBeHidden();
-}
 async function capture(page: Page, directory: string, name: CanonicalScreenshotName): Promise<void> {
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
   await settleRender(page);
@@ -441,106 +385,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await provenanceDialog.getByRole('button', { name: 'Close Pixel Provenance Inspector dialog', exact: true }).click();
   await expect(provenanceDialog).toBeHidden();
 
-  // The shipped, credential-free Agent Run path stops at the unchecked local
-  // exact-preview acknowledgement. Nothing is proposed or changed in this state,
-  // and every HTTP request must remain on the app origin.
   const appOrigin = new URL(page.url()).origin;
-  const agentRunExternalRequests: string[] = [];
-  const observeAgentRunRequest = (request: Request): void => {
-    const requestUrl = new URL(request.url());
-    if ((requestUrl.protocol === 'http:' || requestUrl.protocol === 'https:') && requestUrl.origin !== appOrigin) {
-      agentRunExternalRequests.push(request.url());
-    }
-  };
-  page.on('request', observeAgentRunRequest);
-  await openLegacyAgentRunThroughAsk(page);
-  const agentWorkspace = page.getByRole('region', { name: 'Interactive Agent Run', exact: true });
-  await expect(agentWorkspace).toBeVisible();
-  const agentResizeHandle = page.getByRole('separator', {
-    name: /Resize the Agent workspace, \d+ px wide/,
-  });
-  await agentResizeHandle.press('End');
-  await expect(agentResizeHandle).toHaveAttribute('aria-valuenow', '640');
-  const agentWorkspaceColumn = page.locator('[data-agent-workspace-column="column"]');
-  await expect(agentWorkspaceColumn).toBeVisible();
-  await expect.poll(async () => Math.round((await agentWorkspaceColumn.boundingBox())?.width ?? -1)).toBe(640);
-  const runSource = agentWorkspace.getByTestId('agent-run-source-disclosure');
-  await runSource.locator("summary[aria-label^='Run source — ']").click();
-  const localPlanner = agentWorkspace.getByTestId('agent-run-source-local-planner');
-  await expect(localPlanner).toBeEnabled();
-  await localPlanner.check();
-  await agentWorkspace.getByRole('textbox', { name: 'Agent Run goal', exact: true })
-    .fill('Add a brightness contrast adjustment to the whole image with brightness 0.1 and contrast 0.1.');
-  // The workspace opens on the Don't stop pace; Review each edit is the pace that prepares an exact
-  // preview and stops for review, which is the state these two frames document.
-  await selectAgentIntakePace(agentWorkspace, 'review');
-  await agentWorkspace.getByRole('button', { name: 'Prepare Exact Preview', exact: true }).click();
-  const exactRunPreview = agentWorkspace.getByRole('img', {
-    name: 'Exact reviewed Agent Run preview',
-    exact: true,
-  });
-  await expect(exactRunPreview).toBeVisible({ timeout: 30_000 });
-  const localConsent = agentWorkspace.getByTestId('agent-run-interactive-s-consent');
-  await expect(localConsent).toBeVisible();
-  await expect(localConsent).not.toBeChecked();
-  await expect(localConsent).toHaveAccessibleName(/Nothing leaves the browser/);
-  await expect(agentWorkspace.getByText(/Interactive S sends Google Gemini/)).toHaveCount(0);
-  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
-  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
-  await assertNoViewportOverflow(page);
-  await exactRunPreview.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-  await localConsent.evaluate((element) => element.focus({ preventScroll: true }));
-  await expect(exactRunPreview).toBeInViewport();
-  await expect(localConsent).toBeInViewport();
-  await capture(page, stagedScreenshotDirectory, 'agent-run-local-preview.jpg');
-
-  // Continue through the shipped local planner only as far as exact proposal
-  // review. The proposal remains unapplied; the same request observer proves
-  // this second Agent Run evidence state is credential-free and local.
-  await localConsent.check();
-  const agentPrimaryAction = agentWorkspace.locator('[data-agent-run-primary-action]');
-  await expect(agentPrimaryAction).toHaveAccessibleName('Ask Local Planner For A Proposal');
-  await agentPrimaryAction.click();
-  const agentConversation = agentWorkspace.getByRole('region', {
-    name: 'Agent Run Conversation',
-    exact: true,
-  });
-  const approveProposal = agentConversation.getByRole('button', { name: 'Approve', exact: true });
-  await expect(agentConversation).toBeVisible();
-  await expect(approveProposal).toBeVisible();
-  await expect(agentConversation.getByRole('button', { name: 'Start Over', exact: true })).toBeVisible();
-  await approveProposal.click();
-  await expect(agentWorkspace.getByTestId('agent-run-local-planner-intent'))
-    .toContainText('proposing the one bounded edit');
-  await expect(approveProposal).toBeVisible();
-  const exactProposalDetails = agentWorkspace.getByRole('region', {
-    name: 'Exact proposal review details',
-    exact: true,
-  });
-  await expect(exactProposalDetails).toContainText('Add Brightness Contrast Adjustment');
-  await expect(exactProposalDetails).toContainText(/brightness:\s*0\.1/i);
-  await expect(exactProposalDetails).toContainText(/contrast:\s*0\.1/i);
-  await approveProposal.scrollIntoViewIfNeeded();
-  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
-  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
-  await page.mouse.move(600, 640);
-  await approveProposal.evaluate((element) => element.focus({ preventScroll: true }));
-  await expect(approveProposal).toBeInViewport();
-  await assertNoViewportOverflow(page);
-  await capture(page, stagedScreenshotDirectory, 'agent-run-local-proposal-review.jpg');
-  expect(agentRunExternalRequests, 'keyless local Agent Run must not contact a non-app origin').toEqual([]);
-  page.off('request', observeAgentRunRequest);
-  await page.getByRole('button', { name: 'Close the Agent workspace', exact: true }).click();
-  const closeAgentWorkspaceDialog = page.getByRole('alertdialog', {
-    name: 'Close the Agent Workspace?',
-    exact: true,
-  });
-  await expect(closeAgentWorkspaceDialog).toBeVisible();
-  await closeAgentWorkspaceDialog
-    .getByRole('button', { name: 'Close & Discard Run', exact: true })
-    .click();
-  await expect(closeAgentWorkspaceDialog).toBeHidden();
-  await expect(agentWorkspace).toBeHidden();
 
   // Build a small real timeline, then hover its retained first-edit thumbnail.
   // The overlay must leave the current document/revision/history untouched.

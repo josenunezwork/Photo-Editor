@@ -21,8 +21,6 @@ const editorScriptTests = new Set([
   'agent-run-gemini-canary.test.ts',
   'agent-run-gemini-eval.test.ts',
   'agent-run-gemini-replay-canary.test.ts',
-  'agent-run-live-admission.test.ts',
-  'agent-run-live-browser-eval.test.ts',
   'agent-run-local-planner-canary.test.ts',
   'agent-run-mounted-evidence.test.ts',
   'check-agent-parity.test.ts',
@@ -114,38 +112,10 @@ export const TEST_GROUPS = [
     testPrefixes: [], testFiles: [], sourcePaths: [],
     command: 'test:e2e:agent-run', projects: ['chromium-agent-run'],
   },
-  {
-    id: 'legacy-agent-run', kind: 'browser', always: false,
-    reason: 'Legacy reviewed-run journeys run when their driven surfaces or shared dependencies change.',
-    testPrefixes: [], testFiles: [
-      'agent-follow-through.agent-run.browser.spec.ts',
-      'agent-run-evidence-ladder.browser.spec.ts',
-      'agent-run.browser.spec.ts',
-      'autopilot-pauses.agent-run.browser.spec.ts',
-      'autopilot.agent-run.browser.spec.ts',
-      'canvas-reply-project-rollout.agent-run.browser.spec.ts',
-      'circle-it.agent-run.browser.spec.ts',
-      'geometry-and-review.agent-run.browser.spec.ts',
-      'ghost-agent-run.browser.spec.ts',
-      'instant-local.agent-run.browser.spec.ts',
-      'intake-clarity.agent-run.browser.spec.ts',
-      'layer-visibility.agent-run.browser.spec.ts',
-      'legible-runs-and-looks.agent-run.browser.spec.ts',
-      'mcp-inbox.agent-run.browser.spec.ts',
-      'reviewed-procedure-v2.browser.spec.ts',
-      'reviewed-procedure-v3.browser.spec.ts',
-      'standing-brief.agent-run.browser.spec.ts',
-      'touch-agent-run.browser.spec.ts',
-      'ux13-workflows.agent-run.browser.spec.ts',
-      'ux14-drafts.agent-run.browser.spec.ts',
-    ],
-    sourcePaths: ['src/lib/automation/agent/', 'src/ui/automation/agentRun/', 'src/automationRuntime/', 'src/state/', 'src/ui/canvas/', 'src/ui/layout/', 'src/lib/shell/', 'src/lib/automation/procedure/', 'src/lib/automation/recipe/', 'src/lib/automation/provider/', 'scripts/mcp-companion.ts', 'src/tools/', 'src/lib/selection/', 'src/lib/layer/', 'src/engine/', 'src/model/', 'src/lib/library/'],
-    command: 'test:e2e:agent-run', projects: ['chromium-agent-run-legacy'],
-  },
+
 ];
 
 export const AGENT_SPEC_PATTERN = /(?:agent-run|reviewed-procedure-v2|reviewed-procedure-v3|agent-run-evidence-ladder)\.browser\.spec\.ts$/;
-export const LEGACY_AGENT_SPECS = TEST_GROUPS.find(group => group.id === 'legacy-agent-run').testFiles;
 
 /** @param {string} file @param {string} pattern */
 const matches = (file, pattern) => pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern || file.startsWith(`${pattern}.`);
@@ -331,8 +301,7 @@ export function main(argv = process.argv.slice(2)) {
   const files = listFiles();
   assertClassified(files);
   const dependencies = new Map(TEST_GROUPS.filter(group => !group.always).map(group => {
-    const seeds = group.id === 'legacy-agent-run' ? LEGACY_AGENT_SPECS.map(name => `tests/e2e/${name}`)
-      : files.filter(file => group.sourcePaths.some(path => matches(file, path)));
+    const seeds = files.filter(file => group.sourcePaths.some(path => matches(file, path)));
     return [group.id, importedFiles(seeds)];
   }));
   const plan = planGroups(options, changedFiles(), dependencies);
