@@ -126,6 +126,7 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const status = keep.pending ? ASK_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
     : keep.samePhoto ? ASK_COPY.samePhoto : ASK_COPY.draftBar;
   const statusKind = keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo' : 'draft';
+  const actionFit = layout.fitted ? ' shrink-0 whitespace-nowrap' : '';
   const offset = Math.max(0, (toastClearance ?? ASK_DRAFT_BAR_TOP_PX) - ASK_DRAFT_BAR_TOP_PX);
   return createPortal(<section aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" onPointerEnter={() => setPointerInside(true)} onPointerLeave={() => setPointerInside(false)}
     onPointerDownCapture={event => { if ((event.target as Element).closest('[data-ask-strength="true"]')) setDragging(true); }}
@@ -141,13 +142,13 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     </div>
     {/* MAGIC1 A2: the strength control sits between the name and Before, so Keep's place never moves. */}
     <div data-ask-strength-seat="true" className="flex h-11 shrink-0 items-center" style={{ width: layout.slider + 82 + (layout.percent ? 50 : 0) }}>{strength}</div>
-    <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0 whitespace-nowrap`} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeAvailable}
+    <button type="button" className={`${ASK_CONTROL_CLASS}${actionFit}`} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeAvailable}
       onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
       onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}>{layout.shortBefore ? ASK_COPY.before : ASK_COPY.holdBefore}</button>
-    <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0 whitespace-nowrap`} disabled={discardDisabled} onClick={onDiscard}>{ASK_COPY.discard}</button>
+    <button type="button" className={`${ASK_CONTROL_CLASS}${actionFit}`} disabled={discardDisabled} onClick={onDiscard}>{ASK_COPY.discard}</button>
     {/* Spaced from Discard so a misplaced click cannot take its neighbour (CP1 §3). Its label never changes, so its
         place never moves; the line under the name says when it is checking or keeping. */}
-    <button type="button" className={`${ASK_PRIMARY_CLASS} ml-2 min-w-20 shrink-0 whitespace-nowrap`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
+    <button type="button" className={`${ASK_PRIMARY_CLASS} ml-2 min-w-20${actionFit}`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
       aria-describedby={keep.samePhoto ? statusId : undefined} disabled={!keep.canKeep} onClick={keep.keep}>{keepLabel}</button>
   </section>, host);
 }

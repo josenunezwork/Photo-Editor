@@ -74,6 +74,9 @@ it('measures the portal container, restores labels as it grows, and retains acce
   expect(within(bar).getByRole('button', { name: ASK_COPY.keep })).toBe(keep);
   resize(639);
   expect(bar.style.width).toBe('');
+  expect(before.className).not.toContain('whitespace-nowrap');
+  expect(keep.className).not.toContain('shrink-0');
+  expect(discard.className).not.toContain('shrink-0');
   expect(before.textContent).toBe(ASK_COPY.holdBefore);
   resize(640);
   expect(before.textContent).toBe(ASK_COPY.before);
