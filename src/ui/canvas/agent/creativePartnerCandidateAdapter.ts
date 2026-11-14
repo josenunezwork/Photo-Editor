@@ -472,7 +472,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     } catch { clearVisit(); return refused(recovery ? 'recovery-required' : 'proof-unavailable'); }
     finally { signal.removeEventListener('abort', abortVisit); ports.markDirty(); }
   }
-  const executeKeep = createCreativePartnerNativeKeepV1({ compiler,
+  const executeKeep = createCreativePartnerNativeKeepV1({ compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
       return c.publicationContext ? c.publicationContext.withPublication(action) : action();

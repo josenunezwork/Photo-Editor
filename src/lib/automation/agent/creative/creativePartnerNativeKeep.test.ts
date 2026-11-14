@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createCreativePartnerSelectionNeutralCompilerV1, creativePartnerDocumentModelV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -9,9 +10,12 @@ import type { CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creat
 import type { CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerResourceOwnerV1 } from './creativePartnerNativePorts';
 import { createCreativePartnerNativeKeepV1, type CreativePartnerNativeKeepPortsV1 } from './creativePartnerNativeKeep';
 
-async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}) {
+async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}, selected = false) {
   const document = createDocument({ id: 'document-1', name: 'Photo', width: 9, height: 5,
     layers: [createRasterLayer({ id: 'base', name: 'Base', width: 9, height: 5 })], activeLayerId: 'base' });
+  if (selected) document.selection = { id: 'area', width: 9, height: 5, feather: 0,
+    bounds: { x: 0, y: 0, w: 4, h: 5 }, data: new Float32Array(45).fill(1) };
+  const compiler = selected ? createCreativePartnerSelectionNeutralCompilerV1(CREATIVE_ASSIGNMENT_COMPILER_V1) : CREATIVE_ASSIGNMENT_COMPILER_V1;
   useEditorStore.getState().setDocument(document);
   const attempt = creativeAssignmentAttemptFixtureV1();
   const draft = (await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId, branchId: 'branch-1', parentBranchId: null,
@@ -19,7 +23,7 @@ async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}
       operations: [{ instanceId: 'temperature', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: 100, tintPermille: 0 }], regions: [], protection: null } }))!;
   const ids: CreativeAssignmentNativeIdsV1 = { strategy: 'masked-adjustment-v1', regionAdjustments: [], protectionLayerId: null, adjustmentLayerId: null, baseLayerId: 'base', globalEffects: [{ instanceId: 'temperature', effectId: 'preview-temperature' }] };
   const compileInput = { sourceDocument: document, anchorDocument: document, graph: draft.graph, ownedIds: ids, regions: [] };
-  const preview = CREATIVE_ASSIGNMENT_COMPILER_V1.compile(compileInput); if (preview.code !== 'compiled') throw new Error(preview.reason);
+  const preview = compiler.compile(compileInput); if (preview.code !== 'compiled') throw new Error(preview.reason);
   const controller = new AbortController();
   const review = { reviewId: 'review-1', branchId: 'branch-1', graphDigest: draft.graphDigest, source: attempt.source, finalFrameId: 'frame-1', proofDigests: ['a'.repeat(64)], destination: 'active-document' as const, count: 1 as const };
   const p: CreativePartnerKeepPreparationV1 = { review, attempt, draft, compileInput, preview, previewIds: ids,
@@ -27,7 +31,7 @@ async function harness(overrides: Partial<CreativePartnerNativeKeepPortsV1> = {}
     anchor: { document, history: useEditorStore.getState().history, renderer: {}, bridge: {}, documentEpoch: 1, contextGeneration: 1 }, masks: [], signal: controller.signal };
   const ticket = { token: {} };
   const entries = new WeakMap<object, CreativePartnerKeepPreparationV1>([[ticket.token, p]]);
-  const ports: CreativePartnerNativeKeepPortsV1 = { compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
+  const ports: CreativePartnerNativeKeepPortsV1 = { compiler,
     claim: t => { const found = entries.get(t.token); entries.delete(t.token); return found ?? null; }, isCurrent: () => true,
     releasePreview: vi.fn(() => true), resources: () => null, onRecovery: vi.fn(), onPublication: vi.fn(),
     gate: { runExclusive: async action => action() }, ...overrides };
@@ -132,5 +136,41 @@ describe('native resource settlement inside final context transaction', () => {
     const h = await harness({ resources: () => owner, async withPublication(_p, action) { await Promise.resolve(); state.stop!.abort(); action(); } }); state.stop = h.controller;
     expect((await h.keep(h.ticket)).code).toBe('refused'); expect(owner.prepare).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
+
+
+describe('structural document models at Keep', () => {
+  it('keeps the exact selection plane and all structural document fields', async () => {
+    const model = vi.fn(creativePartnerDocumentModelV1);
+    const h = await harness({ documentModel: model }, true);
+    const selection = h.document.selection;
+    expect((await h.keep(h.ticket)).code).toBe('committed');
+    expect(model).toHaveBeenCalled();
+    expect(useEditorStore.getState().document!.selection).toBe(selection);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+  it('refuses a compiled-document change while the publication context is checked', async () => {
+    let built: import('@/model/Document').Document | null = null;
+    const h = await harness({ documentModel: creativePartnerDocumentModelV1,
+      resources: (_p, result) => { built = result.document; return null; },
+      withPublication(_p, action) { built!.name = 'Changed compiled document'; return action(); },
+    }, true);
+    expect((await h.keep(h.ticket)).code).toBe('refused');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(h.ports.onPublication).not.toHaveBeenCalled();
+  });
+  it.each(['plane', 'metadata', 'compiled'] as const)('refuses a changed %s during publication validation', async kind => {
+    const h = await harness({ documentModel: creativePartnerDocumentModelV1,
+      withPublication(p, action) {
+        if (kind === 'plane') p.anchor.document.selection!.data = p.anchor.document.selection!.data.slice();
+        else if (kind === 'metadata') p.anchor.document.selection!.feather = 2;
+        else p.preview.document.layers[0]!.name = 'Changed after proof';
+        return action();
+      },
+    }, true);
+    expect((await h.keep(h.ticket)).code).toBe('refused');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(h.ports.onPublication).not.toHaveBeenCalled();
   });
 });

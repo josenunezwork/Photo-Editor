@@ -1,3 +1,4 @@
+import type { Document } from '@/model/Document';
 import { useEditorStore, commandPublishedForDocument } from '@/state/editorStore';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
@@ -14,6 +15,8 @@ export type CreativePartnerNativeKeepResultV1 =
 
 export interface CreativePartnerNativeKeepPortsV1 {
   readonly compiler: CreativeAssignmentCompilerPortV1;
+  /** Compares every document field, with immutable pixel planes represented by identity. */
+  readonly documentModel?: (document: Document) => string;
   /** Removes the private ticket even when its contents have become stale. */
   readonly claim: (ticket: CreativePartnerKeepTicketV1) => CreativePartnerKeepPreparationV1 | null;
   readonly isCurrent: (preparation: CreativePartnerKeepPreparationV1) => boolean;
@@ -57,13 +60,16 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
     try {
       return await (ports.gate ?? automationExecutionGate).runExclusive(async () => {
         if (!current()) return refuse(p.signal.aborted ? 'cancelled' : 'stale-source');
-        const data = () => JSON.stringify({ review: p.review, attempt: p.attempt, draft: p.draft, compileInput: p.compileInput,
-          preview: p.preview, previewIds: p.previewIds, commitIds: p.commitIds });
+        const documentModel = ports.documentModel ?? JSON.stringify;
+        const data = () => JSON.stringify({ review: p.review, attempt: p.attempt, draft: p.draft,
+          compileInput: { ...p.compileInput, sourceDocument: documentModel(p.compileInput.sourceDocument),
+            anchorDocument: documentModel(p.compileInput.anchorDocument) },
+          preview: { ...p.preview, document: documentModel(p.preview.document) }, previewIds: p.previewIds, commitIds: p.commitIds });
         const original = data();
         const built = ports.compiler.compile({ ...p.compileInput, ownedIds: p.commitIds });
         if (built.code !== 'compiled') return built;
         if (!ports.compiler.matchesPreparedGraph(p.preview, built, { from: p.previewIds, to: p.commitIds })) return refuse('stale-frame');
-        const model = JSON.stringify(built.document);
+        const model = documentModel(built.document);
         owner = ports.resources(p, built);
         if (!admitDocumentByteGrowth({ beforeDocument: p.anchor.document, afterDocument: built.document,
           historyBytes: p.anchor.history.estimatedMemoryBytes + (owner?.retainedMemoryBytes ?? 0) }).admitted) {
@@ -73,7 +79,7 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
           owner?.disposeRetainedData(); return refuse(p.signal.aborted ? 'cancelled' : 'stale-frame');
         }
         let resourcesPrepared = false;
-        const active = () => current() && data() === original && JSON.stringify(built.document) === model
+        const active = () => current() && data() === original && documentModel(built.document) === model
           && (!resourcesPrepared || !owner || owner.verifyInstalled());
         attempted = true;
         const result = await executeExactAgentDocumentCommand({ expectedDocument: p.anchor.document,
@@ -84,7 +90,7 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
             const prepareAndPublish = () => {
               if (!open || entered) { if (entered) reentered = true; return undefined; }
               entered = true;
-              if (!current() || data() !== original || JSON.stringify(built.document) !== model) return undefined;
+              if (!current() || data() !== original || documentModel(built.document) !== model) return undefined;
               // No old mask is removed while asynchronous project-context validation is pending.
               if (owner && !owner.prepare() || reentered) return undefined;
               resourcesPrepared = true;

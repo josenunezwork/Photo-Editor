@@ -1,3 +1,6 @@
+import { isExactDataRecord } from '@/lib/automation/guards';
+import { useEditorStore } from '@/state/editorStore';
+import type { Selection } from '@/model/Selection';
 import {
   parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1,
   parseCreativeAssignmentFrameV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentInputV1,
@@ -48,7 +51,7 @@ import { decideCreativeAssignmentRevisionV1, selectCreativeAssignmentRetainedDra
 //   4. Candidate matching and retention — Draft, frame and evidence matching; retained candidates.
 //   5. Assignment run — One attempt from interpretation through proposal, evaluation and the decision.
 //   6. Taste activity — The taste experiment run, its views and its start.
-//   7. Starting work — Text, strength and queued submissions.
+//   7. Starting work — Text, strength, region transfer and queued submissions.
 //   8. Source, context and stop — Source changes, context installation and cancellation.
 //   9. Input dispatch — Person-facing actions parsed and routed.
 //   10. Host events — Host notifications applied to the current attempt.
@@ -78,6 +81,8 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly proposeRevision?: CreativeAssignmentStagePortsV1['propose'];
   readonly hasDispatchedRevision?: (draft: CreativeAssignmentDraftV1, attempt: CreativeAssignmentAttemptV1) => Promise<boolean>;
   readonly now?: () => number;
+  /** Supplies the live selection for non-editor hosts; null means no selection clips the draft. */
+  readonly selectionContext?: () => Selection | null;
   readonly taste?: Readonly<{
     /** Explicit local native renderer, independent of the selected provider route. */
     render: CreativeAssignmentStagePortsV1['render'];
@@ -116,11 +121,17 @@ interface DraftStep {
   readonly percent: number;
   readonly text: string;
 }
-/** What a unit of work is: a person's words, a strength change to the last request, or an accepted demonstration. */
-type RunModeV1 = Readonly<{ kind: 'text' }> | Readonly<{ kind: 'strength'; percent: number }> | Readonly<{ kind: 'demonstration' }>;
+/** A run renders words, a strength change, an accepted area transfer or a demonstration. */
+type RunModeV1 = Readonly<{ kind: 'text' }> | Readonly<{ kind: 'strength'; percent: number }> | Readonly<{ kind: 'demonstration' }> | Readonly<{ kind: 'region' }>;
 const TEXT_RUN: RunModeV1 = Object.freeze({ kind: 'text' });
 /** Steps remembered for "less", "more" and "undo that"; older ones are forgotten, never undone. */
 const DRAFT_STEP_LIMIT = 16;
+
+interface SelectionContext {
+  readonly selection: Selection;
+  readonly plane: Float32Array;
+  readonly metadata: string;
+}
 
 interface RetainedCandidate {
   readonly attempt: CreativeAssignmentAttemptV1;
@@ -154,6 +165,15 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   const interruption = createAssignmentInterruptionV1();
   const listeners = new Set<() => void>();
   const retained = new Map<string, RetainedCandidate>();
+  const draftSelections = new WeakMap<CreativeAssignmentDraftV1, ReadonlyMap<string, SelectionContext>>();
+  const selectionContext = (): SelectionContext | null => {
+    const document = useEditorStore.getState().document;
+    const selection = options.selectionContext ? options.selectionContext()
+      : document && document.id === state.view.source?.documentId ? document.selection : null;
+    return selection ? { selection, plane: selection.data,
+      metadata: JSON.stringify({ id: selection.id, width: selection.width, height: selection.height,
+        bounds: selection.bounds, feather: selection.feather }) } : null;
+  };
   let tasteActivity: TasteActivityV1 | null = null;
   let resumeTaste: ((answer: TasteAnswerV1 | 'done' | null) => void) | null = null;
   let tasteLease: Readonly<{ attempt: CreativeAssignmentAttemptV1; signal: AbortSignal }> | null = null;
@@ -470,7 +490,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     finally { interruption.settle(candidate.attempt); drain(); }
   }
   // ── 5. Assignment run ──────────────────────────────────────────────
-  async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN): Promise<void> {
+  async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN, liveSelection: SelectionContext | null = null): Promise<void> {
+    const parentSelections = state.view.currentDraft && draftSelections.get(state.view.currentDraft);
     const workAttempts: CreativeAssignmentAttemptV1[] = [attempt];
     let keptResources = false;
     try {
@@ -800,7 +821,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // R70: a carried unmet clause is still listed and still unmet, but it is not unresolved work
       // this submission left behind, so it never turns this result into a Partial Draft.
       const unresolved = unresolvedNow(completeness.unresolvedRequiredClauseIds);
-      if (directGraph && mode.kind !== 'strength') finalEvaluation = Object.freeze({ disposition: 'no-change', branchId: selected.draft.branchId,
+      if (directGraph && mode.kind !== 'strength' && mode.kind !== 'region') finalEvaluation = Object.freeze({ disposition: 'no-change', branchId: selected.draft.branchId,
         clauseIds: unresolved, evidence: selected.evidence });
       // MAGIC1 L2: a strength draft is the same request at another strength, never a question.
       if (mode.kind === 'strength' && finalEvaluation.disposition === 'no-change') finalEvaluation = Object.freeze({ disposition: 'stop',
@@ -808,6 +829,15 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // MAGIC1 L1/L2/L5: record what this unit of work changed, and describe it.
       let reply = state.view.reply;
       const settledGraph = selected.draft.graph;
+      const selections = new Map<string, SelectionContext>();
+      for (const operation of settledGraph.operations) {
+        if (operation.scope.kind !== 'whole-photo') continue;
+        const key = JSON.stringify(operation);
+        const previous = parentSelections?.get(key);
+        if (previous) selections.set(key, previous);
+        else if (liveSelection && !startGraph.operations.some(item => JSON.stringify(item) === key)) selections.set(key, liveSelection);
+      }
+      draftSelections.set(selected.draft, selections);
       if (mode.kind === 'text' && talk && ownExecutable.length > 0) {
         const undo = creativeAssignmentFollowUpV1(input.text)?.kind === 'undo';
         if (undo && steps.length > keptDepth) {
@@ -1070,7 +1100,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       inputContext: Object.freeze({ sourceDigest: attempt.source.sourceDigest, intentRevision: attempt.intentRevision,
         workEpoch: nextEpoch, parentBranchId: attempt.parentBranchId, decisionId: null }) },
     { workEpoch: nextEpoch, intentRevision: attempt.intentRevision, lastInput: input, pendingInput: null });
-    void run(input, attempt, signal, directGraph, contextSnapshot, mode);
+    void run(input, attempt, signal, directGraph, contextSnapshot, mode, selectionContext());
   }
   /**
    * MAGIC1 L2: the newest unkept request's change at `percent` of its own values, through the same
@@ -1212,7 +1242,19 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   }
   // ── 9. Input dispatch ──────────────────────────────────────────────
   function dispatch(raw: CreativeAssignmentInputV1): CreativeAssignmentDispatchResultV1 {
-    const input = parseCreativeAssignmentInputV1(raw);
+    // The area-transfer choice is local presentation input, outside the persisted event grammar.
+    if (!isExactDataRecord(raw)) return refused('invalid-input');
+    const option = Object.getOwnPropertyDescriptor(raw, 'moveWholePhotoOperations');
+    let moveWholePhotoOperations: boolean | undefined;
+    let parsedRaw = raw;
+    if (option) {
+      if (raw.type !== 'accept-region'
+        || typeof option.value !== 'boolean') return refused('invalid-input');
+      moveWholePhotoOperations = option.value;
+      const { moveWholePhotoOperations: _move, ...event } = raw;
+      parsedRaw = event;
+    }
+    const input = parseCreativeAssignmentInputV1(parsedRaw);
     if (!input) return refused('invalid-input');
     const availability = state.view.actions[input.type];
     if (!availability.enabled) return refused(availability.reason);
@@ -1379,10 +1421,35 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (!state.graph) return refused('needs-source');
         if (state.graph.regions.some((region) => region.regionId === input.region.regionId || region.acceptanceId === input.region.acceptanceId)) return refused('ownership-changed');
         const regions = [...state.graph.regions, input.region];
-        const nextGraph = parseCreativeAssignmentGraphV1({ ...state.graph, regions });
+        const live = selectionContext();
+        const origins = state.view.currentDraft && draftSelections.get(state.view.currentDraft);
+        const moved = new Set(state.graph.operations.filter(operation => {
+          const origin = origins?.get(JSON.stringify(operation));
+          return moveWholePhotoOperations !== false && operation.scope.kind === 'whole-photo' && live && origin
+            && !baselineGraph?.operations.some(kept => JSON.stringify(kept) === JSON.stringify(operation))
+            && origin.selection === live.selection && origin.plane === live.plane && origin.metadata === live.metadata;
+        }).map(operation => operation.instanceId));
+        const scope = Object.freeze({ kind: 'region' as const, regionId: input.region.regionId });
+        const relocate = (graph: CreativeAssignmentGraphV1): CreativeAssignmentGraphV1 => {
+          const bindings = graph.regions.some(region => region.regionId === input.region.regionId) ? graph.regions : [...graph.regions, input.region];
+          const rank = (target: CreativeAssignmentGraphV1['operations'][number]['scope']) => target.kind === 'whole-photo'
+            ? -1 : bindings.findIndex(region => region.regionId === target.regionId);
+          return { ...graph, regions: bindings,
+            operations: graph.operations.map(operation => moved.has(operation.instanceId) ? { ...operation, scope } : operation)
+              .sort((left, right) => rank(left.scope) - rank(right.scope)) };
+        };
+        const nextGraph = parseCreativeAssignmentGraphV1(moved.size ? relocate(state.graph) : { ...state.graph, regions });
         if (!nextGraph) return refused('capacity');
         update({ scope: Object.freeze({ kind: 'region', regionId: input.region.regionId }), decision: null, execution: 'idle',
           inputContext: Object.freeze({ ...context(), decisionId: null }) }, { graph: nextGraph });
+        if (moved.size && state.lastInput && state.view.brief) {
+          const kinds = new Set(nextGraph.operations.filter(operation => moved.has(operation.instanceId)).map(operation => operation.kind));
+          update({ brief: Object.freeze({ ...state.view.brief, clauses: Object.freeze(state.view.brief.clauses.map(clause =>
+            clause.scope.kind === 'whole-photo' && clause.operation && kinds.has(clause.operation.kind) ? Object.freeze({ ...clause, scope }) : clause)) }) });
+          steps = steps.map(step => Object.freeze({ ...step, before: relocate(step.before), after: relocate(step.after),
+            reference: relocate(step.reference), basis: Object.freeze({ ...step.basis, before: relocate(step.basis.before), after: relocate(step.basis.after) }) }));
+          start(state.lastInput, nextGraph, state.view.currentDraft?.branchId ?? null, { kind: 'region' });
+        }
         break;
       }
       default: { const unhandled: never = input; void unhandled; return refused('unsupported'); }
