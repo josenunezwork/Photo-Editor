@@ -125,6 +125,7 @@ export function providerUsage(text: string): Record<string, number | string> | n
     const usage = value.usage as Record<string, unknown> | undefined;
     const out: Record<string, number | string> = {};
     if (typeof value.model === 'string') out.model = value.model;
+    if (isRecord(value.reasoning) && typeof value.reasoning.effort === 'string') out.reasoningEffort = value.reasoning.effort;
     if (typeof value.input_tokens === 'number') out.inputTokens = value.input_tokens;
     if (usage && typeof usage.input_tokens === 'number') out.inputTokens = usage.input_tokens;
     if (usage && typeof usage.output_tokens === 'number') out.outputTokens = usage.output_tokens;

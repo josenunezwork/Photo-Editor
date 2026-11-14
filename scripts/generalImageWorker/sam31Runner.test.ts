@@ -31,11 +31,13 @@ describe('SAM 3.1 native runner lifecycle', () => {
     child.stdout.write(JSON.stringify(response(sent[0]!)) + '\n'); await first;
     await runner.prewarmPhoto(request().source, new AbortController().signal);
     expect(sent).toHaveLength(1);
+    await expect(runner.prewarmPhoto(request().source, caller.signal)).rejects.toThrow();
     const next = { ...request().source, rgbaBase64: 'AQID/w==', sha256: createHash('sha256').update(Buffer.from('AQID/w==', 'base64')).digest('hex') };
     const second = runner.prewarmPhoto(next, new AbortController().signal); await turn();
     expect(sent).toHaveLength(2);
     child.stdout.write(JSON.stringify(response(sent[1]!)) + '\n'); await second;
     const close = runner.close(); child.emit('close', null); await close;
+    await expect(runner.prewarmPhoto(next, new AbortController().signal)).rejects.toThrow('sam31-unavailable');
   });
   it('lets worker shutdown interrupt photo preparation', async () => {
     const { runner, child } = fixture();

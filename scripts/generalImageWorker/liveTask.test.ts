@@ -67,6 +67,7 @@ describe('live task options', () => {
     expect(providerUsage(JSON.stringify({ model: 'm', output_text: 'secret', usage: { input_tokens: 10, output_tokens: 5, input_tokens_details: { cached_tokens: 2 }, output_tokens_details: { reasoning_tokens: 3 } } })))
       .toEqual({ model: 'm', inputTokens: 10, outputTokens: 5, cachedTokens: 2, reasoningTokens: 3 });
     expect(providerUsage(JSON.stringify({ input_tokens: 7 }))).toEqual({ inputTokens: 7 });
+    expect(providerUsage(JSON.stringify({ reasoning: { effort: 'none' } }))).toEqual({ reasoningEffort: 'none' });
     expect(providerUsage('{')).toBeNull();
   });
 });
