@@ -23,6 +23,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   undone: (wording: string) => `Took back “${wording}”`,
   look: (label: string) => `${label} look`,
   noChange: 'No change',
+  lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
   backToPhoto: 'Back to your photo.',
   /** MAGIC1 L2 item 2: a request Ask understood in part; the rest is named, never silently dropped. */
@@ -39,9 +40,10 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
 });
 
 type Words = Readonly<{ quality: string; more: string; less: string; lessOfMore: string; lessOfLess: string }>;
-/** The words for each amount field, in the direction its value moves. Tint has no words of its own. */
+/** The words for each amount field, in the direction its value moves. */
 const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   temperaturePermille: { quality: 'warmth', more: 'Warmer', less: 'Cooler', lessOfMore: 'less warm', lessOfLess: 'less cool' },
+  tintPermille: { quality: 'tint', more: 'More magenta', less: 'Greener', lessOfMore: 'less magenta', lessOfLess: 'less green' },
   exposureMilliEv: { quality: 'brightness', more: 'Brighter', less: 'Darker', lessOfMore: 'less bright', lessOfLess: 'less dark' },
   brightnessPermille: { quality: 'brightness', more: 'Brighter', less: 'Darker', lessOfMore: 'less bright', lessOfLess: 'less dark' },
   contrastPermille: { quality: 'contrast', more: 'More contrast', less: 'Less contrast', lessOfMore: 'less contrast', lessOfLess: 'more contrast' },
@@ -52,6 +54,8 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   scalePermille: { quality: 'sharpness', more: 'Sharper', less: 'Less sharp', lessOfMore: 'less sharp', lessOfLess: 'sharper' },
 });
 const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
+  'Golden hour': 'Less golden', 'Winter tones': 'Less wintry', 'Autumn tones': 'Less autumn warmth', Pastel: 'Less pastel',
+  'Night look': 'Less night', 'High key': 'Less high key', 'Low key': 'Less low key', 'Noir: black and white, more contrast': 'Less noir',
   'More pop': 'Less pop', Moodier: 'Less moody', 'Vintage feel': 'Less vintage', 'Cinematic feel': 'Less cinematic', Softer: 'Crisper',
 });
 
@@ -128,6 +132,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
   }
   if (listed.length === 0) return reply(copy.noChange);
+  const lessColor = /\bless (yellow|orange|blue|green|magenta|pink)\b/iu.exec(input.text)?.[1]?.toLowerCase();
+  if (lessColor && listed.length === 1) return reply(`${copy.lessColor(lessColor)}, ${amount(listed[0]!.change)}`);
   if (listed.length === 1 && !listed[0]!.reduction) return reply(`${capitalise(listed[0]!.words)}, ${amount(listed[0]!.change)}`);
   return reply(capitalise(joinWords(listed.map(item => item.words), 'and')));
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_STEPS_V1, interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { describeCreativeAssignmentDraftReplyV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { createCommandPaletteRequestProbe, loadCommandPaletteRequestProbe } from './commandPaletteRequestProbe';
 
@@ -13,13 +13,16 @@ describe('MAGIC2 P1: the palette asks the on-device planner', () => {
     ['more contrast', 'More contrast, +15 %'],
     ['  make the whole photo warmer ', 'Warmer, +48 %'],
     ['make it pop', 'More pop'],
+    ['golden hour', CREATIVE_ASSIGNMENT_STEPS_V1.goldenHour.label],
+    ['noir', CREATIVE_ASSIGNMENT_STEPS_V1.noir.label],
+    ['pastel', CREATIVE_ASSIGNMENT_STEPS_V1.pastel.label],
   ])('serves %j with the planner reply %j', (text, reply) => {
     expect(probe(text)).toEqual({ served: true, text: text.trim(), reply });
   });
 
   it.each([
     'remove the background', 'blur the background', 'select the subject', 'marketplace', 'straighten', 'levels',
-    'make it look like a quiet autumn morning', 'less', 'undo that', 'warmer and remove the background', '',
+    'make it look like a quiet autumn morning', 'make it look like film', 'golden hour with grain', 'less', 'undo that', 'warmer and remove the background', '',
   ])('does not present %j as served', (text) => {
     expect(probe(text)).toEqual({ served: false, text: text.trim() });
   });

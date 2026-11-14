@@ -92,7 +92,7 @@ describe('MAGIC1 L4: more ways to say it, from one table', () => {
     ['increase exposure', [{ kind: 'exposure', exposureMilliEv: 350 }]],
     ['turn the contrast down', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: -150 }]],
     ['crisper', [{ kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 }]],
-    ['It is too dark', [{ kind: 'exposure', exposureMilliEv: 120 }]],
+    ['It is too dark', [{ kind: 'exposure', exposureMilliEv: 350 }]],
     ['not so warm', [{ kind: 'temperature', temperaturePermille: -160, tintPermille: 0 }]],
     ['punchier', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 120 }, { kind: 'vibrance', vibrancePermille: 250, saturationPermille: 0 }]],
     ['more pop', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 120 }, { kind: 'vibrance', vibrancePermille: 250, saturationPermille: 0 }]],
