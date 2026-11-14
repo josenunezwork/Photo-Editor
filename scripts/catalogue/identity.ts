@@ -1,0 +1,76 @@
+import { createHash } from 'node:crypto';
+import { basename, extname, isAbsolute } from 'node:path';
+import { isRecord } from '@/lib/guards';
+import { CatalogueUsageError, type PresentationSpec } from './spec';
+
+export const hash = (value: Uint8Array | string): string => createHash('sha256').update(value).digest('hex');
+export function canonical(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  if (isRecord(value)) return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';
+  return JSON.stringify(value);
+}
+export const slug = (value: string): string => value.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 60) || 'item';
+
+export interface Listing extends Record<string, unknown> { id: string; title: string; images: ListingImage[] }
+export interface ListingImage extends Record<string, unknown> { path: string; id?: string }
+export interface PlannedImage { id: string; listing: Listing; image: ListingImage; index: number; originalFilename: string; filenames: string[] }
+
+export function parseListings(value: unknown): Listing[] {
+  if (!isRecord(value) || !Array.isArray(value.listings) || !value.listings.length) throw new CatalogueUsageError('listings: expected { listings: [ … ] }');
+  const ids = new Set<string>();
+  return value.listings.map((raw, index) => {
+    const path = `listings[${index}]`;
+    if (!isRecord(raw) || typeof raw.id !== 'string' || !raw.id.trim() || raw.id.length > 240 || ids.has(raw.id)
+      || typeof raw.title !== 'string' || !Array.isArray(raw.images) || !raw.images.length) throw new CatalogueUsageError(path + ': unique nonempty id, title and nonempty images required');
+    ids.add(raw.id);
+    const imageKeys = new Set<string>();
+    const images = raw.images.map((image, n) => {
+      if (!isRecord(image) || typeof image.path !== 'string' || !image.path || isAbsolute(image.path) || image.path.split(/[\\/]/u).some(part => part === '..')
+        || /[\u0000-\u001f]/u.test(image.path) || image.id !== undefined && (typeof image.id !== 'string' || !image.id.trim())) throw new CatalogueUsageError(`${path}.images[${n}]: expected relative asset path and optional nonempty id`);
+      if (image.path.includes('\\')) throw new CatalogueUsageError(`${path}.images[${n}]: use forward slashes in asset paths`);
+      const key = typeof image.id === 'string' ? image.id : image.path;
+      if (imageKeys.has(key)) throw new CatalogueUsageError(`${path}.images[${n}]: duplicate image identity; supply distinct image ids`);
+      imageKeys.add(key);
+      return image as ListingImage;
+    });
+    return { ...raw, images } as Listing;
+  });
+}
+
+export function imageId(listingId: string, image: ListingImage): string {
+  return 'im-' + hash(canonical([listingId, image.id ?? image.path])).slice(0, 24);
+}
+
+function filename(template: string, fields: Record<string, string>, format: PresentationSpec['format']): string {
+  const rendered = template.replace(/\{([^{}]+)\}/gu, (_, key: string) => fields[key] ?? 'item');
+  const extension = format === 'png' ? '.png' : '.jpg';
+  const stem = rendered.replace(/\.(png|jpe?g)$/iu, '').normalize('NFKD').replace(/[^a-zA-Z0-9._-]+/gu, '-').replace(/^\.+/u, '').slice(0, 140) || 'item';
+  return stem + extension;
+}
+
+export function planImages(listings: Listing[], spec: PresentationSpec): PlannedImage[] {
+  const planned = listings.flatMap(listing => listing.images.map((image, index): PlannedImage => {
+    const id = imageId(listing.id, image);
+    return { id, listing, image, index, originalFilename: basename(image.path), filenames: spec.sizes.map(size => filename(spec.filename, {
+      sku: slug(typeof listing.sku === 'string' ? listing.sku : listing.id), listingId: slug(listing.id), imageId: id,
+      n: String(index + 1), slug: slug(listing.title), size: size.name, ext: spec.format === 'png' ? 'png' : 'jpg',
+    }, spec.format)) };
+  }));
+  const counts = new Map<string, number>();
+  for (const item of planned) for (const name of item.filenames) counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
+  for (const item of planned) item.filenames = item.filenames.map((name, i) => counts.get(name.toLowerCase())! > 1
+    ? name.slice(0, -extname(name).length) + '--' + item.id + '-' + slug(spec.sizes[i]!.name) + extname(name) : name);
+  const names = planned.flatMap(item => item.filenames.map(name => name.toLowerCase()));
+  if (new Set(names).size !== names.length) throw new CatalogueUsageError('filename collision after disambiguation; include {imageId} and {size}');
+  return planned;
+}
+
+export interface Selection { only: string[]; shard: { index: number; count: number } | null }
+export function selectImages(planned: PlannedImage[], selection: Selection): PlannedImage[] {
+  for (const id of selection.only) if (!planned.some(item => item.listing.id === id)) throw new CatalogueUsageError('--only: unknown listing id ' + JSON.stringify(id));
+  return planned.filter(item => (!selection.only.length || selection.only.includes(item.listing.id))
+    && (!selection.shard || Number.parseInt(hash(item.listing.id).slice(0, 8), 16) % selection.shard.count === selection.shard.index - 1));
+}
+
+export const shouldResume = (resume: boolean, only: string[], listingId: string, fingerprint: string, previous: { fingerprint: string; complete: boolean } | undefined): boolean =>
+  resume && !only.includes(listingId) && previous?.complete === true && previous.fingerprint === fingerprint;

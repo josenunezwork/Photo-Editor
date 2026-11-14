@@ -1,0 +1,77 @@
+import { isRecord } from '@/lib/guards';
+import type { Anchor } from '../studioAssets/contract';
+
+export class CatalogueUsageError extends Error {}
+
+export interface PresentationSpec {
+  version: 1;
+  background: '#ffffff';
+  sizes: { name: string; width: number; height: number }[];
+  format: 'png' | 'jpeg';
+  quality: number;
+  framing: { rule: 'centre'; margin: number };
+  mark: null | { file: string; anchor: Anchor; inset: number; opacity: number };
+  filename: string;
+  blockingQc: string[];
+  stages: { separation: string; tone: string };
+}
+
+export const QC_RULES = ['background', 'fill', 'size', 'aspect', 'centre', 'halo', 'fringe', 'holes', 'components', 'shadow', 'drift', 'subjectArea', 'subjectVisible', 'sourceFrame', 'enlargement', 'segmentation', 'specks', 'subjectContrast', 'backdropLeak'] as const;
+export const FILENAME_FIELDS = ['sku', 'listingId', 'imageId', 'n', 'slug', 'size', 'ext'] as const;
+
+function object(value: unknown, path: string, keys: string[], optional: string[] = []): Record<string, unknown> {
+  if (!isRecord(value)) throw new CatalogueUsageError(`${path}: expected an object`);
+  for (const key of keys) if (!Object.hasOwn(value, key)) throw new CatalogueUsageError(`${path}.${key}: required`);
+  for (const key of Object.keys(value)) if (![...keys, ...optional].includes(key)) throw new CatalogueUsageError(`${path}.${key}: unknown field`);
+  return value;
+}
+
+function number(value: unknown, path: string, min: number, max: number, integer = false): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || integer && !Number.isInteger(value)) {
+    throw new CatalogueUsageError(`${path}: expected ${integer ? 'an integer' : 'a number'} in ${min}…${max}`);
+  }
+  return value;
+}
+
+function text(value: unknown, path: string): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 240 || /[\u0000-\u001f\u007f]/u.test(value)) throw new CatalogueUsageError(`${path}: expected nonempty text, at most 240 characters`);
+  return value;
+}
+
+export function parseSpec(value: unknown): PresentationSpec {
+  const s = object(value, 'spec', ['version', 'background', 'sizes', 'format', 'quality', 'framing', 'mark', 'filename', 'blockingQc'], ['stages']);
+  if (s.version !== 1) throw new CatalogueUsageError('spec.version: expected 1');
+  if (s.background !== '#ffffff') throw new CatalogueUsageError('spec.background: shipped stages support #ffffff only; choose white');
+  if (!Array.isArray(s.sizes) || !s.sizes.length || s.sizes.length > 32) throw new CatalogueUsageError('spec.sizes: expected 1…32 sizes');
+  const sizes = s.sizes.map((raw, index) => {
+    const path = `spec.sizes[${index}]`, size = object(raw, path, ['name', 'width', 'height']);
+    const name = text(size.name, path + '.name');
+    if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,35}$/u.test(name)) throw new CatalogueUsageError(path + '.name: expected a short ASCII identifier');
+    const width = number(size.width, path + '.width', 1, 4096, true), height = number(size.height, path + '.height', 1, 4096, true);
+    if (Math.max(width, height) > 4000) throw new CatalogueUsageError(path + ': longest side must be <=4000 so the intermediate square fits graphics pack’s 16 MP source bound');
+    if (width * height > 8_000_000) throw new CatalogueUsageError(path + ': graphics pack supports at most 8 MP per target');
+    return { name, width, height };
+  });
+  if (new Set(sizes.map(size => size.name.toLowerCase())).size !== sizes.length) throw new CatalogueUsageError('spec.sizes: duplicate name');
+  if (s.format !== 'png' && s.format !== 'jpeg') throw new CatalogueUsageError('spec.format: expected png or jpeg');
+  const quality = number(s.quality, 'spec.quality', 1, 100, true);
+  const framing = object(s.framing, 'spec.framing', ['rule', 'margin']);
+  if (framing.rule !== 'centre') throw new CatalogueUsageError('spec.framing.rule: shipped marketplace stage supports centre only');
+  const margin = number(framing.margin, 'spec.framing.margin', 0, 0.475);
+  let mark: PresentationSpec['mark'] = null;
+  if (s.mark !== null) {
+    const m = object(s.mark, 'spec.mark', ['file', 'anchor', 'inset', 'opacity']);
+    if (!['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(String(m.anchor))) throw new CatalogueUsageError('spec.mark.anchor: expected a corner anchor');
+    mark = { file: text(m.file, 'spec.mark.file'), anchor: m.anchor as Anchor, inset: number(m.inset, 'spec.mark.inset', 0, 8192, true), opacity: number(m.opacity, 'spec.mark.opacity', 1, 100) };
+  }
+  const filename = text(s.filename, 'spec.filename');
+  if (/[\\/]/u.test(filename) || /\{([^{}]+)\}/gu.test(filename.replace(/\{(sku|listingId|imageId|n|slug|size|ext)\}/gu, '')) || /[{}]/u.test(filename.replace(/\{(sku|listingId|imageId|n|slug|size|ext)\}/gu, ''))) {
+    throw new CatalogueUsageError('spec.filename: use a basename with fields ' + FILENAME_FIELDS.join(', '));
+  }
+  if (!Array.isArray(s.blockingQc) || s.blockingQc.some(rule => typeof rule !== 'string' || !(QC_RULES as readonly string[]).includes(rule)) || new Set(s.blockingQc).size !== s.blockingQc.length) {
+    throw new CatalogueUsageError('spec.blockingQc: expected unique rules from ' + QC_RULES.join(', '));
+  }
+  const stages = s.stages === undefined ? { separation: 'marketplace-cpu', tone: 'none' } : object(s.stages, 'spec.stages', ['separation', 'tone']);
+  return { version: 1, background: '#ffffff', sizes, format: s.format, quality, framing: { rule: 'centre', margin }, mark, filename,
+    blockingQc: s.blockingQc as string[], stages: { separation: text(stages.separation, 'spec.stages.separation'), tone: text(stages.tone, 'spec.stages.tone') } };
+}
