@@ -43,12 +43,13 @@ export function createSubjectPortrait(width: number, height: number): SubjectPor
     const coverage = smooth(silhouette / (3 * pixel) + 0.5);
     const faceDistance = 1 - Math.hypot((u - 0.5 + 0.008 * (v - 0.35)) / 0.105, (v - 0.355) / 0.157);
     const face = smooth(faceDistance * 45) * smooth((v - 0.238) * 100);
-    const neck = smooth((0.052 - Math.abs(u - 0.5)) * 90) * smooth((v - 0.46) * 50) * smooth((0.64 - v) * 40);
+    const neckWidth = 0.045 + 0.15 * Math.max(0, v - 0.49);
+    const neck = smooth((neckWidth - Math.abs(u - 0.5)) * 90) * smooth((v - 0.46) * 50) * smooth((0.64 - v + 1.5 * (u - 0.5) ** 2) * 40);
     const skin = Math.max(face, neck);
     const light = clamp(1 - Math.hypot((u - 0.46) / 0.27, (v - 0.30) / 0.38));
     const texture = (hash(x, y) - 0.5) * 8;
     const hairTexture = 5 * Math.sin(u * 790 + v * 38) + 8 * noise(x, y, width / 90);
-    const clothFold = 8 * Math.sin(u * 50 + 4 * Math.sin(v * 8));
+    const clothFold = 16 * Math.sin(u * 38 + 7 * Math.sin(v * 5)) * smooth((v - 0.55) * 8);
     const hairCloth = v < 0.56 ? [34 + 27 * light + hairTexture, 23 + 19 * light + hairTexture * 0.6, 20 + 13 * light + hairTexture * 0.4]
       : [35 + 24 * light + texture + clothFold, 53 + 29 * light + texture + clothFold, 82 + 35 * light + texture + clothFold];
     const eyeDistance = Math.hypot((Math.abs(u - 0.5) - 0.041) / 0.017, (v - 0.337) / 0.006);
@@ -57,7 +58,14 @@ export function createSubjectPortrait(width: number, height: number): SubjectPor
     const brow = smooth((1 - Math.hypot((Math.abs(u - 0.5) - 0.041) / 0.022, (v - 0.316) / 0.004)) * 8) * face;
     const mouth = smooth((1 - Math.hypot((u - 0.5) / 0.025, (v - 0.412) / 0.005)) * 8) * face;
     const nose = Math.exp(-(((u - 0.514) / 0.012) ** 2 + ((v - 0.38) / 0.027) ** 2));
-    const skinColor = [149 + 76 * light + texture - 18 * nose, 88 + 66 * light + texture - 17 * nose, 70 + 52 * light + texture - 13 * nose];
+    const faceX = (u - 0.5) / 0.105, faceY = (v - 0.355) / 0.157;
+    const normalZ = Math.sqrt(Math.max(0, 1 - faceX * faceX - faceY * faceY));
+    const faceShade = face * (34 * normalZ - 26 * faceX - 10 * faceY - 21);
+    const sockets = Math.exp(-(((Math.abs(u - 0.5) - 0.041) / 0.024) ** 2 + ((v - 0.333) / 0.017) ** 2));
+    const chinShadow = neck * (1 - face) * 25 * Math.exp(-(((v - 0.50) / 0.035) ** 2));
+    const skinColor = [149 + 76 * light + texture - 18 * nose + faceShade - 12 * sockets - chinShadow,
+      88 + 66 * light + texture - 17 * nose + faceShade * 0.82 - 10 * sockets - chinShadow * 0.8,
+      70 + 52 * light + texture - 13 * nose + faceShade * 0.72 - 8 * sockets - chinShadow * 0.65];
     const subject = skinColor.map((value, channel) => {
       let color = hairCloth[channel]! * (1 - skin) + value * skin;
       color = color * (1 - eye) + [202, 188, 174][channel]! * eye;
