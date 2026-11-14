@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSubjectBackgroundPreparation, type SubjectBackgroundSource } from './subjectBackgroundPreparation';
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+function fixture() {
+  let source: SubjectBackgroundSource | null = { identity: {}, width: 30, height: 20, revision: 1, sourceTier: 'S0' };
+  const alpha = Uint8Array.from({ length: 600 }, (_, i) => i % 30 >= 10 && i % 30 < 20 && i >= 150 && i < 450 ? 255 : 0);
+  const rgba = new Uint8Array(600 * 4).fill(255);
+  const capture = vi.fn(() => rgba);
+  const cutout = vi.fn(async () => alpha);
+  const cache = createSubjectBackgroundPreparation({ read: () => source, capture, cutout });
+  return { cache, cutout, capture, alpha, rgba, change: (patch: Partial<SubjectBackgroundSource> = {}) => { source = { ...source!, ...patch }; },
+    clear: () => { source = null; } };
+}
+describe('source-bound subject preparation', () => {
+  it('runs off the interaction path, shares work, feathers and copies complementary masks', async () => {
+    const f = fixture();
+    f.cache.prepare(); f.cache.prepare();
+    expect(f.capture).not.toHaveBeenCalled();
+    expect(f.cache.getStatus()).toBe('preparing');
+    const subject = f.cache.get('subject', 'local', new AbortController().signal);
+    const background = f.cache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    const s = (await subject)!, b = (await background)!;
+    expect(f.capture).toHaveBeenCalledOnce(); expect(f.cutout).toHaveBeenCalledOnce();
+    expect(f.cache.getStatus()).toBe('ready');
+    expect(s.some(value => value > 0 && value < 255)).toBe(true);
+    expect(s.every((value, index) => value + b[index]! === 255)).toBe(true);
+    expect(f.alpha[5 * 30 + 10]).toBe(255);
+    s.fill(0); b.fill(0);
+    expect((await f.cache.get('subject', 'local', new AbortController().signal))?.some(value => value === 255)).toBe(true);
+    expect(f.cutout).toHaveBeenCalledOnce();
+  });
+  it('drops work on revision change, including an in-flight result', async () => {
+    const f = fixture(); let finish!: (value: typeof f.alpha) => void;
+    f.cutout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const old = f.cache.get('subject', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    f.change({ revision: 2 });
+    expect(f.cache.getStatus()).toBe('idle');
+    finish(f.alpha); expect(await old).toBeNull();
+    const next = f.cache.get('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync();
+    expect(await next).not.toBeNull(); expect(f.cutout).toHaveBeenCalledTimes(2);
+    f.clear(); expect(f.cache.getStatus()).toBe('idle');
+  });
+  it.each(['S1', 'S4'] as const)('does not borrow whole-photo qualification from %s', async sourceTier => {
+    const f = fixture(); f.change({ sourceTier });
+    expect(await f.cache.get('background', 'local', new AbortController().signal)).toBeNull();
+    expect(f.cache.getStatus()).toBe('unsupported'); expect(f.capture).not.toHaveBeenCalled();
+  });
+  it.each([0, -1, 1.5, 3_000_001])('rejects a non-admitted width %s before reading pixels', async width => {
+    const f = fixture(); f.change({ width });
+    expect(await f.cache.get('subject', 'local', new AbortController().signal)).toBeNull();
+    expect(f.cache.getStatus()).toBe('too-large'); expect(f.cutout).not.toHaveBeenCalled(); expect(f.capture).not.toHaveBeenCalled();
+  });
+  it('admits the exact 3 MP boundary and rejects the next pixel', async () => {
+    const f = fixture(); f.change({ width: 2000, height: 1500 });
+    f.cache.prepare(); expect(f.cache.getStatus()).toBe('preparing');
+    f.change({ width: 2001 }); f.cache.prepare();
+    expect(f.cache.getStatus()).toBe('too-large'); await vi.runAllTimersAsync(); expect(f.capture).not.toHaveBeenCalled();
+  });
+  it('does not infer on the model route or for a pre-cancelled caller', async () => {
+    const f = fixture(), abort = new AbortController(); abort.abort();
+    expect(await f.cache.get('subject', 'model', new AbortController().signal)).toBeNull();
+    expect(await f.cache.get('subject', 'local', abort.signal)).toBeNull();
+    await vi.runAllTimersAsync(); expect(f.capture).not.toHaveBeenCalled(); expect(f.cutout).not.toHaveBeenCalled();
+  });
+  it('cancels a waiter without destroying preparation reused by another waiter', async () => {
+    const f = fixture(), abort = new AbortController();
+    const first = f.cache.get('subject', 'local', abort.signal), second = f.cache.get('background', 'local', new AbortController().signal);
+    abort.abort(); expect(await first).toBeNull(); await vi.runAllTimersAsync();
+    expect(await second).not.toBeNull(); expect(f.cutout).toHaveBeenCalledOnce();
+  });
+  it.each(['empty', 'full', 'shape', 'transparent'] as const)('fails honestly for %s and caches the failure', async failure => {
+    const f = fixture();
+    if (failure === 'transparent') f.rgba[3] = 0;
+    else f.cutout.mockResolvedValue(new Uint8Array(failure === 'shape' ? 1 : 600).fill(failure === 'full' ? 255 : 0));
+    const first = f.cache.get('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync();
+    expect(await first).toBeNull();
+    expect(f.cache.getStatus()).toBe(failure === 'transparent' ? 'unsupported' : 'no-subject');
+    expect(await f.cache.get('subject', 'local', new AbortController().signal)).toBeNull();
+    expect(f.cutout).toHaveBeenCalledTimes(failure === 'transparent' ? 0 : 1);
+  });
+  it('allows an explicit retry after a transient inference failure on the same source', async () => {
+    const f = fixture(); f.cutout.mockRejectedValueOnce(new Error('unavailable'));
+    const first = f.cache.get('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync();
+    expect(await first).toBeNull(); expect(f.cache.getStatus()).toBe('unavailable');
+    const second = f.cache.get('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync();
+    expect(await second).not.toBeNull(); expect(f.cutout).toHaveBeenCalledTimes(2);
+  });
+  it('disposes queued work without capturing or returning masks', async () => {
+    const f = fixture(); const pending = f.cache.get('subject', 'local', new AbortController().signal);
+    f.cache.dispose(); await vi.runAllTimersAsync(); expect(await pending).toBeNull();
+    expect(f.capture).not.toHaveBeenCalled();
+  });
+});

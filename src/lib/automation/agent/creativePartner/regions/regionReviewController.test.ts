@@ -16,6 +16,17 @@ function fixture(overrides: Partial<RegionReviewControllerOptionsV1> = {}) {
 const rect = { x: 0, y: 0, w: 2, h: 2 };
 
 describe('one-area detached review lifecycle', () => {
+  it('retains computed-mask provenance without accepting on stage', async () => {
+    const f = fixture(), mask = new Uint8Array(12); mask[5] = 255;
+    expect(f.controller.stageLocalMask(mask)).toBe(true);
+    expect(f.adoptRegion).not.toHaveBeenCalled();
+    expect(await f.controller.accept()).toMatchObject({ provenance: 'local-match' });
+    const drawn = fixture(); drawn.controller.stageMask(mask);
+    expect(await drawn.controller.accept()).toMatchObject({ provenance: 'drawn' });
+    const invalid = fixture();
+    expect(invalid.controller.stageLocalMask(new Uint8Array(12))).toBe(false);
+    expect(await invalid.controller.accept()).toBeNull();
+  });
   it('stages without native calls and uses the original frame key only on explicit acceptance', async () => {
     const f = fixture();
     expect(f.controller.stageRectangle(rect)).toBe(true);

@@ -101,8 +101,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const release = reviewedPreview; reviewedPreview = null; release?.();
   };
   const invalidationListeners = new Set<() => void>();
-  const notifyInvalidation = () => { releaseReviewedPreview(); for (const listener of invalidationListeners) listener(); };
+  const notifyInvalidation = () => { releaseReviewedPreview(); subjectBackground?.invalidate(); for (const listener of invalidationListeners) listener(); };
   let native: CreativePartnerCandidateAdapterV1 | null = null;
+  type SubjectBackgroundHost = ReturnType<typeof import('./creativePartnerSubjectBackground').createCreativePartnerSubjectBackground>;
+  let subjectBackground: SubjectBackgroundHost | null = null;
+  let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
   let bound: Environment | null = null;
   let boundModel = '';
   let disposed = false;
@@ -820,7 +823,37 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
   });
 
+  const loadSubjectBackground = () => subjectBackgroundLoading ??= import('./creativePartnerSubjectBackground').then(({ createCreativePartnerSubjectBackground }) => {
+    subjectBackground = createCreativePartnerSubjectBackground({
+      isLocal: () => !disposed && provider.controls.getView().route === 'local',
+      read: () => {
+        if (!native || !bound || !environmentCurrent() || !native.sourceIsCurrent()) return null;
+        const source = native.getSource();
+        return { identity: bound.document, width: source.width, height: source.height, revision: source.revision, sourceTier: source.sourceTier };
+      },
+      capture: source => {
+        if (!bound || !environmentCurrent() || bound.document !== source.identity) return null;
+        const storage = bound.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
+        if (!creativePreservationAllocationBudgetV1(source.width, source.height, storage, 32 * 1024 * 1024, 'bounded-sample-capture').allowed) return null;
+        const sample = bound.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(bound.document), Math.max(source.width, source.height));
+        ports.markDirty();
+        return sample.width === source.width && sample.height === source.height ? sample.data : null;
+      },
+      cutout: async (source, rgba, signal) => {
+        const documentId = bound?.document.id ?? '';
+        const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
+        return (await computeSubjectCutout({ ...source, rgba, documentId }, signal))?.alpha ?? null;
+      },
+      createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
+    });
+    if (disposed) subjectBackground.dispose();
+    return subjectBackground;
+  });
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
+    subjectBackground: {
+      prepare: async () => (await loadSubjectBackground()).prepare(),
+      propose: async target => (await loadSubjectBackground()).propose(target),
+    },
     selectedArea,
     reviewedAreas,
     /** Presentation-only display state. Reading it neither renders, proves nor keeps anything. */
@@ -1056,6 +1089,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       controller.host.notify({ type: 'region-review-cancelled', decisionId: review.decisionId });
     },
     dispose() {
+      subjectBackground?.dispose();
       photoStatistics.invalidate();
       releaseReviewedPreview();
       if (disposed) return;

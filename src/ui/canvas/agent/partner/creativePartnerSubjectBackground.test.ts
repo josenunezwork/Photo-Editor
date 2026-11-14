@@ -1,0 +1,55 @@
+import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CreativePartnerRegionReviewV1 } from './creativePartnerCanvasTypes';
+import { createCreativePartnerSubjectBackground } from './creativePartnerSubjectBackground';
+import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+function fixture() {
+  let source: SubjectBackgroundSource | null = { identity: {}, width: 30, height: 20, revision: 0, sourceTier: 'S0' };
+  let local = true;
+  const alpha = Uint8Array.from({ length: 600 }, (_, i) => i % 30 >= 10 && i % 30 < 20 && i >= 150 && i < 450 ? 255 : 0);
+  const stageMask = vi.fn(() => true), accept = vi.fn();
+  const review = { controller: { stageLocalMask: stageMask, accept } } as unknown as CreativePartnerRegionReviewV1;
+  const createReview = vi.fn((): CreativePartnerRegionReviewV1 | null => review), cancelReview = vi.fn();
+  const capture = vi.fn(() => new Uint8Array(2400).fill(255)), cutout = vi.fn(async () => alpha);
+  const host = createCreativePartnerSubjectBackground({ read: () => source, capture, cutout, isLocal: () => local, createReview, cancelReview });
+  return { host, alpha, stageMask, accept, createReview, cancelReview, capture, cutout,
+    change: () => { source = { ...source!, revision: source!.revision + 1 }; }, model: () => { local = false; } };
+}
+describe('local subject proposal host', () => {
+  it('prepares without a review and proposes the background visibly without accepting it', async () => {
+    const f = fixture(), preparation = f.host.prepare();
+    expect(f.capture).not.toHaveBeenCalled(); await vi.runAllTimersAsync(); expect(await preparation).toBe('ready');
+    expect(f.createReview).not.toHaveBeenCalled();
+    const result = await f.host.propose('background');
+    expect(result.code).toBe('proposed'); expect(f.stageMask).toHaveBeenCalledOnce(); expect(f.accept).not.toHaveBeenCalled();
+    const mask = f.stageMask.mock.calls[0] as unknown as [Uint8Array];
+    expect(mask[0][0]).toBe(255); expect(mask[0][10 * 30 + 15]).toBe(0);
+    expect(f.cutout).toHaveBeenCalledOnce();
+  });
+  it('refuses model-origin work before capture and does not reuse a local result for the model', async () => {
+    const f = fixture(); f.model();
+    expect(await f.host.prepare()).toBe('unsupported');
+    expect(await f.host.propose('subject')).toEqual({ code: 'refused', reason: 'unsupported', message: SUBJECT_BACKGROUND_REFUSAL_COPY['unsupported'] });
+    expect(f.cutout).not.toHaveBeenCalled(); expect(f.createReview).not.toHaveBeenCalled();
+  });
+  it('requires an exact displayed frame and does not accept on its behalf', async () => {
+    const f = fixture(); f.createReview.mockReturnValue(null);
+    const proposed = f.host.propose('subject'); await vi.runAllTimersAsync();
+    expect(await proposed).toEqual({ code: 'refused', reason: 'needs-draft', message: SUBJECT_BACKGROUND_REFUSAL_COPY['needs-draft'] }); expect(f.accept).not.toHaveBeenCalled();
+  });
+  it('cancels a review that refuses its staged mask', async () => {
+    const f = fixture(); f.stageMask.mockReturnValue(false);
+    const proposed = f.host.propose('subject'); await vi.runAllTimersAsync();
+    expect(await proposed).toEqual({ code: 'refused', reason: 'stale-source', message: SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source'] }); expect(f.cancelReview).toHaveBeenCalledOnce();
+  });
+  it('refuses a source change during inference and disposes outstanding preparation', async () => {
+    const f = fixture(); let finish!: (alpha: typeof f.alpha) => void;
+    f.cutout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const proposed = f.host.propose('subject'); await vi.runAllTimersAsync(); f.change(); finish(f.alpha);
+    expect(await proposed).toEqual({ code: 'refused', reason: 'stale-source', message: SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source'] }); expect(f.createReview).not.toHaveBeenCalled();
+    f.host.dispose(); expect(await f.host.prepare()).toBe('unsupported');
+  });
+});

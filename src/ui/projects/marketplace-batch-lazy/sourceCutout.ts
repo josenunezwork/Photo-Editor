@@ -2,8 +2,8 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
-import { chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { COPY } from './marketplaceBatchCopy';
+import { computeSubjectCutout } from './subjectCutout';
 import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
 
 export function needsSourceCutout(route: MarketplaceInputRoute): boolean {
@@ -79,25 +79,9 @@ export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal:
   const pixels = await decodeSource(loaded);
   checkCancelled(signal);
   progress(COPY.cutoutLoading);
-  let alpha: Uint8Array | null = null;
-  try {
-    const [{ LocalSegmentationRuntime }, masks] = await Promise.all([
-      import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime'),
-      import('@/lib/automation/spatial/localSegmentation'),
-    ]);
-    const runtime = new LocalSegmentationRuntime();
-    try {
-      await runtime.initialize(signal);
-      checkCancelled(signal);
-      const source = Object.freeze({});
-      const binding = { source, document: source, documentId: item.id, revision: 0, generation: 0, sourceDigest: await sha256Bytes(pixels.rgba), width: pixels.width, height: pixels.height };
-      progress(COPY.cutoutWorking(item.name));
-      const candidate = await runtime.segmentSelection({ binding, rgba: pixels.rgba, kind: 'subject', signal });
-      alpha = masks.readLocalSegmentationSelectionCandidateAlpha8(candidate);
-    } finally { runtime.dispose(); }
-  } catch { checkCancelled(signal); }
-  checkCancelled(signal);
-  const chosen = chooseMarketplaceCutout({ ...pixels, data: pixels.rgba }, alpha);
+  let chosen: Awaited<ReturnType<typeof computeSubjectCutout>> = null;
+  try { chosen = await computeSubjectCutout({ ...pixels, documentId: item.id }, signal, () => progress(COPY.cutoutWorking(item.name))); }
+  catch { checkCancelled(signal); }
   if (!chosen) {
     const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: pixels.rgba });
     checkCancelled(signal);
