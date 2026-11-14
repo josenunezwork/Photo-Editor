@@ -226,10 +226,7 @@ export function AskExperience(props: AskExperienceProps) {
   const stopSettled = !stopRunning && view.actions.stop.enabled && view.brief !== null;
   const currentLocalFailure = !view.refusal && failure?.revision === view.viewRevision ? failure : null;
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null;
-  // MAGIC1 A2 item 2: a hint is Ask's own answer to the request in the conversation. When the view also carries a refusal
-  // (its meaning unchanged: Mark Area, the engine), the hint replaces the generic refusal sentence; the live region
-  // announces the hint instead of showing a second sentence.
-  const hintCoversRefusal = view.reply?.kind === 'hint' && view.refusal !== null && currentLocalFailure === null;
+
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const layered = documentLayerCount !== undefined && documentLayerCount > 1 && view.source === null;
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
@@ -397,7 +394,9 @@ export function AskExperience(props: AskExperienceProps) {
   }, [demonstrationPending]);
   // UX10 A3: one visible status sentence. A refusal or failure in the live region outranks the stage line, which stays
   // in the accessibility tree because the composer may point at it.
-  const statusShown = currentFailure !== null && !hintCoversRefusal || engineReply;
+  // MAGIC1 A2: a hint is Ask's line in the conversation; a refusal the view also carries still says its reason here
+  // (R27: an attempt announces the reason it actually has).
+  const statusShown = currentFailure !== null || engineReply;
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
     header={<AskHeader view={view} onInput={input => { emit(input); }}
@@ -416,7 +415,7 @@ export function AskExperience(props: AskExperienceProps) {
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
           {engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
-            : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${view.viewRevision.toString()}`}>{hintCoversRefusal && view.reply ? view.reply.text : currentFailure}</span>
+            : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${view.viewRevision.toString()}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : showProgressive ? <span key={progressive.displayId}>{ASK_COPY.progressiveShown}</span>
             : view.announcement ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}

@@ -32,7 +32,8 @@ async function recordAskSamples(page: Page): Promise<AskSample[]> {
       });
     };
     record();
-    new MutationObserver(record).observe(host, { attributes: true, characterData: true, childList: true, subtree: true });
+    // MAGIC1 A2: the bar is outside the host (a portal over the photo); watch both.
+    new MutationObserver(record).observe(document.body, { attributes: true, characterData: true, childList: true, subtree: true });
   }, ASK_COPY.keep);
   return samples;
 }

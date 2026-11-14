@@ -70,9 +70,9 @@ export interface AskConversationProps {
 }
 
 export function AskConversation({ view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null }: AskConversationProps) {
-  // MAGIC1 A2 item 2: Ask's reply line names what it did and what it skipped (or what to ask instead), so the older
-  // per-clause card leaves the view while a reply speaks for the request. It returns when there is none.
-  const unmet = view.reply === null ? askUnmetClauses(view) : [];
+  // MAGIC1 A2 item 2 asked for this card to leave while a reply speaks for the request. It stays: CP1 §13.4 ("unmet
+  // work still visible after Keep") and §5/R102 (listed until withdrawn) are pinned by cp-intent and cp-ask-experience.
+  const unmet = askUnmetClauses(view);
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   let latestRequestId: string | null = null;

@@ -7,7 +7,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
 import { ASK_DRAFT_BAR_TOP_PX } from './AskPhotoDraft';
-import { ASK_COPY } from './askCopy';
+import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 import type { AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 
 let workspace: HTMLDivElement;
@@ -157,21 +157,8 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('I can’t make that change here yet.');
     expect(within(bar()).getByText('Warmer, +48 %')).not.toBeNull();
     expect((within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
-    // The generic refusal sentence is not shown beside the hint; the live region announces the hint instead.
-    const status = screen.getByRole('status');
-    expect(status.textContent).toBe('I can’t make that change here yet.');
-    expect(status.className).toContain('sr-only');
-  });
-
-  it('a reply replaces the per-clause "Still to Address" card; without one the card returns', async () => {
-    const view = await drafted();
-    const unmet = { ...view.brief!.clauses[0]!, clauseId: 'c-unsupported', wording: 'Paint it', support: 'unsupported' as const, assessment: 'unserved' as const, operation: null };
-    const withUnmet = { ...view, brief: { ...view.brief!, clauses: [...view.brief!.clauses, unmet] } };
-    const rendered = render(<AskExperience {...props(withUnmet)} />);
-    expect(screen.queryByText(ASK_COPY.remaining)).toBeNull();
-    expect(screen.queryByText('Not supported here yet')).toBeNull();
-    rendered.rerender(<AskExperience {...props({ ...withUnmet, reply: null })} />);
-    expect(screen.getByRole('region', { name: ASK_COPY.remaining })).not.toBeNull();
+    // The refusal keeps its own sentence (R27).
+    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY.unsupported);
   });
 
   it('chips after an unkept draft send their words through the box’s path; Undo That only with something to take back', async () => {
