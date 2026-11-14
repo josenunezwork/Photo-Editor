@@ -16,6 +16,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Blend modes explain empty results.** Modes that blend only over content below explain the checkerboard and point to adding content below or choosing Normal, without changing blend math.
+
+- **Inspector puts effect parameters first.** A compact Effect actions disclosure holds management and settings reuse, while available Undo stays beside the result and unavailable Undo and Reveal controls take no space.
+
+- **Grouping speaks in layer names.** Group Selection leads with the group name and included layers; structural identifiers and placement facts stay under Details, with relevant relationship changes shown before creation.
+- **Group creation confirms in view.** A confirmed group replaces the form with a compact success message and Close action; refused or uncertain outcomes remain available for review.
+
+- **Effects projects reopen safely.** Inspector waits for document loading to finish before selecting an effect, preserving the document transition guard and Undo history.
+
 - **Ask starts beside your photo.** A short invitation and compact, labelled starting points sit under the header, with the composer at the bottom. Eligible photos offer subject and background drafts; connected image-engine starters open the send card for review.
 
 - **Ask opens with photos.** Imported photos show Ask beside the dock on eligible desktop layouts, reserving space before the first fit. Automatic opening preserves focus and defers photo preparation until interaction. Close Ask remembers the closed choice and retains drafts; manual reopening enables the preference again. Offline chunk failures stay quiet.

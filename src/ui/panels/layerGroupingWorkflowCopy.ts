@@ -11,6 +11,6 @@ export const LAYER_GROUPING_WORKFLOW_COPY = {
   refused: 'No group was created. Review the current selection before trying again.',
   uncertain: 'The grouping result could not be confirmed. Inspect Layers and History before making another edit.',
   refreshUnavailable: 'A new review is unavailable here. Return to Layers with an editable document and clear filters before reviewing again.',
-  applied: (name: string, id: string) => `Created “${name}” (${id}) and selected the group. Grouping was recorded as one Undo step.`,
+  applied: (name: string) => `Created “${name}”. Undo is available in Edit or with your usual shortcut.`,
   close: 'Close',
 } as const;

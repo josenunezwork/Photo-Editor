@@ -1,6 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const EFFECT_WORKSPACE_COPY = {
+  actions: 'Effect actions',
   searchLabel: 'Search installed effects',
   searchPlaceholder: 'Search this effect stack…',
   clearSearch: 'Clear installed effect search',

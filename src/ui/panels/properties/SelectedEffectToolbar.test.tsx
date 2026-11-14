@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createPortal } from 'react-dom';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
@@ -48,4 +49,49 @@ it('keeps reset seats reachable and refuses disabled strength and unavailable op
   reset.focus(); expect(document.activeElement).toBe(reset);
   expect((await screen.findByRole('tooltip')).textContent).toBe(EFFECT_WORKSPACE_COPY.unavailableHelp);
   fireEvent.click(reset); expect(action).not.toHaveBeenCalled();
+});
+
+it('collapses management by default and omits unavailable Reveal and Undo seats', () => {
+  fixture();
+  const details = screen.getByText(EFFECT_WORKSPACE_COPY.actions).closest('details')!;
+  expect(details.open).toBe(false);
+  expect(screen.queryByRole('button', { name: EFFECT_WORKSPACE_COPY.revealSelected })).toBeNull();
+  expect(screen.queryByRole('button', { name: EFFECT_WORKSPACE_COPY.undo })).toBeNull();
+  fireEvent.click(screen.getByText(EFFECT_WORKSPACE_COPY.actions));
+  expect(details.open).toBe(true);
+  fireEvent.keyDown(details, { key: 'Escape' });
+  expect(details.open).toBe(false);
+  expect(document.activeElement).toBe(details.querySelector('summary'));
+});
+it('keeps available Reveal and Undo commands actionable', () => {
+  const onReveal = vi.fn(), onUndo = vi.fn();
+  render(<TooltipProvider><SelectedEffectToolbar node={{ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } }}
+    index={0} total={1} filtering hidden known onAction={vi.fn()} onBack={vi.fn()} onReveal={onReveal}
+    undoLabel="Exposure" onUndo={onUndo} message="" /></TooltipProvider>);
+  fireEvent.click(screen.getByText(EFFECT_WORKSPACE_COPY.actions));
+  fireEvent.click(screen.getByRole('button', { name: EFFECT_WORKSPACE_COPY.revealSelected }));
+  fireEvent.click(screen.getByRole('button', { name: 'Undo Exposure' }));
+  expect(onReveal).toHaveBeenCalledOnce();
+  expect(onUndo).toHaveBeenCalledOnce();
+});
+
+it('uses no toolbar space without a selection or an available result', () => {
+  const view = render(<TooltipProvider><SelectedEffectToolbar node={null} index={-1} total={0} filtering={false} hidden={false} known={false}
+    onAction={vi.fn()} onBack={vi.fn()} onReveal={vi.fn()} undoLabel={null} onUndo={vi.fn()} message="" /></TooltipProvider>);
+  expect(view.container.querySelector('[data-selected-effect-toolbar]')).toBeNull();
+  expect(view.container.childElementCount).toBe(0);
+  expect(view.container.textContent).toBe('');
+});
+
+it('leaves Escape inside a portaled review to that review', () => {
+  render(<TooltipProvider><SelectedEffectToolbar node={{ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } }}
+    index={0} total={1} filtering={false} hidden={false} known onAction={vi.fn()} onBack={vi.fn()} onReveal={vi.fn()}
+    undoLabel={null} onUndo={vi.fn()} message="" management={createPortal(<button>Portal</button>, document.body)} /></TooltipProvider>);
+  const summary = screen.getByText(EFFECT_WORKSPACE_COPY.actions), details = summary.closest('details')!;
+  fireEvent.click(summary);
+  const portal = screen.getByRole('button', { name: 'Portal' });
+  portal.focus();
+  fireEvent.keyDown(portal, { key: 'Escape' });
+  expect(details.open).toBe(true);
+  expect(document.activeElement).toBe(portal);
 });

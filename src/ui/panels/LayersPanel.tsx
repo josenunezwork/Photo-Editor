@@ -84,6 +84,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
+import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
@@ -1996,6 +1997,7 @@ export function LayersPanel() {
             label={opacityControlLabel} tooltip={opacityControlTooltip} />
         </div>
 
+        <LayerBlendModeExplanation layer={activeLayer} />
         <LayerOpacityRecovery />
       </div>
 

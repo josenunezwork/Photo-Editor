@@ -13,6 +13,7 @@ import { REUSE_REVIEW_COPY as REUSE } from '@/ui/panels/effect-settings-reuse-la
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as MERGE } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_WORKFLOW } from '@/ui/panels/layerPhotographicMergeWorkflowCopy';
 import { EFFECT_SETTINGS_REUSE_COPY as SETTINGS } from '@/ui/panels/properties/effectSettingsReuseCopy';
+import { EFFECT_WORKSPACE_COPY } from '@/ui/panels/properties/effectWorkspaceCopy';
 
 import { openCompactLayerPanelDocument } from './compact-editor-fixtures';
 import { collectBrowserErrors, expectProjectHub, expectStableAcrossFrames, getStatus, openFreshEditor, settleRender } from './helpers';
@@ -220,6 +221,7 @@ async function settingsFixture(page: Page): Promise<void> {
     state.selectEffect(destination.id);
     state.clearHistory();
   });
+  await page.getByText(EFFECT_WORKSPACE_COPY.actions, { exact: true }).click();
   await expect(page.getByRole('button', { name: SETTINGS.launch, exact: true })).toBeEnabled();
   await settleRender(page);
 }
