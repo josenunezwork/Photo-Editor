@@ -692,7 +692,10 @@ describe('evaluateBundleBudget', () => {
     // measured 1124.68 kB for IMP62 wave 4b. The constant carries the trend
     // note: a third reprice must do eviction work first.
     // Current owner-approved measurement and reduction audit: fence history § 6.
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1460 * KB);
+    // 2026-11-13 feature reprice 1460 -> 1466 kB (orchestrator decision) against
+    // a measured 1459.68 kB plus the Next-strip lane's +1.28 kB entry growth;
+    // argument on the constant.
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1466 * KB);
     // The AX program repriced ON_DEMAND 300 -> 355 against a measured 293.29 kB
     // and a lane-by-lane forecast of 53.04 kB for the remaining work, ~12 kB of
     // which is already-written unmounted code whose weight arrives with its
@@ -717,8 +720,11 @@ describe('evaluateBundleBudget', () => {
     // The constant records all five deltas, the no-duplication/source-boundary
     // audit and the unchanged entry/boot/install/non-Agent fences.
     // 2026-11-13 maintenance reprice 735 -> 736 kB: restores headroom lost to a
-    // pre-existing overrun after deletion passes; argument on the constant.
-    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(736 * KB);
+    // pre-existing overrun after deletion passes (fence history § 20).
+    // 2026-11-13 feature reprice 736 -> 760 kB (orchestrator decision) against
+    // a measured 743.97 kB after MAGIC1's speed and language lanes, with the
+    // assistant panel and follow-up features landing; argument on the constant.
+    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(760 * KB);
     expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(1005 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
@@ -873,7 +879,7 @@ describe('evaluateBundleBudget', () => {
 describe('optionalAggregateBudgetForMode', () => {
   it('keeps standalone and hosted at the common optional aggregates', () => {
     const expected = {
-      onDemandGzipBytes: 736 * KB,
+      onDemandGzipBytes: 760 * KB,
       nonAgentOnDemandGzipBytes: 543 * KB,
     };
     expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
@@ -885,7 +891,7 @@ describe('optionalAggregateBudgetForMode', () => {
     process.env.VITE_AGENTIC_BUILD = 'true';
     try {
       expect(optionalAggregateBudgetForMode('standalone')).toEqual({
-        onDemandGzipBytes: 736 * KB,
+        onDemandGzipBytes: 760 * KB,
         nonAgentOnDemandGzipBytes: 543 * KB,
       });
       expect(optionalAggregateBudgetForMode('agentic')).toEqual({

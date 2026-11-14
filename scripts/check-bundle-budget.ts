@@ -114,28 +114,40 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // docs/plan/18-bundle-fence-history.md § 1.
 export const BOOT_GZIP_BUDGET_BYTES = 700 * KB;
 // Install cost includes all service-worker JavaScript, even deferred editor surfaces.
-// The owner-approved attribution and current headroom are recorded in
-// docs/plan/18-bundle-fence-history.md § 6; moving bytes between families does not
-// exempt them from their source-shape, privacy or first-use requirements.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1460 * KB;
+// Moving bytes between families does not exempt them from their source-shape, privacy or
+// first-use requirements. The 1220 -> 1460 kB attribution: docs/plan/18-bundle-fence-history.md § 6.
+//
+// ── PRECACHED, 1460 -> 1466 kB. Feature reprice, orchestrator decision, 2026-11-13. ──
+//
+// Node 24.20.0 full verification pass: 1459.68 kB against 1460.00. The lane that makes the
+// contextual Next strip preview on hover, react to the last change and offer the assistant then
+// added 1.28 kB to the entry chunk (1461.68 kB on its base), and more small shell features the
+// owner asked for are landing: a Less/More/Undo pill after instant operations, command search that
+// understands requests, the assistant beside the panel dock. Three deletion passes already removed
+// every unread copy key and unreached member they could prove dead, so this is a feature reprice
+// following the owner's 2026-11-13 direction ("the best feeling editor that integrates AI
+// amazingly"), not headroom lost to churn. bundle-audit § 5.2's 2 kB per-lane escalation still
+// applies. No other byte ceiling, root, or source-shape guard moves.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1466 * KB;
 // The Agent family remains a first-use fetch with its own aggregate ceiling.
 // Per-lane escalation still applies independently of available headroom; see
 // docs/agents/bundle-audit.md § 5.2 and the attribution in the fence history.
 //
-// ── ON_DEMAND (standalone/hosted Agent family), 735 -> 736 kB. Maintenance reprice, 2026-11-13. ──
+// ── ON_DEMAND (standalone/hosted Agent family), 736 -> 760 kB. Feature reprice, orchestrator decision, 2026-11-13. ──
 //
-// Node 24.20.0 gate, zlib 1.3.2.1-motley-42c2f19. The line was already red before the rounds
-// that followed it: the pre-round commit 04cf9a9dc builds to 735.13 kB, 0.13 kB over 735. The
-// ASK6 and UX10 presentation rounds then added about 0.8 kB before trimming (735.20 kB on
-// e75b09b66 after trimming). Three deletion passes (cc2797fa3, 807e0cde2, e75b09b66: every
-// unread copy key that reached the bundle, plus a named shared compositor chunk) and the
-// deletion of the never-mounted ContextSharingDisclosure with the CONTEXT_COPY keys only it
-// read brought the family back to a measured 735.01 kB. No unread copy or dormant component
-// is known to remain in the family; splitting inside it relocates bytes and shrinks nothing
-// (bundle-audit § 3). The 1 kB restores headroom lost to that pre-existing overrun; it does
-// not pay for a feature, and bundle-audit § 5.2's 2 kB per-lane escalation still applies.
-// No other byte ceiling, root, or source-shape guard moves.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 736 * KB;
+// Node 24.20.0 full verification pass: 735.35 kB after round UX14; 737.77 kB after MAGIC1's
+// speed lane (a faster Keep check and background photo admission, +2.42); 743.97 kB after
+// MAGIC1's language lane (relative follow-ups, a strength input, a reply line and a wider
+// vocabulary for the on-device assistant, +6.21) — already 7.97 kB over 736. Since that
+// measurement the assistant's rebuilt panel (+3.98 kB, measured by its lane) and language polish
+// have merged, and a strength control, follow-up chips and working on a selection are landing.
+// Three deletion passes already removed every unread copy key and unreached member they could
+// prove dead, so the growth is features the owner asked for on 2026-11-13 ("focus on making
+// experience feel magical… the best feeling editor that integrates AI amazingly"): this is a
+// feature reprice, not headroom lost to churn. bundle-audit § 5.2's 2 kB per-lane escalation
+// still applies. No other byte ceiling, root, or source-shape guard moves.
+// The superseded 735 -> 736 kB argument: docs/plan/18-bundle-fence-history.md § 20.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 760 * KB;
 // Reachable local integration combines a reviewed proposal with its exact parent
 // inside the first-use Agent family. The measured 1001971-byte artifact leaves
 // 3029 bytes for emitted-reference and compression variation at this limit.

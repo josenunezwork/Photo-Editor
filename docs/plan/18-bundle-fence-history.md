@@ -1295,3 +1295,42 @@ artifacts/maps and per-file SHA records are retained locally in
 and `qualification/combined-measurement`. The latter includes all five families
 and actual artifact-mode classification. These measurements precede the policy
 commit and final browser/native publication qualification.
+
+
+## 20. Agent family and install precache feature reprices — 2026-11-13
+
+### `ON_DEMAND_JS_GZIP_BUDGET_BYTES` 735 → 736 kB (maintenance reprice, superseded the same day)
+
+The argument as it stood on the constant:
+
+> Node 24.20.0 gate, zlib 1.3.2.1-motley-42c2f19. The line was already red before the rounds
+> that followed it: the pre-round commit 04cf9a9dc builds to 735.13 kB, 0.13 kB over 735. The
+> ASK6 and UX10 presentation rounds then added about 0.8 kB before trimming (735.20 kB on
+> e75b09b66 after trimming). Three deletion passes (cc2797fa3, 807e0cde2, e75b09b66: every
+> unread copy key that reached the bundle, plus a named shared compositor chunk) and the
+> deletion of the never-mounted ContextSharingDisclosure with the CONTEXT_COPY keys only it
+> read brought the family back to a measured 735.01 kB. No unread copy or dormant component
+> is known to remain in the family; splitting inside it relocates bytes and shrinks nothing
+> (bundle-audit § 3). The 1 kB restores headroom lost to that pre-existing overrun; it does
+> not pay for a feature, and bundle-audit § 5.2's 2 kB per-lane escalation still applies.
+> No other byte ceiling, root, or source-shape guard moves.
+
+### 736 → 760 kB and `PRECACHED_JS_GZIP_BUDGET_BYTES` 1460 → 1466 kB (orchestrator decision)
+
+A Node 24.20.0 full verification pass measured the standalone/hosted Agent family at 735.35 kB
+after UX14, 737.77 kB after MAGIC1's speed lane (+2.42: a faster Keep check, background photo
+admission) and 743.97 kB after MAGIC1's language lane (+6.21: relative follow-ups, a strength
+input, a reply line, a wider on-device assistant vocabulary). The assistant's rebuilt panel
+(+3.98 kB by its lane's measurement) and language polish merged after that, with a strength
+control, follow-up chips and working on a selection still landing. Install precache measured
+1459.68 kB against 1460.00; the Next-strip lane (hover preview, reacting to the last change,
+offering the assistant) then added 1.28 kB to the entry chunk (1461.68 kB on its base), with a
+Less/More/Undo pill, request-aware command search and the assistant beside the panel dock still
+landing.
+
+Three deletion passes had already removed every unread copy key and unreached member they could
+prove dead. The remaining growth is features the owner asked for on 2026-11-13, so the
+orchestrator repriced both fences deliberately rather than nibbling them: a feature reprice, not
+headroom lost to churn. Entry (340), boot (700), non-Agent on-demand (543), the agentic
+allowances and the WASM budgets do not move, and bundle-audit § 5.2's 2 kB per-lane escalation
+still applies. The current argument is on each constant.
