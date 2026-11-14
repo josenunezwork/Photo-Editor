@@ -235,6 +235,7 @@
   "setEffectParam",
   "setEffectSoloTarget",
   "setEffectStackEnabled",
+  "setEffectsOpacity",
   "setExperienceMode",
   "setForegroundColor",
   "setHubOpen",
