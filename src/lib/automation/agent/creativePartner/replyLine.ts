@@ -1,4 +1,5 @@
-import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
+import { autoCorrectionKind } from './photoStatistics';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { creativeAssignmentLookV1 } from './treatmentMapping';
@@ -25,6 +26,11 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   undone: (wording: string) => `Took back “${wording}”`,
   look: (label: string) => `${label} look`,
   noChange: 'No change',
+  balancedPhoto: 'This photo already looks balanced.',
+  corrected: (details: string) => `Balanced the light and colour: ${details}`,
+  correctedLight: (details: string) => `Balanced the light: ${details}`,
+  correctedColour: (details: string) => `Balanced the colour: ${details}`,
+  wholePhotoCorrection: 'Applied across the whole photo',
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
   backToPhoto: 'Back to your photo.',
@@ -113,6 +119,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   text: string; before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; undone?: boolean;
   /** MAGIC1 L2: clauses of this request Ask could not do; named after the description, and carried as `skipped`. */
   skipped?: readonly string[];
+  requestedScope?: CreativeAssignmentScopeV1;
 }>): CreativeAssignmentReplyV1 | null {
   const before = parseCreativeAssignmentGraphV1(input.before), after = parseCreativeAssignmentGraphV1(input.after);
   if (!before || !after || typeof input.text !== 'string') return null;
@@ -129,6 +136,13 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     : { kind: 'draft' as const, text, parts });
   if (input.undone === true) return reply(copy.undone(wording));
   if (changes.length === 0) return reply(copy.noChange);
+  const correctionKind = autoCorrectionKind(input.text);
+  if (correctionKind) {
+    const details = listed.map(item => `${item.words} ${amount(item.change)}`).join(', ');
+    const describe = correctionKind === 'light' ? copy.correctedLight : correctionKind === 'colour' ? copy.correctedColour : copy.corrected;
+    return reply(input.requestedScope?.kind === 'region' && changes.every(change => change.scope.kind === 'whole-photo')
+      ? `${describe(details)}. ${copy.wholePhotoCorrection}` : describe(details));
+  }
   const toggle = changes.find(change => change.kind === 'invert');
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
   const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
@@ -224,4 +238,9 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
 /** MAGIC1 L2 item 3: the reply for a draft that now equals the kept photo. Keep is refused for it. */
 export function describeCreativeAssignmentBackToPhotoReplyV1(): CreativeAssignmentReplyV1 {
   return Object.freeze({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto, parts: Object.freeze([]) });
+}
+
+/** A measured no-op leaves the current preview and its Keep decision untouched. */
+export function describeBalancedPhotoReplyV1(): CreativeAssignmentReplyV1 {
+  return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto);
 }

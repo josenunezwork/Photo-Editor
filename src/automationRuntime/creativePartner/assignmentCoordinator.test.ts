@@ -1,3 +1,4 @@
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it, vi } from 'vitest';
 import { applyCreativeAssignmentContextV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
@@ -1771,5 +1772,31 @@ describe('moving a selection-clipped draft into its accepted area', () => {
     expect(read).not.toHaveBeenCalled();
     expect(f.controller.client.dispatch({ type: 'accept-region', region, context, moveWholePhotoOperations: 'yes' } as unknown as CreativeAssignmentInputV1).code).toBe('refused');
     expect(f.stages.render).toHaveBeenCalledTimes(1); f.controller.host.dispose();
+  });
+});
+
+describe('measured balanced-photo requests', () => {
+  it('answers without a draft, rendering, model call, or keep authority', async () => {
+    const f = fixture();
+    const pixels = new Uint8Array(Array.from({ length: 100 }, (_, i) => { const v = Math.round(15 + i * 220 / 99); return [v, v, v, 255]; }).flat());
+    f.stages.interpret.mockImplementation(async request => interpretCreativeAssignmentLocallyV1({ ...request, photoStatistics: analysePhotoStatistics(pixels) }));
+    expect(f.send('enhance').code).toBe('accepted');
+    await until(f.controller, view => view.execution === 'idle');
+    const view = f.controller.client.getView();
+    expect(view.reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto);
+    expect(view.currentDraft).toBeNull();
+    expect(view.actions.keep.enabled).toBe(false);
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.stages.render).not.toHaveBeenCalled();
+  });
+  it('drafts an unbalanced source through the ordinary checked lifecycle', async () => {
+    const f = fixture();
+    const pixels = new Uint8Array(Array.from({ length: 100 }, () => [50, 50, 50, 255]).flat());
+    f.stages.interpret.mockImplementation(async request => interpretCreativeAssignmentLocallyV1({ ...request, photoStatistics: analysePhotoStatistics(pixels) }));
+    expect(f.send('enhance').code).toBe('accepted');
+    await until(f.controller, view => view.execution === 'idle');
+    expect(f.controller.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'exposure', exposureMilliEv: 1000 }]);
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+    expect(f.controller.client.getView().publicationReview).toBeNull();
   });
 });

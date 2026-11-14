@@ -1,5 +1,6 @@
+import { analysePhotoStatistics } from './photoStatistics';
 import { describe, expect, it } from 'vitest';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { creativeAssignmentFieldChangesV1, interpretCreativeAssignmentForModelV1, interpretCreativeAssignmentLocallyV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
 import { parseCreativeAssignmentCp2OperationValueV1 } from './assignmentValidation';
@@ -64,7 +65,7 @@ describe('everyday words inside the seven on-device operations', () => {
     expect(signsOf(result.graph)).toEqual(signs);
     for (const operation of result.graph.operations) expect(mapCreativeAssignmentTreatmentV1(operationValue(operation), 'probe')).not.toBeNull();
   });
-  it.each(refused)('leaves %s unserved', text => {
+  it.each(refused)('leaves %s unserved without photo statistics', text => {
     const result = run(text);
     expect(result.brief.clauses.some(clause => clause.support !== 'executable')).toBe(true);
     expect(result.graph).toEqual(EMPTY);
@@ -134,5 +135,79 @@ describe('complaints and ambiguity', () => {
     const result = interpretCreativeAssignmentLocallyV1({ ...request('tone it down', after),
       conversation: { lastChange: { before: EMPTY, after, wordings: ['warmer'] }, lastStep: { before: EMPTY, after } } });
     expect(result.code === 'interpreted' && result.graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: 320 }]);
+  });
+});
+
+const autoWords = ['enhance', 'auto enhance', 'auto', 'auto fix', 'fix it', 'fix this photo', 'make it better', 'improve it',
+  'improve this photo', 'fix the lighting', 'fix the exposure', 'fix the colors', 'fix the colours', 'fix the white balance',
+  'remove the color cast', 'balance the colors', 'make it look professional'];
+const measured = (r: number, g: number, b: number) => analysePhotoStatistics(new Uint8Array(Array.from({ length: 100 }, () => [r, g, b, 255]).flat()))!;
+
+describe('photo-aware corrections remain local and optional', () => {
+  it.each(autoWords)('keeps %s unserved without statistics and on the model route even with statistics', text => {
+    expect(run(text).graph).toEqual(EMPTY);
+    expect(run(text).brief.clauses.every(clause => clause.support !== 'executable')).toBe(true);
+    const model = interpretCreativeAssignmentForModelV1({ ...request(text, EMPTY, 'model'), photoStatistics: measured(70, 80, 100) });
+    expect(model.code === 'interpreted' && model.graph).toEqual(EMPTY);
+    expect(model.code === 'interpreted' && model.brief.clauses.every(clause => clause.support !== 'executable')).toBe(true);
+  });
+  it.each(autoWords)('drafts %s only from supplied statistics', text => {
+    const input = { ...request(text), photoStatistics: measured(70, 80, 100) };
+    const before = structuredClone(input);
+    const result = interpretCreativeAssignmentLocallyV1(input);
+    expect(input).toEqual(before);
+    expect(result.code).toBe('interpreted');
+    if (result.code !== 'interpreted') return;
+    expect(result.graph.operations.length).toBeGreaterThan(0);
+    expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+    if (/lighting|exposure/u.test(text)) expect(result.graph.operations.every(op => op.kind === 'exposure' || op.kind === 'brightness-contrast')).toBe(true);
+    if (/colors|colours|balance|cast/u.test(text)) expect(result.graph.operations.every(op => op.kind === 'temperature')).toBe(true);
+  });
+  it('steps the correction fields for more, less, undo and Strength', () => {
+    const initial = interpretCreativeAssignmentLocallyV1({ ...request('enhance'), photoStatistics: measured(70, 80, 100) });
+    if (initial.code !== 'interpreted') throw new Error(initial.reason);
+    const after = initial.graph, changes = creativeAssignmentFieldChangesV1(EMPTY, after);
+    const conversation = { lastChange: { before: EMPTY, after, wordings: ['enhance'] }, lastStep: { before: EMPTY, after } };
+    for (const word of ['more', 'less']) {
+      const next = interpretCreativeAssignmentLocallyV1({ ...request(word, after), conversation });
+      if (next.code !== 'interpreted') throw new Error(next.reason);
+      for (const change of creativeAssignmentFieldChangesV1(after, next.graph)) {
+        const first = changes.find(item => item.kind === change.kind && item.field === change.field)!;
+        expect(Math.sign(change.to - change.from)).toBe(Math.sign(first.to) * (word === 'more' ? 1 : -1));
+      }
+      expect(creativeAssignmentFieldChangesV1(after, next.graph).length).toBe(changes.length);
+    }
+    const undo = interpretCreativeAssignmentLocallyV1({ ...request('undo that', after), conversation });
+    expect(undo.code === 'interpreted' && signsOf(undo.graph)).toEqual([]);
+    const half = scaleCreativeAssignmentChangeV1(request('enhance', after), { before: EMPTY, reference: after }, 50);
+    if ('code' in half) throw new Error(half.reason);
+    for (const change of creativeAssignmentFieldChangesV1(EMPTY, half)) {
+      expect(change.to).toBe(Math.round(changes.find(item => item.field === change.field)!.to / 2));
+    }
+  });
+  it('leaves a balanced photo unchanged without a fabricated neutral operation', () => {
+    const data = new Uint8Array(Array.from({ length: 100 }, (_, i) => { const v = Math.round(15 + i * 220 / 99); return [v, v, v, 255]; }).flat());
+    const result = interpretCreativeAssignmentLocallyV1({ ...request('enhance'), photoStatistics: analysePhotoStatistics(data)! });
+    expect(result.code === 'interpreted' && result.graph).toEqual(EMPTY);
+    expect(result.code === 'interpreted' && result.brief.clauses).toMatchObject([{ operation: null, support: 'already-satisfied' }]);
+  });
+});
+
+
+describe('photo corrections respect reviewed region capabilities', () => {
+  it('uses area statistics for supported exposure and falls back honestly for contrast or tint', () => {
+    const region = creativeAssignmentRegionFixtureV1();
+    const graph = { ...EMPTY, regions: [region] };
+    const scope = { kind: 'region' as const, regionId: region.regionId };
+    const light = interpretCreativeAssignmentLocallyV1({ ...request('fix the exposure', graph), scope,
+      photoStatistics: measured(120, 120, 120), regionPhotoStatistics: measured(40, 40, 40) });
+    expect(light.code === 'interpreted' && light.graph.operations).toMatchObject([{ kind: 'exposure', scope }]);
+    const full = interpretCreativeAssignmentLocallyV1({ ...request('enhance', graph), scope,
+      photoStatistics: measured(70, 80, 100), regionPhotoStatistics: measured(100, 115, 145) });
+    expect(full.code === 'interpreted' && full.graph.operations.length).toBeGreaterThan(0);
+    expect(full.code === 'interpreted' && full.graph.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
+    const missing = interpretCreativeAssignmentLocallyV1({ ...request('fix the exposure', graph), scope,
+      photoStatistics: measured(40, 40, 40) });
+    expect(missing.code === 'interpreted' && missing.graph.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
   });
 });

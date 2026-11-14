@@ -131,3 +131,18 @@ describe('everyday reply labels', () => {
     expect(creativeAssignmentNamedTreatmentV1('make it look like film')).toBeNull();
   });
 });
+
+describe('photo-aware correction replies', () => {
+  it('names the measured changes and their visible values', () => {
+    const after: CreativeAssignmentGraphV1 = { ...EMPTY, operations: [
+      { instanceId: 'light', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 400 },
+      { instanceId: 'colour', scope: { kind: 'whole-photo' }, kind: 'temperature', temperaturePermille: -100, tintPermille: 0 },
+    ] };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: EMPTY, after })?.text)
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter +0.4 EV, cooler −10 %'));
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'enhance', before: EMPTY, after, requestedScope: { kind: 'region', regionId: 'area' } })?.text)
+      .toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected('brighter +0.4 EV, cooler −10 %')}. ${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.wholePhotoCorrection}`);
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'warmer', before: EMPTY, after })?.text)
+      .not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.corrected(''));
+  });
+});
