@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
-import { interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
+import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
@@ -101,5 +101,33 @@ describe('MAGIC1 L1/L4: a hint says what to ask instead', () => {
     expect(hint('Set temperature to 70%', 'needs-clarification', null)).toBeNull();
     expect(hint('undo that', 'unsupported', unkept)).toBeNull();
     expect(describeCreativeAssignmentHintV1({ unserved: [], conversation: null })).toBeNull();
+  });
+});
+
+
+describe('everyday reply labels', () => {
+  it.each([
+    ['golden hour', 'goldenHour'], ['sunset glow', 'goldenHour'], ['make it look like winter', 'winter'],
+    ['autumn tones', 'autumn'], ['pastel', 'pastel'], ['night look', 'night'], ['high key', 'highKey'],
+    ['low key', 'lowKey'], ['noir', 'noir'], ['high contrast black and white', 'noir'],
+  ] as const)('names %s from the recipe it applies', (text, property) => {
+    expect(draft(text)?.text).toBe(CREATIVE_ASSIGNMENT_STEPS_V1[property].label);
+  });
+  it('names a tint draft rather than claiming nothing changed', () => {
+    expect(draft('pink tint')).toMatchObject({ parts: [{ quality: 'tint', direction: 'more' }] });
+    expect(draft('tint it green')).toMatchObject({ parts: [{ quality: 'tint', direction: 'less' }] });
+    expect(draft('less yellow')?.text).toBe(`${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.lessColor('yellow')}, −16 %`);
+  });
+  it('keeps the full description when a color correction accompanies another change', () => {
+    const reply = draft('less yellow and brighter');
+    expect(reply?.text).not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.lessColor('yellow'));
+    expect(reply).toMatchObject({ parts: [{ quality: 'brightness' }, { quality: 'warmth' }] });
+  });
+  it('gives whole Look names priority but preserves property words', () => {
+    expect(creativeAssignmentNamedTreatmentV1('Cool Cinematic')).toMatchObject({ kind: 'look', look: { id: 'cool-cinema' } });
+    expect(creativeAssignmentNamedTreatmentV1('vivid')).toBeNull();
+    expect(creativeAssignmentNamedTreatmentV1('more dramatic')).toBeNull();
+    expect(creativeAssignmentNamedTreatmentV1('Dramatic')).toMatchObject({ kind: 'look', look: { id: 'dramatic' } });
+    expect(creativeAssignmentNamedTreatmentV1('make it look like film')).toBeNull();
   });
 });

@@ -54,7 +54,8 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string
 
 /** The qualities a person can name. Each moves one or more fields of the seven native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
-  | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome';
+  | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
+  | 'tint' | 'goldenHour' | 'winter' | 'autumn' | 'pastel' | 'night' | 'highKey' | 'lowKey' | 'noir';
 type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
 /** `absolute`: the steps are values to set, not amounts to add — "black and white" is a place, not a direction. */
 type PropertySpec = Readonly<{ steps: readonly Step[]; numbers: 'permille' | 'ev' | 'pixels' | 'none'; label: string | null; absolute?: true }>;
@@ -86,6 +87,16 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   // saturation −1 only with vibrance 0 (`amt = saturation + vibrance × (1 − sat)`). Reachable on the
   // device only; the model route keeps CP2 § 2 and so cannot propose it.
   monochrome: { steps: [['vibrance', 'saturationPermille', -1000, -1000], ['vibrance', 'vibrancePermille', 0, 0]], numbers: 'none', label: 'Black and white', absolute: true },
+  // Everyday recipes share the same native slots and steering as the original recipes.
+  tint: { steps: [['temperature', 'tintPermille', 150, 50]], numbers: 'permille', label: null },
+  goldenHour: { steps: [['exposure', 'exposureMilliEv', 150, 50], ['temperature', 'temperaturePermille', 400, 130], ['temperature', 'tintPermille', 60, 20], ['vibrance', 'vibrancePermille', 150, 50]], numbers: 'none', label: 'Golden hour' },
+  winter: { steps: [['exposure', 'exposureMilliEv', 200, 65], ['temperature', 'temperaturePermille', -350, -115], ['vibrance', 'saturationPermille', -120, -40]], numbers: 'none', label: 'Winter tones' },
+  autumn: { steps: [['temperature', 'temperaturePermille', 350, 115], ['vibrance', 'vibrancePermille', 200, 65]], numbers: 'none', label: 'Autumn tones' },
+  pastel: { steps: [['brightness-contrast', 'brightnessPermille', 80, 25], ['brightness-contrast', 'contrastPermille', -150, -50], ['vibrance', 'saturationPermille', -200, -65]], numbers: 'none', label: 'Pastel' },
+  night: { steps: [['exposure', 'exposureMilliEv', -600, -200], ['temperature', 'temperaturePermille', -250, -80], ['vibrance', 'saturationPermille', -150, -50]], numbers: 'none', label: 'Night look' },
+  highKey: { steps: [['exposure', 'exposureMilliEv', 600, 200], ['brightness-contrast', 'contrastPermille', -120, -40]], numbers: 'none', label: 'High key' },
+  lowKey: { steps: [['exposure', 'exposureMilliEv', -600, -200], ['brightness-contrast', 'contrastPermille', 180, 60]], numbers: 'none', label: 'Low key' },
+  noir: { steps: [['brightness-contrast', 'contrastPermille', 250, 80], ['vibrance', 'saturationPermille', -1000, -1000], ['vibrance', 'vibrancePermille', 0, 0]], numbers: 'none', label: 'Noir: black and white, more contrast', absolute: true },
 } satisfies Record<CreativeAssignmentPropertyV1, PropertySpec>);
 
 /** Which way a property word points on its own: +1/−1, or 0 for a noun that needs "more", "less" or a number. */
@@ -113,6 +124,14 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     softer: ['softer', 1], gentler: ['softer', 1],
     monochrome: ['monochrome', 1], grayscale: ['monochrome', 1], greyscale: ['monochrome', 1], desaturate: ['monochrome', 1], desaturated: ['monochrome', 1],
     muted: ['saturation', -1],
+    // Everyday property words stay separate from shipped Look names.
+    cold: ['temperature', -1], yellow: ['temperature', 1], orange: ['temperature', 1], blue: ['temperature', -1],
+    green: ['tint', -1], magenta: ['tint', 1], pink: ['tint', 1],
+    underexpose: ['exposure', -1], overexpose: ['exposure', 1], dim: ['exposure', -1],
+    flat: ['contrast', -1], flatter: ['contrast', -1], harsh: ['softer', -1],
+    richer: ['vibrance', 1],
+    goldenhour: ['goldenHour', 1], winter: ['winter', 1], autumn: ['autumn', 1], pastel: ['pastel', 1],
+    night: ['night', 1], highkey: ['highKey', 1], lowkey: ['lowKey', 1], noir: ['noir', 1],
   }),
   nouns: Object.freeze<Record<string, readonly [CreativeAssignmentPropertyV1, Implied]>>({
     temperature: ['temperature', 0], exposure: ['exposure', 0], brightness: ['brightness', 1], contrast: ['contrast', 1],
@@ -132,8 +151,17 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   /** Several words read as one before anything else, so "black and white" is not split on its "and". */
   phrases: Object.freeze<Record<string, string>>({
     'black and white': 'monochrome', 'black & white': 'monochrome', 'b&w': 'monochrome', 'b & w': 'monochrome', 'teal and orange': 'teal-orange', 'teal & orange': 'teal-orange',
-    'not so': 'less', 'not as': 'less', 'not too': 'less', 'too much': 'less', 'too': 'less', 'a lot': 'lot',
+    'not so': 'less', 'not as': 'less', 'not too': 'less', 'too much': 'less', 'too': 'overly', 'a lot': 'lot',
     'colour back': 'more colour', 'color back': 'more color',
+    // Whole phrases consume only the meaning this grammar can express.
+    'golden hour': 'goldenhour', 'sunset glow': 'goldenhour', 'high key': 'highkey', 'low key': 'lowkey',
+    'high contrast black and white': 'noir', 'black and white high contrast': 'noir', 'bw high contrast': 'noir',
+    'high contrast monochrome': 'noir', 'monochrome high contrast': 'noir',
+    'softer light': 'softer', 'more dramatic': 'more contrast', 'deeper blacks': 'more contrast', 'more punch': 'more contrast',
+    'richer colors': 'richer', 'richer colours': 'richer', 'colors richer': 'richer', 'colours richer': 'richer',
+    'warm tones': 'warm', 'cool tones': 'cool', 'autumn tones': 'autumn', 'look like winter': 'winter',
+    'pink tint': 'pink', 'green tint': 'green', 'magenta tint': 'magenta', 'tint it green': 'green',
+    'tint it pink': 'pink', 'tint it magenta': 'magenta',
   }),
   /** Whole-clause follow-ups (CP1 § 5). Matched after the joins above and with "please"/"just" removed. */
   followUps: Object.freeze([
@@ -269,6 +297,8 @@ function read(wording: string): Reading {
   let text = ` ${stripClauseEdges(wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim())} `;
   const joins = Object.entries(CREATIVE_ASSIGNMENT_VOCABULARY_V1.phrases).sort((a, b) => b[0].length - a[0].length);
   for (const [phrase, joined] of joins) text = text.split(` ${phrase} `).join(` ${joined} `);
+  // Partial desaturation is a direction; an unqualified request still means monochrome.
+  if (/\b(?:bit|little|slightly|touch|tad|less|more)\b/u.test(text)) text = text.replace(/\bdesaturat(?:e|ed)\b/gu, 'less saturated');
   text = text.trim();
   const numbers = text.match(NUMBER) ?? [];
   const tokens = text.replace(NUMBER, ' ').split(/\s+/u).filter(Boolean);
@@ -365,7 +395,10 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (/\b(?:keep|protect|preserve|unchanged|remove|erase|replace|crop|rotate|straighten)\b/u.test(text)) return failure('guided');
   if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
   const follow = creativeAssignmentFollowUpV1(wording);
-  if (follow) return followUp(follow.kind, follow.small, request, scope);
+  if (follow) {
+    if (!request.conversation?.lastChange && /^(?:tone it down)$/u.test(text)) return parseClause('muted', request);
+    return followUp(follow.kind, follow.small, request, scope);
+  }
 
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   // A multi-word look name ("matte fade", "cool cinematic") is read against the registry as a whole first.
@@ -376,8 +409,10 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (wholeLook) return modified ? failure('needs-clarification') : look(wholeLook, request, scope);
   const properties = new Map<CreativeAssignmentPropertyV1, Implied>();
   const looks = new Map<string, CreativeAssignmentLookV1>();
-  let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false, film = false;
+  let adjective = false, increase = false, decrease = false, down = false, small = false, relative = false, unknown = false, film = false, complaint = false, large = false;
   for (const token of reading.tokens) {
+    if (token === 'overly') { complaint = true; continue; }
+    if (token === 'way') large = true;
     // "Black and white film": the film look is in Looks; the words still ask for black and white.
     if (token === 'film') { film = true; continue; }
     const describing = vocabulary.adjectives[token];
@@ -402,7 +437,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     unknown = true;
   }
   if (looks.size > 0) {
-    if (looks.size > 1 || properties.size > 0 || reading.numbers.length > 0 || unknown || increase || decrease || down || small) return failure(unknown ? 'unsupported' : 'needs-clarification');
+    if (looks.size > 1 || properties.size > 0 || reading.numbers.length > 0 || unknown || increase || decrease || down || small || complaint) return failure(unknown ? 'unsupported' : 'needs-clarification');
     return look([...looks.values()][0]!, request, scope);
   }
   if (film && !(properties.size === 1 && properties.has('monochrome'))) unknown = true;
@@ -414,7 +449,8 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (properties.size > 1 || unknown || reading.numbers.length > 1 || increase && (decrease || down && !adjective)) return failure('needs-clarification');
   // An adjective or verb carries its own direction and is negated only by "less", "reduce", "lower";
   // a noun takes its direction from "more", "up", "less", "down" — or, for contrast and the like, means more.
-  const direction = adjective ? implied * (decrease ? -1 : 1)
+  if (complaint && (!adjective || increase || decrease || down || reading.numbers.length > 0)) return failure('needs-clarification');
+  const direction = complaint ? -implied : adjective ? implied * (decrease ? -1 : 1)
     : decrease || down ? -1 : increase ? 1 : implied;
   const steps = spec.steps;
   const values = new Map<OperationKind, Values>();
@@ -453,7 +489,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   }
   for (const [kind, field, step, smallStep] of steps) {
     const entry = values.get(kind)!;
-    entry[field] = clampField(request.attempt.origin, kind, field, (entry[field] ?? 0) + (small ? smallStep : step) * direction);
+    entry[field] = clampField(request.attempt.origin, kind, field, (entry[field] ?? 0) + (small ? smallStep : step * (complaint && large ? 2 : 1)) * direction);
   }
   const items: ParsedItem[] = [];
   for (const [kind, entry] of values) {
@@ -465,12 +501,15 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
 }
 
 /**
- * MAGIC1 L4: what a request names, for the reply line — a recipe, a shipped look, or neither. Reads
+ * What a request names, for the reply line — a recipe, a shipped look, or neither. Reads
  * the same table the grammar does, so the reply can never name something the draft did not do.
  */
 export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ kind: 'recipe'; label: string } | { kind: 'look'; look: CreativeAssignmentLookV1 }> | null {
   const reading = read(wording);
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
+  const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
+  const named = core.length > 1 ? creativeAssignmentLookV1(core.join(' ')) : null;
+  if (named) return { kind: 'look', look: named };
   for (const token of reading.tokens) {
     const known = vocabulary.adjectives[token] ?? vocabulary.nouns[token];
     // As in the grammar, a property word is never read as a look ("vivid" is vibrance, not the Vivid look).
@@ -478,9 +517,7 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
     const entry = creativeAssignmentLookV1(vocabulary.lookAliases[token] ?? token);
     if (entry) return { kind: 'look', look: entry };
   }
-  const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
-  const named = core.length > 1 ? creativeAssignmentLookV1(core.join(' ')) : null;
-  return named ? { kind: 'look', look: named } : null;
+  return null;
 }
 
 /**
