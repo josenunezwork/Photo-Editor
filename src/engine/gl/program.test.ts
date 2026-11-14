@@ -120,6 +120,22 @@ describe('bounded program cache', () => {
     expect(calls.linkProgram).toHaveBeenCalledOnce();
   });
 
+  it('reports the same shader failure text and error object on every later use', () => {
+    const sync = fakeGl(false);
+    sync.state.linked = false; sync.state.compiled = false;
+    let expected: unknown;
+    try { new Program(sync.gl, 'vertex', 'fragment'); } catch (error) { expected = error; }
+    const deferred = fakeGl();
+    deferred.state.linked = false; deferred.state.compiled = false; deferred.state.complete = true;
+    const cache = new ProgramCache(deferred.gl, 'vertex');
+    cache.warm('bad', 'fragment'); cache.poll();
+    let first: unknown;
+    try { cache.get('bad', 'fragment'); } catch (error) { first = error; }
+    expect(first).toEqual(expected);
+    try { cache.get('bad', 'fragment'); } catch (error) { expect(error).toBe(first); }
+    expect(deferred.calls.linkProgram).toHaveBeenCalledOnce();
+  });
+
   it('caps speculative entries and never creates a program on a lost context', () => {
     const { gl, calls, state } = fakeGl();
     const cache = new ProgramCache(gl, 'vertex');
