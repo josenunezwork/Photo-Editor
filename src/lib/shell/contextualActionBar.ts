@@ -1,4 +1,7 @@
-import type { ContextualCommandSuggestion } from './contextualCommands';
+import type { ContextualCommandSuggestion, ContextualSuggestionPreview } from './contextualCommands';
+import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
+import { autoContrastMap } from '@/lib/autoEnhance';
+import type { HistogramData } from '@/model/Histogram';
 import { MAX_CONTEXTUAL_COMMANDS } from './contextualCommands';
 import type { ExperienceMode } from './experienceMode';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
@@ -6,6 +9,13 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
 
 export const CONTEXTUAL_ACTION_BAR_MAX_ITEMS = MAX_CONTEXTUAL_COMMANDS;
+
+/**
+ * How long a pointer rests on a suggestion before it is auditioned on the
+ * canvas — the Inspector's Looks list waits the same 120 ms, so passing over
+ * the strip on the way somewhere else never flickers the photo.
+ */
+export const CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS = 120;
 
 const CONTEXTUAL_ACTION_BAR_COLLAPSED_KEY = 'gimpshop:contextualActionBarCollapsed';
 
@@ -82,6 +92,62 @@ export interface ContextualActionBarDisclosureMeta {
   label: string;
   nextCollapsed: boolean;
   tooltip: string;
+}
+
+export interface ContextualActionBarAskMeta {
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
+}
+
+/**
+ * The strip's last slot: asking, offered where the person already is. It is
+ * navigation only — the Ask entry opens on the current photo and sends
+ * nothing — so the copy says what opens, never that anything changes.
+ */
+export function contextualActionBarAskMeta(hasSelection: boolean): ContextualActionBarAskMeta {
+  const label = hasSelection ? 'Ask About This Area…' : 'Ask…';
+  const subject = hasSelection ? 'the selected area' : 'this photo';
+
+  return {
+    ariaLabel: label + ' Open Ask to describe a change to ' + subject + '; nothing changes until you keep a draft.',
+    label,
+    tooltip: 'Describe a change to ' + subject + ' and review the draft on your photo.',
+  };
+}
+
+/** With the Ask slot shown, it takes the last of the three suggestion seats. */
+export function contextualActionBarSuggestionSlots(askShown: boolean): number {
+  return askShown ? CONTEXTUAL_ACTION_BAR_MAX_ITEMS - 1 : CONTEXTUAL_ACTION_BAR_MAX_ITEMS;
+}
+
+/**
+ * The look-slot preset that auditions a suggestion: the shipped look itself,
+ * or for Auto Contrast the one Levels node the command would append, with the
+ * values it would compute from the same layer histogram. `captureHistogram`
+ * is a read; a missing or empty histogram means the command would refuse, so
+ * there is nothing to audition. The click still runs the command itself and
+ * recomputes the identical values, so the audition shows what the click keeps.
+ */
+export function contextualPreviewPreset(
+  preview: ContextualSuggestionPreview,
+  captureHistogram: () => HistogramData | null | undefined,
+): OpPreset | null {
+  if (preview.kind === 'look') {
+    return OP_PRESETS.find((preset) => preset.id === preview.presetId) ?? null;
+  }
+
+  const histogram = captureHistogram();
+
+  if (!histogram || histogram.sampleCount === 0) {
+    return null;
+  }
+
+  return {
+    id: 'contextual-preview:auto-contrast',
+    label: 'Auto Contrast',
+    nodes: [{ params: { levels: autoContrastMap(histogram) }, type: 'levels' }],
+  };
 }
 
 export interface ContextualActionBarRecentCommandAdapter {

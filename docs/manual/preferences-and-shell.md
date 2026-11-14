@@ -155,6 +155,10 @@ From left to right:
   whole suggestions drop from the end rather than labels being cut mid-word; **More** and **Hide**
   stay.
 - A chip may show its keyboard shortcut in a small `kbd` badge at the widest sizes.
+- **Ask…** — the last slot, taking the third suggestion's seat. It opens Ask on the current photo and
+  sends nothing; with a selection active it reads **Ask About This Area…**. It is absent while Ask is
+  already open or a live Agent Run holds the workspace, and in builds without Ask; when the canvas is
+  narrow, suggestions drop before it does.
 - **More** — opens the command center (the same surface as **Cmd/Ctrl+K**). Its tooltip counts the
   catalog it is about to open — `Search <n> commands in the command center (Cmd+K)`.
 - **Hide** — collapses the whole strip.
@@ -164,12 +168,15 @@ to expand again. Focus moves to the control you just pressed, so the keyboard do
 place across the collapse. Hiding the strip is remembered: it stays hidden the next time you open the
 editor until you show it again, and a fresh profile still opens with it visible.
 
-Clicking a suggestion runs that command immediately and records it in the palette's **Recents**,
-exactly as if you had run it from the command center.
+Resting the pointer (or keyboard focus) on **Auto Contrast** or **Apply Vivid Look** for 120 ms
+previews it on the photo, as the Inspector's Looks list does: nothing is written to History, and
+moving away restores the exact pixels. Auto Contrast previews the values it would compute from the
+layer, so the preview is what a click keeps. Clicking a suggestion runs that command and records it
+in the palette's **Recents**, exactly as if you had run it from the command center.
 
 ### When the bar appears
 
-Six conditions have to hold at once. Any one of them turns the bar off:
+Seven conditions have to hold at once. Any one of them turns the bar off:
 
 | Condition | Hidden when |
 | --- | --- |
@@ -179,6 +186,7 @@ Six conditions have to hold at once. Any one of them turns the bar off:
 | Command center | The command center / palette is open |
 | Active tool | **Crop** or **Transform** is active — those tools own the canvas directly |
 | Suggestions | The current state produced none |
+| A draft on the photo | An Ask draft or engine result is showing and waiting for **Keep** |
 
 It also keeps clear of the right dock while the dock is shown, and of the **Jobs** launcher in the corner,
 and stops reserving the dock's space at narrow widths where the
@@ -206,7 +214,10 @@ Two of those chips are relabelled for the bar: the text and adjustment entries b
 Every other chip carries the command's own palette title, with the menu ellipsis stripped — so
 **Place as Layer…** reads **Place as Layer**.
 
-Two rules layer on top of that. On a fresh blank canvas, saving and photo corrections are
+Four rules layer on top of that. A suggestion that was just run is not offered again while its
+change is the newest entry in History (after an undo, or another edit, it returns); the next
+candidate takes its slot. **Content-Aware Fill** is not offered when the selection covers the whole
+canvas, because it would have nothing around the hole to sample from. On a fresh blank canvas, saving and photo corrections are
 deliberately kept out of the list — they are dead ends as a first step. And once a document has
 unsaved changes, **Save Project** takes the third slot, so protecting the work stays one click away.
 
