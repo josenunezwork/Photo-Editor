@@ -360,6 +360,7 @@ test('successful PNG delivery stays open, requires deliberate fresh configuratio
   await expect(dialog).toBeHidden();
   await openExport();
   await expect(scale).toBeFocused();
+  await dialog.getByRole('button', { name: DELIVERY.title, exact: true }).click();
   const historyLauncher = dialog.getByRole('button', { name: DELIVERY.review, exact: true });
   await historyLauncher.press('Enter');
   const report = dialog.getByRole('region', { name: RECEIPT.title, exact: true });

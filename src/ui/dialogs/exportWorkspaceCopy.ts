@@ -5,6 +5,10 @@ import type { ExportWorkspacePreset } from '@/lib/export/workspace';
 import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 
 export const EXPORT_WORKSPACE_COPY = {
+  batchOptions: 'Batch and File Limits',
+  sourceOptions: 'Source and Color',
+  presetOptions: 'Saved Presets',
+  colorBoundary: 'Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.',
   queueTitle: 'Responsive size queue',
   queueLabel: 'Queued export sizes',
   includeAll: 'Include All',
