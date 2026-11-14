@@ -134,6 +134,14 @@ export function providerUsage(text: string): Record<string, number | string> | n
   } catch { return null; }
 }
 
+/** The preview metadata lines a provider request carried (their text only, never the images). */
+function previewMetadata(body: unknown): string[] {
+  try {
+    const value = JSON.parse(String(body)) as { input?: { content?: { type?: string; text?: string }[] }[] };
+    return (value.input ?? []).flatMap(item => item.content ?? []).flatMap(part => part.type === 'input_text' && part.text?.startsWith('{"assetId"') ? [part.text] : []);
+  } catch { return []; }
+}
+
 async function pngAsset(path: string, id: 'source' | 'mask'): Promise<GeneralImageAsset> {
   const pixels = await decodePngPixels(new Uint8Array(await readFile(path)));
   if (pixels.width * pixels.height > GENERAL_IMAGE_LIMITS.maxPixels) throw new Error(`${path} is larger than ${GENERAL_IMAGE_LIMITS.maxPixels} pixels.`);
@@ -148,7 +156,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   if (!generalImagePlannerUsesCli(planner.plannerProvider) && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) throw new Error('An API planner needs its key in the environment; a CLI planner needs none.');
   await mkdir(options.out, { recursive: true });
   // The timeline clock starts now; steps before the task (status, warmup) have negative times.
-  const timeline: LiveTimelineEvent[] = [], providerOutputs: { startMs: number; text: string }[] = [];
+  const timeline: LiveTimelineEvent[] = [], providerOutputs: { startMs: number; previews: string[]; text: string }[] = [];
   let timelineZero = Date.now();
   const ms = (): number => Date.now() - timelineZero;
   const original = globalThis.fetch;
@@ -168,7 +176,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const route = worker ? (url.split('/v1/')[1] ?? url).split('?')[0] : new URL(url).pathname;
     timeline.push({ kind: worker ? 'worker' : 'provider', route, startMs, headersMs, endMs: ms(), status: response.status, requestBytes, responseBytes: Buffer.byteLength(text), ...asked, ...(worker ? {} : providerUsage(text) ?? {}) });
     // What the model answered, kept beside the timeline: a refused proposal otherwise shows only as a failed turn.
-    if (!worker && route === '/v1/responses') { try { const output = (JSON.parse(text) as { output_text?: unknown; output?: { content?: { type?: string; text?: string }[] }[] }); providerOutputs.push({ startMs, text: typeof output.output_text === 'string' ? output.output_text : (output.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('') }); } catch { /* not JSON */ } }
+    if (!worker && route === '/v1/responses') { try { const output = (JSON.parse(text) as { output_text?: unknown; output?: { content?: { type?: string; text?: string }[] }[] }); providerOutputs.push({ startMs, previews: previewMetadata(init?.body), text: typeof output.output_text === 'string' ? output.output_text : (output.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('') }); } catch { /* not JSON */ } }
     if (worker && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route, status: response.status, body: text.slice(0, 200), asked: refusedRequest(init?.body) });
     return response;
   }) as typeof fetch;

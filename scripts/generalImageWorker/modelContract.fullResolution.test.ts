@@ -31,3 +31,12 @@ describe('a preview at the image’s own size', () => {
     for (const role of ['planner', 'critic'] as const) expect(prepareGeneralImageModelContract(request(480, 480, role)).instructions).toContain('fullResolution true already shows every pixel of that image at its own size');
   });
 });
+
+describe('the scope of a recolour', () => {
+  it('tells the planner and the critic that unnamed parts of another colour keep theirs', () => {
+    const planner = prepareGeneralImageModelContract(request(480, 480, 'planner')).instructions, critic = prepareGeneralImageModelContract(request(480, 480, 'critic')).instructions;
+    for (const instructions of [planner, critic]) expect(instructions).toContain("A request to recolour a named object means the surface that carries the object's main colour");
+    expect(planner).toContain('protect such parts (protect_mask, or keep_details=True for neutral ones) rather than including them');
+    expect(critic).toContain('such a part changed to the new colour is a preservation regression');
+  });
+});
