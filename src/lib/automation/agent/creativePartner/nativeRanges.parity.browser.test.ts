@@ -110,7 +110,7 @@ describe('ADR 0099: native qualification of Ask’s on-device ranges', () => {
             greyError = Math.max(greyError, Math.abs(keptPixels[index]! - keptPixels[index + 1]!), Math.abs(keptPixels[index + 1]! - keptPixels[index + 2]!));
           }
           out.push({ label: item.label, prepared: prepared.code, frameQuality: prepared.frame.quality,
-            proven: prepared.evidence.length > 0 && prepared.evidence.every(evidence => evidence.status === 'proven' && evidence.binding.frameId === prepared.frame.frameId),
+            proven: prepared.evidence.length > 0 && prepared.evidence.every(evidence => evidence.channel === 'mechanical' && evidence.status === 'proven' && evidence.binding.frameId === prepared.frame.frameId),
             kept: kept.code, commands: historyAfterKeep - historyBefore,
             effects, expected: expected ? { type: expected.type, params: expected.params, enabled: true, opacity: 1 } : null,
             keptEqualsDraft: draftPixels !== null && draftPixels.every((value, index) => value === keptPixels[index]),
