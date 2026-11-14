@@ -1,3 +1,4 @@
+import { OP_PRESETS } from '@/engine/ops/presets';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import type { Selection } from '@/model/Selection';
 
@@ -91,25 +92,32 @@ const FRESH_BLANK_CANVAS: readonly Candidate[] = [
   },
   {
     id: 'editor.file.place-as-layer',
-    rationale: 'Bring a photo or design into this canvas.',
+    label: 'Place an Image…',
+    rationale: 'Add an image as a new layer.',
   },
   {
-    id: 'tool:brush',
-    rationale: 'Paint directly on the blank canvas.',
+    id: 'tool:bucket',
+    label: 'Fill',
+    rationale: 'Choose the fill tool, then click the canvas to fill.',
   },
 ];
 
-const SELECTION_ON_RASTER: readonly Candidate[] = [
-  {
-    id: 'editor.edit.content-aware-fill',
-    rationale: 'Remove the selection and rebuild its background.',
-    // The fill samples the pixels around the hole; with every pixel selected
-    // there are none, and the command refuses with a toast.
-    wouldFail: (context) => context.selectionCoversCanvas === true,
-  },
+const SELECTION: readonly Candidate[] = [
   {
     id: 'editor.layer.add-mask-from-selection',
     rationale: 'Turn the selection into a reversible layer mask.',
+  },
+  {
+    id: 'editor.select.feather',
+    label: 'Feather…',
+    rationale: 'Soften the selection edge.',
+  },
+  {
+    id: 'editor.edit.content-aware-fill',
+    rationale: 'Remove the selection and rebuild its background.',
+    // The fill needs unselected source pixels on an editable raster layer.
+    wouldFail: (context) => context.selectionCoversCanvas === true
+      || context.activeLayerType !== 'raster' || context.activeLayerLocked,
   },
   {
     id: 'editor.image.crop-to-selection',
@@ -147,24 +155,43 @@ const LOCKED_LAYER: readonly Candidate[] = [
   },
 ];
 
+const AUTO_CONTRAST: Candidate = {
+  id: 'editor.image.auto-contrast',
+  historyLabel: 'Auto Contrast',
+  preview: { kind: 'auto-contrast' },
+  rationale: 'Balance light and contrast.',
+};
+const AUTO_COLOR: Candidate = {
+  id: 'editor.image.auto-color',
+  historyLabel: 'Auto Color',
+  rationale: 'Balance the color channels.',
+};
+const AUTO_WHITE_BALANCE: Candidate = {
+  id: 'editor.image.auto-white-balance',
+  historyLabel: 'Auto White Balance',
+  rationale: 'Neutralize the color cast.',
+};
+const VIVID: Candidate = {
+  id: 'preset:look:vivid',
+  historyLabel: 'Apply Vivid',
+  preview: { kind: 'look', presetId: 'vivid' },
+  rationale: 'Boost color and contrast.',
+};
+const CORRECTIONS = [AUTO_CONTRAST, AUTO_COLOR, AUTO_WHITE_BALANCE, VIVID];
 const RASTER_LAYER: readonly Candidate[] = [
-  {
-    id: 'editor.image.auto-contrast',
-    historyLabel: 'Auto Contrast',
-    preview: { kind: 'auto-contrast' },
-    rationale: 'Improve light and contrast non-destructively.',
-  },
-  {
-    id: 'preset:look:vivid',
-    historyLabel: 'Apply Vivid',
-    preview: { kind: 'look', presetId: 'vivid' },
-    rationale: 'Try a polished color look on this layer.',
-  },
-  {
-    id: 'editor.layer.add-text-layer',
-    rationale: 'Add editable type over the image.',
-  },
+  AUTO_CONTRAST,
+  VIVID,
+  { id: 'editor.layer.add-text-layer', rationale: 'Add editable type over the image.' },
 ];
+
+const FIT_TEXT: Candidate = {
+  id: 'editor.layer.fit-text-to-canvas',
+  rationale: 'Fit the text cleanly inside the canvas.',
+};
+const CENTER_TEXT: Candidate = {
+  id: 'editor.layer.center-text-in-canvas',
+  rationale: 'Center the text for a balanced layout.',
+};
 
 const TEXT_LAYER: readonly Candidate[] = [
   {
@@ -172,14 +199,8 @@ const TEXT_LAYER: readonly Candidate[] = [
     label: 'Edit Text',
     rationale: 'Edit the text, its font, and its color in the Inspector.',
   },
-  {
-    id: 'editor.layer.fit-text-to-canvas',
-    rationale: 'Fit the text cleanly inside the canvas.',
-  },
-  {
-    id: 'editor.layer.center-text-in-canvas',
-    rationale: 'Center the text for a balanced layout.',
-  },
+  FIT_TEXT,
+  CENTER_TEXT,
   {
     id: 'editor.layer.copy-text-html-and-css',
     rationale: 'Hand off this editable type for the web.',
@@ -202,6 +223,11 @@ const ADJUSTMENT_LAYER: readonly Candidate[] = [
   },
 ];
 
+const EXPORT_AS: Candidate = {
+  id: 'editor.file.export-as',
+  rationale: 'Choose a format and share your work.',
+};
+
 /**
  * Safe document-level outcomes used only when a stronger contextual command is
  * missing from the live registry or currently disabled.
@@ -211,10 +237,7 @@ const FALLBACKS: readonly Candidate[] = [
     id: 'editor.layer.add-text-layer',
     rationale: 'Add editable type to the composition.',
   },
-  {
-    id: 'editor.file.export-as',
-    rationale: 'Choose a format and share your work.',
-  },
+  EXPORT_AS,
   {
     id: 'editor.file.quick-export-png',
     rationale: 'Share a PNG copy of the current result.',
@@ -225,15 +248,19 @@ const FALLBACKS: readonly Candidate[] = [
   },
 ];
 
-function primaryCandidates(context: ContextualEditorContext): readonly Candidate[] {
-  if (
-    context.activeLayerType === 'raster'
-    && !context.activeLayerLocked
-    && context.hasSelection
-  ) {
-    return SELECTION_ON_RASTER;
-  }
+/** The pill owns strength and Undo; the strip offers the next useful command. */
+const CHANGE_RULES: Readonly<Record<string, { readonly follows: readonly Candidate[]; readonly layerType?: ContextualActiveLayerType }>> = {
+  'Auto Contrast': { follows: CORRECTIONS, layerType: 'raster' },
+  'Auto Color': { follows: CORRECTIONS, layerType: 'raster' },
+  'Auto White Balance': { follows: CORRECTIONS, layerType: 'raster' },
+  'Auto Levels': { follows: CORRECTIONS, layerType: 'raster' },
+  ...Object.fromEntries(OP_PRESETS.map((preset) => ['Apply ' + preset.label, { follows: CORRECTIONS, layerType: 'raster' as const }])),
+  'Crop': { follows: [EXPORT_AS] },
+  'Crop to Selection': { follows: [EXPORT_AS] },
+  'Add text layer': { follows: [FIT_TEXT, CENTER_TEXT], layerType: 'text' },
+};
 
+function primaryCandidates(context: ContextualEditorContext): readonly Candidate[] {
   if (context.activeLayerType === null) {
     return NO_ACTIVE_LAYER;
   }
@@ -262,11 +289,23 @@ function candidatePlan(context: ContextualEditorContext): readonly Candidate[] {
     return NO_DOCUMENT;
   }
 
-  if (context.isFreshBlankCanvas) {
+  if (context.hasSelection) {
+    return [...SELECTION, ...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS];
+  }
+
+  if (context.isFreshBlankCanvas || context.activeLayerType === null) {
     // Saving or applying photo corrections to a canvas with no authored
     // content is a dead-end first step. Keep the launch choices creative and
     // visible until the first authored content is committed.
-    return [...FRESH_BLANK_CANVAS, ...FALLBACKS];
+    return context.activeLayerType === null
+      ? [...NO_ACTIVE_LAYER, ...FRESH_BLANK_CANVAS]
+      : FRESH_BLANK_CANVAS;
+  }
+
+  const label = context.newestChangeLabel;
+  const rule = label && Object.hasOwn(CHANGE_RULES, label) ? CHANGE_RULES[label] : undefined;
+  if (rule && (!rule.layerType || (!context.activeLayerLocked && rule.layerType === context.activeLayerType))) {
+    return rule.follows;
   }
 
   const primary = primaryCandidates(context);
@@ -308,10 +347,6 @@ export function resolveContextualCommands(
   const seenIds = new Set<string>();
   const suggestions: ContextualCommandSuggestion[] = [];
 
-  // A seat for More / Less / Undo on the newest effect belongs here, in place
-  // of the suggestion that was just run, once the instant-operations helper
-  // that steps an effect's strength exists to drive it (MAGIC2 lane I). Until
-  // then the freed slot is filled by the next candidate in the plan.
   for (const candidate of candidatePlan(context)) {
     if (seenIds.has(candidate.id)) {
       continue;

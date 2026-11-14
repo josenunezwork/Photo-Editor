@@ -97,20 +97,27 @@ describe('contextualActionBarItemMetas', () => {
       id: 'editor.image.auto-contrast',
       label: 'Auto Contrast',
       shortcut: 'A',
-      tooltip: 'Auto Contrast. Improve light and contrast non-destructively. Shortcut: A.',
+      tooltip: 'Improve light and contrast non-destructively (A)',
     });
     expect(metas[1]).toMatchObject({
       emphasis: 'secondary',
       shortcut: null,
-      tooltip: 'Apply Vivid Look. Try a polished color look.',
+      tooltip: 'Try a polished color look',
     });
   });
 
-  it('leads the tooltip with the full label so a truncated chip stays discoverable on hover', () => {
+  it('describes the outcome without repeating the visible label', () => {
     const source = suggestion('preset:look:vivid', 'Apply Vivid Cinematic Look', 'Try a polished color look');
     const [meta] = contextualActionBarItemMetas([source]);
 
-    expect(meta?.tooltip).toBe('Apply Vivid Cinematic Look. Try a polished color look.');
+    expect(meta?.tooltip).toBe('Try a polished color look');
+  });
+
+  it('mentions hovering only for previewable suggestions', () => {
+    const base = suggestion('editor.image.auto-contrast', 'Auto Contrast', 'Balance light and contrast.');
+    expect(contextualActionBarItemMetas([{ ...base, preview: { kind: 'auto-contrast' } }])[0]?.tooltip)
+      .toBe('Balance light and contrast · Hover to preview');
+    expect(contextualActionBarItemMetas([base])[0]?.tooltip).not.toContain('Hover');
   });
 
   it('caps visible action metadata at three without mutating input', () => {
@@ -133,7 +140,7 @@ describe('contextualActionBarItemMetas', () => {
     const source = suggestion('a', 'Auto Contrast', '   ');
     const [meta] = contextualActionBarItemMetas([source]);
 
-    expect(meta?.tooltip).toBe('Auto Contrast. Suggested for the current editor state.');
+    expect(meta?.tooltip).toBe('Suggested for the current editor state');
     expect(meta?.ariaLabel).toBe('Run Auto Contrast. Suggested for the current editor state.');
     expect(source.rationale).toBe('   ');
   });

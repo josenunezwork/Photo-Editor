@@ -221,7 +221,9 @@ export function contextualActionBarItemMetas(
       label,
       shortcut,
       suggestion,
-      tooltip: label + '. ' + rationale + (shortcut ? ' Shortcut: ' + shortcut + '.' : ''),
+      tooltip: rationale.replace(/[.!?]$/, '')
+        + (suggestion.preview ? ' · Hover to preview' : '')
+        + (shortcut ? ' (' + shortcut + ')' : ''),
     };
   });
 }

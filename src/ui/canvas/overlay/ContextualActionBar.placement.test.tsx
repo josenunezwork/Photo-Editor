@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readFileSync } from 'node:fs';
@@ -140,7 +140,7 @@ describe('contextual action bar placement', () => {
  * UX11 D2. jsdom lays nothing out, so the strip's overflow is stubbed: each
  * chip asks for `CHIP_PX` and the section offers `sectionPx`. What is
  * falsifiable is the rule — drop whole chips from the end until they fit, keep
- * More and Hide, and let only the last chip standing truncate.
+ * More and Hide, and drop even the last chip if its full label will not fit.
  */
 const CHIP_PX = 120;
 
@@ -194,10 +194,49 @@ describe('contextual action bar on a narrow canvas', () => {
     expect(document.querySelector('[aria-label="Hide contextual actions"]')).not.toBeNull();
   });
 
-  it('keeps the first suggestion, alone allowed to truncate, when even one does not fit', () => {
+  it('clears an audition when resizing removes its suggestion', () => {
+    let width = 3 * CHIP_PX;
+    let resize: (() => void) | undefined;
+    vi.useFakeTimers();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.querySelectorAll('[data-contextual-action]').length * CHIP_PX;
+    });
+    const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    const onPreview = vi.fn();
+    const suggestions = suggestionsOf(3).map((suggestion) => ({ ...suggestion, preview: { kind: 'auto-contrast' as const } }));
+    try {
+      const { container } = render(
+        <TooltipProvider>
+          <ContextualActionBar collapsed={false} commandCount={12} onCollapsedChange={vi.fn()}
+            onMoreActions={vi.fn()} onPreview={onPreview} onRun={vi.fn()} suggestions={suggestions} />
+        </TooltipProvider>,
+      );
+      fireEvent.pointerEnter(container.querySelector('[data-contextual-action]')!, { pointerType: 'mouse' });
+      act(() => { vi.advanceTimersByTime(120); });
+      expect(onPreview).toHaveBeenLastCalledWith(suggestions[0]);
+      width = CHIP_PX / 2;
+      act(() => resize?.());
+      expect(container.querySelectorAll('[data-contextual-action]')).toHaveLength(0);
+      expect(onPreview).toHaveBeenLastCalledWith(null);
+    } finally {
+      cleanup();
+      scroll.mockRestore();
+      client.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops the last suggestion when even its full label does not fit', () => {
     const chips = renderSqueezed(CHIP_PX / 2);
 
-    expect(chips.map((chip) => chip.dataset['contextualAction'])).toEqual(['editor.test.0']);
-    expect(chips[0]?.className).toContain('min-w-0');
+    expect(chips).toHaveLength(0);
+    expect(document.querySelector('[aria-label^="Open command center"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Hide contextual actions"]')).not.toBeNull();
   });
 });
