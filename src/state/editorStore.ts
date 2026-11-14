@@ -1,3 +1,4 @@
+import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
@@ -6446,7 +6447,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!before) return;
       const after = setEffectParamValue(before, layerId, nodeId, paramName, value);
       runOperatorDocumentCommand(
-        'Change effect parameter',
+        effectParameterHistoryLabel(findLayerEffect(before, layerId, nodeId), [paramName]),
         before,
         after,
         operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId),
@@ -6520,7 +6521,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const before = draft.before;
       const selectedLayerIds = draft.beforeSelectedLayerIds;
       const command: Command = {
-        label: draft.kind === 'opacity' ? 'Change effect opacity' : 'Change effect parameter',
+        label: draft.kind === 'opacity' ? 'Change effect opacity' : effectParameterHistoryLabel(
+          findLayerEffect(before, draft.layerId, draft.nodeId),
+          Object.keys(findLayerEffect(committed, draft.layerId, draft.nodeId)?.params ?? {}).filter((name) =>
+            !Object.is(findLayerEffect(before, draft.layerId, draft.nodeId)?.params[name],
+              findLayerEffect(committed, draft.layerId, draft.nodeId)?.params[name])),
+        ),
         do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
         undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };

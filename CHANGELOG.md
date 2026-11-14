@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- New effect-parameter History entries name the effect and edited control, including slider drags.
+
 - Hub photo drops and image pastes open a visible document while canvas imports still place a layer.
 
 ### Changed

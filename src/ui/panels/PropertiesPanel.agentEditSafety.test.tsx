@@ -59,7 +59,7 @@ describe('PropertiesPanel effect edit safety', () => {
     expect(history()).toHaveLength(0);
     fireEvent.keyUp(slider, { key: 'ArrowRight' });
     expect(history()).toHaveLength(1);
-    expect(history()[0]?.label).toBe('Change effect parameter');
+    expect(history()[0]?.label).toBe('Vibrance: Vibrance');
     expect(fixture.effect(fixture.brightnessId).params.brightness).toBe(0);
     act(() => useEditorStore.getState().undo());
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(original);

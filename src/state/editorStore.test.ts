@@ -2384,10 +2384,10 @@ describe('editorStore effect-param preview revisions', () => {
     expect(after as number).toBeGreaterThan(before);
     expect(activeLayer().effects[0]?.params[firstParam]).toBe(0.7);
     expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore + 1);
-    expect(topUndoLabel()).toBe('Change effect parameter');
+    expect(topUndoLabel()).toBe('Brightness-Contrast: Brightness');
   });
 
-  it('labels a param-slider drag "Change effect parameter"', () => {
+  it('names the effect and parameter for a param-slider drag', () => {
     const { layerId, nodeId, firstParam } = setupEffectDraft();
 
     const draft = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'param');
@@ -2395,7 +2395,17 @@ describe('editorStore effect-param preview revisions', () => {
     useEditorStore.getState().previewEffectParam(draft.token, firstParam, 0.4);
     useEditorStore.getState().commitEffectParamChange(draft.token);
 
-    expect(topUndoLabel()).toBe('Change effect parameter');
+    expect(topUndoLabel()).toBe('Brightness-Contrast: Brightness');
+  });
+
+  it('distinguishes discrete edits to different parameters', () => {
+    const { layerId, nodeId } = setupEffectDraft();
+    const count = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().setEffectParam(layerId, nodeId, 'contrast', 0.3);
+    expect(topUndoLabel()).toBe('Brightness-Contrast: Contrast');
+    useEditorStore.getState().setEffectParam(layerId, nodeId, 'brightness', 0.2);
+    expect(topUndoLabel()).toBe('Brightness-Contrast: Brightness');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(count + 2);
   });
 
   it('labels an opacity-slider drag "Change effect opacity" regardless of input method', () => {
