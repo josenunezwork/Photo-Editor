@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -18,6 +18,8 @@ interface HostProps {
 }
 
 type TaskHost = ComponentType<HostProps>;
+
+const PhotoWarmup = lazy(() => import('./GeneralImagePhotoWarmup').then(module => ({ default: module.GeneralImagePhotoWarmup })));
 
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
 
@@ -73,7 +75,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     void import('./GeneralImageTaskHost').then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
   }
   if (Host) return <div ref={task} className="flex h-full min-h-0 flex-1 flex-col"><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setRequest(null); }} /></div>;
-  return <section className="grid gap-1 border-b border-border pb-3" aria-label={COPY.launch}>
+  return <><Suspense fallback={null}>{setup && actions?.generalImage ? <PhotoWarmup pairingAddress={setup.pairingAddress} enabled={!opening.current}
+    capture={signal => actions.generalImage!.capture(signal, { selection: 'ignore' })} /> : null}</Suspense><section className="grid gap-1 border-b border-border pb-3" aria-label={COPY.launch}>
     {setup || offered ? <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : 'offered'}>{setup ? COPY.engineReady : COPY.engineOffered}</p>
       // ADR 0097: without a kept connection or an offered link, one line says how to start the engine; its link opens Ask connected.
       : <p className="flex items-start gap-2 text-[12px] leading-5 text-secondary" data-general-image-engine="none"><span aria-hidden="true" className="mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full bg-muted" /><span><span className="text-primary">{SETUP_COPY.engineNotRunning}</span> <span>{SETUP_COPY.engineStart.before}<code className="rounded bg-panel-raised px-1 font-mono text-[11px] text-primary">{SETUP_COPY.engineStart.command}</code>{SETUP_COPY.engineStart.after}</span></span></p>}
@@ -85,7 +88,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
         : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null, true)}>{SETUP_COPY.enterAddress}</button>}
       {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => generalImageSessionSetup.clear()}>{COPY.engineDisconnect}</button> : null}
     </div>
-  </section>;
+  </section></>;
 }
 
 /** Where focus lands in a newly opened task: the address when asked for, else the request box when shown, else the first control. */
