@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e8de0b843fe9c75e4dca228cb6163aee0105a29b",
-  "editorRevision": "e8de0b843fe9c75e4dca228cb6163aee0105a29b",
+  "qualifiedBase": "9eeb08dabea2d2d76602c3321609bc65b361a54c",
+  "editorRevision": "9eeb08dabea2d2d76602c3321609bc65b361a54c",
   "files": [
     {
       "path": "index.html",
@@ -13671,8 +13671,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasFitInsets.ts",
-      "sha256": "892d99ada533e424ef41f1fdb9aa59d8e19bb6db26661f6a94c2dd1539d42fa1",
-      "bytes": 4200
+      "sha256": "84e6c5339a2f31618eb6e32ed7caa870424a200e06f4d191da24b25fd433c984",
+      "bytes": 4434
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/subjectCutout.ts",
