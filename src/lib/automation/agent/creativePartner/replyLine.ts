@@ -13,6 +13,7 @@ import {
  * surface that shows a draft must say the same thing about it. Copy lives in this table only.
  */
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
+  inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
   nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
@@ -123,6 +124,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     : { kind: 'draft' as const, text, parts });
   if (input.undone === true) return reply(copy.undone(wording));
   if (changes.length === 0) return reply(copy.noChange);
+  const toggle = changes.find(change => change.kind === 'invert');
+  if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
   const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
   if (named?.kind === 'recipe') {
@@ -198,7 +201,7 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
  */
 export function describeCreativeAssignmentUnchangedHintV1(operations: readonly CreativeAssignmentOperationValueV1[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
-  const qualities: string[] = [];
+  const qualities: string[] = operations.some(operation => operation.kind === 'invert') ? [copy.inversion] : [];
   for (const operation of operations) {
     const values = operation as unknown as Readonly<Record<string, number>>;
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {

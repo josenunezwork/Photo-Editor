@@ -221,7 +221,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   let reviewBeforeWork: Readonly<{ review: NonNullable<CreativeAssignmentViewV1['publicationReview']>; publication: CreativeAssignmentViewV1['publication'] }> | null = null;
   // ── 3. View updates and stage boundaries ───────────────────────────
   const unkeptStep = (): DraftStep | null => steps.length > keptDepth ? steps[steps.length - 1]! : null;
-  const strengthView = () => { const step = unkeptStep(); return step ? Object.freeze({ percent: step.percent }) : null; };
+  const strengthView = () => { const step = unkeptStep(); return step && creativeAssignmentFieldChangesV1(step.before, step.reference).some(change => change.kind !== 'invert') ? Object.freeze({ percent: step.percent }) : null; };
   function conversation(): CreativeAssignmentConversationV1 {
     const last = steps[steps.length - 1], unkept = unkeptStep();
     return Object.freeze({ lastChange: last?.basis ?? null, lastStep: unkept ? Object.freeze({ before: unkept.before, after: unkept.after }) : null });

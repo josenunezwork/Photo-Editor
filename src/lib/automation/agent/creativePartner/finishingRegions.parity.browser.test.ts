@@ -5,6 +5,7 @@ import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 /** Regional finishing effects preserve every channel outside the reviewed mask. */
 type Case = Readonly<{ label: string; operation: CreativeAssignmentOperationValueV1; grey?: true }>;
 const CASES: readonly Case[] = [
+  { label: 'invert', operation: { kind: 'invert' } },
   { label: 'grain', operation: { kind: 'film-grain', grainPermille: 200 } },
   { label: 'sepia', operation: { kind: 'sepia', sepiaPermille: 700 } },
   { label: 'glow', operation: { kind: 'glow', glowPermille: 500 } },

@@ -34,7 +34,7 @@ export function creativeAssignmentSubmittedClauseIdsV1(value: unknown): readonly
 }
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
-const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow'];
+const order = ['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert'];
 
 /**
  * MAGIC1 L1: what the conversation has done so far, as the coordinator records it, carried on the
@@ -164,7 +164,7 @@ export const CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1 = Object.freeze({ more: 0.5,
 export type CreativeAssignmentFollowUpKindV1 = 'undo' | 'half' | 'double' | 'more' | 'less';
 /** Neutral values for a kind: an operation present at these values changes nothing it amounts to. */
 const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>> = Object.freeze({
-  vignette: { vignettePermille: 0 }, 'film-grain': { grainPermille: 0 }, sepia: { sepiaPermille: 0 }, glow: { glowPermille: 0 },
+  vignette: { vignettePermille: 0 }, 'film-grain': { grainPermille: 0 }, sepia: { sepiaPermille: 0 }, glow: { glowPermille: 0 }, invert: {},
   exposure: { exposureMilliEv: 0 }, temperature: { temperaturePermille: 0, tintPermille: 0 },
   'brightness-contrast': { brightnessPermille: 0, contrastPermille: 0 }, vibrance: { vibrancePermille: 0, saturationPermille: 0 },
   clarity: { amountPermille: 0, radiusPixels: 8 }, 'gaussian-blur': { stdDevMilliPixels: 0 },
@@ -175,7 +175,7 @@ const NEUTRAL: Readonly<Record<OperationKind, Readonly<Record<string, number>>>>
 });
 /** The fields that say how much an operation does; the others (radius, threshold) only shape it. */
 export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1: Readonly<Record<OperationKind, readonly string[]>> = Object.freeze({
-  vignette: ['vignettePermille'], 'film-grain': ['grainPermille'], sepia: ['sepiaPermille'], glow: ['glowPermille'],
+  vignette: ['vignettePermille'], 'film-grain': ['grainPermille'], sepia: ['sepiaPermille'], glow: ['glowPermille'], invert: [],
   exposure: ['exposureMilliEv'], temperature: ['temperaturePermille', 'tintPermille'], 'brightness-contrast': ['brightnessPermille', 'contrastPermille'],
   vibrance: ['vibrancePermille', 'saturationPermille'], clarity: ['amountPermille'], 'gaussian-blur': ['stdDevMilliPixels'], sharpen: ['scalePermille'],
 });
@@ -213,6 +213,12 @@ export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraph
     const key = `${scopeKey(operation.scope)}:${operation.kind}`;
     if (keys.has(key)) continue;
     keys.add(key);
+    if (operation.kind === 'invert') {
+      const from = Number(!!findOperation(before, 'invert', operation.scope));
+      const to = Number(!!findOperation(after, 'invert', operation.scope));
+      if (from !== to) changes.push(Object.freeze({ scope: operation.scope, kind: 'invert', field: 'present', from, to }));
+      continue;
+    }
     const from = valuesOf(findOperation(before, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const to = valuesOf(findOperation(after, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
@@ -265,6 +271,7 @@ export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGrap
   const bindings = (graph: CreativeAssignmentGraphV1) => canonicalStableJson({ regions: graph.regions, protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
   if (bindings(left) !== bindings(right)) return false;
   for (const operation of [...left.operations, ...right.operations]) {
+    if (operation.kind === 'invert' && !!findOperation(left, 'invert', operation.scope) !== !!findOperation(right, 'invert', operation.scope)) return false;
     const a = valuesOf(findOperation(left, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const b = valuesOf(findOperation(right, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
@@ -315,7 +322,7 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
   return { kind: more ? 'more' : 'less', small };
 }
 
-type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1 }>;
+type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
 
 /** A follow-up applied to the last change: every field it moved, moved again by a fraction of that move. */
@@ -334,8 +341,13 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   const wordings = conversation?.lastChange?.wordings ?? [];
   const scale = CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1;
   if (kind !== 'undo' && new Set(wordings).size > 1) return failure('needs-clarification');
+  const toggles: ParsedItem[] = changes.filter(change => change.kind === 'invert').map(change => ({
+    operation: { kind: 'invert' }, scope: change.scope,
+    support: request.attempt.origin === 'local' ? 'executable' : 'unsupported',
+    remove: kind === 'undo' ? change.from === 0 : !findOperation(request.graph, 'invert', change.scope),
+  }));
   const byOperation = new Map<string, { kind: OperationKind; scope: CreativeAssignmentScopeV1; values: Values }>();
-  for (const change of changes) {
+  for (const change of changes.filter(change => change.kind !== 'invert')) {
     const key = `${scopeKey(change.scope)}:${change.kind}`;
     const current = valuesOf(findOperation(request.graph, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
     const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...current } };
@@ -347,7 +359,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     entry.values[change.field] = clampField(request.attempt.origin, change.kind, change.field, next);
     byOperation.set(key, entry);
   }
-  const items: ParsedItem[] = [];
+  const items: ParsedItem[] = [...toggles];
   for (const entry of byOperation.values()) {
     const operation = operationOf(request.attempt.origin, entry.kind, entry.values);
     if (!operation) return failure('needs-clarification');
@@ -376,6 +388,12 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     const owned = findOperation(request.graph, 'vignette', scope);
     if (request.attempt.origin !== 'local' || !owned) return failure('guided');
     return one({ operation: { kind: 'vignette', vignettePermille: 0 }, scope, support: 'executable' });
+  }
+  if (/^(?:invert(?: the colo[u]?rs)?|negative)$/u.test(text)) {
+    if (request.attempt.origin !== 'local') return failure('unsupported');
+    const operation = { kind: 'invert' as const };
+    return one({ operation, scope, remove: !!findOperation(request.graph, 'invert', scope),
+      support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph }) });
   }
   // A semantic noun never supplies a mask. The region review owns that identity.
   if (/\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
@@ -564,7 +582,8 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     const slot = operations.findIndex(operation => operation.kind === item.operation!.kind && sameScope(operation.scope, item.scope));
     const instanceId = slot >= 0 ? operations[slot]!.instanceId : `owned-${attempt.intentRevision}-${index}`;
     const operation: CreativeAssignmentOperationV1 = { ...item.operation, scope: { ...item.scope }, instanceId };
-    if (slot >= 0) operations[slot] = operation; else operations.push(operation);
+    if (item.remove) { if (slot >= 0) operations.splice(slot, 1); }
+    else if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
   // R101: clauses carried in from earlier submissions (`.codex/cp1-ask-experience.md` § 5) stay
   // listed with their unmet
@@ -645,7 +664,7 @@ export function scaleCreativeAssignmentChangeV1(
   const before = parseCreativeAssignmentGraphV1(change.before), reference = parseCreativeAssignmentGraphV1(change.reference);
   if (!before || !reference || !Number.isSafeInteger(percent) || percent < CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.min
     || percent > CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.max) return { code: 'refused', reason: 'invalid-input' };
-  const changes = creativeAssignmentFieldChangesV1(before, reference);
+  const changes = creativeAssignmentFieldChangesV1(before, reference).filter(change => change.kind !== 'invert');
   if (changes.length === 0) return { code: 'refused', reason: 'invalid-input' };
   const groups = new Map<string, { scope: CreativeAssignmentScopeV1; operations: Map<OperationKind, Values> }>();
   for (const item of changes) {

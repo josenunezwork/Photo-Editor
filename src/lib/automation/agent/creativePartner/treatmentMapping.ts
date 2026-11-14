@@ -6,8 +6,8 @@ import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation'
 
 /** Retained W1 release qualification; mapper availability alone never promotes a scope. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
-export const CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 = Object.freeze([...CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1, 'film-grain', 'sepia', 'glow'] as const);
-export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 = Object.freeze(['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow'] as const);
+export const CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 = Object.freeze([...CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1, 'film-grain', 'sepia', 'glow', 'invert'] as const);
+export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 = Object.freeze(['exposure', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen', 'vignette', 'film-grain', 'sepia', 'glow', 'invert'] as const);
 
 /**
  * Maps an admitted semantic value to one actual native node, never an accumulated
@@ -27,6 +27,10 @@ export function mapCreativeAssignmentTreatmentV1(
   let type: AdjustmentNode['type'];
   let params: AdjustmentNode['params'];
   switch (admitted.kind) {
+    case 'invert':
+      type = 'invert-perceptual';
+      params = {};
+      break;
     case 'glow':
       type = 'glow';
       params = { strength: admitted.glowPermille / 1000, radius: 8, threshold: 0.4 };

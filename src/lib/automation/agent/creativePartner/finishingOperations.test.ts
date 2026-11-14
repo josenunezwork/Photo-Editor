@@ -3,9 +3,9 @@ import { getOpDefinition } from '@/engine/ops/registry';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { creativeAssignmentGraphWithinCp2BoundsV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentCp2OperationValueV1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 } from './assignmentValidation';
-import { interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
+import { interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1, scaleCreativeAssignmentChangeV1, creativeAssignmentGraphsLookAlikeV1 } from './intentCompiler';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
-import { describeCreativeAssignmentDraftReplyV1 } from './replyLine';
+import { describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentUnchangedHintV1 } from './replyLine';
 
 const empty: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 function input(text: string, graph = empty, origin: 'local' | 'model' = 'local') {
@@ -17,7 +17,32 @@ function draft(text: string, graph = empty) {
   return result;
 }
 describe('on-device finishing operations', () => {
-  it.each(['grain', 'sepia', 'glow'])('admits %s in an explicitly reviewed region', text => {
+  it.each(['invert', 'invert the colors', 'negative'])('toggles %s with no invented amount', text => {
+    const result = draft(text);
+    const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
+    expect(value).toEqual({ kind: 'invert' });
+    expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'invert-perceptual', params: {} });
+    expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
+    expect(interpretCreativeAssignmentForModelV1(input(text, empty, 'model'))).toMatchObject({ graph: empty });
+    expect(parseCreativeAssignmentCp2OperationValueV1(value)).toBeNull();
+    expect(parseCreativeAssignmentOperationValueV1({ ...value, amount: 1 })).toBeNull();
+    expect(creativeAssignmentGraphsLookAlikeV1(empty, result.graph)).toBe(false);
+    expect(creativeAssignmentGraphsLookAlikeV1(result.graph, result.graph)).toBe(true);
+    expect(draft(text, result.graph).graph.operations).toHaveLength(0);
+    expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })?.text).toBe('Inverted');
+  });
+  it('answers More/Less at the invert limit, supports undo that, and refuses a numeric strength', () => {
+    const graph = draft('invert').graph;
+    const conversation = { lastChange: { before: empty, after: graph, wordings: ['invert'] }, lastStep: { before: empty, after: graph } };
+    for (const text of ['more', 'less']) {
+      expect(interpretCreativeAssignmentLocallyV1({ ...input(text, graph), conversation })).toMatchObject({ graph });
+      expect(describeCreativeAssignmentUnchangedHintV1([{ kind: 'invert' }])).toMatchObject({ reason: 'at-limit' });
+    }
+    expect(interpretCreativeAssignmentLocallyV1({ ...input('undo that', graph), conversation })).toMatchObject({ graph: empty });
+    expect(scaleCreativeAssignmentChangeV1(input('invert', graph), { before: empty, reference: graph }, 50)).toMatchObject({ code: 'refused' });
+  });
+
+  it.each(['grain', 'sepia', 'glow', 'invert'])('admits %s in an explicitly reviewed region', text => {
     const region = creativeAssignmentRegionFixtureV1();
     const graph = { ...empty, regions: [region] };
     const result = interpretCreativeAssignmentLocallyV1({ ...input(text, graph), scope: { kind: 'region', regionId: region.regionId } });

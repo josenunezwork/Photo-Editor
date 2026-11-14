@@ -1587,6 +1587,32 @@ describe('ADR 0099: Ask’s numeric bounds split by origin', () => {
       return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
     });
 
+  const finishing = [
+    { kind: 'vignette', vignettePermille: -350 }, { kind: 'film-grain', grainPermille: 200 },
+    { kind: 'sepia', sepiaPermille: 700 }, { kind: 'glow', glowPermille: 500 }, { kind: 'invert' },
+  ] as const;
+  it.each(finishing)('refuses a model-origin $kind at interpretation and proposal, while accepting local input', async value => {
+    const operations = [{ ...value, instanceId: 'finishing', scope: { kind: 'whole-photo' as const } }];
+    const local = fixture(); interpretAs(local, operations); local.send('finish'); await finished(local.controller);
+    expect(local.controller.client.getView().refusal).toBeNull();
+    const model = fixture(false, { getOrigin: () => 'model' }); interpretAs(model, operations);
+    model.send('finish'); await until(model.controller, view => view.refusal !== null);
+    expect(model.controller.client.getView().refusal).toBe('invalid-input'); expect(model.stages.render).not.toHaveBeenCalled();
+    const proposal = fixture(false, { getOrigin: () => 'model' }); interpretAs(proposal, []); proposeAs(proposal, operations);
+    proposal.send('finish'); await until(proposal.controller, view => view.refusal !== null);
+    expect(proposal.controller.client.getView().refusal).toBe('invalid-input'); expect(proposal.stages.render).not.toHaveBeenCalled();
+  });
+  it('keeps invert steering amount-free and hides strength for its isolated toggle', async () => {
+    const f = fixture();
+    f.stages.interpret.mockImplementation(async request => interpretCreativeAssignmentLocallyV1(request));
+    f.send('invert'); await finished(f.controller);
+    expect(f.controller.client.getView().strength).toBeNull();
+    expect(f.controller.client.getView().currentDraft?.graph.operations[0]?.kind).toBe('invert');
+    f.send('more'); await finished(f.controller);
+    expect(f.controller.client.getView().reply).toMatchObject({ reason: 'at-limit' });
+    f.send('undo that'); await finished(f.controller);
+    expect(f.controller.client.getView().currentDraft?.graph.operations.some(operation => operation.kind === 'invert')).not.toBe(true);
+  });
   it.each([[1000], [-1000], [601]])('drafts a person’s on-device warmth of %d ‰, inside the native range', async (value) => {
     const f = fixture();
     interpretAs(f, [temperature(value)]);
