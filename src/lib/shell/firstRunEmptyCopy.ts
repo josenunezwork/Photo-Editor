@@ -15,5 +15,5 @@ export const FIRST_RUN_EMPTY_COPY = Object.freeze({
   historyPurpose: 'Your edits appear here so you can go back to an earlier version.',
   historyFirstEdit: 'No edits yet. Make a change and it will appear here; Undo brings you back.',
   historyAsk: 'Ask for a Change',
-  selectionHint: 'To edit just part of the photo, choose Rectangle Select or Lasso and draw around it',
+  selectionHint: 'Press M and drag over the photo to select the area you want to edit',
 });
