@@ -265,6 +265,8 @@ test('Graphite controls separate by fill and restore outlines with increased con
   const toolbarField = page.locator('input[aria-label^="Set X position"]');
   const panelField = page.locator('#editor-panel-dock [role="combobox"]').first();
   await expect(toolbarField).toHaveCSS('height', '28px');
+  await expect(page.locator('.control-track').first()).toHaveCSS('height', '28px');
+  await expect(page.locator('.control-track').first()).toHaveCSS('margin-top', '1px');
   await expect(toolbarField).toHaveCSS('background-color', 'rgb(58, 58, 60)');
   await expect(toolbarField).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
   await expect(panelField).toHaveCSS('background-color', 'rgb(21, 21, 23)');
@@ -303,6 +305,7 @@ test('Graphite controls separate by fill and restore outlines with increased con
   await page.mouse.move(400, 400);
   await expect(format).toHaveAttribute('aria-expanded', 'true');
   await expect(format).toHaveCSS('background-color', 'rgb(44, 44, 46)');
+  await expect(page.getByRole('textbox', { name: 'File name', includeHidden: true })).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
   await page.emulateMedia({ contrast: 'more' });
   await expect(page.getByRole('textbox', { name: 'File name', includeHidden: true })).toHaveCSS('border-color', 'rgb(150, 150, 155)');
 });

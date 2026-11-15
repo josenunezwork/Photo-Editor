@@ -69,7 +69,8 @@ can be overridden independently for appearance themes; the existing light palett
 System font first: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif`.
 Base text is 13px, qualified by the five-viewport UI census without raising a baseline limit.
 Shared toolbar and panel fields use a 28px height. Panel icon rows retain 4px of vertical space
-around their 28px actions so following fields keep their place at the scroll edge. Primary dialog actions use 32px on a fine pointer;
+around their 28px actions so following fields keep their place at the scroll edge. Segmented tracks
+keep 1px of vertical space around their 28px control. Primary dialog actions use 32px on a fine pointer;
 coarse-pointer floors remain 44px. Explicit call-site overrides (for example gradient-stop editors,
 large launchers and multiline textareas) retain their declared dimensions. Numeric inputs use tabular
 figures. Controls use `--radius` (8px); panels and dialogs use `rounded-panel` (12px), floating chrome
