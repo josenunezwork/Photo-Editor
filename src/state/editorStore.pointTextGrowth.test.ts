@@ -108,6 +108,21 @@ describe('native point-text source growth', () => {
     expect(useEditorStore.getState().document).toBe(before);
   });
 
+  it('disposes the placeholder source when its new placement is cancelled', () => {
+    const { bridge } = setup();
+    const dispose = vi.fn();
+    useEditorStore.getState().setResourceBridge({ ...bridge, disposeLayer: dispose });
+    const before = useEditorStore.getState().document;
+    useEditorStore.getState().addTextLayer({ content: 'New text' });
+    const state = useEditorStore.getState();
+    const id = state.activeLayerId!;
+    expect(state.cancelTextLayerCreation(id, state.history.undoStack.at(-1)!)).toBe(true);
+    expect(dispose).toHaveBeenCalledExactlyOnceWith(id);
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+  });
+
   it('does not publish a newly measured text source over a changed document', () => {
     const { ctx, bridge } = setup();
     const foreign = createDocument({ name: 'Foreign', width: 100, height: 60, layers: [], activeLayerId: null });

@@ -1116,6 +1116,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   saveLayerStylePreset: (candidate: LayerStylePreset) => LayerStylePresetSaveResult;
   deleteCustomLayerStylePreset: (presetId: string) => StylePresetDeleteResult;
   addTextLayer: (request?: Point | TextLayerOptions, options?: DocumentMutationOptions) => void;
+  cancelTextLayerCreation: (layerId: string, creationCommand: Command) => boolean;
   applyTextStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customTextStylePresets: TextStylePreset[];
   saveCurrentTextStyleAsPreset: (label?: string) => void;
@@ -2957,6 +2958,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
     executeCommand(command, options);
   };
+
+  const textLayerCreations = new WeakMap<Command, { before: Document; after: Document; epoch: number }>();
 
   const runTextDocumentCommand = (
     label: string,
@@ -5835,12 +5838,42 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         { ...mutationOptions, consumesFreshCanvas: true },
       );
 
+      const after = get().document;
+      const creationCommand = after && publishedCommandsByDocument.get(after);
+      if (after && creationCommand && findLayerById(after.layers, layer.id) === layer) {
+        textLayerCreations.set(creationCommand, { before, after, epoch: get().documentReplacementEpoch });
+      }
       set({
         activeLayerId: layer.id,
         selectedLayerIds: [layer.id],
         effectSoloTarget: null,
         selectedEffectId: null,
       });
+    },
+    cancelTextLayerCreation: (layerId, creationCommand) => {
+      assertHistoryTransactionIdle();
+      assertDocumentMutationAllowed();
+      const state = get();
+      const witness = textLayerCreations.get(creationCommand);
+      const created = findLayerById(witness?.after.layers, layerId);
+      // Only the exact, still-unedited creation can be discarded. A later edit
+      // or a substituted document must retain its own layer and timeline.
+      if (state.effectDraft || state.opacityDraft || !witness || witness.epoch !== state.documentReplacementEpoch || !created?.text || findLayerById(witness.before.layers, layerId)
+        || state.history.undoStack.at(-1) !== creationCommand || state.document?.id !== witness.after.id
+        || state.document.layers.length !== witness.after.layers.length
+        || state.document.layers.some((layer, index) => layer !== witness.after.layers[index])) return false;
+      get().undo();
+      const undone = get();
+      if (undone.document !== witness.before || undone.history.redoStack.at(-1) !== creationCommand) return false;
+      const redoStack = undone.history.redoStack.slice(0, -1);
+      const history = { ...undone.history, redoStack,
+        estimatedMemoryBytes: estimateRetainedMemory(undone.history.undoStack, redoStack) };
+      cleanHistory.carry(undone.history, history);
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
+        try { set({ history }); } finally { disposeCommandsThatRemainDetached([creationCommand]); }
+      } finally { activeHistoryTransaction = null; }
+      return get().history === history;
     },
     rasterizeTextLayer: (layerId) => {
       const document = get().document;

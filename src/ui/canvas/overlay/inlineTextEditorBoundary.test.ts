@@ -50,7 +50,7 @@ describe('InlineTextEditor bundle boundary', () => {
       '  useEffect(() => {\n    if (compareEffectsPeek) {',
     );
     const begin = sourceRegion(
-      '  const beginInlineTextEdit = useCallback((layer: Layer) => {',
+      '  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command) => {',
       '  const cancelInlineTextEdit = useCallback',
     );
     const cancel = sourceRegion(
