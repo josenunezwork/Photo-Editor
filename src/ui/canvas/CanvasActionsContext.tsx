@@ -8,7 +8,6 @@ import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcom
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import type { ExportSourceExpectation } from '@/lib/export/exportSource';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
-import type { CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
@@ -65,7 +64,6 @@ import type {
 } from '@/automationRuntime/creativeStudioArtifactController';
 import type { StudioDigest } from '@/lib/automation/studio/contracts';
 import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudio/creativeStudioCanvasPublication';
-import type { AgentAutopilotOutputInputV1, AgentAutopilotOutputResultV1 } from './agent/agentAutopilotOutput';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 import type { AgentDocumentGeometryExecutionResult } from '@/lib/automation/agent/execution/agentExactDocumentGeometryCommand';
@@ -250,8 +248,6 @@ export interface CanvasActions extends AutomationCanvasActions {
   documentTabsBusy: boolean;
   canAddDocumentTab: boolean;
   documentTabsMemoryLabel: string;
-  /** Human-only Creative Session controller; never exposed to provider or automation tools. */
-  createCreativeSession?: (input: Readonly<{ expectedDocument: Document; initialText: string }>) => Promise<CreativeWorkspaceSessionControllerV1 | null>;
   /** Opens an unbound, on-device Ask session. Source admission requires a later explicit action. */
   createCreativePartnerSession?: (options?: { deferPreparation?: boolean }) => Promise<CreativePartnerCanvasSessionV1 | null>;
   /** Human-only, local read-only Creative Studio review; absent from AutomationCanvasActions. */
@@ -268,8 +264,6 @@ export interface CanvasActions extends AutomationCanvasActions {
     intent: CreativeStudioSelectedIntentV1,
     options?: Readonly<{ readonly signal?: AbortSignal }>,
   ) => Promise<CreativeStudioCanvasPublicationResultV1>;
-  /** Autopilot-only native output boundary; absent from automation/provider tools. */
-  prepareAgentAutopilotOutputV1: (input: AgentAutopilotOutputInputV1) => Promise<AgentAutopilotOutputResultV1>;
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   /** Human-only local previews; absent from the closed automation command surface. */
   previewAskSetLook?: (document: Document, look: KeptAskLook, mode: AskSetMode) => Promise<AskSetPreview>;

@@ -609,9 +609,6 @@ const NotificationCenterLazy = retryableSurface(async () => ({ default: (await i
  */
 const EditorGuardSurfaceLazy = retryableSurface(async () => ({ default: (await import('./editor-coach-lazy/EditorGuardSurface')).EditorGuardSurface }), 'Editor Guide', 'inline');
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
-// Autopilot output preparation is reached only after its explicit lazy Agent
-// workspace has started, so keep its native clone and publication logic off boot.
-const loadAgentAutopilotOutput = () => import('./agent/agentAutopilotOutputPublication');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -8893,30 +8890,6 @@ export function CanvasView() {
     } catch { return null; }
   }, [sourceDocumentEditIsActive]);
 
-  const createCreativeSession: NonNullable<AgentCanvasGatewayCommands['createCreativeSession']> = useCallback(async (input) => {
-    const module = await import('./agent/creativeSessionCanvasHost');
-    const controller = await module.createCreativeCanvasSessionV1({
-      readEnvironment: () => {
-        const live = readCreativeStudioEnvironment();
-        return live ? { document: live.document, history: live.history, bridge: live.resourceBridge,
-          renderer: live.compositor, documentEpoch: live.documentReplacementEpoch, contextGeneration: live.canvasGeneration } : null;
-      },
-      previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame,
-      liveFrame: () => presentedTransientFrameRef.current,
-      subscribeRuntimeInvalidation: (listener) => {
-        const canvas = canvasRef.current;
-        canvas?.addEventListener('webglcontextlost', listener);
-        return () => canvas?.removeEventListener('webglcontextlost', listener);
-      },
-      sourceResourceEnvironmentIsCurrent: (bound) => compositorRef.current === bound.renderer
-        && canvasGenerationRef.current === bound.contextGeneration
-        && useEditorStore.getState().resourceBridge === bound.bridge && !bound.renderer.isContextLost(),
-      requestRegion: requestCreativeRegion, previewRegion: previewSelectionOverlay,
-      markDirty: () => { dirtyRef.current = true; },
-    }, input);
-    return controller;
-  }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
-
   const createCreativePartnerSession: NonNullable<AgentCanvasGatewayCommands['createCreativePartnerSession']> = useCallback(async (options) => {
     const [module, overlay] = await Promise.all([import('./agent/partner/creativePartnerCanvasHost'),
       import('@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay')]);
@@ -9007,20 +8980,6 @@ export function CanvasView() {
       return Object.freeze(Object.assign(Object.create(null), { code: 'publication-failed' as const, intentRetained: false as const }));
     }
   }, [readCreativeStudioEnvironment]);
-  const prepareAgentAutopilotOutputV1: AgentCanvasGatewayCommands['prepareAgentAutopilotOutputV1'] = useCallback(async (input) => {
-    if (input.signal.aborted) return { code: 'cancelled' as const };
-    const compositor = compositorRef.current;
-    if (!compositor || compositor.isContextLost()) return { code: 'publication-failed' as const };
-    try {
-      const output = await loadAgentAutopilotOutput();
-      return await output.publishAgentAutopilotOutputV1(input, {
-        compositor,
-        isCurrentCompositor: () => compositorRef.current === compositor,
-        runAsNewDocumentTab,
-        setLoadedDocument,
-      });
-    } catch { return { code: 'publication-failed' as const }; }
-  }, [runAsNewDocumentTab, setLoadedDocument]);
   const releaseCreativeStudioReview: AgentCanvasGatewayCommands['releaseCreativeStudioReview'] = useCallback(async (handle) => {
     try { return (await loadCreativeStudioCanvasArtifacts()).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
   }, []);
@@ -9051,14 +9010,12 @@ export function CanvasView() {
     commands: {
       isCanvasEditActive: guideWorkflowEditIsActive,
       reviewOpenDocumentClose: documentCloseReview.reviewOpenDocumentClose,
-      createCreativeSession,
       createCreativePartnerSession,
       createCreativeStudioReview,
       markCreativeStudioPreviewPresented,
       markCreativeStudioEvidencePresented,
       approveCreativeStudioReview,
       publishCreativeStudioSelection,
-      prepareAgentAutopilotOutputV1,
       releaseCreativeStudioReview,
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;

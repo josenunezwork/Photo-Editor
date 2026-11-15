@@ -8,6 +8,8 @@ import { readCcDocument, ccSourceFixture } from './cc-fixtures';
 test('a kept local look previews each selected photo and applies one undoable command without provider traffic', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const external: string[] = [];
+  const sheetRequests: string[] = [];
+  page.on('request', request => { if (/\/(AskSetSheet|askSetRecipe)\.(tsx|ts)(?:\?|$)/u.test(request.url())) sheetRequests.push(request.url()); });
   page.on('request', request => { if (/^https?:/.test(request.url()) && !new URL(request.url()).hostname.match(/^(127\.0\.0\.1|localhost)$/)) external.push(request.url()); });
   await openFreshEditor(page);
   const other = await openCpFixtureAsDocument(page, 'Other catalogue photo');
@@ -17,9 +19,12 @@ test('a kept local look previews each selected photo and applies one undoable co
   await keepPublicAsk(page, 1);
   const action = host.getByRole('button', { name: COPY.action, exact: true }).filter({ visible: true });
   await expect(action).toBeVisible();
+  expect(sheetRequests).toEqual([]);
   await action.click();
   const dialog = page.getByRole('dialog', { name: COPY.title, exact: true });
   await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeEnabled();
+  expect(sheetRequests.some(url => url.includes('/AskSetSheet.tsx'))).toBe(true);
+  expect(sheetRequests.some(url => url.includes('/askSetRecipe.ts'))).toBe(true);
   await expect(dialog.locator('img')).toHaveCount(1);
   await dialog.locator('input[type="file"]').setInputFiles({ name: 'Added catalogue photo.png', mimeType: 'image/png', buffer: ccSourceFixture().png });
   await expect(dialog.locator('img')).toHaveCount(2);

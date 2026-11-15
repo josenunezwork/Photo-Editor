@@ -300,7 +300,6 @@ export const ORPHANED_JSDOC_BACKLOG: Readonly<Record<string, number>> = {
   'src/model/Layer.ts': 1,
   'src/state/editorStore.ts': 1,
   'src/tools/paint/spotHeal.ts': 1,
-  'src/ui/automation/agentRun/run/AgentRunSourceSelector.tsx': 1,
   'src/ui/automation/agentRun/workspace/types.ts': 1,
   'src/ui/canvas/agent/agentSelectionCoverageCompute.ts': 1,
 };

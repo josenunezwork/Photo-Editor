@@ -208,6 +208,19 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('agent-ask-draft-extra')).toBe('assets/[name]-[hash].js');
   });
 
+  it('defers the other-photo review and recipe saver until its sheet opens', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const file of ['AskSetSheet.tsx', 'askSetRecipe.ts']) {
+        expect(manualChunkForPinnedSource(`/project/src/ui/automation/agentRun/creative/partner/${file}`, mode))
+          .toBe('agent-ask-set');
+      }
+      expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx', mode))
+        .toBe('agent-run');
+    }
+    expect(emittedChunkFileName('agent-ask-set')).toBe('agent-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('agent-ask-set-extra')).toBe('assets/[name]-[hash].js');
+  });
+
   it('keeps shared Agent goal grammar in the existing optional run chunk', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/lib/automation/core/agentPositiveGoalGrammar.ts', mode))
@@ -746,7 +759,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-draft', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/reviewedAreaPreview.ts': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageActionBar.tsx': ['agent-image-task', 'agent-run'],

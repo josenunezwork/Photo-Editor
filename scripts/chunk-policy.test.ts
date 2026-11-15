@@ -52,6 +52,7 @@ describe('isAgentRunOnDemandChunkName', () => {
       'agent-run',
       'agent-reviewed-areas',
       'agent-ask-draft',
+      'agent-ask-set',
       'agent-image-task',
       'agent-run-contracts',
       'interactiveRunCheckpoint',
