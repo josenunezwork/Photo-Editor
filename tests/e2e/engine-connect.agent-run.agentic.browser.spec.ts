@@ -7,7 +7,7 @@ import { GENERAL_IMAGE_COPY as TASK } from '@/ui/automation/agentRun/generalImag
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 
-// This focused spec runs with VITE_AGENTIC_BUILD=true; standalone Ask intentionally has no worker transport.
+// The agentic suite enables the worker transport; standalone Ask intentionally has none.
 const origin = 'http://127.0.0.1:48732';
 const policy = { policyId: 'd'.repeat(64), plannerProvider: 'openai', plannerAdapterRevision: 'openai-responses-v1', routine: { model: 'fixture', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: policy, imageService: null, modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true } };
