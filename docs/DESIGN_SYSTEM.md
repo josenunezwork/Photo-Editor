@@ -75,7 +75,7 @@ can be overridden independently for appearance themes; the existing light palett
 Ask has a dedicated darkroom-inspired coral pink signature (ADR 0112 amendment), independent of
 personal accent settings. Use `--ask` for frames and progress, `--ask-hover` for focus, `--ask-muted`
 for quiet tinted surfaces, and the action/label pair for solid actions. The top-bar Ask pill rests on
-the tint with primary text. Composer focus, starting-point hover/focus, draft outline and badge, Keep,
+the tint with primary text. Composer focus, starting-point hover/focus, draft badge, Keep,
 and the engine progress line share the signature. While a draft shows, Keep over the photo is the
 one solid Ask action; the composer send and panel Keep stay quiet. Discard and Before stay neutral.
 Manual controls, ordinary focus, Export and dialog actions retain blue. The workspace pill is neutral.

@@ -66,3 +66,13 @@ folded dock rail recede to 60% opacity over 150 ms. Each restores on hover or fo
 fully operable. Ask, the draft bar and canvas never dim. Reduced motion removes the transition;
 increased contrast disables the dimming. This is presentation derived from the existing visible
 draft bar: no new document state, History, provider authority or persisted format is introduced.
+
+### Amendment: the signature stays off the photo's edge (2026-11-14)
+
+The Ask signature is the coral pink `#ff8599`, chosen by the planning session under the owner's delegation: it is the
+one warm hue that stays apart from warning yellow, danger red, success green and selection blue, including under
+protanopia and deuteranopia simulation. One exception: the outline drawn around the photo while a draft shows is a
+neutral 1px hairline (`--graph-neutral`), not the signature. Colour touching the photo's edge skews how the photo's
+own colour is judged, which is the reason the chrome is neutral in the first place. The draft badge, the draft bar and
+Keep carry the signature instead.
+

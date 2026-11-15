@@ -9759,7 +9759,7 @@ export function CanvasView() {
         picker={document ? layerPicker : null}
       />
       {transientDocumentPreviewState && document ? <div aria-hidden="true" data-ask-draft-outline="true"
-        className="pointer-events-none absolute z-[9] hidden border-2 border-ask [:has(>[data-ask-draft-bar])>&]:block"
+        className="pointer-events-none absolute z-[9] hidden border border-graph-neutral [:has(>[data-ask-draft-bar])>&]:block"
         style={{ left: viewport.panX, top: viewport.panY, width: document.width * viewport.zoom, height: document.height * viewport.zoom }} /> : null}
       {transientDocumentPreviewState ? (
         <div
