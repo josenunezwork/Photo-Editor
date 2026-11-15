@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
-  "editorRevision": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
+  "qualifiedBase": "cf3e78c93bf5fc480e1316d6093f75d8ad9e3ee7",
+  "editorRevision": "cf3e78c93bf5fc480e1316d6093f75d8ad9e3ee7",
   "files": [
     {
       "path": "index.html",
@@ -3026,8 +3026,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "a700bd7605618883a4bbb98aab9ac8db739d655a168de94f8afa803f790d38b0",
-      "bytes": 183145
+      "sha256": "829473b15596a2eef81b8f0ea91cb8342cfe8a2aa62960c37958dc33a2db7d84",
+      "bytes": 183193
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -7921,8 +7921,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "7975d6c62b2c90d3b93c6db81a12588d26683b00ea4424d166cc9aa47d99e8d6",
-      "bytes": 39406
+      "sha256": "c1509497c9abb283f73712a0829cc0cb9968a40a9fe1f166f4f928324d72305e",
+      "bytes": 39558
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -10461,8 +10461,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "2410fc90d7d21435569697226bbadacd487ff1cc425bd40af0feeaa00950730a",
-      "bytes": 512389
+      "sha256": "9327a4307283476f8c69808b1fc814d1f5c4261e15394e9db145385476a994da",
+      "bytes": 513694
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -10478,6 +10478,16 @@
       "path": "src/ui/canvas/SelectionRefinementNumberInput.tsx",
       "sha256": "9afb286638e2bccd031bd7c2458f846d33c239705a1e8e456c971959c482d02f",
       "bytes": 2033
+    },
+    {
+      "path": "src/ui/canvas/adjustmentBeforeCopy.ts",
+      "sha256": "fcb9309ee0f768477c7a922737ad0d45eb6cf127c2cbb3b0583f1ab0956ce796",
+      "bytes": 282
+    },
+    {
+      "path": "src/ui/canvas/adjustmentDragPreview.ts",
+      "sha256": "26030c48437056d88a0fab976ee5b8d3f7ff35d101a14f04c62cdd8d3eada352",
+      "bytes": 448
     },
     {
       "path": "src/ui/canvas/agent/agentAutopilotOutput.ts",
@@ -11333,6 +11343,11 @@
       "path": "src/ui/canvas/transientResourceLifecycle.ts",
       "sha256": "db24a430f4b5f57bc5b824c810deb5e9c3a1103bd34ed000342177317ed7f27e",
       "bytes": 2951
+    },
+    {
+      "path": "src/ui/canvas/useAdjustmentBeforePeek.ts",
+      "sha256": "476f5ae765b234c896e06232bd76776523e5b96823fa3a9668dd8f773bb2e6b2",
+      "bytes": 3243
     },
     {
       "path": "src/ui/creativeStudio/CreativeStudioRoot.tsx",
@@ -12386,8 +12401,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "66b2fac5133680fbfac72acd03e152a5d847922dc3365348e43304d33fc4c9ea",
-      "bytes": 185296
+      "sha256": "569b181da0a430c94d585ed46a13bfb14592b73aae82c542a9b722c5ea48e971",
+      "bytes": 185561
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -12931,8 +12946,8 @@
     },
     {
       "path": "src/ui/panels/properties/GradientRampWidget.tsx",
-      "sha256": "8cd15fc3b6c5df9eb4f4db8f4386c51d70c02b8e8431c4b74c3f35a1c4a236b6",
-      "bytes": 3736
+      "sha256": "fd70021ad468b3e7f33bcc7541ae42d5d283557d36e8f6285746b9bb32912195",
+      "bytes": 4228
     },
     {
       "path": "src/ui/panels/properties/LayerStylePresetWorkspace.tsx",
@@ -12946,13 +12961,13 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "71c08cbeb759d960fb9bcefd68ed6ac51910dfc7a80499fb1c152bf542ea862b",
-      "bytes": 8041
+      "sha256": "d4cfdd8896cb86159fe54176767ecc05aed6eb268a44a2ce9f4457d531390f2b",
+      "bytes": 8120
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "55a38111fd0b5a7f8db62bed7ae1ce27ec7706666832a9fd7df643388bb889c4",
-      "bytes": 6055
+      "sha256": "863a5574295e64d75d2a727a086697126022bfe23acd7b5ebce990bf7ed77e8b",
+      "bytes": 9880
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
@@ -12986,8 +13001,8 @@
     },
     {
       "path": "src/ui/panels/properties/ToneWidgets.tsx",
-      "sha256": "e206e6b6868716d915ce0f1dd0dd9b3eb337255df17c94d66962a8b3ff7cbe60",
-      "bytes": 21225
+      "sha256": "91af1335dca48a761ade33d474943a7ded603e6644c057778c03426bd6efd5e0",
+      "bytes": 22413
     },
     {
       "path": "src/ui/panels/properties/VectorSection.tsx",
@@ -13003,6 +13018,11 @@
       "path": "src/ui/panels/properties/addPickerCopy.ts",
       "sha256": "7803f12d820f00837aec34a09dd750636e02087f9bca92b4a252c9e363b4ca67",
       "bytes": 1987
+    },
+    {
+      "path": "src/ui/panels/properties/adjustmentControlCopy.ts",
+      "sha256": "3aae24714970ba17ad382194d7563492a0df4f40c500d371a18af263f81ebf62",
+      "bytes": 161
     },
     {
       "path": "src/ui/panels/properties/blendIfReviewCopy.ts",
@@ -13146,8 +13166,8 @@
     },
     {
       "path": "src/ui/panels/properties/useCurvePointEditing.ts",
-      "sha256": "998af28859b49115c289b5644df01871472ecf53c86aed1907ec430084f4b6ac",
-      "bytes": 14237
+      "sha256": "f11b4accc54400d1cd42e2d3d400c10c8b924ca433f51e11a1f09182102cf033",
+      "bytes": 16155
     },
     {
       "path": "src/ui/panels/properties/useEffectColorReview.ts",

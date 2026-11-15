@@ -944,7 +944,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
   return (
     <div className={activeLayer.text ? 'flex min-h-0 flex-col gap-3 p-3' : 'flex min-h-0 flex-col gap-2 p-3'}>
-      <EffectDraftRecovery />
       {layoutFramesLead ? layoutFrames : null}
       {activeLayer.text ? (
         <TextEditorSection
@@ -1491,6 +1490,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       </InspectorDisclosure>
 
       {!activeLayer.text ? sourceDetails : null}
+
+      {/* Recovery follows the controls so starting a drag cannot move its track under the pointer. */}
+      <EffectDraftRecovery />
 
       <InspectorDisclosure
         id="histogram"

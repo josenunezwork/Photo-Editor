@@ -60,6 +60,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 | [Agent engine and UX rounds UX16–UX30](docs/plan/21-agent-engine-ux-september-28-29.md) | 15 | 2026-09-28–29: Stop and intake, accounting, selection observations, review and recovery, layer requests, compound goals, and readable adjustment plans. Dated qualification and limits remain with each entry. |
 | [Agent engine and UX rounds UX31–UX42](docs/plan/22-agent-engine-ux-september-29.md) | 12 | 2026-09-29: explicit effects and numeric bindings, refusal recovery, History containment, continuation and focus, preview cancellation, and the qualified closeout. Interrupted results and dated limits remain with each entry. |
 | [Agent engine and UX chronology UX43–UX254](docs/plan/23-agent-engine-ux-september-30-october-03.md) | 137 | 2026-09-29 → 2026-10-03: preparation, review, recovery, native editor and agent workflows, parallel source checkpoints, and the shared qualified closeout preceding published `94eb32eaf`. Original chronology, evidence, residuals and manual qualification limits are retained. |
+| [Adjustment drag measurements](docs/plan/24-adjustment-feel-measurements.md) | 56 | 2026-11-15: display-preview timings, browser proof and remaining acceptance limits. |
 
 ## Open work
 

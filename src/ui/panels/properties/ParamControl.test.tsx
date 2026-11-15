@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function fixture(type: 'exposure' | 'color-balance' = 'exposure') {
+function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' = 'exposure') {
   const store = useEditorStore.getState();
   store.newDocument(40, 30, 'transparent');
   useEditorStore.getState().addEffectToActiveLayer(type);
@@ -299,5 +299,23 @@ describe('adjustment label and numeric gestures', () => {
     fireEvent.blur(input);
     expect(control.value()).toBe(1.75);
     expect(historySize()).toBe(1);
+  });
+});
+
+
+describe('gradient numeric scrubbing', () => {
+  it('commits one gradient-stop gesture and restores its original ramp with Undo', () => {
+    const control = fixture('gradient-map');
+    const before = control.value();
+    const input = screen.getByRole('spinbutton', { name: 'Gradient stop 1 position' });
+    fireEvent.pointerDown(input, { pointerId: 1, clientX: 50, button: 0 });
+    fireEvent.pointerMove(input, { pointerId: 1, clientX: 70, buttons: 1 });
+    fireEvent.pointerMove(input, { pointerId: 1, clientX: 90, buttons: 1 });
+    expect(historySize()).toBe(0);
+    expect(control.value()).not.toEqual(before);
+    fireEvent.pointerUp(input, { pointerId: 1 });
+    expect(historySize()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(control.value()).toEqual(before);
   });
 });

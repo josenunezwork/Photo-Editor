@@ -9631,7 +9631,8 @@ export function CanvasView() {
       <div aria-live="polite" className="sr-only">
         {comparisonActive
           ? compareEffectsPeek
-            ? 'Showing Before effects. Release Backslash to return to After. ' + comparisonSummary.scope
+            ? adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selectedStatus(adjustmentBefore.label)
+              : 'Showing Before effects. Release Backslash to return to After. ' + comparisonSummary.scope
             : 'Before effects and After comparison active. ' + comparisonSummary.scope
           : transientComparisonCheckpointShowing
             // CR4 shares this channel rather than adding a sixth region: only

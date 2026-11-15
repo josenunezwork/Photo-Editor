@@ -12,7 +12,15 @@ import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
-import { curvePointCount, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+import { curvePointCount, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+
+beforeEach(() => {
+  Object.defineProperties(HTMLElement.prototype, {
+    setPointerCapture: { configurable: true, value: vi.fn() },
+    hasPointerCapture: { configurable: true, value: vi.fn(() => false) },
+    releasePointerCapture: { configurable: true, value: vi.fn() },
+  });
+});
 
 afterEach(() => {
   cleanup();
@@ -283,6 +291,29 @@ describe('CurvesWidget point interaction', () => {
     expect(currentCurves()).toEqual(original);
     act(() => useEditorStore.getState().redo());
     expect(currentCurves()).toEqual(added);
+  });
+
+  it('scrubs a selected curve coordinate through one native transaction', () => {
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+    });
+    const curves = defaultCurveMap();
+    curves.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
+    const preview = vi.fn((_value: unknown) => true);
+    const commit = vi.fn(() => true);
+    render(<TooltipProvider><CurvesWidget createGesture={() => ({ preview, commit, cancel: () => true })} curves={curves} histogram={null} /></TooltipProvider>);
+    fireEvent.click(screen.getByLabelText(/Curve point 2,/));
+    const input = screen.getByRole('textbox', { name: CURVE_EDIT_COPY.outputLabel });
+    fireEvent.pointerDown(input, { pointerId: 1, clientX: 30, button: 0 });
+    fireEvent.pointerMove(input, { pointerId: 1, clientX: 50, buttons: 1 });
+    fireEvent.pointerMove(input, { pointerId: 1, clientX: 70, buttons: 1 });
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(commit).not.toHaveBeenCalled();
+    fireEvent.pointerUp(input, { pointerId: 1 });
+    fireEvent.lostPointerCapture(input, { pointerId: 1 });
+    expect(commit).toHaveBeenCalledOnce();
+    expect(preview.mock.calls.at(-1)?.[0]).toMatchObject({ value: expect.arrayContaining([expect.objectContaining({ id: 'mid', y: 0.51 })]) });
   });
 
   it('retains a stable selected point through keyboard edits after sorting', () => {

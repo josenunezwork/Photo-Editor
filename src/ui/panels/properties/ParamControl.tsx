@@ -99,7 +99,7 @@ export function ParamControl({ createGesture, histogram, node, setParam, spec, o
   }
 
   if (spec.kind === 'gradient') {
-    return <GradientRampWidget ramp={isGradientRamp(value) ? value : defaultGradientRamp()} onSet={(ramp) => setParam(spec.name, ramp)} />;
+    return <GradientRampWidget createGesture={createGesture(spec.name)} ramp={isGradientRamp(value) ? value : defaultGradientRamp()} onSet={(ramp) => setParam(spec.name, ramp)} />;
   }
 
   if (Array.isArray(value)) {
