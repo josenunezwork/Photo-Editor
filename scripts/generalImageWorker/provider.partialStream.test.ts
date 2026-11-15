@@ -75,4 +75,37 @@ describe('OpenAI imageEdit SSE partial image streaming', () => {
     expect(decodeGeneralImagePixels(partials[1]!.pixels)).toEqual(Uint8Array.from([180, 70, 70, 40, 50, 60, 70, 80]));
     expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([240, 80, 80, 40, 50, 60, 70, 80]));
   });
+
+  it('uses OpenAI native n=3 batch JSON without SSE stream flags on multi-candidate requests', async () => {
+    const source = { id: 'source', name: 'source', role: 'source' as const, width: 2, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255, 40, 50, 60, 255]).toString('base64') };
+    const optionA = Buffer.from(carrierPng(1024, 1024, [120, 40, 40, 255], 2, 1)).toString('base64');
+    const optionB = Buffer.from(carrierPng(1024, 1024, [160, 50, 50, 255], 2, 1)).toString('base64');
+    const optionC = Buffer.from(carrierPng(1024, 1024, [200, 60, 60, 255], 2, 1)).toString('base64');
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(
+      JSON.stringify({ data: [{ b64_json: optionA }, { b64_json: optionB }, { b64_json: optionC }] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ));
+    const backend = createGeneralImageProviderBackend({
+      environment: { OPENAI_API_KEY: 'sk-test' },
+      fetcher,
+      imageService: { maxCostMicrosPerCall: 250_000, model: 'gpt-image-2.5-sunburst' },
+      workerId: 'worker-1',
+    });
+    const partials: GeneralImagePartialPreview[] = [];
+    const results = await backend.imageEditMany!({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-3',
+      intentEpoch: 0,
+      prompt: 'Warm the light.',
+      source,
+      mask: null,
+      maxCostMicros: 250_000,
+    }, 3, new AbortController().signal, partial => partials.push(partial));
+    const form = fetcher.mock.calls[0]?.[1]?.body as FormData;
+    expect(form.get('n')).toBe('3');
+    expect(form.get('stream')).toBeNull();
+    expect(form.get('partial_images')).toBeNull();
+    expect(partials).toEqual([]);
+    expect(results).toHaveLength(3);
+  });
 });

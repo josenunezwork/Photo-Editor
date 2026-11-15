@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureService } from '@/test/generalImageCandidateFixture';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { createGeneralImageWorkerClient } from './client';
 import { GeneralImageImageServiceError } from './errors';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImagePartialPreview, type GeneralImageServiceRequest, type GeneralImageServiceResult } from './types';
+import type { GeneralImageImageVariantOutcome, GeneralImageImageVariantsRequest } from './imageVariantTypes';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImagePartialPreview, type GeneralImageServiceRequest, type GeneralImageServiceResult } from './types';
 
 const token = 'b'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
@@ -70,5 +73,85 @@ describe('imageEdit progressive partial streaming', () => {
       `${JSON.stringify({ kind: 'result', result: completed })}\n`,
     ])));
     await expect(createGeneralImageWorkerClient(uri).imageEdit(request, new AbortController().signal, () => undefined)).rejects.toThrow('invalid response');
+  });
+
+  it('streams NDJSON partial previews before human-selected variant outcomes and rejects partials after an outcome', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const planner: GeneralImageModelRequest = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-variants',
+      intentEpoch: 0,
+      role: 'planner',
+      routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
+      routing: { route: 'routine', reason: 'routine' },
+      maxModelCostMicros: 500_000,
+      planAllowed: true,
+      goal: 'Add a red balloon.',
+      assets: [{ id: 'source', name: 'Source', role: 'source', width: 1, height: 1 }],
+      journal: [],
+      previews: [],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 4,
+      remainingInspections: 2,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: true,
+      imageService: candidateFixtureService,
+      maxImageCostMicros: 300_000,
+      requirements: [{ id: 'req-1', text: 'Add a red balloon.', status: 'open' }],
+      step: 1,
+    };
+    const variantsRequest: GeneralImageImageVariantsRequest = {
+      humanSelection: true,
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-variants',
+      intentEpoch: 0,
+      requestId: 'req-variants-1',
+      source,
+      mask: null,
+      variants: [
+        { prompt: 'Add a red balloon A', explanation: 'Option 1' },
+        { prompt: 'Add a red balloon B', explanation: 'Option 2' },
+        { prompt: 'Add a red balloon C', explanation: 'Option 3' },
+      ],
+      imageService: candidateFixtureService,
+      maxCostMicrosPerCall: candidateFixtureService.maxCostMicrosPerCall,
+      reviewCeilingMicros: GENERAL_IMAGE_TEST_POLICY['expert-critic'].maxCostMicrosPerCall,
+      selectorCeilingMicros: GENERAL_IMAGE_TEST_POLICY['expert-critic'].maxCostMicrosPerCall,
+    };
+    const outcomes = await candidateFixtureOutcomes(variantsRequest, planner);
+    const variantResult = candidateFixtureResult(variantsRequest, outcomes);
+
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => streamResponse([
+      `${JSON.stringify({ partial: partial0 })}\n`,
+      `${JSON.stringify({ partial: partial1 })}\n`,
+      ...outcomes.map(outcome => `${JSON.stringify({ outcome })}\n`),
+      `${JSON.stringify({ result: variantResult })}\n`,
+    ])));
+    const seenPartials: GeneralImagePartialPreview[] = [];
+    const seenOutcomes: GeneralImageImageVariantOutcome[] = [];
+    const settled = await createGeneralImageWorkerClient(uri).imageVariants!(
+      variantsRequest,
+      new AbortController().signal,
+      async outcome => { seenOutcomes.push(outcome); },
+      partial => { seenPartials.push(partial); },
+    );
+    expect(seenPartials).toEqual([partial0, partial1]);
+    expect(seenOutcomes).toHaveLength(3);
+    expect(settled.outcomes).toHaveLength(3);
+
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => streamResponse([
+      `${JSON.stringify({ outcome: outcomes[0] })}\n`,
+      `${JSON.stringify({ partial: partial0 })}\n`,
+      `${JSON.stringify({ result: variantResult })}\n`,
+    ])));
+    await expect(createGeneralImageWorkerClient(uri).imageVariants!(
+      variantsRequest,
+      new AbortController().signal,
+      async () => undefined,
+      () => undefined,
+    )).rejects.toThrow('Invalid candidate stream');
   });
 });
