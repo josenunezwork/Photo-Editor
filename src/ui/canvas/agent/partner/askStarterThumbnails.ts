@@ -9,7 +9,17 @@ import {
   autoCorrectionKind,
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type {
+  CreativeAssignmentAttemptV1,
+  CreativeAssignmentGraphV1,
+  CreativeAssignmentRegionV1,
+  CreativeAssignmentSourceV1,
+} from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { issueSubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
+import {
+  isBackgroundBlurOnlyRequestV1,
+  readSubjectBackgroundRequest,
+} from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { Document } from '@/model/Document';
 import { askOnDeviceGraphV1, askOnDeviceServesV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import {
@@ -35,12 +45,22 @@ export interface CreativePartnerStarterThumbnailSourceV1 {
 
 export interface AskStarterThumbnailItemV1 {
   readonly text: string;
-  readonly group?: 'fixes' | 'moods' | 'finishing';
+  readonly group?: 'fixes' | 'moods' | 'finishing' | 'background';
+}
+
+export interface AskStarterWorkingCutoutV1 {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha: Uint8Array;
+  readonly backgroundFeatureless: boolean;
 }
 
 export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly source: CreativePartnerStarterThumbnailSourceV1;
   readonly starters: readonly AskStarterThumbnailItemV1[];
+  readonly subjectStarters?: readonly AskStarterThumbnailItemV1[];
+  readonly peekSubjectCutout?: () => AskStarterWorkingCutoutV1 | null;
+  readonly prepareSubjectCutout?: (signal: AbortSignal) => Promise<AskStarterWorkingCutoutV1 | null>;
   readonly dpr?: number;
   readonly sliceSize?: number;
   readonly peekPhotoStatistics?: () => PhotoStatistics | null;
@@ -205,6 +225,166 @@ export function compileAskStarterGraphDocumentV1(document: Document, graph: Crea
   return compiled.code === 'compiled' ? compiled.document : null;
 }
 
+const THUMB_SOURCE_DIGEST = '0'.repeat(64);
+const THUMB_SAFE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
+
+/**
+ * Compiles a local background starter through the selection-neutral owned-graph
+ * compiler with a private ephemeral capability ticket so blur scaling and
+ * `subjectSafeMask` match the click draft without minting publication authority.
+ */
+export function compileAskBackgroundStarterDocumentV1(
+  document: Document,
+  starterText: string,
+): Readonly<{ document: Document; maskLayerId: string }> | null {
+  if (
+    document.layers.length === 0
+    || document.width < 1
+    || document.height < 1
+    || document.width > 65536
+    || document.height > 65536
+    || !THUMB_SAFE_ID.test(document.id)
+  ) {
+    return null;
+  }
+  const plain = creativePartnerDocumentWithoutSelectionV1(document);
+  const pristine = creativeStreamedSourceShapeIsEligibleV1(plain, Number.MAX_SAFE_INTEGER);
+  const topology = pristine ? null : classifyCreativePartnerExistingGraphV1(plain);
+  if (
+    !pristine
+    && (topology?.code !== 'topology-supported' || topology.tier === 'S4' || (topology.tier === 'S2' && plain.layers[0]!.locked))
+  ) {
+    return null;
+  }
+  const tier = pristine ? 'S0' : topology?.code === 'topology-supported' ? topology.tier : null;
+  if (!tier) return null;
+
+  const requests = readSubjectBackgroundRequest(starterText, 'local', { width: document.width, height: document.height });
+  if (!requests || requests.length !== 1 || requests[0]!.target !== 'background') return null;
+  const operations = requests[0]!.operations;
+  if (operations.length === 0) return null;
+
+  const revision = Math.max(0, Math.trunc(plain.revision));
+  const source: CreativeAssignmentSourceV1 = {
+    documentId: plain.id,
+    revision,
+    replacementEpoch: 0,
+    historyEpoch: 0,
+    resourceGeneration: 0,
+    rendererGeneration: 0,
+    width: plain.width,
+    height: plain.height,
+    sourceDigest: THUMB_SOURCE_DIGEST,
+    sourceDigestAlgorithm: 'sha256-native-source-v1',
+    sourceTier: tier,
+  };
+  const attempt: CreativeAssignmentAttemptV1 = {
+    sessionId: 'ask-starter-thumb-session',
+    assignmentId: 'ask-starter-thumb-assignment',
+    intentRevision: 1,
+    workEpoch: 0,
+    attemptId: 'ask-starter-thumb-attempt',
+    source,
+    parentBranchId: null,
+    origin: 'local',
+  };
+  const regionId = 'ask-starter-thumb-bg-region';
+  const region: CreativeAssignmentRegionV1 = {
+    regionId,
+    acceptanceId: 'ask-starter-thumb-bg-acceptance',
+    source,
+    referenceBranchId: 'ask-starter-thumb-branch',
+    referenceFrameId: 'ask-starter-thumb-frame',
+    width: plain.width,
+    height: plain.height,
+    mapping: 'identity-v1',
+    maskGeneration: 0,
+    maskDigest: `a8:${plain.width}x${plain.height}:${plain.width * plain.height}:1:1`,
+    provenance: 'local-match',
+    polarity: 'edit-inside',
+  };
+  const capability = issueSubjectBackgroundCapabilityV1(attempt, [region]);
+  if (!capability) return null;
+
+  const existingIds = new Set(plain.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
+  const maskLayerId = uniqueThumbId(existingIds, 'ask-starter-thumb-bg-layer');
+  existingIds.add(maskLayerId);
+  const graphOperations = operations.map((operation, index) => ({
+    ...operation,
+    instanceId: `ask-starter-thumb-bg-op-${index}`,
+    scope: { kind: 'region' as const, regionId },
+  }));
+  const graph: CreativeAssignmentGraphV1 = {
+    version: 'creative-assignment-graph-v1',
+    sourceDigest: THUMB_SOURCE_DIGEST,
+    operations: graphOperations,
+    regions: [region],
+    protection: null,
+  };
+
+  const compiled = SELECTION_NEUTRAL_COMPILER.compile({
+    sourceDocument: document,
+    anchorDocument: document,
+    graph,
+    regions: [region],
+    subjectBackgroundCapability: capability,
+    attemptOrigin: 'local',
+    documentUnitInstanceIds: graphOperations.map(operation => operation.instanceId),
+    ownedIds: {
+      strategy: 'masked-adjustment-v1',
+      baseLayerId: plain.layers[0]!.id,
+      adjustmentLayerId: tier === 'S3' ? uniqueThumbId(existingIds, 'ask-starter-thumb-adjustment') : null,
+      protectionLayerId: null,
+      globalEffects: [],
+      regionAdjustments: [{
+        regionId,
+        layerId: maskLayerId,
+        effects: graphOperations.map((operation, index) => ({
+          instanceId: operation.instanceId,
+          effectId: uniqueThumbId(existingIds, `ask-starter-thumb-bg-effect-${index}`),
+        })),
+      }],
+    },
+  });
+  return compiled.code === 'compiled' ? { document: compiled.document, maskLayerId } : null;
+}
+
+/**
+ * Box-averages a working subject alpha mask's background complement (`1 - alpha / 255`)
+ * onto the thumbnail sampler's `(dstWidth, dstHeight)` grid so subject silhouettes stay smooth.
+ */
+export function resampleAskStarterBackgroundMaskV1(
+  subjectAlpha: Uint8Array,
+  srcWidth: number,
+  srcHeight: number,
+  dstWidth: number,
+  dstHeight: number,
+): Float32Array {
+  const out = new Float32Array(dstWidth * dstHeight);
+  if (srcWidth < 1 || srcHeight < 1 || dstWidth < 1 || dstHeight < 1 || subjectAlpha.length < srcWidth * srcHeight) {
+    return out;
+  }
+  for (let dy = 0; dy < dstHeight; dy += 1) {
+    const y0 = Math.floor((dy * srcHeight) / dstHeight);
+    const y1 = Math.max(y0 + 1, Math.min(srcHeight, Math.ceil(((dy + 1) * srcHeight) / dstHeight)));
+    for (let dx = 0; dx < dstWidth; dx += 1) {
+      const x0 = Math.floor((dx * srcWidth) / dstWidth);
+      const x1 = Math.max(x0 + 1, Math.min(srcWidth, Math.ceil(((dx + 1) * srcWidth) / dstWidth)));
+      let sum = 0;
+      let count = 0;
+      for (let sy = y0; sy < y1; sy += 1) {
+        const rowOffset = sy * srcWidth;
+        for (let sx = x0; sx < x1; sx += 1) {
+          sum += 255 - subjectAlpha[rowOffset + sx]!;
+          count += 1;
+        }
+      }
+      out[dy * dstWidth + dx] = count > 0 ? sum / (count * 255) : 0;
+    }
+  }
+  return out;
+}
+
 /**
  * Bounds a thumbnail readback to `analysePhotoStatistics`'s 256 × 256 ceiling and
  * mirrors `creativePartnerPhotoStatistics` selection coverage when cached stats are absent.
@@ -305,64 +485,143 @@ export interface AskStarterDifference {
   readonly signature: Float32Array;
 }
 
-/** Average signed display changes into a common grid so texture and different crops cannot hide duplicate looks. */
+const SIGNATURE_STRIDE = 4;
+
+/**
+ * Averages signed display changes and intra-cell contrast smoothing into a common grid so
+ * texture and crop windows cannot hide duplicate looks while background blur still scores honestly.
+ */
 export function measureAskStarterDifference(before: ReadbackPixels, after: ReadbackPixels): AskStarterDifference {
   const edge = 12;
-  const signature = new Float32Array(edge * edge * 3);
-  const counts = new Uint32Array(edge * edge);
+  const cellCount = edge * edge;
+  const signature = new Float32Array(cellCount * SIGNATURE_STRIDE);
+  const counts = new Uint32Array(cellCount);
+  const beforeSum = new Float64Array(cellCount * 3);
+  const beforeSq = new Float64Array(cellCount * 3);
+  const afterSum = new Float64Array(cellCount * 3);
+  const afterSq = new Float64Array(cellCount * 3);
   for (let y = 0; y < before.height; y += 1) {
     for (let x = 0; x < before.width; x += 1) {
       const pixel = (y * before.width + x) * 4;
-      const cell = Math.floor(y * edge / before.height) * edge + Math.floor(x * edge / before.width);
+      const cell = Math.floor((y * edge) / before.height) * edge + Math.floor((x * edge) / before.width);
       const alpha = Math.min(before.data[pixel + 3]!, after.data[pixel + 3]!) / 255;
       counts[cell]!++;
       for (let channel = 0; channel < 3; channel += 1) {
-        signature[cell * 3 + channel]! += (after.data[pixel + channel]! - before.data[pixel + channel]!) * alpha;
+        const b = before.data[pixel + channel]! * alpha;
+        const a = after.data[pixel + channel]! * alpha;
+        signature[cell * SIGNATURE_STRIDE + channel]! += a - b;
+        const idx = cell * 3 + channel;
+        beforeSum[idx]! += b;
+        beforeSq[idx]! += b * b;
+        afterSum[idx]! += a;
+        afterSq[idx]! += a * a;
       }
     }
   }
   let score = 0;
   let cells = 0;
   for (let cell = 0; cell < counts.length; cell += 1) {
-    if (!counts[cell]) continue;
-    for (let channel = 0; channel < 3; channel += 1) signature[cell * 3 + channel]! /= counts[cell]!;
-    score += Math.max(Math.abs(signature[cell * 3]!), Math.abs(signature[cell * 3 + 1]!), Math.abs(signature[cell * 3 + 2]!));
+    const n = counts[cell]!;
+    if (!n) continue;
+    let detailDrop = 0;
+    for (let channel = 0; channel < 3; channel += 1) {
+      signature[cell * SIGNATURE_STRIDE + channel]! /= n;
+      const idx = cell * 3 + channel;
+      const meanB = beforeSum[idx]! / n;
+      const meanA = afterSum[idx]! / n;
+      const stdB = Math.sqrt(Math.max(0, beforeSq[idx]! / n - meanB * meanB));
+      const stdA = Math.sqrt(Math.max(0, afterSq[idx]! / n - meanA * meanA));
+      detailDrop = Math.max(detailDrop, stdB - stdA);
+    }
+    signature[cell * SIGNATURE_STRIDE + 3] = detailDrop;
+    score += Math.max(
+      Math.abs(signature[cell * SIGNATURE_STRIDE]!),
+      Math.abs(signature[cell * SIGNATURE_STRIDE + 1]!),
+      Math.abs(signature[cell * SIGNATURE_STRIDE + 2]!),
+      detailDrop,
+    );
     cells += 1;
   }
   return { score: cells ? score / cells : 0, signature };
 }
 
-/** Looks that remove the photo's colour: at most one leads the row, and each counts for less when ranked. */
-const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia']);
+/** Looks that remove colour: at most one leads the row, and each counts for less when ranked. */
+const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia', 'Colour pop']);
 
-/** Strongest useful member of each family first; every later option must look different from all earlier ones. */
+/** Strongest useful member of each family first; at most one background tile enters the leading three. */
 export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskStarterDifference>(candidates: readonly T[]): T[] {
-  // Removing colour is always the largest change, so unweighted it would win every photo's row.
+  // Removing colour is always the largest raw change, so unweighted it would win every photo's row.
   const weight = (item: T) => item.score * (MONOCHROME_STARTER_TEXTS.has(item.text) ? 0.4 : 1);
+  const outranks = (a: T, b: T) => {
+    const diff = weight(a) - weight(b);
+    return diff > 0 || (diff === 0 && a.text < b.text);
+  };
   const sorted = candidates.filter(item => item.score >= 2).sort((a, b) => weight(b) - weight(a) || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
-  const selected: T[] = [];
-  const add = (candidate: T) => {
-    if (selected.some(earlier => {
-      let distance = 0;
-      for (let i = 0; i < candidate.signature.length; i += 3) {
-        distance += Math.max(Math.abs(candidate.signature[i]! - earlier.signature[i]!),
-          Math.abs(candidate.signature[i + 1]! - earlier.signature[i + 1]!),
-          Math.abs(candidate.signature[i + 2]! - earlier.signature[i + 2]!));
+  const looksDistinctFrom = (candidate: T, others: readonly T[]) => !others.some(earlier => {
+    const stride = candidate.signature.length === earlier.signature.length && candidate.signature.length % SIGNATURE_STRIDE === 0
+      ? SIGNATURE_STRIDE
+      : 3;
+    let distance = 0;
+    for (let i = 0; i < candidate.signature.length; i += stride) {
+      let cellMax = 0;
+      for (let channel = 0; channel < stride; channel += 1) {
+        cellMax = Math.max(cellMax, Math.abs(candidate.signature[i + channel]! - earlier.signature[i + channel]!));
       }
-      return distance / (candidate.signature.length / 3) < Math.max(3, Math.min(candidate.score, earlier.score) * 0.5);
-    })) return;
+      distance += cellMax;
+    }
+    return distance / (candidate.signature.length / stride) < Math.max(3, Math.min(candidate.score, earlier.score) * 0.5);
+  });
+  const selected: T[] = [];
+  const add = (candidate: T): boolean => {
+    if (!looksDistinctFrom(candidate, selected)) return false;
     selected.push(candidate);
+    return true;
   };
   for (const group of ['fixes', 'moods', 'finishing'] as const) {
     for (const candidate of sorted.filter(item => item.group === group)) {
       if (MONOCHROME_STARTER_TEXTS.has(candidate.text) && selected.some(item => MONOCHROME_STARTER_TEXTS.has(item.text))) continue;
-      const count = selected.length;
-      add(candidate);
-      if (selected.length > count) break;
+      if (add(candidate)) break;
     }
   }
-  for (const candidate of sorted.filter(item => item.group)) add(candidate);
-  for (const candidate of sorted.filter(item => !item.group)) add(candidate);
+  const backgroundCandidates = sorted.filter(item => item.group === 'background');
+  if (backgroundCandidates.length > 0) {
+    if (selected.length < 3) {
+      for (const candidate of backgroundCandidates) {
+        if (MONOCHROME_STARTER_TEXTS.has(candidate.text) && selected.some(item => MONOCHROME_STARTER_TEXTS.has(item.text))) continue;
+        if (add(candidate)) break;
+      }
+    } else {
+      let weakestIndex = 0;
+      for (let index = 1; index < 3; index += 1) {
+        if (outranks(selected[weakestIndex]!, selected[index]!)) {
+          weakestIndex = index;
+        }
+      }
+      const weakest = selected[weakestIndex]!;
+      const remaining = selected.filter((_, index) => index !== weakestIndex);
+      for (const candidate of backgroundCandidates) {
+        if (!outranks(candidate, weakest)) break;
+        if (MONOCHROME_STARTER_TEXTS.has(candidate.text) && remaining.some(item => MONOCHROME_STARTER_TEXTS.has(item.text))) continue;
+        if (!looksDistinctFrom(candidate, remaining)) continue;
+        selected[weakestIndex] = candidate;
+        if (looksDistinctFrom(weakest, selected)) {
+          selected.push(weakest);
+        }
+        break;
+      }
+    }
+  }
+  for (const candidate of sorted.filter(item => item.group && item.group !== 'background')) {
+    if (!selected.includes(candidate)) add(candidate);
+  }
+  for (const candidate of sorted.filter(item => !item.group)) {
+    if (!selected.includes(candidate)) add(candidate);
+  }
+  for (const candidate of backgroundCandidates) {
+    if (selected.includes(candidate)) continue;
+    if (selected.length < 3 && selected.some(item => item.group === 'background')) continue;
+    add(candidate);
+  }
   return selected;
 }
 
@@ -436,10 +695,107 @@ function yieldToMain(signal: AbortSignal): Promise<boolean> {
   });
 }
 
+function yieldAfterFirstTilesPaint(signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    return yieldToMain(signal);
+  }
+  return new Promise(resolve => {
+    let rafId: number | null = null;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let idleId: number | null = null;
+    const idleApi = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    const finish = (ok: boolean) => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(ok);
+    };
+    const onAbort = () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (timerId !== null) clearTimeout(timerId);
+      if (idleId !== null && typeof idleApi.cancelIdleCallback === 'function') idleApi.cancelIdleCallback(idleId);
+      finish(false);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    rafId = window.requestAnimationFrame(() => {
+      rafId = null;
+      if (signal.aborted) return;
+      if (typeof idleApi.requestIdleCallback === 'function') {
+        idleId = idleApi.requestIdleCallback(() => {
+          idleId = null;
+          finish(!signal.aborted);
+        }, { timeout: 120 });
+      } else {
+        timerId = setTimeout(() => {
+          timerId = null;
+          finish(!signal.aborted);
+        }, 0);
+      }
+    });
+  });
+}
+
+type SampledLook = AskStarterThumbnailItemV1 & AskStarterDifference & { url: string };
+
+function sampleBackgroundStarterLooks(
+  document: Document,
+  sampler: DraftThumbnailSampler,
+  subjectStarters: readonly AskStarterThumbnailItemV1[],
+  cutout: AskStarterWorkingCutoutV1,
+  plainPixels: ReadbackPixels,
+  encode: (pixels: ReadbackPixels) => string | null,
+  stillCurrent: () => boolean,
+  onNullLook: (text: string) => void,
+): SampledLook[] {
+  if (typeof sampler.setMask !== 'function') {
+    for (const starter of subjectStarters) onNullLook(starter.text);
+    return [];
+  }
+  const bgMask = resampleAskStarterBackgroundMaskV1(
+    cutout.alpha,
+    cutout.width,
+    cutout.height,
+    sampler.width,
+    sampler.height,
+  );
+  const sampled: SampledLook[] = [];
+  for (const starter of subjectStarters) {
+    if (!stillCurrent()) return sampled;
+    if (cutout.backgroundFeatureless && isBackgroundBlurOnlyRequestV1(starter.text, 'local')) {
+      onNullLook(starter.text);
+      continue;
+    }
+    const compiled = compileAskBackgroundStarterDocumentV1(document, starter.text);
+    if (!compiled) {
+      onNullLook(starter.text);
+      continue;
+    }
+    sampler.setMask(compiled.maskLayerId, bgMask);
+    let lookPixels: ReadbackPixels;
+    try {
+      lookPixels = sampler.sample(compiled.document);
+    } finally {
+      sampler.setMask(compiled.maskLayerId, null);
+    }
+    const crop = chooseAskStarterCrop(plainPixels, lookPixels);
+    const lookUrl = crop ? encode(splitAskStarterPixels(plainPixels, lookPixels, crop)) : null;
+    if (!stillCurrent()) return sampled;
+    if (lookUrl) {
+      sampled.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels), url: lookUrl });
+    } else {
+      onNullLook(starter.text);
+    }
+  }
+  return sampled;
+}
+
 export async function renderAskStarterThumbnailsBatchV1(
   input: RenderAskStarterThumbnailsBatchInputV1,
 ): Promise<void> {
-  if (input.signal.aborted || input.starters.length === 0) {
+  const subjectStarters = input.subjectStarters ?? [];
+  if (input.signal.aborted || (input.starters.length === 0 && subjectStarters.length === 0)) {
     return;
   }
   if (!(await yieldToMain(input.signal))) {
@@ -453,18 +809,22 @@ export async function renderAskStarterThumbnailsBatchV1(
   const dpr = Number.isFinite(input.dpr) && (input.dpr ?? 0) > 0 ? Math.min(3, input.dpr!) : 1;
   const longEdge = Math.max(1, Math.round(ASK_STARTER_THUMBNAIL_CSS_PX * dpr));
   const sliceSize = Math.max(1, Math.floor(input.sliceSize ?? DEFAULT_SLICE_SIZE));
+  const scratchCanvas = !input.encodePixels && typeof document !== 'undefined'
+    ? document.createElement('canvas')
+    : null;
+  const encode = input.encodePixels ?? ((pixels: ReadbackPixels) => encodeAskStarterThumbnailUrl(pixels, scratchCanvas));
+
   const sampler = input.source.renderer.createDraftThumbnailSampler(input.source.document, longEdge);
   if (!sampler) {
     return;
   }
 
-  try {
-    const scratchCanvas = !input.encodePixels && typeof document !== 'undefined'
-      ? document.createElement('canvas')
-      : null;
-    const encode = input.encodePixels ?? ((pixels: ReadbackPixels) => encodeAskStarterThumbnailUrl(pixels, scratchCanvas));
+  let plainPixels: ReadbackPixels | null = null;
+  const looks: SampledLook[] = [];
+  let cachedCutoutHandled = false;
 
-    const plainPixels = sampler.sample(input.source.document);
+  try {
+    plainPixels = sampler.sample(input.source.document);
     const plainUrl = encode(plainPixels);
     if (!plainUrl || !stillCurrent()) {
       return;
@@ -478,7 +838,6 @@ export async function renderAskStarterThumbnailsBatchV1(
     let statistics = input.peekPhotoStatistics?.() ?? null;
     let statisticsComputed = statistics !== null;
     let renderedInSlice = 0;
-    const looks: (AskStarterThumbnailItemV1 & AskStarterDifference & { url: string })[] = [];
 
     for (let index = 0; index < input.starters.length; index += 1) {
       if (!stillCurrent()) {
@@ -490,11 +849,7 @@ export async function renderAskStarterThumbnailsBatchV1(
         statisticsComputed = true;
       }
       const compiled = compileAskStarterDocumentV1(input.source.document, starter.text, statistics);
-      if (!compiled) {
-        input.onLook(starter.text, null);
-        continue;
-      }
-      if (compiled === input.source.document) {
+      if (!compiled || compiled === input.source.document) {
         input.onLook(starter.text, null);
         continue;
       }
@@ -515,6 +870,24 @@ export async function renderAskStarterThumbnailsBatchV1(
       }
     }
     if (!stillCurrent()) return;
+
+    const cachedCutout = subjectStarters.length > 0 ? input.peekSubjectCutout?.() ?? null : null;
+    if (cachedCutout) {
+      cachedCutoutHandled = true;
+      const subjectLooks = sampleBackgroundStarterLooks(
+        input.source.document,
+        sampler,
+        subjectStarters,
+        cachedCutout,
+        plainPixels,
+        encode,
+        stillCurrent,
+        text => input.onLook(text, null),
+      );
+      if (!stillCurrent()) return;
+      looks.push(...subjectLooks);
+    }
+
     const ranked = rankAskStarterLooks(looks);
     input.onRanked?.(ranked.map(item => item.text));
     for (const look of looks) {
@@ -523,5 +896,50 @@ export async function renderAskStarterThumbnailsBatchV1(
     }
   } finally {
     sampler.dispose();
+  }
+
+  if (cachedCutoutHandled || subjectStarters.length === 0 || !input.prepareSubjectCutout || !plainPixels || !stillCurrent()) {
+    return;
+  }
+  if (!(await yieldAfterFirstTilesPaint(input.signal)) || !stillCurrent()) {
+    return;
+  }
+  const cutout = await input.prepareSubjectCutout(input.signal);
+  if (!stillCurrent()) {
+    return;
+  }
+  if (!cutout) {
+    for (const starter of subjectStarters) {
+      input.onLook(starter.text, null);
+    }
+    return;
+  }
+
+  const bgSampler = input.source.renderer.createDraftThumbnailSampler(input.source.document, longEdge);
+  if (!bgSampler) {
+    return;
+  }
+  try {
+    const subjectLooks = sampleBackgroundStarterLooks(
+      input.source.document,
+      bgSampler,
+      subjectStarters,
+      cutout,
+      plainPixels,
+      encode,
+      stillCurrent,
+      text => input.onLook(text, null),
+    );
+    if (!stillCurrent()) return;
+    if (subjectLooks.length === 0) return;
+    const allLooks = [...looks, ...subjectLooks];
+    const ranked = rankAskStarterLooks(allLooks);
+    input.onRanked?.(ranked.map(item => item.text));
+    for (const look of allLooks) {
+      if (!stillCurrent()) return;
+      input.onLook(look.text, ranked.includes(look) ? look.url : null);
+    }
+  } finally {
+    bgSampler.dispose();
   }
 }

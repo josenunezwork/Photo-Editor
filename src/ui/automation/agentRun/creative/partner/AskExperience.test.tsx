@@ -1051,8 +1051,18 @@ it('drafts subject requests on click but never auditions or prepares them on hov
   const onInput = vi.fn();
   const audition = vi.fn();
   const onKeep = vi.fn();
+  const ranked = [
+    ASK_SUBJECT_STARTERS[0]!.text,
+    ASK_STARTERS[0]!.text,
+    ASK_STARTERS[4]!.text,
+    ASK_SUBJECT_STARTERS[1]!.text,
+    ASK_SUBJECT_STARTERS[2]!.text,
+  ];
+  const looks = Object.fromEntries(ranked.map(text => [text, `data:image/jpeg;base64,${encodeURIComponent(text)}`]));
   render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), subjectBackgroundEligible: true,
-    onInput, onKeep, photo: { audition, endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn() } })} />);
+    onInput, onKeep, photo: { audition, endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(),
+      starterThumbnails: { plainUrl: 'data:image/jpeg;base64,plain', looks, ranked } } })} />);
+  fireEvent.click(screen.getByText(ASK_COPY.moreMoods));
   vi.useFakeTimers();
   try {
     for (const starter of ASK_SUBJECT_STARTERS) {

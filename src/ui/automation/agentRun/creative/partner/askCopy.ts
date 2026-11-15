@@ -256,7 +256,7 @@ export function askComposerLabel(continuation: boolean): string {
 }
 
 /** First-request wording; local chips draft on click and engine chips open a send card. */
-export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing'; property?: CreativeAssignmentPropertyV1; look?: string }>;
+export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing' | 'background'; property?: CreativeAssignmentPropertyV1; look?: string }>;
 
 /**
  * Requests Ask's own on-device edits serve, word for word. A starter must never lead to a refusal, so the policy test
@@ -278,9 +278,9 @@ export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
 ]);
 
 export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
-  { id: 'blur-background', label: 'Blur background', text: 'Blur the background' },
-  { id: 'darken-background', label: 'Darken background', text: 'Darken the background' },
-  { id: 'colour-pop', label: 'Colour pop', text: 'Colour pop' },
+  { id: 'blur-background', label: 'Blur background', text: 'Blur the background', group: 'background' },
+  { id: 'darken-background', label: 'Darken background', text: 'Darken the background', group: 'background' },
+  { id: 'colour-pop', label: 'Colour pop', text: 'Colour pop', group: 'background' },
 ]);
 
 export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([

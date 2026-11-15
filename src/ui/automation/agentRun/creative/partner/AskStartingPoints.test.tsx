@@ -68,11 +68,15 @@ it('offers subject starters only for an eligible whole photo, with no engine tea
   expect(screen.queryByRole('group', { name: ASK_COPY.subjectBackground })).toBeNull();
 });
 
-it('checks only the photo shape and the inclusive three-megapixel boundary', () => {
+it('admits single-photo shapes at any resolution above three megapixels while rejecting unsupported stacks', () => {
   const photo = { ...createBlankDocument(1, 1), width: 2000, height: 1500 };
   expect(askSubjectStartersEligible(photo)).toBe(true);
-  expect(askSubjectStartersEligible({ ...photo, height: 1501 })).toBe(false);
+  expect(askSubjectStartersEligible({ ...photo, height: 1501 })).toBe(true);
+  expect(askSubjectStartersEligible({ ...photo, width: 4000, height: 3000 })).toBe(true);
+  expect(askSubjectStartersEligible({ ...photo, width: 6000, height: 4000 })).toBe(true);
+  expect(askSubjectStartersEligible({ ...photo, width: 8000, height: 6000 })).toBe(true);
   expect(askSubjectStartersEligible(null)).toBe(false);
+  expect(askSubjectStartersEligible({ ...photo, width: 0 })).toBe(false);
   expect(askSubjectStartersEligible({ ...photo, layers: [] })).toBe(false);
   expect(askSubjectStartersEligible({ ...photo, layers: [...photo.layers, ...photo.layers] })).toBe(false);
   expect(askSubjectStartersEligible({ ...photo, layers: [{ ...photo.layers[0]!, type: 'group' }] })).toBe(false);
@@ -119,9 +123,7 @@ it('renders one three-column photo row with alternatives and engine actions as t
     expect(rooms.get(starter.id)).toBe('featured');
   }
 
-  for (const starter of ASK_SUBJECT_STARTERS) {
-    expect(screen.getByRole('button', { name: starter.label }).getAttribute('data-tile-room')).toBeNull();
-  }
+  expect(screen.queryByRole('group', { name: ASK_COPY.subjectBackground })).toBeNull();
   for (const starter of ASK_ENGINE_STARTERS) expect(screen.getByRole('button', { name: starter.label }).getAttribute('data-tile-room')).toBeNull();
   expect(screen.getByRole('group', { name: ASK_COPY.withEngine }).className).not.toContain('border-t');
 
@@ -148,5 +150,55 @@ it('uses the photo ranking for the visible row and puts only distinct alternativ
   expect(alternatives.querySelector('button')?.textContent).toBe(order[3]!.label);
   expect(alternatives.textContent).not.toContain(order[0]!.label);
   expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label, hidden: true })).toBeNull();
-  expect(screen.getByRole('group', { name: ASK_COPY.subjectBackground })).toBeTruthy();
+  expect(screen.queryByRole('group', { name: ASK_COPY.subjectBackground })).toBeNull();
+});
+
+it('admits at most one ranked background tile in the leading row and places additional ranked background tiles in the disclosure', () => {
+  const order = [
+    ASK_SUBJECT_STARTERS[0]!,
+    ASK_SUBJECT_STARTERS[1]!,
+    ASK_STARTERS[0]!,
+    ASK_STARTERS[4]!,
+    ASK_STARTERS[8]!,
+    ASK_SUBJECT_STARTERS[2]!,
+  ];
+  const mounted = render(
+    <AskStartingPoints
+      area={false}
+      hasPhoto
+      subjectBackground
+      engineStarters={[]}
+      renderStarter={button}
+      renderTileStarter={button}
+      ranked={order.map(starter => starter.text)}
+    />,
+  );
+  const row = document.querySelector('[data-ask-starter-tiles="recommended"]')!;
+  expect([...row.querySelectorAll('button')].map(element => element.textContent)).toEqual([
+    ASK_SUBJECT_STARTERS[0]!.label,
+    ASK_STARTERS[0]!.label,
+    ASK_STARTERS[4]!.label,
+  ]);
+  const alternatives = document.querySelector('[data-ask-starter-tiles="more-moods"]')!;
+  expect([...alternatives.querySelectorAll('button')].map(element => element.textContent)).toContain(ASK_SUBJECT_STARTERS[1]!.label);
+  expect([...alternatives.querySelectorAll('button')].map(element => element.textContent)).toContain(ASK_SUBJECT_STARTERS[2]!.label);
+  expect(screen.queryByRole('group', { name: ASK_COPY.subjectBackground })).toBeNull();
+
+  // Ineligible photos omit background tiles even if stale ranked text were passed.
+  mounted.rerender(
+    <AskStartingPoints
+      area={false}
+      hasPhoto
+      subjectBackground={false}
+      engineStarters={[]}
+      renderStarter={button}
+      renderTileStarter={button}
+      ranked={order.map(starter => starter.text)}
+    />,
+  );
+  expect([...row.querySelectorAll('button')].map(element => element.textContent)).toEqual([
+    ASK_STARTERS[0]!.label,
+    ASK_STARTERS[4]!.label,
+    ASK_STARTERS[8]!.label,
+  ]);
 });

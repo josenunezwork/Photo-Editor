@@ -8,7 +8,7 @@ import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
-import { ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 
 import {
@@ -18,9 +18,12 @@ import {
   splitAskStarterPixels,
   askStarterModelKey,
   askStarterPhotoContentKey,
+  compileAskBackgroundStarterDocumentV1,
   compileAskStarterDocumentV1,
   computeAskStarterFallbackStatistics,
   renderAskStarterThumbnailsBatchV1,
+  resampleAskStarterBackgroundMaskV1,
+  type AskStarterWorkingCutoutV1,
   type CreativePartnerStarterThumbnailRenderer,
 } from './askStarterThumbnails';
 
@@ -406,5 +409,170 @@ describe('photo-specific starter ranking', () => {
     const transparent = pixels(48, 36, 0);
     for (let i = 3; i < transparent.data.length; i += 4) transparent.data[i] = 0;
     expect(measureAskStarterDifference(transparent, left).score).toBe(0);
+  });
+
+  it('scores background blur smoothing and admits at most one background tile into the leading three', () => {
+    const texturedBefore = pixels(48, 36, 110);
+    const blurredAfter = pixels(48, 36, 110);
+    for (let y = 0; y < 36; y += 1) {
+      for (let x = 0; x < 48; x += 1) {
+        const isSubject = x >= 16 && x < 32 && y >= 8 && y < 28;
+        const idx = (y * 48 + x) * 4;
+        if (!isSubject) {
+          const checker = (Math.floor(x / 2) + Math.floor(y / 2)) % 2 === 0 ? 155 : 65;
+          texturedBefore.data[idx] = checker;
+          texturedBefore.data[idx + 1] = checker;
+          texturedBefore.data[idx + 2] = checker;
+          // Smoothed background keeps the exact cell mean (110) while dropping intra-cell contrast.
+          blurredAfter.data[idx] = 110;
+          blurredAfter.data[idx + 1] = 110;
+          blurredAfter.data[idx + 2] = 110;
+        }
+      }
+    }
+    const blurDiff = measureAskStarterDifference(texturedBefore, blurredAfter);
+    expect(blurDiff.score).toBeGreaterThan(15);
+
+    const darkenedAfter = structuredClone(texturedBefore);
+    for (let y = 0; y < 36; y += 1) {
+      for (let x = 0; x < 48; x += 1) {
+        const isSubject = x >= 16 && x < 32 && y >= 8 && y < 28;
+        if (!isSubject) {
+          const idx = (y * 48 + x) * 4;
+          darkenedAfter.data[idx] = Math.max(0, texturedBefore.data[idx]! - 40);
+          darkenedAfter.data[idx + 1] = Math.max(0, texturedBefore.data[idx + 1]! - 40);
+          darkenedAfter.data[idx + 2] = Math.max(0, texturedBefore.data[idx + 2]! - 40);
+        }
+      }
+    }
+    const darkenDiff = measureAskStarterDifference(texturedBefore, darkenedAfter);
+
+    const candidates = [
+      look('Make it warmer', 'fixes', [22, 6, -14]),
+      look('golden hour', 'moods', [28, 12, -18]),
+      look('vignette', 'finishing', [0, 0, -8]),
+      { text: 'Blur the background', group: 'background' as const, ...blurDiff },
+      { text: 'Darken the background', group: 'background' as const, ...darkenDiff },
+    ];
+    const ranked = rankAskStarterLooks(candidates);
+    const leadingThree = ranked.slice(0, 3);
+    expect(leadingThree.filter(item => item.group === 'background')).toHaveLength(1);
+    expect(leadingThree.some(item => item.text === 'Darken the background' || item.text === 'Blur the background')).toBe(true);
+    // The displaced finishing leader remains available immediately after the leading three.
+    expect(ranked.map(item => item.text)).toContain('vignette');
+  });
+
+  it('compiles 24 MP background starters and runs cutout preparation only after first tiles emit', async () => {
+    const doc24Mp = createBlankDocument(6000, 4000);
+    const compiledBlur = compileAskBackgroundStarterDocumentV1(doc24Mp, 'Blur the background');
+    expect(compiledBlur).not.toBeNull();
+    const maskedLayer = compiledBlur!.document.layers.find(layer => layer.id === compiledBlur!.maskLayerId);
+    expect(maskedLayer?.hasMask).toBe(true);
+    expect(maskedLayer?.effects[0]?.type).toBe('gaussian-blur');
+    expect(maskedLayer?.effects[0]?.params.subjectSafeMask).toBe(true);
+
+    const srcAlpha = Uint8Array.from({ length: 60 * 40 }, (_, i) => {
+      const x = i % 60, y = Math.floor(i / 60);
+      return x >= 20 && x < 40 && y >= 10 && y < 30 ? 255 : 0;
+    });
+    const resampled = resampleAskStarterBackgroundMaskV1(srcAlpha, 60, 40, 30, 20);
+    expect(resampled[0]).toBe(1);
+    expect(resampled[10 * 30 + 15]).toBe(0);
+
+    let activeMask: Float32Array | null = null;
+    const makeSample = (variant: typeof doc24Mp) => {
+      const out = pixels(30, 20, 120);
+      for (let y = 0; y < 20; y += 1) {
+        for (let x = 0; x < 30; x += 1) {
+          const idx = (y * 30 + x) * 4;
+          const checker = (x + y) % 2 === 0 ? 150 : 90;
+          out.data[idx] = checker;
+          out.data[idx + 1] = 110;
+          out.data[idx + 2] = 80;
+          if (variant.layers.length > 1 && activeMask) {
+            const cov = activeMask[y * 30 + x]!;
+            const effect = variant.layers[1]?.effects[0];
+            if (effect?.type === 'gaussian-blur') {
+              out.data[idx] = Math.round(checker * (1 - cov) + 120 * cov);
+            } else if (effect?.type === 'exposure') {
+              out.data[idx] = Math.round(checker * (1 - cov) + (checker - 45) * cov);
+              out.data[idx + 1] = Math.round(110 * (1 - cov) + 65 * cov);
+              out.data[idx + 2] = Math.round(80 * (1 - cov) + 35 * cov);
+            } else if (effect?.type === 'vibrance') {
+              out.data[idx] = Math.round(checker * (1 - cov) + 115 * cov);
+              out.data[idx + 1] = Math.round(110 * (1 - cov) + 115 * cov);
+              out.data[idx + 2] = Math.round(80 * (1 - cov) + 115 * cov);
+            }
+          } else if (variant.layers[0]!.effects.length > 0) {
+            out.data[idx] = Math.min(255, checker + 24);
+          }
+        }
+      }
+      return out;
+    };
+
+    const renderer: CreativePartnerStarterThumbnailRenderer = {
+      createDraftThumbnailSampler: () => ({
+        scale: 30 / 6000,
+        width: 30,
+        height: 20,
+        sample: makeSample,
+        setMask: (_layerId, mask) => { activeMask = mask; },
+        dispose: () => { activeMask = null; },
+      }),
+      getSourceRevision: () => 1,
+      resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+    };
+
+    let releaseCutout!: (value: AskStarterWorkingCutoutV1 | null) => void;
+    const prepareSubjectCutout = vi.fn(() => new Promise<AskStarterWorkingCutoutV1 | null>(resolve => {
+      releaseCutout = resolve;
+    }));
+    const rankedCalls: (readonly string[])[] = [];
+    const lookMap = new Map<string, string | null>();
+
+    const batchPromise = renderAskStarterThumbnailsBatchV1({
+      source: { document: doc24Mp, renderer, contentKey: '24mp-key' },
+      starters: [ASK_STARTERS[2]!],
+      subjectStarters: ASK_SUBJECT_STARTERS,
+      prepareSubjectCutout,
+      signal: new AbortController().signal,
+      encodePixels: p => `data:image/test;first=${p.data[0]};last=${p.data[p.data.length - 4]}`,
+      onRanked: texts => rankedCalls.push(texts),
+      onLook: (text, url) => { lookMap.set(text, url); },
+    });
+
+    await vi.waitFor(() => expect(rankedCalls).toHaveLength(1));
+    // Whole-photo tiles finish and rank before subject cutout inference settles.
+    expect(rankedCalls[0]).toEqual([ASK_STARTERS[2]!.text]);
+    await vi.waitFor(() => expect(prepareSubjectCutout).toHaveBeenCalledOnce());
+
+    releaseCutout({ width: 60, height: 40, alpha: srcAlpha, backgroundFeatureless: true });
+    await batchPromise;
+
+    expect(rankedCalls).toHaveLength(2);
+    // Featureless background skips Blur the background while ranking Darken the background.
+    expect(rankedCalls[1]).not.toContain('Blur the background');
+    expect(lookMap.get('Blur the background')).toBeNull();
+    expect(rankedCalls[1]).toContain('Darken the background');
+    expect(lookMap.get('Darken the background')).toContain('data:image/test;');
+
+    // No-subject photo emits no background tile and no error.
+    const noSubjectRanked: (readonly string[])[] = [];
+    const noSubjectLooks = new Map<string, string | null>();
+    await renderAskStarterThumbnailsBatchV1({
+      source: { document: doc24Mp, renderer, contentKey: '24mp-empty' },
+      starters: [ASK_STARTERS[2]!],
+      subjectStarters: ASK_SUBJECT_STARTERS,
+      prepareSubjectCutout: async () => null,
+      signal: new AbortController().signal,
+      encodePixels: p => `data:image/test;v=${p.data[0]}`,
+      onRanked: texts => noSubjectRanked.push(texts),
+      onLook: (text, url) => { noSubjectLooks.set(text, url); },
+    });
+    expect(noSubjectRanked).toEqual([[ASK_STARTERS[2]!.text]]);
+    for (const starter of ASK_SUBJECT_STARTERS) {
+      expect(noSubjectLooks.get(starter.text)).toBeNull();
+    }
   });
 });

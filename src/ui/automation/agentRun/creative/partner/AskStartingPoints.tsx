@@ -17,10 +17,15 @@ export function askStarterAvailableInArea(starter: AskStarter, measured: Creativ
   return !!kinds?.length && kinds.every(kind => admitted.includes(kind));
 }
 
-/** Metadata only: finding a subject waits for an explicit request. */
+/** Metadata check for local subject/background starters; cutout inference runs in idle time after whole-photo tiles paint. */
 export function askSubjectStartersEligible(document: Document | null): boolean {
-  return !!document && document.layers.length === 1 && document.layers[0]?.type === 'raster'
-    && regionGridIsAdmittedV1(document.width, document.height);
+  if (!document || !regionGridIsAdmittedV1(document.width, document.height, Number.MAX_SAFE_INTEGER)) return false;
+  const [base, ...rest] = document.layers;
+  if (!base || base.type !== 'raster' || base.text !== undefined || base.vector !== undefined || base.smartObject !== undefined) {
+    return false;
+  }
+  if (rest.length === 0 && base.effects.length > 0 && base.locked) return false;
+  return rest.every(layer => layer.type === 'adjustment');
 }
 
 export function AskStartingPoints({
@@ -48,13 +53,27 @@ export function AskStartingPoints({
   renderStarter: (starter: AskStarter) => ReactNode;
   renderTileStarter?: (starter: AskStarter, room: AskStarterTileRoom) => ReactNode;
 }>) {
-  const available = (starter: AskStarter) => !area || askStarterAvailableInArea(starter, measuredEnhance);
+  const available = (starter: AskStarter) => starter.group === 'background'
+    ? !area && subjectBackground
+    : !area || askStarterAvailableInArea(starter, measuredEnhance);
+  const allTileStarters = [...ASK_STARTERS, ...ASK_SUBJECT_STARTERS, ...ASK_MORE_MOODS];
   const ordered = ranked ? ranked.flatMap(text => {
-    const starter = [...ASK_STARTERS, ...ASK_MORE_MOODS].find(item => item.text === text);
+    const starter = allTileStarters.find(item => item.text === text);
     return starter && available(starter) ? [starter] : [];
   }) : ASK_STARTERS.filter(available);
-  const featured = ranked ? ordered.slice(0, 3) : (['fixes', 'moods', 'finishing'] as const)
-    .flatMap(group => ordered.find(starter => starter.group === group) ?? []);
+  const featured: AskStarter[] = [];
+  if (ranked) {
+    for (const starter of ordered) {
+      if (featured.length >= 3) break;
+      if (starter.group === 'background' && featured.some(item => item.group === 'background')) continue;
+      featured.push(starter);
+    }
+  } else {
+    for (const group of ['fixes', 'moods', 'finishing'] as const) {
+      const match = ordered.find(starter => starter.group === group);
+      if (match) featured.push(match);
+    }
+  }
   const extraMoods = ranked ? [...ordered.filter(starter => !featured.includes(starter)), ...ASK_MORE_MOODS.filter(starter => !ranked.includes(starter.text) && available(starter))]
     : [...ASK_STARTERS.filter(starter => !featured.includes(starter)), ...ASK_MORE_MOODS].filter(available);
   const tilesActive = hasPhoto && renderTileStarter !== undefined;
@@ -73,7 +92,7 @@ export function AskStartingPoints({
       <div className="flex flex-wrap gap-1">{ASK_STARTERS.filter(starter => starter.group === group && available(starter)).map(renderStarter)}</div>
     </div>)}
     {engineGroup}
-    {!area && subjectBackground ? <div role="group" aria-label={ASK_COPY.subjectBackground} className="grid gap-1">
+    {!area && !tilesActive && subjectBackground ? <div role="group" aria-label={ASK_COPY.subjectBackground} className="grid gap-1">
       <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.subjectBackground}</p>
       <div className="flex flex-wrap gap-1">{ASK_SUBJECT_STARTERS.map(renderStarter)}</div>
     </div> : null}
