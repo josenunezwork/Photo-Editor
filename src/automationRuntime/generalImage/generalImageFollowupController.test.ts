@@ -211,4 +211,34 @@ describe('ephemeral engine follow-up chain', () => {
     expect(controller.getSnapshot().steps).toHaveLength(2);
     expect(canvas.publish).toHaveBeenCalledTimes(2);
   });
+  it('preserves pace chosen before start across start and follow-up passes', async () => {
+    const { controller, session, input } = fixture();
+    controller.setPace('until-complete');
+    await controller.start({ ...input, sharePreviews: true });
+    expect(controller.getSnapshot().pace).toBe('until-complete');
+    await session.send('smaller');
+    expect(controller.getSnapshot().pace).toBe('until-complete');
+  });
+  it('surfaces stopped phase when a post-Keep continuation is stopped before producing a new candidate', async () => {
+    const { controller, input, worker } = fixture();
+    let planners = 0;
+    let releaseSecond!: () => void;
+    vi.mocked(worker.propose).mockImplementation(async request => {
+      if (request.role === 'planner') {
+        planners += 1;
+        if (planners === 1) return generalImageTestTurn(request, { kind: 'plan', requirements: ['Step 1.', 'Step 2.'], summary: 'Two steps.' });
+        if (planners === 3) await new Promise<void>(resolve => { releaseSecond = resolve; });
+        return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Edit.', requirementIds: ['req-1'] });
+      }
+      return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
+    });
+    await controller.start({ ...input, sharePreviews: true });
+    await controller.keep('human');
+    const continuing = controller.continueAssignment(null);
+    await vi.waitFor(() => expect(planners).toBe(3));
+    controller.stop();
+    releaseSecond();
+    await continuing;
+    expect(controller.getSnapshot().phase).toBe('stopped');
+  });
 });

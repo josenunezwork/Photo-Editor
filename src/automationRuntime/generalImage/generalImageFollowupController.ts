@@ -32,6 +32,7 @@ export function pinGeneralImageFollowupWorker(worker: GeneralImageWorkerPort, ad
 /** The chain retains pixels only in this document's mounted session. Each pass spends from one shared allowance. */
 export function createGeneralImageFollowupController(create: () => GeneralImageTaskController, canvas: GeneralImageCanvasPort, minimumModelCostMicros = 1): GeneralImageTaskController {
   let active = create();
+  let currentPace = active.getSnapshot().pace;
   const owners = new Set([active]);
   const listeners = new Set<() => void>();
   let original: GeneralImageTaskInput | null = null;
@@ -60,7 +61,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const view = active.getSnapshot();
     if (view.terminalReason === 'invalid-receipt') invalidReceipt = true;
     const candidate = view.candidates.find(item => item.id === view.selectedCandidateId && item.hardChecks === 'passed');
-    if (candidate && view.source) {
+    if (!kept && view.phase !== 'published' && candidate && view.source) {
       pending = false;
       const last = steps.at(-1);
       if (last?.owner === active) {
@@ -139,7 +140,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       unsubscribe();
       if (!active.freezeForFollowup?.()) active.stop();
       steps = steps.slice(0, selected);
-      active = create(); owners.add(active); passes += 1; request = nextRequest; retrySource = source; stoppedByKeep = false;
+      active = create(); active.setPace(currentPace); owners.add(active); passes += 1; request = nextRequest; retrySource = source; stoppedByKeep = false;
       unsubscribe = active.subscribe(record);
       const pass = active;
       const permission = step?.mask ?? original.assets.find(asset => asset.role === 'mask') ?? null;
@@ -189,7 +190,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     getSnapshot: snapshot, subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async start(input) {
       if (disposed || uncertain || invalidReceipt || pending || publishing) return;
-      clear(); active = create(); owners.add(active); unsubscribe = active.subscribe(record);
+      clear(); active = create(); active.setPace(currentPace); owners.add(active); unsubscribe = active.subscribe(record);
       original = input; publicationBase = input.assets.find(asset => asset.role === 'source') ?? null; request = input.goal; spentImage = 0; spentModel = 0; passes = 1;
       await active.start(input);
     },
@@ -233,7 +234,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     },
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
     answer: text => active.answer(text), correct: text => active.correct(text), steer: text => active.steer(text), withdrawDirection: () => active.withdrawDirection(),
-    hold: () => active.hold(), resume: () => active.resume(), setPace: pace => active.setPace(pace), selectCandidate: id => active.selectCandidate(id),
+    hold: () => active.hold(), resume: () => active.resume(), setPace: pace => { currentPace = pace; active.setPace(pace); }, selectCandidate: id => active.selectCandidate(id),
     proceed: () => active.proceed(),
     async continueAssignment(text) {
       if (disposed || uncertain || invalidReceipt || pending || publishing) return;
