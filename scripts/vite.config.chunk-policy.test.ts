@@ -1001,8 +1001,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
-  { chunk: 'selection-refinement', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
-  { chunk: 'selection-refinement', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
+  { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
+  { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/selectionRefinementPlacement.ts' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   { chunk: 'mask-reuse', match: 'prefix', path: 'src/ui/panels/mask-reuse-lazy/' },
   { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
@@ -1049,7 +1049,7 @@ describe('reviewed workflow source routing', () => {
   it('pins the complete admitted source set without broadening its residency', () => {
     const names = new Set<string>([
       ...REVIEWED_WORKFLOW_CHUNK_NAMES,
-      'agent-reviewed-areas', 'image-open', 'composite-export', 'crop-controls',
+      'agent-reviewed-areas', 'image-open', 'composite-export', 'crop-controls', 'selection-refinement-host',
     ]);
     const configured = MANUAL_CHUNK_SOURCE_PINS.filter(pin => names.has(pin.chunk));
     expect(configured).toEqual(REVIEWED_WORKFLOW_SOURCE_PINS);
