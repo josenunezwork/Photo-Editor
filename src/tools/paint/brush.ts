@@ -1,6 +1,144 @@
+import type { StrokeCoverageReader } from '@/engine/gl/rawTextureTileSnapshot';
 import { selectionValueAt, type Selection } from '@/model/Selection';
 import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import { followDirectionAngle, sampleTip, type BrushTip } from './brushTip';
+
+const SPARSE_COVERAGE_TILE_SHIFT = 8;
+const SPARSE_COVERAGE_TILE_SIZE = 1 << SPARSE_COVERAGE_TILE_SHIFT;
+const SPARSE_COVERAGE_TILE_MASK = SPARSE_COVERAGE_TILE_SIZE - 1;
+const SPARSE_COVERAGE_TILE_AREA = SPARSE_COVERAGE_TILE_SIZE * SPARSE_COVERAGE_TILE_SIZE;
+const SPARSE_COVERAGE_MIN_PIXELS = 512 * 512 + 1;
+
+interface StrokeCoverageBacking {
+  readonly width: number;
+  readonly height: number;
+  readonly tilesX: number;
+  flat: Float32Array | null;
+  tiles: Map<number, Float32Array> | null;
+  hasNonZero: boolean;
+  externalFlatRead: boolean;
+}
+
+const strokeCoverageBackings = new WeakMap<BrushStroke, StrokeCoverageBacking>();
+
+function createStrokeCoverageBacking(width: number, height: number): StrokeCoverageBacking {
+  const totalPixels = width * height;
+  if (totalPixels >= SPARSE_COVERAGE_MIN_PIXELS) {
+    return {
+      width,
+      height,
+      tilesX: Math.ceil(width / SPARSE_COVERAGE_TILE_SIZE),
+      flat: null,
+      tiles: new Map<number, Float32Array>(),
+      hasNonZero: false,
+      externalFlatRead: false,
+    };
+  }
+  return {
+    width,
+    height,
+    tilesX: Math.max(1, Math.ceil(width / SPARSE_COVERAGE_TILE_SIZE)),
+    flat: new Float32Array(totalPixels),
+    tiles: null,
+    hasNonZero: false,
+    externalFlatRead: false,
+  };
+}
+
+function materializeFlatCoverage(backing: StrokeCoverageBacking): Float32Array {
+  backing.externalFlatRead = true;
+  if (backing.flat) {
+    return backing.flat;
+  }
+  const flat = new Float32Array(backing.width * backing.height);
+  if (backing.tiles) {
+    for (const [key, tile] of backing.tiles) {
+      const tileY = Math.floor(key / backing.tilesX);
+      const tileX = key - tileY * backing.tilesX;
+      const baseX = tileX << SPARSE_COVERAGE_TILE_SHIFT;
+      const baseY = tileY << SPARSE_COVERAGE_TILE_SHIFT;
+      const copyW = Math.min(SPARSE_COVERAGE_TILE_SIZE, backing.width - baseX);
+      const copyH = Math.min(SPARSE_COVERAGE_TILE_SIZE, backing.height - baseY);
+      for (let row = 0; row < copyH; row += 1) {
+        const srcOffset = row << SPARSE_COVERAGE_TILE_SHIFT;
+        const dstOffset = (baseY + row) * backing.width + baseX;
+        flat.set(tile.subarray(srcOffset, srcOffset + copyW), dstOffset);
+      }
+    }
+    backing.tiles = null;
+  }
+  backing.flat = flat;
+  return flat;
+}
+
+function attachStrokeCoverageBacking(stroke: BrushStroke, backing: StrokeCoverageBacking): void {
+  strokeCoverageBackings.set(stroke, backing);
+  Object.defineProperty(stroke, 'coverage', {
+    enumerable: true,
+    configurable: true,
+    get: () => materializeFlatCoverage(backing),
+    set: (value: Float32Array) => {
+      backing.flat = value;
+      backing.tiles = null;
+      backing.externalFlatRead = true;
+      backing.hasNonZero = false;
+    },
+  });
+}
+
+function backingCoverageAt(backing: StrokeCoverageBacking, x: number, y: number): number {
+  if (x < 0 || y < 0 || x >= backing.width || y >= backing.height) return 0;
+  if (backing.flat) {
+    return backing.flat[y * backing.width + x] ?? 0;
+  }
+  const tileX = x >>> SPARSE_COVERAGE_TILE_SHIFT;
+  const tileY = y >>> SPARSE_COVERAGE_TILE_SHIFT;
+  const tile = backing.tiles?.get(tileY * backing.tilesX + tileX);
+  if (!tile) return 0;
+  return tile[((y & SPARSE_COVERAGE_TILE_MASK) << SPARSE_COVERAGE_TILE_SHIFT) + (x & SPARSE_COVERAGE_TILE_MASK)] ?? 0;
+}
+
+function backingRectHasCoverage(backing: StrokeCoverageBacking, rx: number, ry: number, rw: number, rh: number): boolean {
+  if (!backing.hasNonZero && !backing.externalFlatRead) return false;
+  const x0 = Math.max(0, rx);
+  const y0 = Math.max(0, ry);
+  const x1 = Math.min(backing.width, rx + rw);
+  const y1 = Math.min(backing.height, ry + rh);
+  if (x1 <= x0 || y1 <= y0) return false;
+  if (backing.flat) {
+    for (let y = y0; y < y1; y += 1) {
+      const row = y * backing.width;
+      for (let x = x0; x < x1; x += 1) {
+        if ((backing.flat[row + x] ?? 0) > 0) return true;
+      }
+    }
+    return false;
+  }
+  if (!backing.tiles || backing.tiles.size === 0) return false;
+  const minTileX = x0 >>> SPARSE_COVERAGE_TILE_SHIFT;
+  const maxTileX = (x1 - 1) >>> SPARSE_COVERAGE_TILE_SHIFT;
+  const minTileY = y0 >>> SPARSE_COVERAGE_TILE_SHIFT;
+  const maxTileY = (y1 - 1) >>> SPARSE_COVERAGE_TILE_SHIFT;
+  for (let ty = minTileY; ty <= maxTileY; ty += 1) {
+    const tileBaseY = ty << SPARSE_COVERAGE_TILE_SHIFT;
+    const ly0 = Math.max(0, y0 - tileBaseY);
+    const ly1 = Math.min(SPARSE_COVERAGE_TILE_SIZE, y1 - tileBaseY);
+    for (let tx = minTileX; tx <= maxTileX; tx += 1) {
+      const tile = backing.tiles.get(ty * backing.tilesX + tx);
+      if (!tile) continue;
+      const tileBaseX = tx << SPARSE_COVERAGE_TILE_SHIFT;
+      const lx0 = Math.max(0, x0 - tileBaseX);
+      const lx1 = Math.min(SPARSE_COVERAGE_TILE_SIZE, x1 - tileBaseX);
+      for (let ly = ly0; ly < ly1; ly += 1) {
+        const row = ly << SPARSE_COVERAGE_TILE_SHIFT;
+        for (let lx = lx0; lx < lx1; lx += 1) {
+          if ((tile[row + lx] ?? 0) > 0) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 
 export type PaintToolKind = 'brush' | 'pencil' | 'eraser';
 
@@ -66,18 +204,20 @@ export function beginBrushStroke(
         sourceSize: { w: width, h: height },
       }
     : rotationOrGeometry;
+  const backing = createStrokeCoverageBacking(width, height);
   const stroke: BrushStroke = {
     width,
     height,
     documentOffset,
     rotation: geometry.rotation,
     displaySize: { ...geometry.size },
-    coverage: new Float32Array(width * height),
+    coverage: backing.flat ?? new Float32Array(0),
     last: sample,
     distanceSinceLastDab: 0,
     bounds: null,
     pendingBounds: null,
   };
+  attachStrokeCoverageBacking(stroke, backing);
   stampDab(stroke, sample, options, selection, 0);
   return stroke;
 }
@@ -95,20 +235,61 @@ export function forkBrushStroke(
   options: BrushOptions,
   selection: Selection | null,
 ): BrushStroke {
+  const sourceBacking = strokeCoverageBackings.get(source);
   const stroke: BrushStroke = {
     width: source.width,
     height: source.height,
     documentOffset: source.documentOffset,
     rotation: source.rotation,
     displaySize: source.displaySize,
-    coverage: source.coverage,
+    coverage: sourceBacking ? (sourceBacking.flat ?? new Float32Array(0)) : source.coverage,
     last: sample,
     distanceSinceLastDab: 0,
     bounds: null,
     pendingBounds: null,
   };
+  if (sourceBacking) {
+    attachStrokeCoverageBacking(stroke, sourceBacking);
+  }
   stampDab(stroke, sample, options, selection, 0);
   return stroke;
+}
+
+export function strokeHasCoverage(stroke: BrushStroke): boolean {
+  const backing = strokeCoverageBackings.get(stroke);
+  if (!backing) {
+    return stroke.coverage.some((value) => value > 0);
+  }
+  if (!backing.externalFlatRead) {
+    return backing.hasNonZero;
+  }
+  return backing.hasNonZero || (backing.flat?.some((value) => value > 0) ?? false);
+}
+
+export function strokeCoverageAt(stroke: BrushStroke, x: number, y: number): number {
+  const backing = strokeCoverageBackings.get(stroke);
+  if (backing) {
+    return backingCoverageAt(backing, x, y);
+  }
+  if (x < 0 || y < 0 || x >= stroke.width || y >= stroke.height) return 0;
+  return stroke.coverage[y * stroke.width + x] ?? 0;
+}
+
+const sparseReaderBackings = new WeakMap<StrokeCoverageReader, StrokeCoverageBacking>();
+
+export function strokeCoverageSource(stroke: BrushStroke): Float32Array | StrokeCoverageReader {
+  const backing = strokeCoverageBackings.get(stroke);
+  if (backing && !backing.flat && backing.tiles) {
+    const reader: StrokeCoverageReader = {
+      width: backing.width,
+      height: backing.height,
+      coverageAt: (x, y) => backingCoverageAt(backing, x, y),
+      rectHasCoverage: (rx, ry, rw, rh) => backingRectHasCoverage(backing, rx, ry, rw, rh),
+    };
+    sparseReaderBackings.set(reader, backing);
+    return reader;
+  }
+  return stroke.coverage;
 }
 
 export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
@@ -265,7 +446,7 @@ export function clearPendingStrokeBounds(strokes: readonly BrushStroke[]): void 
  * scales with the stroke's dirty area, not the canvas.
  */
 export function coverageToTextureBytesRegion(
-  coverage: Float32Array,
+  coverage: Float32Array | StrokeCoverageReader,
   width: number,
   rect: StrokeDirtyRect,
   scratch?: Uint8Array,
@@ -276,6 +457,62 @@ export function coverageToTextureBytesRegion(
   const pixels = scratch && scratch.length >= required
     ? scratch
     : new Uint8Array(Math.max(required, scratch ? scratch.length * 2 : required));
+
+  if (!(coverage instanceof Float32Array)) {
+    const backing = sparseReaderBackings.get(coverage);
+    if (backing && !backing.flat && backing.tiles) {
+      const tiles = backing.tiles;
+      const tilesX = backing.tilesX;
+      for (let row = 0; row < rect.h; row += 1) {
+        const y = rect.y + row;
+        const tileY = y >>> SPARSE_COVERAGE_TILE_SHIFT;
+        const localYOffset = (y & SPARSE_COVERAGE_TILE_MASK) << SPARSE_COVERAGE_TILE_SHIFT;
+        const destRow = row * rect.w * 4;
+        let col = 0;
+        while (col < rect.w) {
+          const x = rect.x + col;
+          const tileX = x >>> SPARSE_COVERAGE_TILE_SHIFT;
+          const localX = x & SPARSE_COVERAGE_TILE_MASK;
+          const span = Math.min(rect.w - col, SPARSE_COVERAGE_TILE_SIZE - localX);
+          const tile = tiles.get(tileY * tilesX + tileX);
+          if (!tile) {
+            for (let s = 0; s < span; s += 1) {
+              const offset = destRow + (col + s) * 4;
+              pixels[offset] = 0;
+              pixels[offset + 1] = 0;
+              pixels[offset + 2] = 0;
+              pixels[offset + 3] = 255;
+            }
+          } else {
+            const tileRow = localYOffset + localX;
+            for (let s = 0; s < span; s += 1) {
+              const value = Math.round(Math.min(1, Math.max(0, tile[tileRow + s] ?? 0)) * 255);
+              const offset = destRow + (col + s) * 4;
+              pixels[offset] = value;
+              pixels[offset + 1] = value;
+              pixels[offset + 2] = value;
+              pixels[offset + 3] = 255;
+            }
+          }
+          col += span;
+        }
+      }
+      return pixels;
+    }
+    for (let row = 0; row < rect.h; row += 1) {
+      const y = rect.y + row;
+      const destRow = row * rect.w * 4;
+      for (let col = 0; col < rect.w; col += 1) {
+        const value = Math.round(Math.min(1, Math.max(0, coverage.coverageAt(rect.x + col, y))) * 255);
+        const offset = destRow + col * 4;
+        pixels[offset] = value;
+        pixels[offset + 1] = value;
+        pixels[offset + 2] = value;
+        pixels[offset + 3] = 255;
+      }
+    }
+    return pixels;
+  }
 
   for (let row = 0; row < rect.h; row += 1) {
     const sourceRow = (rect.y + row) * width + rect.x;
@@ -317,6 +554,18 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
   const maxY = Math.min(stroke.height - 1, Math.ceil(sample.y + extentY + 1));
   const hardness = options.kind === 'pencil' ? 1 : Math.min(1, Math.max(0, options.hardness / 100));
   const exponent = 1 - hardness < 4e-7 ? 1e6 : 0.4 / (1 - hardness);
+  const edge = 1 / Math.max(0.5, Math.min(radiusX, radiusY));
+  const backing = strokeCoverageBackings.get(stroke);
+  const sparseTiles = backing && !backing.flat ? backing.tiles : null;
+  const flatCoverage = sparseTiles ? null : (backing?.flat ?? stroke.coverage);
+  const selectionGeometry: RasterLayerGeometry | null = selection
+    ? {
+        offset: stroke.documentOffset,
+        rotation: stroke.rotation,
+        size: stroke.displaySize,
+        sourceSize: { w: stroke.width, h: stroke.height },
+      }
+    : null;
   let pendingX0 = Infinity;
   let pendingY0 = Infinity;
   let pendingX1 = -1;
@@ -324,6 +573,10 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
 
   for (let y = minY; y <= maxY; y += 1) {
     const row = y * stroke.width;
+    const tileY = y >>> SPARSE_COVERAGE_TILE_SHIFT;
+    const localYOffset = (y & SPARSE_COVERAGE_TILE_MASK) << SPARSE_COVERAGE_TILE_SHIFT;
+    let cachedTileX = -1;
+    let cachedTile: Float32Array | null = null;
     let changedRowX0 = Infinity;
     let changedRowX1 = -1;
 
@@ -331,7 +584,6 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
       const dx = x + 0.5 - sample.x;
       const dy = y + 0.5 - sample.y;
       const distance = Math.hypot(dx / radiusX, dy / radiusY);
-      const edge = 1 / Math.max(0.5, Math.min(radiusX, radiusY));
       let mask: number;
       if (tip) {
         const localX = dx * tipCosine - dy * tipSine;
@@ -349,31 +601,57 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
         continue;
       }
 
-      const documentPoint = sourceToDocumentPoint(
-        {
-          offset: stroke.documentOffset,
-          rotation: stroke.rotation,
-          size: stroke.displaySize,
-          sourceSize: { w: stroke.width, h: stroke.height },
-        },
-        { x: x + 0.5, y: y + 0.5 },
-      );
-      const selectionValue = selectionValueAt(selection, documentPoint.x, documentPoint.y);
-      const dab = mask * selectionValue;
+      let dab = mask;
+      if (selectionGeometry) {
+        const documentPoint = sourceToDocumentPoint(selectionGeometry, { x: x + 0.5, y: y + 0.5 });
+        dab *= selectionValueAt(selection, documentPoint.x, documentPoint.y);
+      }
 
       if (dab <= 0) {
         continue;
       }
 
-      const index = row + x;
-      const current = stroke.coverage[index] ?? 0;
+      if (sparseTiles && backing) {
+        const tileX = x >>> SPARSE_COVERAGE_TILE_SHIFT;
+        if (tileX !== cachedTileX) {
+          cachedTileX = tileX;
+          const tileKey = tileY * backing.tilesX + tileX;
+          let tile = sparseTiles.get(tileKey);
+          if (!tile) {
+            tile = new Float32Array(SPARSE_COVERAGE_TILE_AREA);
+            sparseTiles.set(tileKey, tile);
+          }
+          cachedTile = tile;
+        }
+        const localIndex = localYOffset + (x & SPARSE_COVERAGE_TILE_MASK);
+        const current = cachedTile![localIndex] ?? 0;
+        if (flow > current) {
+          const next = Math.min(flow, current + (flow - current) * dab);
+          cachedTile![localIndex] = next;
+          const stored = cachedTile![localIndex]!;
+          if (stored > 0) backing.hasNonZero = true;
+          if (stored !== current) {
+            if (changedRowX0 === Infinity) changedRowX0 = x;
+            changedRowX1 = x;
+          }
+        } else if (current > 0) {
+          backing.hasNonZero = true;
+        }
+      } else {
+        const index = row + x;
+        const current = flatCoverage![index] ?? 0;
 
-      if (flow > current) {
-        const next = Math.min(flow, current + (flow - current) * dab);
-        stroke.coverage[index] = next;
-        if (stroke.coverage[index] !== current) {
-          if (changedRowX0 === Infinity) changedRowX0 = x;
-          changedRowX1 = x;
+        if (flow > current) {
+          const next = Math.min(flow, current + (flow - current) * dab);
+          flatCoverage![index] = next;
+          const stored = flatCoverage![index]!;
+          if (backing && stored > 0) backing.hasNonZero = true;
+          if (stored !== current) {
+            if (changedRowX0 === Infinity) changedRowX0 = x;
+            changedRowX1 = x;
+          }
+        } else if (backing && current > 0) {
+          backing.hasNonZero = true;
         }
       }
 

@@ -2030,7 +2030,9 @@ export class Compositor {
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
     this.ops.invalidateLayer(layerId);
-    this.invalidate();
+    if (this.isRenderedLayerId(layerId)) {
+      this.invalidate();
+    }
   }
 
   /**
@@ -2345,6 +2347,25 @@ export class Compositor {
     this.cachedWidth = document.width;
     this.cachedHeight = document.height;
     this.pendingDirty = null;
+  }
+
+  /**
+   * Advances the cached composite's revision marker when a completed regional
+   * resource edit publishes its History entry without changing the layer graph,
+   * selection, or canvas dimensions. Any pending regional replay stays intact.
+   */
+  adoptCachedCompositeRevision(document: Document): void {
+    if (
+      this.cachedComposite &&
+      this.cachedRevision >= 0 &&
+      this.cachedDocumentId === document.id &&
+      this.cachedLayers === document.layers &&
+      this.cachedSelection === document.selection &&
+      this.cachedWidth === document.width &&
+      this.cachedHeight === document.height
+    ) {
+      this.cachedRevision = document.revision;
+    }
   }
 
   /**
@@ -4227,6 +4248,9 @@ export class Compositor {
     if (source.width !== destination.width || source.height !== destination.height
       || source.internalFormat !== destination.internalFormat || source.format !== destination.format
       || source.type !== destination.type) return false;
+    if (this.readback) {
+      return this.readback.verifyTexturesMatchBitExact(source, destination);
+    }
     const sourceSnapshot = captureRawTextureSnapshot(this.gl, source, 'resource-color', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
     const destinationSnapshot = captureRawTextureSnapshot(this.gl, destination, 'resource-color', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
     if (sourceSnapshot.storage !== destinationSnapshot.storage || sourceSnapshot.data.byteLength !== destinationSnapshot.data.byteLength) return false;
@@ -4415,15 +4439,23 @@ export class Compositor {
     this.pendingDirty = null;
   }
 
+  private isRenderedLayerId(layerId: string): boolean {
+    return !this.cachedLayers || this.cachedLayers.some((layer) => layer.id === layerId);
+  }
+
   /**
    * A content edit, not a resource teardown: the revision-bearing effect-cache
    * key already forces a recompute, so the cached framebuffer is marked stale
    * and reused rather than destroyed. `disposeLayerResource` still frees it.
+   * Ephemeral backup resources that are not in the cached layer graph keep the
+   * composite intact so starting a stroke does not force a full recomposite.
    */
   private bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.ops.markLayerStale(layerId);
-    this.invalidate();
+    if (this.isRenderedLayerId(layerId)) {
+      this.invalidate();
+    }
   }
 
   /**

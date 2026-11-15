@@ -43,16 +43,37 @@ export function tileRectsForDirtyRect(
   return result;
 }
 
+export interface StrokeCoverageReader {
+  readonly width: number;
+  readonly height: number;
+  coverageAt(x: number, y: number): number;
+  rectHasCoverage?(x: number, y: number, width: number, height: number): boolean;
+}
+
 /** Drops tile-grid cells whose brush coverage is entirely zero. */
 export function filterTileRectsByCoverage(
   rects: readonly { x: number; y: number; width: number; height: number }[],
-  coverage: Float32Array,
+  coverage: Float32Array | StrokeCoverageReader,
   canvasWidth: number,
 ): Array<{ x: number; y: number; width: number; height: number }> {
+  if (!(coverage instanceof Float32Array)) {
+    if (coverage.rectHasCoverage) {
+      return rects.filter((rect) => coverage.rectHasCoverage!(rect.x, rect.y, rect.width, rect.height));
+    }
+    return rects.filter((rect) => {
+      for (let y = rect.y; y < rect.y + rect.height; y += 1) {
+        for (let x = rect.x; x < rect.x + rect.width; x += 1) {
+          if (coverage.coverageAt(x, y) > 0) return true;
+        }
+      }
+      return false;
+    });
+  }
   return rects.filter((rect) => {
     for (let y = rect.y; y < rect.y + rect.height; y += 1) {
+      const row = y * canvasWidth;
       for (let x = rect.x; x < rect.x + rect.width; x += 1) {
-        if ((coverage[y * canvasWidth + x] ?? 0) > 0) return true;
+        if ((coverage[row + x] ?? 0) > 0) return true;
       }
     }
     return false;
@@ -85,15 +106,45 @@ export function assertValidRawTextureTiles(
   }
 }
 
+const MAX_COALESCED_TILE_READBACK_BYTES = 64 * 1024 * 1024;
+
+function bytesEqualFast(left: ArrayBufferView, right: ArrayBufferView): boolean {
+  if (left.byteLength !== right.byteLength) return false;
+  const byteLength = left.byteLength;
+  if ((left.byteOffset & 3) === 0 && (right.byteOffset & 3) === 0) {
+    const words = byteLength >>> 2;
+    const a32 = new Uint32Array(left.buffer, left.byteOffset, words);
+    const b32 = new Uint32Array(right.buffer, right.byteOffset, words);
+    for (let i = 0; i < words; i += 1) {
+      if (a32[i] !== b32[i]) return false;
+    }
+    const tailOffset = words << 2;
+    if (tailOffset === byteLength) return true;
+    const a8 = new Uint8Array(left.buffer, left.byteOffset + tailOffset, byteLength - tailOffset);
+    const b8 = new Uint8Array(right.buffer, right.byteOffset + tailOffset, byteLength - tailOffset);
+    for (let i = 0; i < a8.length; i += 1) {
+      if (a8[i] !== b8[i]) return false;
+    }
+    return true;
+  }
+  const a8 = new Uint8Array(left.buffer, left.byteOffset, byteLength);
+  const b8 = new Uint8Array(right.buffer, right.byteOffset, byteLength);
+  for (let i = 0; i < byteLength; i += 1) {
+    if (a8[i] !== b8[i]) return false;
+  }
+  return true;
+}
+
 export function rawTextureTilesEqual(left: readonly RawTextureTileSnapshot[], right: readonly RawTextureTileSnapshot[]): boolean {
   if (left.length !== right.length) return false;
-  return left.every((tile, index) => {
+  for (let index = 0; index < left.length; index += 1) {
+    const tile = left[index]!;
     const other = right[index];
-    if (!other || tile.role !== other.role || tile.storage !== other.storage || tile.x !== other.x || tile.y !== other.y || tile.width !== other.width || tile.height !== other.height || tile.glY !== other.glY || tile.data.byteLength !== other.data.byteLength) return false;
-    const a = new Uint8Array(tile.data.buffer, tile.data.byteOffset, tile.data.byteLength);
-    const b = new Uint8Array(other.data.buffer, other.data.byteOffset, other.data.byteLength);
-    return a.every((value, byte) => value === b[byte]);
-  });
+    if (!other || tile.role !== other.role || tile.storage !== other.storage || tile.x !== other.x || tile.y !== other.y || tile.width !== other.width || tile.height !== other.height || tile.glY !== other.glY || !bytesEqualFast(tile.data, other.data)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Keeps only changed pairs, so no-op tiles never consume history memory. */
@@ -102,8 +153,17 @@ export function pruneIdenticalRawTextureTilePairs(
   after: readonly RawTextureTileSnapshot[],
 ): { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] } {
   if (before.length !== after.length) throw new Error('Raster tile pairs have mismatched lengths.');
-  const kept = before.flatMap((tile, index) => rawTextureTilesEqual([tile], [after[index]!]) ? [] : [index]);
-  return { before: kept.map((index) => before[index]!), after: kept.map((index) => after[index]!) };
+  const keptBefore: RawTextureTileSnapshot[] = [];
+  const keptAfter: RawTextureTileSnapshot[] = [];
+  for (let index = 0; index < before.length; index += 1) {
+    const b = before[index]!;
+    const a = after[index]!;
+    if (!rawTextureTilesEqual([b], [a])) {
+      keptBefore.push(b);
+      keptAfter.push(a);
+    }
+  }
+  return { before: keptBefore, after: keptAfter };
 }
 
 export function captureRawTextureTiles(
@@ -118,17 +178,60 @@ export function captureRawTextureTiles(
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
   const result: RawTextureTileSnapshot[] = [];
+  const ch = channels(storage);
+  const bytesPerElement = storage === 'rgba16f-float32' ? 4 : storage === 'r16f-half' ? 2 : 1;
+  const readFormat = storage === 'r8' || storage === 'r16f-half' ? gl.RED : gl.RGBA;
+  const readType = pixelType(gl, storage);
   try {
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Raster tile source is not framebuffer complete.');
     if (needsTightAlignment(storage)) gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+
+    let minX = Infinity;
+    let minGlY = Infinity;
+    let maxX = 0;
+    let maxGlY = 0;
+    let tileArea = 0;
     for (const rect of rects) {
       if (rect.x < 0 || rect.y < 0 || rect.width <= 0 || rect.height <= 0 || rect.x + rect.width > texture.width || rect.y + rect.height > texture.height) throw new Error('Raster tile rectangle is outside its texture.');
       const glY = rawTileGlY(texture.height, rect.y, rect.height);
-      const data = allocate(storage, rect.width * rect.height * channels(storage));
-      gl.readPixels(rect.x, glY, rect.width, rect.height, storage === 'r8' || storage === 'r16f-half' ? gl.RED : gl.RGBA, pixelType(gl, storage), data);
-      result.push({ role, storage, x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data });
+      minX = Math.min(minX, rect.x);
+      minGlY = Math.min(minGlY, glY);
+      maxX = Math.max(maxX, rect.x + rect.width);
+      maxGlY = Math.max(maxGlY, glY + rect.height);
+      tileArea += rect.width * rect.height;
+    }
+
+    const unionWidth = rects.length > 1 ? maxX - minX : 0;
+    const unionHeight = rects.length > 1 ? maxGlY - minGlY : 0;
+    const unionArea = unionWidth * unionHeight;
+    const unionBytes = unionArea * ch * bytesPerElement;
+    if (rects.length > 1 && unionArea <= tileArea * 3 && unionBytes <= MAX_COALESCED_TILE_READBACK_BYTES) {
+      // Coalesce multi-tile stroke footprints into one GPU readPixels sync so a
+      // stroke spanning dozens of 256px tiles pays a single command-buffer stall.
+      const unionData = allocate(storage, unionArea * ch);
+      gl.readPixels(minX, minGlY, unionWidth, unionHeight, readFormat, readType, unionData);
+      const unionStride = unionWidth * ch;
+      for (const rect of rects) {
+        const glY = rawTileGlY(texture.height, rect.y, rect.height);
+        const rowValues = rect.width * ch;
+        const data = allocate(storage, rect.height * rowValues);
+        const baseX = (rect.x - minX) * ch;
+        const baseRow = glY - minGlY;
+        for (let row = 0; row < rect.height; row += 1) {
+          const srcStart = (baseRow + row) * unionStride + baseX;
+          data.set(unionData.subarray(srcStart, srcStart + rowValues) as never, row * rowValues);
+        }
+        result.push({ role, storage, x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data });
+      }
+    } else {
+      for (const rect of rects) {
+        const glY = rawTileGlY(texture.height, rect.y, rect.height);
+        const data = allocate(storage, rect.width * rect.height * ch);
+        gl.readPixels(rect.x, glY, rect.width, rect.height, readFormat, readType, data);
+        result.push({ role, storage, x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data });
+      }
     }
   } finally {
     gl.pixelStorei(gl.PACK_ALIGNMENT, previousPack);

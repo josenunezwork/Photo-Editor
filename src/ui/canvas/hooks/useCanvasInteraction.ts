@@ -71,7 +71,9 @@ import {
   coverageToTextureBytesRegion,
   extendBrushStroke,
   forkBrushStroke,
+  strokeCoverageSource,
   strokeDirtyRect,
+  strokeHasCoverage,
   type BrushOptions,
   type BrushSample,
   type BrushStroke,
@@ -779,7 +781,7 @@ const cloneSessionMachine = createLayerSessionMachine<
           session.backupId,
           filterTileRectsByCoverage(
             tileRectsForDirtyRect(dirtyRect, target.width, target.height),
-            session.stroke.coverage,
+            strokeCoverageSource(session.stroke),
             target.width,
           ),
         )
@@ -816,7 +818,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       sourcePixels.data,
       target.width,
       target.height,
-      stroke.coverage,
+      strokeCoverageSource(stroke),
       strokeDirtyRect(stroke),
       ports.mode,
       ports.rate,
@@ -851,7 +853,7 @@ const convolveSessionMachine = createLayerSessionMachine<
         session.sourcePixels.data,
         session.width,
         session.height,
-        session.stroke.coverage,
+        strokeCoverageSource(session.stroke),
         strokeDirtyRect(session.stroke),
         ports.mode,
         ports.rate,
@@ -860,7 +862,7 @@ const convolveSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
-    if (!session.stroke.coverage.some((value) => value > 0)) return { kind: 'discard' };
+    if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
     const label = ports.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
     const plan = dirtyRect
@@ -869,7 +871,7 @@ const convolveSessionMachine = createLayerSessionMachine<
           session.backupId,
           filterTileRectsByCoverage(
             tileRectsForDirtyRect(dirtyRect, target.width, target.height),
-            session.stroke.coverage,
+            strokeCoverageSource(session.stroke),
             target.width,
           ),
         )
@@ -1550,7 +1552,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (rect) {
         const coverage = coverageToTextureBytesRegion(
-          primary.coverage,
+          strokeCoverageSource(primary),
           primary.width,
           rect,
           primary.coverageScratch,
@@ -1683,7 +1685,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         diff,
         () => useEditorStore.getState().resourceBridge,
       );
-      return commitCompletedResourceCommand(
+      const witness = commitCompletedResourceCommand(
         label,
         parts.redo,
         parts.undo,
@@ -1694,8 +1696,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           disposeRetainedSnapshots: parts.dispose,
         },
       );
+      const committed = useEditorStore.getState().document;
+      if (witness && committed) {
+        compositorRef.current?.adoptCachedCompositeRevision(committed);
+      }
+      return witness;
     },
-    [commitCompletedResourceCommand],
+    [commitCompletedResourceCommand, compositorRef],
   );
 
   const beginPaint = useCallback(
@@ -1911,7 +1918,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         );
       }
 
-      if (toolOptions.brushOpacity <= 0 || !session.stroke.coverage.some((value) => value > 0)) {
+      if (toolOptions.brushOpacity <= 0 || !strokeHasCoverage(session.stroke)) {
         useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
         strokeRef.current = null;
         straightPaintGesture?.settle(pointerId, null, endpoint);
@@ -1939,7 +1946,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (dirtyRect) {
         const rects = filterTileRectsByCoverage(
           tileRectsForDirtyRect(dirtyRect, target.width, target.height),
-          session.stroke.coverage,
+          strokeCoverageSource(session.stroke),
           target.width,
         );
         const plan = planTileHistory(target, backupId, rects);
@@ -2190,7 +2197,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         extendBrushStroke(session.stroke, flushSample, quickMaskPaintOptions(session.kind), null);
       }
 
-      if (session.opacity <= 0 || !session.stroke.coverage.some((value) => value > 0)) {
+      if (session.opacity <= 0 || !strokeHasCoverage(session.stroke)) {
         return true;
       }
 
@@ -2198,7 +2205,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         session.baseSelection,
         currentDocument.width,
         currentDocument.height,
-        session.stroke.coverage,
+        strokeCoverageSource(session.stroke),
         session.gray,
         session.kind,
         session.opacity,
@@ -2238,6 +2245,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const sampleMerged = toolOptions.cloneSampleMerged;
     let sourcePoint = cloneSourceRef.current;
+    let cachedSearch: { rect: PixelRegionRect; pixels: ExportPixelBuffer } | null = null;
     if (!sourcePoint) {
       const searchPlan = spotHealAutomaticSearchPlan(radius);
       if (!searchPlan) {
@@ -2262,10 +2270,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : compositor.readLayerRegionPixelsSrgb(target.layer, searchRect);
       const searchTarget = sampleMerged ? { x: docPoint.x - searchRect.x, y: docPoint.y - searchRect.y } : { x: targetCenter.x - searchRect.x, y: targetCenter.y - searchRect.y };
       const found = searchPixels ? findSpotHealSource(searchPixels, searchTarget, { radius, maxSearchRadius }) : null;
-      if (!found) {
+      if (!found || !searchPixels) {
         showToast(toolOptionsBarCopy.healBoundedSourceRefusal, 'info');
         return false;
       }
+      cachedSearch = { rect: searchRect, pixels: searchPixels };
       sourcePoint = sampleMerged
         ? { x: searchRect.x + found.x, y: searchRect.y + found.y }
         : sourceToDocumentPoint(target.layer, { x: searchRect.x + found.x, y: searchRect.y + found.y });
@@ -2278,10 +2287,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       showToast(sampleMerged ? 'Healing source is outside the document.' : 'Healing source is outside the active layer.', 'info');
       return false;
     }
-    const original = compositor.readLayerRegionPixelsSrgb(target.layer, targetRect);
-    const source = sampleMerged
-      ? compositor.readCompositeRegionPixelsSrgb(currentDocument, sourceRect)
-      : compositor.readLayerRegionPixelsSrgb(target.layer, sourceRect);
+    const sliceCachedSearch = (sub: PixelRegionRect): ExportPixelBuffer | null => {
+      if (!cachedSearch) return null;
+      const { rect, pixels } = cachedSearch;
+      if (sub.x < rect.x || sub.y < rect.y || sub.x + sub.w > rect.x + rect.w || sub.y + sub.h > rect.y + rect.h) {
+        return null;
+      }
+      return {
+        width: sub.w,
+        height: sub.h,
+        data: imagePixelsRegion(pixels.data, pixels.width, { x: sub.x - rect.x, y: sub.y - rect.y, w: sub.w, h: sub.h }),
+      };
+    };
+    const original = (!sampleMerged ? sliceCachedSearch(targetRect) : null)
+      ?? compositor.readLayerRegionPixelsSrgb(target.layer, targetRect);
+    const source = sliceCachedSearch(sourceRect)
+      ?? (sampleMerged
+        ? compositor.readCompositeRegionPixelsSrgb(currentDocument, sourceRect)
+        : compositor.readLayerRegionPixelsSrgb(target.layer, sourceRect));
     if (!original || !source) {
       showToast('Could not read the bounded Healing source and target.', 'error');
       return false;

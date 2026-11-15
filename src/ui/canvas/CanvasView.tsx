@@ -191,7 +191,7 @@ import {
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { strokeDirtyRect } from '@/tools/paint/brush';
+import { strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 /*
@@ -1783,7 +1783,7 @@ export function CanvasView() {
         diff,
         () => useEditorStore.getState().resourceBridge,
       );
-      return commitCompletedResourceCommand(
+      const witness = commitCompletedResourceCommand(
         label,
         parts.redo,
         parts.undo,
@@ -1794,6 +1794,11 @@ export function CanvasView() {
           disposeRetainedSnapshots: parts.dispose,
         },
       );
+      const committed = useEditorStore.getState().document;
+      if (witness && committed) {
+        compositorRef.current?.adoptCachedCompositeRevision(committed);
+      }
+      return witness;
     },
     [commitCompletedResourceCommand],
   );
@@ -3645,7 +3650,7 @@ export function CanvasView() {
             session.baseSelection,
             { width: document.width, height: document.height },
             viewport,
-            session.stroke.coverage,
+            strokeCoverageSource(session.stroke),
             dirtyRect,
             session.gray,
             session.kind,
