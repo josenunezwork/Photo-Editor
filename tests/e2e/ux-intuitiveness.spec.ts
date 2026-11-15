@@ -310,10 +310,9 @@ test('the Pro dock distinguishes filled fields, restores contrast outlines and k
   await positionSection.getByRole('button', { name: /^Position & transform/ }).click();
   const offsetX = positionSection.getByRole('spinbutton', { exact: true, name: 'X' });
   await expect(offsetX).toBeVisible();
-  await expect(offsetX).toHaveCSS('background-color', 'rgb(21, 21, 23)');
+  await expect(positionSection).toHaveCSS('background-color', 'rgb(21, 21, 23)');
+  await expect(offsetX).toHaveCSS('background-color', 'rgb(44, 44, 46)');
   await expect(offsetX).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
-  const panelFill = await offsetX.evaluate(element => getComputedStyle(element.closest('.bg-panel')!).backgroundColor);
-  await expect(offsetX).not.toHaveCSS('background-color', panelFill);
   await page.emulateMedia({ contrast: 'more' });
   await expect(offsetX).toHaveCSS('border-top-color', 'rgb(150, 150, 155)');
   await page.emulateMedia({ contrast: 'no-preference' });
