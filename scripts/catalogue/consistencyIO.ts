@@ -22,7 +22,7 @@ interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPoli
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number }
 interface Work { source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; policy: ConsistencyPolicy }
 type Correction = ReturnType<typeof correct>;
-interface WorkResult { sha256: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations']; withheld: string[]; wallMs: number; peakRssMiB: number }
+interface WorkResult { sha256: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; wallMs: number; peakRssMiB: number }
 export async function worker(work: Work): Promise<WorkResult> {
   const start = performance.now(), bytes = await readFile(work.source), sha256 = hash(bytes);
   if (work.expectedHash && sha256 !== work.expectedHash) throw new Error('Source hash changed since report');
@@ -33,10 +33,11 @@ export async function worker(work: Work): Promise<WorkResult> {
   const scale = Math.min(240 / source.width, 180 / source.height, 1);
   await writeFile(join(work.out, preview), encodeRgba8Png({ width: Math.max(1, Math.round(source.width * scale)), height: Math.max(1, Math.round(source.height * scale)), data: thumbnail(source) }), { flag: 'wx' });
   let output: string | null = null, outputSha256: string | null = null, after: Measurement | null = null;
-  let operations: Correction['operations'] = null, withheld: string[] = [];
+  let operations: Correction['operations'] | null = null, withheld: string[] = [];
+  let status: Correction['status'] = 'skipped', grades: Correction['grades'] | null = null;
   if (work.target) {
     const result = correct(source, work.target, work.policy, matte, measurement);
-    operations = result.operations; withheld = result.withheld;
+    operations = result.operations; withheld = result.withheld; status = result.status; grades = result.grades;
     if (result.image) {
       output = 'images/' + work.id + '.png';
       const encoded = encodeRgba8Png({ ...result.image.size, data: result.image.rgba });
@@ -44,10 +45,10 @@ export async function worker(work: Work): Promise<WorkResult> {
       await writeFile(join(work.out, output), encoded, { flag: 'wx' });
       const back = decodeSource(encoded);
       if (!back.ok) throw new Error(back.reason);
-      after = measure(back.source, { alpha: Uint8Array.from(result.image.alpha, v => Math.round(v * 255)), foreground: back.source.rgba, route: 'rendered-output-matte', reasons: [], usable: true });
+      after = result.operations.mode !== 'cutout' ? measure(back.source) : measure(back.source, { alpha: Uint8Array.from(result.image.alpha, v => Math.round(v * 255)), foreground: back.source.rgba, route: 'rendered-output-matte', reasons: [], usable: true });
     }
   }
-  return { sha256, measurement, preview, output, outputSha256, after, operations, withheld, wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 };
+  return { sha256, measurement, preview, output, outputSha256, after, operations, status, grades, withheld, wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 };
 }
 async function workInProcess(work: Work): Promise<WorkResult> {
   return new Promise((accept, reject) => {
@@ -108,9 +109,9 @@ function contactSheet(report: Report, results?: Map<string, WorkResult>, manifes
   const articles = report.rows.map(row => {
     const result = results?.get(row.path);
     const flagText = row.error ?? (row.flags.map(f => `${f.metric}: ${JSON.stringify(f.measured)} → ${JSON.stringify(f.target)} (tolerance ${f.tolerance})`).join('; ') || 'No numeric flags');
-    const withheld = results && !result?.output ? `<p>Withheld: ${escapeHtml(result?.withheld.join('; ') ?? 'worker failed')}</p>` : '';
+    const withheld = results ? `<p>${escapeHtml(result?.status ?? 'skipped')}: ${escapeHtml(result?.operations?.mode ?? 'no output')}</p><p>${escapeHtml(result?.withheld.join('; ') || (result ? 'All corrections available' : row.error ?? 'worker failed'))}</p>` : '';
     return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${figures(row, result)}${withheld}
-<p>${escapeHtml(flagText)}</p><details><summary>Measured numbers and corrections</summary><pre>${escapeHtml(json({ before: row.measurement, setTarget: report.sets[row.product], after: result?.after, operations: result?.operations, withheld: result?.withheld }))}</pre></details></article>`;
+<p>${escapeHtml(flagText)}</p><details><summary>Measured numbers and corrections</summary><pre>${escapeHtml(json({ before: row.measurement, setTarget: report.sets[row.product], after: result?.after, operations: result?.operations, confidence: result?.grades, withheld: result?.withheld }))}</pre></details></article>`;
   }).join('');
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Catalogue consistency</title><style>
@@ -123,7 +124,7 @@ summary{cursor:pointer}h2{overflow-wrap:anywhere}</style>
 <p>Local candidates; inspect product edges, colour and detail before use. Zero network/model requests.
 Numbers flag differences; they do not certify product identity or colour fidelity.</p>
 <p>Targets: white, ${report.policy.width} × ${report.policy.height} px, ${report.policy.margin * 100}% minimum margins.
-Exposure uses median subject luminance; different views can legitimately differ. Neutral balance uses a pale background reference only.</p>
+Exposure uses comparable subject or full-frame medians; different views can legitimately differ. Neutral balance uses a pale background reference only. Uncertain backgrounds stay intact; lifestyle images receive tone and size only. Each correction has its own confidence and reason.</p>
 <h2>Existing coverage</h2><ul>${COVERAGE.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
 <details><summary>Product set measurements</summary><pre>${escapeHtml(json(report.setMeasurements ?? {}))}</pre></details>
 ${articles}${manifestRows ? '<p>See manifest.json for original/output SHA-256 and all exceptions.</p>' : ''}</html>`;
@@ -160,6 +161,9 @@ function parseReport(value: unknown): Report {
     if (!isRecord(row) || typeof row.path !== 'string' || !row.path || isAbsolute(row.path) || row.path.split(/[\\/]/u).includes('..') || typeof row.product !== 'string' || typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(row.sha256)) throw new Error('Invalid source row');
     const target = value.sets[row.product];
     if (!isRecord(target) || !Number.isSafeInteger(target.images) || Number(target.images) < 0 || (target.exposure !== null && (typeof target.exposure !== 'number' || !Number.isFinite(target.exposure) || target.exposure < -16 || target.exposure > 0))) throw new Error('Invalid set target');
+    if (target.whiteBalance !== null && (!Array.isArray(target.whiteBalance) || target.whiteBalance.length !== 2 || target.whiteBalance.some(value => typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 2))) throw new Error('Invalid white balance target');
+    if (target.frameExposure !== undefined && target.frameExposure !== null && (typeof target.frameExposure !== 'number' || !Number.isFinite(target.frameExposure) || target.frameExposure < -16 || target.frameExposure > 0)) throw new Error('Invalid frame exposure target');
+    if (target.frameImages !== undefined && (!Number.isSafeInteger(target.frameImages) || Number(target.frameImages) < 0)) throw new Error('Invalid frame image count');
   }
   return { ...value, policy } as unknown as Report;
 }
@@ -177,12 +181,12 @@ export async function fixCatalogue(reportPath: string, outPath: string) {
     try {
       const result = await workInProcess({ source: join(input, row.path), expectedHash: row.sha256, out, id: String(index).padStart(6, '0'), policy: report.policy, target: report.sets[row.product]! });
       results.set(row.path, result);
-      rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, operations: result.operations, withheld: result.withheld, beforeFlags: findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? findings(result.after, { ...report.sets[row.product]!, whiteBalance: [0, 0] }, report.policy) : null });
+      rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? findings(result.after, report.sets[row.product]!, report.policy) : null });
       costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
-    } catch (error) { if (error instanceof Error && error.name === 'AbortError') throw error; rows.push({ path: row.path, sourceSha256: row.sha256, output: null, error: String(error) }); }
+    } catch (error) { if (error instanceof Error && error.name === 'AbortError') throw error; rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [String(error)], error: String(error) }); }
   }
   await writeFile(join(out, 'manifest.json'), json({ schema: 'catalogue-consistency-fix-v1', reportSha256: hash(await readFile(reportPath)), policy: report.policy, localOnly: true, providerRequests: 0, rows }), { flag: 'wx' });
   await writeFile(join(out, 'contact-sheet.html'), contactSheet(report, results, rows), { flag: 'wx' });
   await writeFile(join(out, 'performance.json'), json({ scope: 'One fresh image worker per row; wallMs excludes process startup, processWallMs includes launch and IPC; peakRssMiB includes runtime, decode, correction, encode and output analysis', images: costs }), { flag: 'wx' });
-  return { images: rows.length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.output && r.withheld.length > 0).length, out };
+  return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out };
 }

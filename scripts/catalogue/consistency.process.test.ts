@@ -39,6 +39,11 @@ it('reports product sets, fixes offline, preserves originals and produces identi
 it('fails closed before output on stale source hashes, escaping symlinks and nested output', async () => {
   const { root, input } = await fixture(), report = join(root, 'report');
   await reportCatalogue(input, report, policy);
+  const invalid = JSON.parse(await readFile(join(report, 'report.json'), 'utf8'));
+  invalid.sets['product-a'].whiteBalance = [null, 0];
+  await writeFile(join(root, 'invalid.json'), JSON.stringify(invalid));
+  await expect(fixCatalogue(join(root, 'invalid.json'), join(root, 'invalid-out'))).rejects.toThrow('Invalid white balance target');
+  expect(await readdir(root)).not.toContain('invalid-out');
   await writeFile(join(input, 'product-a/1.png'), 'changed');
   await expect(fixCatalogue(join(report, 'report.json'), join(root, 'stale'))).rejects.toThrow('Source changed');
   expect(await readdir(root)).not.toContain('stale');
@@ -52,4 +57,38 @@ it('continues past corrupt images and reports withheld rather than inventing a s
   const report = join(root, 'report');
   expect(await reportCatalogue(input, report, policy)).toMatchObject({ images: 4, errors: 1 });
   expect(await fixCatalogue(join(report, 'report.json'), join(root, 'fix'))).toMatchObject({ fixed: 3, withheld: 1 });
+}, 120000);
+
+it('writes graded partial candidates for uncertain products and lifestyle sets, with explicit skip reasons', async () => {
+  const { root, input } = await fixture();
+  await mkdir(join(input, 'lifestyle'));
+  for (const n of [1, 2]) {
+    const data = new Uint8Array(64 * 64 * 4);
+    for (let i = 0; i < 64 * 64; i++) data.set(i % 2 ? [50, 110, 150, 255] : [130, 70, 45, 255], i * 4);
+    await writeFile(join(input, 'lifestyle', n + '.png'), encodeRgba8Png({ width: 64, height: 64, data }));
+  }
+  const shadow = new Uint8Array(64 * 64 * 4).fill(255);
+  for (let y = 15; y < 45; y++) for (let x = 15; x < 45; x++) shadow.set([80, 40, 60, 255], (y * 64 + x) * 4);
+  for (let y = 45; y < 49; y++) for (let x = 15; x < 45; x++) shadow.set([230, 230, 230, 255], (y * 64 + x) * 4);
+  await writeFile(join(input, 'product-a', 'shadow.png'), encodeRgba8Png({ width: 64, height: 64, data: shadow }));
+  await writeFile(join(input, 'product-a', 'empty.png'), encodeRgba8Png({ width: 64, height: 64, data: new Uint8Array(64 * 64 * 4) }));
+  await reportCatalogue(input, join(root, 'report'), policy);
+  const first = join(root, 'first'), second = join(root, 'second');
+  expect(await fixCatalogue(join(root, 'report/report.json'), first)).toMatchObject({ fixed: 6, skipped: 1 });
+  await fixCatalogue(join(root, 'report/report.json'), second);
+  const bytes = await readFile(join(first, 'manifest.json'));
+  expect(bytes).toEqual(await readFile(join(second, 'manifest.json')));
+  const manifest = JSON.parse(bytes.toString()) as { rows: { path: string; status: string; withheld: string[]; confidence: Record<string, { applied: boolean; confidence: string }>; operations: { mode: string } }[] };
+  const lifestyle = manifest.rows.filter(row => row.path.startsWith('lifestyle/'));
+  expect(lifestyle).toHaveLength(2);
+  for (const row of lifestyle) {
+    expect(row.status).toBe('corrected-partly');
+    expect(row.operations.mode).toBe('tone-and-size-only');
+    expect(row.confidence.exposure).toMatchObject({ applied: true, confidence: 'low' });
+    expect(row.confidence.background.applied).toBe(false);
+  }
+  expect(manifest.rows.find(row => row.path.endsWith('shadow.png'))?.status).toBe('corrected-partly');
+  expect(manifest.rows.find(row => row.path.endsWith('empty.png'))).toMatchObject({ status: 'skipped', withheld: expect.arrayContaining(['No visible pixels in source alpha']) });
+  for (const file of await readdir(join(first, 'images'))) expect(await readFile(join(first, 'images', file))).toEqual(await readFile(join(second, 'images', file)));
+  expect(await readFile(join(first, 'contact-sheet.html'), 'utf8')).toContain('tone-and-size-only');
 }, 120000);
