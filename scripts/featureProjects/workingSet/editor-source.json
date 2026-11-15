@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "70ff8e4b872e0f968d2443f231418c48ea76b030",
-  "editorRevision": "70ff8e4b872e0f968d2443f231418c48ea76b030",
+  "qualifiedBase": "0ee9cee7843507c9d841d115bd35e0768bd70533",
+  "editorRevision": "0ee9cee7843507c9d841d115bd35e0768bd70533",
   "files": [
     {
       "path": "index.html",
@@ -3021,13 +3021,13 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "1cd0af817bcd445a6b04a1c11ddee260d9ff55deafdcf604c4fc984ff5940140",
-      "bytes": 208962
+      "sha256": "8f61f8b18b3371a0de2b4da8e9c389c2c59eb0643c87fbc0165a61960bcfa313",
+      "bytes": 212218
     },
     {
       "path": "src/engine/CompositorReadback.ts",
-      "sha256": "d72034f01b8cd97dda913790b21873a2721bd26e11f7c92fb3f810d629191f04",
-      "bytes": 34859
+      "sha256": "7a40deb6efff691529d8840b76d9a21693b8b747a936a61cc41641e96bd312b0",
+      "bytes": 40668
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
@@ -3036,8 +3036,8 @@
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "a8d4753f9d572bade0c69b1cdf4896c6f5677be898f32317985b24212008f1be",
-      "bytes": 48259
+      "sha256": "57d93c9f360e168f4693a569714fc34e33955888fb8324025e346f4e7a2170c7",
+      "bytes": 49478
     },
     {
       "path": "src/engine/agentDocumentGeometryResourceCodec.ts",
@@ -3146,8 +3146,8 @@
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
-      "sha256": "e3f3fe35a2f66512e8a37d5b6d742ebbed9eb4e1b79d393670683fa77aaff860",
-      "bytes": 8988
+      "sha256": "95216e682e24b110c96bfb94d7e62b3c600c8db88b0cc6a70e52172753c2f3f7",
+      "bytes": 39508
     },
     {
       "path": "src/engine/gl/selectionRefinementPreview.ts",
@@ -8386,8 +8386,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "2dadc1d9e9567f3b7fb0a536737e1522ba447075bfc52e66431e468471e7a274",
-      "bytes": 327216
+      "sha256": "b2c162b827101f2eee58c40b586372ab19453c09f26de4cfc89cfde71b3f7942",
+      "bytes": 327793
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -8551,8 +8551,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
-      "bytes": 14091
+      "sha256": "a80eaab3266452603a5aa7128a7e2c4612634b1b4d56f80d6159bc4b79275f7b",
+      "bytes": 27247
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -8566,8 +8566,8 @@
     },
     {
       "path": "src/tools/paint/convolve.ts",
-      "sha256": "9ffa7dcc4cee50f895d44fa3dac5c8cbd67250b045da278b528f4e15298ea3dc",
-      "bytes": 2150
+      "sha256": "e9ce18ecc0cc9bd0e71abf50b30216c518a40a443006f2f084ab24ba564aef0d",
+      "bytes": 2652
     },
     {
       "path": "src/tools/paint/gradient.ts",
@@ -8586,8 +8586,8 @@
     },
     {
       "path": "src/tools/paint/quickMaskStroke.ts",
-      "sha256": "db514b52123b39c5b4f8c69d555e67d1d097cdac056ca70589aba8b59a42e996",
-      "bytes": 4070
+      "sha256": "5f547fb7439bb180600384f002cb1445db32b592b85b98de7bcc8062e629a988",
+      "bytes": 4632
     },
     {
       "path": "src/tools/paint/redEye.ts",
@@ -10471,8 +10471,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "68fb7a99428d8bbd2c5768a2f3d23d529b9e2d51b57c6563872bd349ffcd0e88",
-      "bytes": 525657
+      "sha256": "996d9b22cdbfbdafc9220d63a150be0290ee4425ed94698bd867441132d5c768",
+      "bytes": 529804
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -10871,13 +10871,13 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasFitInsets.ts",
-      "sha256": "84e6c5339a2f31618eb6e32ed7caa870424a200e06f4d191da24b25fd433c984",
-      "bytes": 4434
+      "sha256": "c7fb44abb8cb456d4ba788cfc7832b85b6fcce5d80c1f3f124d0581e7128a315",
+      "bytes": 6419
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "74cf77e8c86ae244322d23816411d7faaae57221167203103022a24b837c60fc",
-      "bytes": 224485
+      "sha256": "d647cd5e0ca543e90066243bbf3935e618c6bef8bbbdb93cee0163570f215bd6",
+      "bytes": 226510
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -10896,8 +10896,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasPointerCoordinates.ts",
-      "sha256": "3af53d29263b4a1f69a02ef1bc50376f168a8fb2896097a49ad884f90c8c43f9",
-      "bytes": 5529
+      "sha256": "5fdfd71aa79d2f95e5904edaefc5c0c4932029f832827109d38e692b0b6aa9e7",
+      "bytes": 4953
     },
     {
       "path": "src/ui/canvas/hooks/useCompositeExport.ts",
@@ -10916,8 +10916,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
-      "sha256": "990fd95f68ee1cb626265530fbd2c7a21b84889c3bf32eea19c31112b7329e07",
-      "bytes": 2104
+      "sha256": "18b90dc2715a0dcbe76185cc988a3e2900c60fa18114c74bdc2f25be0747f1fa",
+      "bytes": 2268
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
@@ -11101,8 +11101,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
-      "sha256": "8643345610553ef32fd01a296ad89dafbe54f992098819f67e5573937e3363ca",
-      "bytes": 20432
+      "sha256": "dd885a43c870736e7e463d5011942988906d904fc8c50d81d33ce196798d71a9",
+      "bytes": 25828
     },
     {
       "path": "src/ui/canvas/overlay/pixelProvenancePlacement.ts",
@@ -11111,8 +11111,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/quickMaskOverlay.ts",
-      "sha256": "71619be2ea528e175208a3deb5ea02f1afd6e3c216da381fe3e403d1873835ed",
-      "bytes": 8520
+      "sha256": "a139950009aa73d14c61ac793ddf87949a0d103bed7e438be878df73e4a82020",
+      "bytes": 8841
     },
     {
       "path": "src/ui/canvas/overlay/straightPaintCopy.ts",
@@ -11161,8 +11161,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileHistory.ts",
-      "sha256": "c770b3e0a7608df7cea64ad9bcf3e72bd42cf20a4966ab8e719a87b7b4b0223e",
-      "bytes": 11469
+      "sha256": "2d1721d559c7537fbcff9ff27db694b0e2696bc0d7ee01cca656a713d649cd8c",
+      "bytes": 11909
     },
     {
       "path": "src/ui/canvas/pixelOps/spatialContentAwareFill.ts",
@@ -11181,8 +11181,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/strokeSamples.ts",
-      "sha256": "8af98f79d07659f0dbf939e3db942c33fe2a92930216574e5ac6c70c157d788a",
-      "bytes": 12763
+      "sha256": "00002eddd36268293d81729aa1e041f36044d73776163b32b61141bb6ebfd2cb",
+      "bytes": 12757
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
@@ -12146,8 +12146,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "e6fe0b4f99b8764275f2176055760c3405c6fdaeca53ff4061811ed190fed07a",
-      "bytes": 36776
+      "sha256": "02e5163c8283a53499e15b805fc75070320f738bcac52df69843ff47f037fd07",
+      "bytes": 37460
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -12156,8 +12156,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "0489b0138bd93e80dc386339d34a80c284598b96f4077892eeb9f326c05104e1",
-      "bytes": 19840
+      "sha256": "6f63b2c220b37f50025182d06d412121a804e412abe4f00a8235baf6a836954d",
+      "bytes": 20094
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
