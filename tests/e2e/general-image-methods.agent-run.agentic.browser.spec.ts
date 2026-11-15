@@ -133,7 +133,7 @@ test('created method is independently reviewed and reused with a fresh trial and
   }
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.getByRole('textbox', { name: COPY.continuationDirection, exact: true }).fill('Apply a stronger version of the treatment.');
   await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
   await expect(keep).toBeEnabled();
@@ -150,7 +150,7 @@ test('created method is independently reviewed and reused with a fresh trial and
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(2);
   // UX10 B2: after a Keep there is nothing to lose, so New Request opens the setup with no confirmation and keeps the words.
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
   const prompt = panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true });
   await expect(prompt).toBeEditable();
