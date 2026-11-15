@@ -4,7 +4,7 @@ import { ArrowUp, X } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount, askComposerLabel } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel } from './askCopy';
 
 export interface AskComposerProps {
   readonly text: string;
@@ -24,13 +24,14 @@ export interface AskComposerProps {
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   readonly primary?: boolean;
   readonly estimate?: ReactNode;
+  readonly hasPhoto?: boolean;
   readonly areaControls?: ReactNode;
   readonly areaTools?: ReactNode;
 }
 
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
-  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools }: AskComposerProps) {
+  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, hasPhoto = true, areaControls, areaTools }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -59,9 +60,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     onSubmit();
     fieldRef.current?.focus({ preventScroll: true });
   };
-  const [example, setExample] = useState(0);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
-  const sendReason = compositionActive ? ASK_COPY.finishTyping : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_COPY.waitToSend : null);
+  const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
   return <form className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }}>
     {/* The label keeps naming the field for assistive technology at every height; a
@@ -77,8 +77,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       className={`focus-ring ask-focus-ring min-h-[54px] max-h-[122px] w-full resize-none overflow-y-auto rounded border border-control bg-input pl-3 pr-16 py-4 text-[13px] leading-5 text-primary placeholder:text-muted`}
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
-      placeholder={ASK_COPY.composerExamples[example]}
-      onBlur={() => { if (!composing.current) setExample(index => (index + 1) % ASK_COPY.composerExamples.length); }}
+      placeholder={ASK_COPY.composerExample}
       onChange={(event) => { recalled.current = null; onChange(event.currentTarget.value); }}
       onCompositionStart={() => { composing.current = true; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}
@@ -123,7 +122,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </span></Tooltip></TooltipProvider>
     </div>
     {estimate}
-    {typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={compositionActive} /> : null}
+    {hasPhoto && typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={compositionActive} /> : null}
     {disabledReason && !reasonId ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     <div className="flex h-8 min-w-0 items-center gap-2">
       <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}

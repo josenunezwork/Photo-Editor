@@ -8,7 +8,9 @@ Amends ADR 0115's always-visible engine status when Ask has no photo.
 ## Decision
 
 With no photo, Ask leads with Open Photo, a quiet sample and blank-canvas alternative, and the editable request box.
-Starting points and the engine connection status appear once a photo is open. A person can still write their request
+Starting points and the engine connection status appear once a photo is open. The photo entry explains draft and Keep
+instead of listing every effect. The request example stays still through focus changes, and More Options holds settings
+without repeating the introduction. Starting points remain checked against the on-device interpreter. A person can still write their request
 first; opening a photo preserves those words and does not send them. A disabled send button explains its reason on
 hover and keyboard focus. Once there is a photo, engine discovery and explicit connection retain ADR 0115's behavior.
 

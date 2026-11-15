@@ -327,7 +327,7 @@ describe('Ask controlled continuity and admission', () => {
     // The photo name stays for assistive technology; the photo itself is on the canvas beside the column.
     expect(screen.getByText('Portrait').className).toContain('sr-only');
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
-    // Exactly one disclosure, below the box, holding the switcher, involvement, the primer and the older workspace.
+    // Exactly one disclosure, below the box, holding the switcher, involvement and the older workspace.
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
     expect(document.querySelectorAll('details')).toHaveLength(2);
     expect(options.querySelector('summary')?.textContent).toBe(ASK_COPY.moreOptions);
@@ -335,8 +335,6 @@ describe('Ask controlled continuity and admission', () => {
     expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
     expect(screen.getByRole('textbox').compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(options).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
-    expect(within(options).getByText(ASK_COPY.conversationEmptyBody)).toBeTruthy();
-    expect(within(options).getByText(ASK_COPY.conversationEmptyExample)).toBeTruthy();
     expect(within(options).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
     expect(within(options).getByText('Advanced Ask')).toBeTruthy();
     expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
@@ -358,7 +356,7 @@ describe('Ask controlled continuity and admission', () => {
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[0]!.label }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[0]!.text, context: view.inputContext });
     expect(onDraftChange).not.toHaveBeenCalled();
-    expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
+    expect(screen.getByText(ASK_COPY.readyNext).className).toContain('sr-only');
   });
 
   it('shows the engine entry once More Options is open or a request the quick edits cannot serve was sent, without remounting it', () => {
@@ -779,7 +777,7 @@ describe('Ask after a request (UX10)', () => {
     // One visible status sentence: the refusal; the stage line is kept for assistive technology only.
     expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['needs-clarification']);
     expect(screen.getByRole('status').className).not.toContain('sr-only');
-    expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
+    expect(screen.getByText(ASK_COPY.readyNext).className).toContain('sr-only');
   });
 
   it('shows the stage line when nothing outranks it', () => {

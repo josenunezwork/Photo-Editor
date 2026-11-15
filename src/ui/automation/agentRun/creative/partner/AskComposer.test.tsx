@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+import { TooltipProvider } from '@/ui/primitives';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
-import { createRef, useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createRef, useState, type ReactElement } from 'react';
+import { cleanup, fireEvent, render as renderUnwrapped, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskComposer, type AskComposerProps } from './AskComposer';
 import { ASK_COPY, askComposerLabel } from './askCopy';
+
+function render(element: ReactElement) { return renderUnwrapped(element, { wrapper: TooltipProvider }); }
 
 afterEach(cleanup);
 
@@ -15,14 +18,14 @@ function props(overrides: Partial<AskComposerProps> = {}): AskComposerProps {
 }
 
 describe('AskComposer input and composition', () => {
-  it('cycles real examples on blur without changing words, caret, or submitting', () => {
+  it('keeps one readable example through focus and blur without changing words or submitting', () => {
     const input = props();
     render(<AskComposer {...input} />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
-    for (const example of [...ASK_COPY.composerExamples, ASK_COPY.composerExamples[0]]) {
-      expect(field.placeholder).toBe(example);
+    for (let pass = 0; pass < 3; pass += 1) {
+      expect(field.placeholder).toBe(ASK_COPY.composerExample);
       fireEvent.focus(field);
-      expect(field.placeholder).toBe(example);
+      expect(field.placeholder).toBe(ASK_COPY.composerExample);
       fireEvent.blur(field);
     }
     expect(input.onChange).not.toHaveBeenCalled();
@@ -34,10 +37,10 @@ describe('AskComposer input and composition', () => {
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.compositionStart(field);
     fireEvent.blur(field);
-    expect(field.placeholder).toBe(ASK_COPY.composerExamples[0]);
+    expect(field.placeholder).toBe(ASK_COPY.composerExample);
     fireEvent.compositionEnd(field);
     fireEvent.blur(field);
-    expect(field.placeholder).toBe(ASK_COPY.composerExamples[1]);
+    expect(field.placeholder).toBe(ASK_COPY.composerExample);
   });
 
   it('keeps its textarea, caret and focus while submission becomes unavailable', () => {
@@ -373,4 +376,9 @@ describe('AskComposer accessible name', () => {
   const ready = screen.getByRole('button', { name: ASK_COPY.submit });
   expect(ready.parentElement?.tabIndex).toBe(-1);
   expect(ready.getAttribute('title')).toBe(ASK_COPY.submit);
+});
+
+it('keeps image-engine count options out of the empty photo entry', () => {
+  render(<AskComposer {...props({ hasPhoto: false })} />);
+  expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
 });
