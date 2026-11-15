@@ -990,8 +990,8 @@ describe('GeneralImageTaskPanel', () => {
       expect(progress.querySelector('[data-general-image-now]')).toBeTruthy();
       expect(progress.querySelector('[data-general-image-spend="true"]')).toBeNull();
       expect(details.open).toBe(false);
-      // Nothing else in the open: the photo is on the canvas, the status is inside Details.
-      expect([...body.children].filter(child => !child.classList.contains('sr-only'))).toEqual([progress, details]);
+      // Review advice stays beside the photo while the task status remains inside Details.
+      expect([...body.children].filter(child => !child.classList.contains('sr-only'))).toEqual([body.querySelector('[data-general-image-review-advice]'), progress, details]);
       expect(details.contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(true);
       expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
       // The Keep description target and Stop stay where they were.
@@ -1072,6 +1072,15 @@ describe('GeneralImageTaskPanel', () => {
       if (next.review === 'revise') expect(within(status).getAllByText(RECOVERY_COPY.earlierDirectionReview)).toHaveLength(2);
       expect(basis.textContent).not.toContain(next.reviewSummary);
     }
+  });
+
+  it.each([null, 0])('keeps real review advice beside the result while omitting an absent review (%s)', async revision => {
+    const reviewed = { ...candidate, review: 'unreviewed' as const, reviewRevision: revision, reviewSummary: 'The edge near the hair looks rough.' };
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [reviewed], selectedCandidateId: reviewed.id });
+    await pairTask(task.controller);
+    const advice = document.querySelector('[data-general-image-review-advice]');
+    if (revision === null) expect(advice).toBeNull();
+    else expect(advice?.textContent).toBe(RESULT_COPY.checked(reviewed.reviewSummary));
   });
 
   it.each(['planning', 'stopped', 'expired'] as const)('uses the phase-neutral pending verdict in %s', async phase => {

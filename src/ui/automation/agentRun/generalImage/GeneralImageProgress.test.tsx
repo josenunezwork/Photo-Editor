@@ -38,8 +38,8 @@ describe('what a task reserved (GIA-ASK decision 4)', () => {
   it('names both amounts once both are spent, agreeing with the usage details', () => {
     const rendered = render(<GeneralImageProgress view={view({ modelCostMicros: 231_000, imageCostMicros: 400_000 })} worker={null} allowanceMicros={1_000_000} onPaceChange={vi.fn()} now={() => 31_000} />);
     expect(spend(rendered.container)).toBe(generalImageQuietSpend(231_000, 5_000_000, 400_000, 1_000_000));
-    // Whole cents in the open; the exact figure stays in the usage details.
-    expect(spend(rendered.container)).toContain('$0.23 of your $5.00 limit · Up to $0.40 of your $1.00 image limit');
+    // Costs round up to the same whole cent in the summary and usage details.
+    expect(spend(rendered.container)).toContain('$0.24 of your $5.00 limit · Up to $0.40 of your $1.00 image limit');
     fireEvent.click(screen.getByText(COPY.details));
     expect(screen.getByText(`${COPY.modelUsage}: ${generalImageModelAllowanceCopy(231_000, 5_000_000)}`)).toBeTruthy();
     expect(screen.getByText(/\$0\.40 reserved or used · \$0\.60 remaining/)).toBeTruthy();
@@ -73,7 +73,7 @@ describe('GeneralImageProgress', () => {
     expect(screen.getByText(COPY.modelReceiptMeaning)).toBeTruthy();
     expect(screen.getByText(generalImageModelReceiptCopy(routine))).toBeTruthy();
     expect(screen.getByText(generalImageModelReceiptCopy(repair))).toBeTruthy();
-    expect(generalImageModelReceiptCopy(routine)).toContain(COPY.modelEstimate('$0.000425'));
+    expect(generalImageModelReceiptCopy(routine)).toContain(COPY.modelEstimate('$0.01'));
     expect(generalImageModelReceiptCopy(repair)).toContain(COPY.modelUsageUnknown);
   });
   it('names a running step in plain words when no request is in flight, and moves the review clock into the details once an outcome is recorded', () => {

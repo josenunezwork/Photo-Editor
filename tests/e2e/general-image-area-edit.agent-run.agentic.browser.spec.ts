@@ -1,3 +1,4 @@
+import { expectCompactEngineResult } from './engine-result-layout-fixtures';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { isRecord } from '@/lib/guards';
@@ -132,9 +133,8 @@ async function readCurrentFullComposite(page: Page, panel: Locator, width: numbe
   return decoded!;
 }
 
-test('marks an area from Ask, sends a padded crop + mask to the engine, guarantees zero delta outside the feather after Keep, and restores exact Undo', async ({
-  page,
-}) => {
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+test(`marks an area from Ask, sends a padded crop + mask to the engine, guarantees zero delta outside the feather after Keep, and restores exact Undo at ${viewport.width}`, async ({ page }, testInfo) => {
   const docW = 320;
   const docH = 240;
   const photo = createSyntheticPhotoPng(docW, docH);
@@ -195,7 +195,7 @@ test('marks an area from Ask, sends a padded crop + mask to the engine, guarante
   await page.addInitScript(() => {
     window.localStorage.clear();
   });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize(viewport);
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
 
@@ -252,6 +252,9 @@ test('marks an area from Ask, sends a padded crop + mask to the engine, guarante
     CANVAS_RESULT_COPY.onlyMarkedAreaChanged,
   );
 
+  await expectCompactEngineResult(page);
+  await page.screenshot({ path: testInfo.outputPath(`area-result-${viewport.width}.png`) });
+
   // Verify the worker received a padded crop smaller than the 320x240 photo AND a selection mask with protected corners.
   expect(serviceRequests).toHaveLength(1);
   const sent = serviceRequests[0]!;
@@ -280,6 +283,19 @@ test('marks an area from Ask, sends a padded crop + mask to the engine, guarante
   await expect(holdBefore).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => resultImg.evaluate((el) => (el as HTMLElement).style.clipPath)).toMatch(/^inset\(0(?:px)? 0(?:px)? 0(?:px)? 0%\)$/);
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
+
+  // Focusing the offscreen divider must not scroll the clipped preview or its bottom controls.
+  for (let step = 0; step < 8; step += 1) await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  const resultBar = page.locator('[data-general-image-canvas-result-bar]');
+  const bottomPosition = await resultBar.boundingBox();
+  await resultBar.getByRole('button', { name: CANVAS_RESULT_COPY.compare, exact: true }).click();
+  const divider = page.getByRole('slider', { name: CANVAS_RESULT_COPY.slider, exact: true });
+  await divider.focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await expect(divider).toHaveValue('1');
+  expect((await resultBar.boundingBox())!.y).toBe(bottomPosition!.y);
+  await resultBar.getByRole('button', { name: CANVAS_RESULT_COPY.compare, exact: true }).click();
 
   // Keep commits one History command and composites through the feathered mask at full resolution.
   await keepButton.click();
@@ -321,3 +337,5 @@ test('marks an area from Ask, sends a padded crop + mask to the engine, guarante
   const afterUndo = await readCurrentFullComposite(page, panel, docW, docH);
   expect(afterUndo.equals(photo.rawRgba)).toBe(true);
 });
+
+}

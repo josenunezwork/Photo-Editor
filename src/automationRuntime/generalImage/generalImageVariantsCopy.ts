@@ -1,3 +1,4 @@
+import { formatGeneralImageMoney as money } from '@/lib/automation/generalImage/money';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const GENERAL_IMAGE_VARIANTS_COPY = {
@@ -18,5 +19,3 @@ export const GENERAL_IMAGE_VARIANTS_COPY = {
   armFailed: (kind: string, dispatch: string) => `An image variant failed (${kind}; ${dispatch}).`,
   settled: (count: number) => `${countNoun(count, 'image-variant outcome')} settled before independent review.`,
 } as const;
-
-function money(micros: number): string { return `$${(micros / 1_000_000).toFixed(6)}`; }

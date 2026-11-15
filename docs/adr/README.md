@@ -128,3 +128,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0119 | [Area Edits Send a Padded Crop and Composite Back Through a Feathered Mask](0119-engine-area-edits-preserve-outside.md) — amends 0091 for padded area crops and full-resolution feathered Keep |
 | 0120 | [Start the Project Hub with a Photo](0120-photo-first-project-hub.md) — shared photo entry, local illustrated samples and a spacious recent-project grid |
 | 0121 | [Ask starting points compare the change](0121-ask-split-starting-points.md) |
+| 0122 | [Engine Result Controls Leave the Photo Clear](0122-engine-result-chrome.md) — compact margin controls, one composer and changed-pixel partial treatment |

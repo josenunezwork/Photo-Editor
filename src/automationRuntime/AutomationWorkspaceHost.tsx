@@ -14,7 +14,7 @@ import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRu
 import { automationJobSections } from '@/ui/automation/jobs/automationJobsViewModel';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 
-export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
+export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
 
 /**
  * The launcher sits in the EDITOR STAGE's bottom-right corner, not the raw
@@ -370,7 +370,7 @@ export function AutomationWorkspaceHost() {
           ref={jobsLauncherRef}
           type="button"
         >
-          <BriefcaseBusiness aria-hidden="true" className="h-4 w-4 text-accent" />
+          <BriefcaseBusiness aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
           {/* In the editor a quiet launcher is its icon alone; the name stays for assistive technology and returns with a badge. */}
           <span className={hubOpen || launcherSummary.badge ? undefined : 'sr-only'}>Jobs</span>
           {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}

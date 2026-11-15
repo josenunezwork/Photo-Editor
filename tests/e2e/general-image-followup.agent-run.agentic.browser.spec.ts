@@ -1,3 +1,5 @@
+import { GENERAL_IMAGE_ACTION_COPY as ACTION } from '@/ui/automation/agentRun/generalImage/generalImageActionCopy';
+import { expectCompactEngineResult } from './engine-result-layout-fixtures';
 import { test, expect } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { prepare, status } from './generalImageFollowupFixture';
@@ -10,12 +12,28 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }])
   test(`refines and blends without publication, keeps one step and exactly undoes at ${String(size.width)}`, async ({ page }, testInfo) => {
     await page.setViewportSize(size);
     const { followups, attempts, requests, panel } = await prepare(page);
+    await expectCompactEngineResult(page);
+    await expect(panel.locator('[data-general-image-action-bar] input')).toHaveCount(1);
+    await expect(followups.getByRole('textbox')).toHaveCount(0);
+    await expect(panel.getByRole('textbox', { name: ACTION.direction, exact: true })).toHaveCount(1);
+    const chipButtons = followups.locator('.grid-cols-2 button');
+    const chipSizes = await chipButtons.evaluateAll(buttons => buttons.map(button => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height })));
+    expect(new Set(chipSizes.map(size => size.height)).size).toBe(1);
+    expect(new Set(chipSizes.map(size => size.width)).size).toBe(1);
+    await expect(followups.getByText(new RegExp(`^${FOLLOWUP.cost(String.raw`\$\d+\.\d{2}`)}$`))).toBeVisible();
     const before = await status(page);
     await followups.getByRole('button', { name: new RegExp(`^${FOLLOWUP.smaller}`) }).click();
     await expect(followups.getByRole('button', { name: FOLLOWUP.step(2), exact: true })).toHaveAttribute('aria-pressed', 'true');
     const firstSource = attempts[0]!.assets.find(asset => asset.role === 'source')!;
     const secondSource = attempts[1]!.assets.find(asset => asset.role === 'source')!;
     expect(Buffer.from(secondSource.rgbaBase64, 'base64')[0]).toBe(Buffer.from(firstSource.rgbaBase64, 'base64')[0]! + 40);
+    const composer = panel.getByRole('textbox', { name: ACTION.direction, exact: true });
+    await composer.fill(FOLLOWUP.left);
+    await page.keyboard.press('Enter');
+    await expect(followups.getByRole('button', { name: FOLLOWUP.step(3), exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const thirdSource = attempts[2]!.assets.find(asset => asset.role === 'source')!;
+    expect(Buffer.from(thirdSource.rgbaBase64, 'base64')[0]).toBe(Buffer.from(secondSource.rgbaBase64, 'base64')[0]! + 40);
+    await expect(composer).toHaveValue('');
     const count = requests();
     await followups.getByRole('slider', { name: FOLLOWUP.strength }).focus();
     await page.keyboard.press('ArrowLeft');

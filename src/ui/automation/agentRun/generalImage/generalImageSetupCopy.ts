@@ -1,4 +1,5 @@
-import { generalImageMoney } from './generalImageCopy';
+import { generalImageMoney, generalImageMoney as generalImageModelMoney } from './generalImageMoney';
+export { generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { GeneralImageActiveRequest, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
@@ -137,13 +138,9 @@ export function generalImageRoutingSummary(worker: GeneralImageWorkerStatus | nu
   return `${GENERAL_IMAGE_SETUP_COPY.routing(policy.routine.model, policy.repair.model, policy.critic.model, policy['expert-critic'].model, policy.maxRepairCallsPerTask, policy.maxConcurrentModelCalls)} ${GENERAL_IMAGE_SETUP_COPY.routingReservations(generalImageModelMoney(policy.routine.maxCostMicrosPerCall), generalImageModelMoney(policy.repair.maxCostMicrosPerCall), generalImageModelMoney(policy.critic.maxCostMicrosPerCall), generalImageModelMoney(policy['expert-critic'].maxCostMicrosPerCall))}`;
 }
 
-export function generalImageModelMoney(micros: number): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(Math.max(0, micros) / 1_000_000);
-}
-
 export function generalImageModelAllowanceCopy(reservedMicros: number, allowanceMicros: number): string {
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
-  return `${generalImageModelMoney(reservedMicros)} reserved or used · ${generalImageModelMoney(remaining)} remaining`;
+  return `${generalImageModelMoney(reservedMicros)} reserved or used · ${generalImageModelMoney(remaining, 'left')} remaining`;
 }
 
 /**
@@ -151,7 +148,6 @@ export function generalImageModelAllowanceCopy(reservedMicros: number, allowance
  * ceiling before it runs and returns the unused part when the provider reports usage), so the line says so.
  */
 export function generalImageSpendCopy(modelReservedMicros: number, modelLimitMicros: number, imageReservedMicros: number, imageLimitMicros: number | null): string {
-  // Whole cents here: the six-decimal figure is in Usage and pace for anyone who wants it.
   const model = `${formatMoney(modelReservedMicros)} of ${formatMoney(modelLimitMicros)} on the model`;
   const image = imageLimitMicros !== null && imageLimitMicros > 0 ? ` and ${formatMoney(imageReservedMicros)} of ${formatMoney(imageLimitMicros)} on the image service` : '';
   return `Reserved so far, as upper bounds: ${model}${image}. Your provider determines the final charge.`;
@@ -195,7 +191,7 @@ export function generalImageHoldPointCopy(point: 'before-planner' | 'before-crit
 export function generalImageAllowanceCopy(reservedMicros: number, allowanceMicros: number | null): string | null {
   if (allowanceMicros === null) return null;
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
-  return `${formatMoney(reservedMicros)} reserved or used · ${formatMoney(remaining)} remaining`;
+  return `${formatMoney(reservedMicros)} reserved or used · ${generalImageMoney(remaining, 'left')} remaining`;
 }
 
 export function formatSeconds(value: number): string {

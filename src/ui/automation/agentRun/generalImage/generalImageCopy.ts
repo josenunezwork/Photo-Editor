@@ -1,3 +1,5 @@
+import { generalImageMoney } from './generalImageMoney';
+export { generalImageMoney } from './generalImageMoney';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { GeneralImageActiveRequest, GeneralImageMeasurement, GeneralImageTaskPhase, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
@@ -89,10 +91,6 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   decodeFailed: 'This image could not be decoded.',
 });
 
-export function generalImageMoney(value: number): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value / 1_000_000);
-}
-
 function serviceReservation(service: GeneralImageWorkerStatus['imageService']): string {
   return service ? ` ${service.provider} / ${service.model}: up to ${generalImageMoney(service.maxCostMicrosPerCall)} reserved per call.` : '';
 }
@@ -103,7 +101,7 @@ export function generalImageCostDisclosure(micros: number, service: GeneralImage
 
 export function generalImageAssignmentCostDisclosure(reservedMicros: number, allowanceMicros: number, service: GeneralImageWorkerStatus['imageService']): string {
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
-  const reservation = `${generalImageMoney(reservedMicros)} reserved or used from the image-service limit this request and its follow-ups share; ${generalImageMoney(remaining)} remains.`;
+  const reservation = `${generalImageMoney(reservedMicros)} reserved or used from the image-service limit this request and its follow-ups share; ${generalImageMoney(remaining, 'left')} remains.`;
   return `${reservation}${serviceReservation(service)}`;
 }
 export function generalImageMeasurementCopy(measurement: GeneralImageMeasurement): string {

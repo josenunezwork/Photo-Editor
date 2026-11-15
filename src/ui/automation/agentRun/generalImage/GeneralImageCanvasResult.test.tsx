@@ -277,9 +277,10 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
     expect(pill).not.toBeNull();
     expect(pill.textContent).toContain('Painting');
     expect(pill.textContent).toContain('0:12 · usually about a minute');
-    expect(workspace.querySelector('[data-general-image-photo-sheen="full"]')).not.toBeNull();
+    expect(workspace.querySelector('[data-general-image-photo-sheen="full"]')).toBeNull();
     const partial0 = screen.getByAltText(COPY.partialAlt);
-    expect(partial0.style.filter).toBe('blur(10px)');
+    expect(partial0.style.filter).toBe('');
+    expect(partial0.style.transform).toBe('');
     expect(workspace.querySelectorAll('button')).toHaveLength(0);
 
     view.rerender(
@@ -293,10 +294,10 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
         documentId={doc.id}
       />,
     );
-    expect(partial0.style.filter).toBe('blur(5px)');
+    expect(partial0.style.filter).toBe('');
     const maskedSheen = workspace.querySelector<HTMLElement>('[data-general-image-photo-sheen="masked"]')!;
-    expect(maskedSheen).not.toBeNull();
-    expect(maskedSheen.style.maskImage).toContain('blob:result');
+    expect(maskedSheen).toBeNull();
+    expect(workspace.querySelector('[data-general-image-partial-support]')).not.toBeNull();
   });
 
   it('respects prefers-reduced-motion with a static pill, no sheen, and an instant result reveal', () => {

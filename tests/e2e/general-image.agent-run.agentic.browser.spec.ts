@@ -192,7 +192,8 @@ async function expectReadyActionBarFullyUsable(page: Page, panel: Locator) {
     const box = await control.boundingBox();
     expect(box, 'ready action control needs a measurable box').not.toBeNull();
     if (box) {
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      const minimum = await control.evaluate(element => element.closest('[data-general-image-canvas-result-bar]') ? 32 : 44);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(minimum);
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
@@ -504,7 +505,7 @@ test('investigation shares admitted findings and exact close-ups while keeping t
   const panel = await start(page, true);
   await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   expect(experiments).toBe(2);
-  expect(turns.map(turn => turn.role)).toEqual(['planner', 'planner', 'planner', 'critic', 'critic', 'critic']);
+  await expect.poll(() => turns.map(turn => turn.role)).toEqual(['planner', 'planner', 'planner', 'critic', 'critic', 'critic']);
   expect(turns[1]!.observations.some(observation => 'report' in observation && observation.report?.summary === 'author-only-local-report')).toBe(true);
   const crop = turns[2]!.previews.find(preview => preview.crop !== undefined)!;
   expect(crop.crop).toEqual({ x: 3, y: 2, width: 4, height: 5, sourceWidth: 32, sourceHeight: 24 });
@@ -1606,7 +1607,7 @@ test('engine result wording, draft review and same-request corrections at deskto
   const before = await nativeStatus(page);
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(viewport);
-    await expect(page.locator('[data-general-image-canvas-result-bar]').getByText(CANVAS_RESULT_COPY.checkingDraft, { exact: true })).toBeVisible();
+    await expect(panel.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checkingDraft);
     await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath(`working-${viewport.width}x${viewport.height}.png`), animations: 'disabled' });
   }
@@ -1679,12 +1680,12 @@ for (const reviewTiming of ['keep-first', 'accept-first', 'concern-first'] as co
       const bar = page.locator('[data-general-image-canvas-result-bar]');
       const keep = bar.getByRole('button', { name: COPY.keep, exact: true });
       await expect(keep).toBeEnabled();
-      await expect(bar).toContainText(CANVAS_RESULT_COPY.checkingDraft);
+      await expect(panel.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checkingDraft);
       expect(before.undo).toBe(0);
       await page.screenshot({ path: testInfo.outputPath(`${reviewTiming}-checking-1440x900.png`), animations: 'disabled' });
       if (reviewTiming !== 'keep-first') {
         review.resolve();
-        await expect(bar.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checked(advice));
+        await expect(panel.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checked(advice));
         await expect(keep).toBeEnabled();
         await expect(page.locator('[data-contextual-action-bar="true"]')).toHaveCount(0);
         expect(await nativeStatus(page)).toEqual(before);
@@ -1786,6 +1787,7 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
     await panel.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent, exact: true }).check();
     await panel.getByRole('button', { name: COPY.start, exact: true }).click();
 
+    await expect(panel.locator('[data-general-image-action-bar] input')).toBeVisible();
     const before = await nativeStatus(page);
     const pill = page.locator('[data-general-image-photo-pill]');
     await expect(pill).toHaveAttribute('data-general-image-photo-pill', 'reading');
@@ -1799,32 +1801,45 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
     await expect.poll(() => page.evaluate(() => (window as unknown as { __engineLivePartialStream: { controller: unknown; accept: string | null } }).__engineLivePartialStream.accept)).toBe('application/x-ndjson, application/json');
     await expect.poll(() => page.evaluate(() => Boolean((window as unknown as { __engineLivePartialStream: { controller: unknown } }).__engineLivePartialStream.controller))).toBe(true);
 
-    // Emit partial 0 and verify it renders blurred on the photo without any Keep button or document mutation.
+    // Emit partial 0 and verify changed pixels shimmer on the sharp photo without any Keep button or document mutation.
     await page.evaluate(() => {
       const stream = (window as unknown as { __engineLivePartialStream: { source: { width: number; height: number; rgbaBase64: string }; enqueue: (line: unknown) => void } }).__engineLivePartialStream;
       const raw = Uint8Array.from(atob(stream.source.rgbaBase64), ch => ch.charCodeAt(0));
-      for (let i = 0; i < raw.length; i += 4) { raw[i] = 210; raw[i + 1] = 60; raw[i + 2] = 60; }
+      for (let i = 0; i < raw.length / 2; i += 4) { raw[i] = 210; raw[i + 1] = 60; raw[i + 2] = 60; }
       let binary = '';
       for (let i = 0; i < raw.length; i += 1) binary += String.fromCharCode(raw[i]!);
       stream.enqueue({ kind: 'partial', index: 0, total: 2, pixels: { width: stream.source.width, height: stream.source.height, rgbaBase64: btoa(binary) } });
     });
     const partialLayer = page.locator('[data-general-image-partial-preview="0"]');
     await expect(partialLayer).toBeVisible();
-    await expect(partialLayer.locator('img')).toHaveCSS('filter', 'blur(10px)');
+    await expect(partialLayer.locator('img')).toHaveCSS('filter', 'none');
+    await expect(partialLayer.locator('[data-general-image-partial-support="changed"]')).toBeVisible();
+    await expect(page.locator('[data-general-image-photo-sheen="full"]')).toHaveCount(0);
+    await expect(page.locator('[data-general-image-photo-sheen="changed"]')).toBeVisible();
+    const maskBase64 = await partialLayer.locator('[data-general-image-partial-support="changed"]').evaluate(async element => {
+      const maskImage = (element as HTMLElement).style.maskImage;
+      const url = maskImage.slice(maskImage.indexOf('"') + 1, maskImage.lastIndexOf('"'));
+      const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+      return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
+    });
+    const support = PNG.sync.read(Buffer.from(maskBase64, 'base64'));
+    expect(support.data[3]).toBe(255);
+    expect(support.data[support.data.length - 1]).toBe(0);
+
     await expect(page.locator('[data-general-image-canvas-result-bar]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
     expect(await nativeStatus(page)).toEqual(before);
 
-    // Emit partial 1 and verify it sharpens in place.
+    // Emit partial 1 and verify its changed-pixel treatment stays in place.
     await page.evaluate(() => {
       const stream = (window as unknown as { __engineLivePartialStream: { source: { width: number; height: number; rgbaBase64: string }; enqueue: (line: unknown) => void } }).__engineLivePartialStream;
       const raw = Uint8Array.from(atob(stream.source.rgbaBase64), ch => ch.charCodeAt(0));
-      for (let i = 0; i < raw.length; i += 4) { raw[i] = 235; raw[i + 1] = 45; raw[i + 2] = 45; }
+      for (let i = 0; i < raw.length / 2; i += 4) { raw[i] = 235; raw[i + 1] = 45; raw[i + 2] = 45; }
       let binary = '';
       for (let i = 0; i < raw.length; i += 1) binary += String.fromCharCode(raw[i]!);
       stream.enqueue({ kind: 'partial', index: 1, total: 2, pixels: { width: stream.source.width, height: stream.source.height, rgbaBase64: btoa(binary) } });
     });
-    await expect(page.locator('[data-general-image-partial-preview="1"] img')).toHaveCSS('filter', 'blur(5px)');
+    await expect(page.locator('[data-general-image-partial-preview="1"] img')).toHaveCSS('filter', 'none');
 
     // Complete the stream and verify the result wipes in, suppresses the wait overlay, and Keeps cleanly on arrival.
     await page.evaluate(() => {

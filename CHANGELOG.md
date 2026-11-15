@@ -147,6 +147,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- Engine result controls and small option thumbnails fit in the canvas margin, with advice and costs in the panel, one refinement input, even-height suggestion buttons, and a quiet Jobs button. Keyboard comparison keeps the bottom controls in place on zoomed photos. Partial previews shimmer only where the edit differs, keeping untouched parts sharp.
+
+- Image-engine money is shown to the cent: remaining allowances round down and request costs round up.
+
 - Hub photo drops and image pastes open a visible document while canvas imports still place a layer.
 - Undo and Redo track the exact opened or saved state for the unsaved mark, including trimmed and coalesced History.
 - Unsaved-close offers Save a Copy and returns to the close decision after delivery; browser downloads keep unsaved state and recovery data until a confirmed file write.

@@ -17,6 +17,23 @@ function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImag
 }
 
 describe('GeneralImageActionBar', () => {
+  it('uses the persistent composer for a kept result refinement without starting an assignment', () => {
+    const input = props({ view: view('published', { canContinue: true }), direction: 'Move it left' });
+    render(<GeneralImageActionBar {...input} refiningResult />);
+    const field = screen.getByRole('textbox', { name: ACTION_COPY.direction });
+    expect(screen.queryByRole('textbox', { name: COPY.continuationDirection })).toBeNull();
+    fireEvent.submit(field.closest('form')!);
+    expect(input.onSendDirection).toHaveBeenCalledOnce();
+    expect(input.onContinue).not.toHaveBeenCalled();
+    expect(input.onStart).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    fireEvent.compositionStart(field);
+    fireEvent.submit(field.closest('form')!);
+    expect(input.onSendDirection).toHaveBeenCalledOnce();
+    fireEvent.compositionEnd(field);
+    fireEvent.click(screen.getByRole('button', { name: COPY.continueAssignment }));
+    expect(input.onContinue).toHaveBeenCalledWith(false);
+  });
   it('puts Try Again first after a failure, beside the sentence that says what it sends, and only when offered', () => {
     const onRetry = vi.fn();
     const rendered = render(<GeneralImageActionBar {...props({ view: view('failed'), retryDisclosure: 'Start sends your request.', onRetry })} />);
