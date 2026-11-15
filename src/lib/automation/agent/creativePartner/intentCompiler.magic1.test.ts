@@ -108,10 +108,10 @@ describe('MAGIC1 L4: more ways to say it, from one table', () => {
     ['Give it a vintage look', [{ kind: 'brightness-contrast', brightnessPermille: 40, contrastPermille: -120 },
       { kind: 'temperature', temperaturePermille: 250, tintPermille: 0 }, { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -150 }]],
     ['Make it cinematic', [
-      { kind: 'curves', blackPermille: 24, toePermille: -84, midPermille: -18, shoulderPermille: 24, whitePermille: -68 },
+      { kind: 'curves', blackPermille: 24, toePermille: -96, midPermille: -34, shoulderPermille: 28, whitePermille: -72 },
       { kind: 'temperature', temperaturePermille: -85, tintPermille: 0 },
       { kind: 'vibrance', vibrancePermille: 85, saturationPermille: -175 },
-      { kind: 'split-tone', splitTonePermille: 320 },
+      { kind: 'split-tone', splitTonePermille: 350 },
     ]],
     ['a little less moody', [
       { kind: 'curves', blackPermille: -6, toePermille: 24, midPermille: 35, shoulderPermille: 32, whitePermille: 28 },

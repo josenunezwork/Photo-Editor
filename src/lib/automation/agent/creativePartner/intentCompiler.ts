@@ -119,8 +119,8 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   ], 'none', 'Moodier'),
   vintage: prop([[K_BC, F_BR, 40, 15], [K_BC, F_CO, -120, -40], [K_TE, F_TE, 250, 80], [K_VI, F_SA, -150, -50]], 'none', 'Vintage feel'),
   cinematic: prop([
-    [K_CU, F_BK, 24, 8], [K_CU, F_TO, -84, -28], [K_CU, F_MD, -18, -6], [K_CU, F_SL, 24, 8], [K_CU, F_WH, -68, -24],
-    [K_TE, F_TE, -85, -30], [K_VI, F_VI, 85, 30], [K_VI, F_SA, -175, -60], [K_ST, 'splitTonePermille', 320, 105],
+    [K_CU, F_BK, 24, 8], [K_CU, F_TO, -96, -32], [K_CU, F_MD, -34, -12], [K_CU, F_SL, 28, 10], [K_CU, F_WH, -72, -24],
+    [K_TE, F_TE, -85, -30], [K_VI, F_VI, 85, 30], [K_VI, F_SA, -175, -60], [K_ST, 'splitTonePermille', 350, 115],
   ], 'none', 'Cinematic feel'),
   softer: prop([[K_BC, F_CO, -80, -25], [K_CL, F_CL, -200, -70]], 'none', 'Softer'),
   // MAGIC1 L3 (ADR 0099): full desaturation on the native vibrance effect, which reaches grey at
@@ -727,19 +727,18 @@ function planPhotoAwareValues(
     const scale = small ? 1 / 3 : 1;
     const s = (v: number): number => Math.round(v * scale) || 0;
     const neutralBorder = studio || (stats.borderNeutralFraction ?? 0) >= 0.45 || (stats.borderLightNeutralFraction ?? 0) >= 0.45;
+    const veryDark = (stats.darkFraction ?? 0) >= 0.55 || stats.medianLuminance < 0.03;
     if (property === 'cinematic') {
-      const darkScene = stats.medianLuminance < 0.065;
-      if (!neutralBorder && !darkScene) return null;
-      // Neutral borders moderate warm highlight split-toning so bright studio sweeps stay on the cool side;
-      // low-key scenes lift lower-midtones into the compressed highlight shoulder instead of pulling them down.
+      if (!neutralBorder && !veryDark) return null;
+      // Neutral borders moderate warm highlight split-toning so bright studio sweeps stay clean and unclipped;
+      // very dark scenes soften the shadow toe so low-key detail stays separated above the lifted black floor.
       return [
-        [K_CU, { [F_BK]: s(darkScene ? 20 : 24), [F_TO]: s(darkScene ? 26 : -84), [F_MD]: s(darkScene ? 66 : -38), [F_SL]: s(darkScene ? 88 : -44), [F_WH]: s(darkScene ? -68 : -70) }],
-        opTe(s(neutralBorder ? -210 : -85)),
+        [K_CU, { [F_BK]: s(24), [F_TO]: s(veryDark ? -44 : -96), [F_MD]: s(neutralBorder ? -28 : -24), [F_SL]: s(neutralBorder ? -24 : 24), [F_WH]: s(neutralBorder ? -48 : -72) }],
+        opTe(s(neutralBorder ? -165 : -85)),
         opVi(s(85), s(-175)),
-        [K_ST, { splitTonePermille: s(neutralBorder ? 90 : 320) }],
+        [K_ST, { splitTonePermille: s(neutralBorder ? 75 : 350) }],
       ];
     }
-    const veryDark = (stats.darkFraction ?? 0) >= 0.55 || stats.medianLuminance < 0.03;
     const out: [OperationKind, Values][] = [[K_CU, {
       [F_BK]: s(veryDark ? 8 : 16), [F_TO]: s(veryDark ? -46 : -68), [F_MD]: s(studio ? -96 : veryDark ? -84 : -106),
       [F_SL]: s(studio ? -78 : -98), [F_WH]: s(studio ? -58 : -82),
