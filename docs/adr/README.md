@@ -120,3 +120,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0111 | [Ask Gives the Photo the Stage](0111-ask-gives-the-photo-the-stage.md) — temporary panel rail, transition fitting and one canvas control row |
 | 0112 | [Graphite chrome for the dark editor](0112-graphite-theme.md) |
 | 0113 | [Observe Ask on Local Photographs](0113-local-ask-photo-diagnostics.md) — bridge imports and real Ask controls, private diagnostic observations |
+| 0114 | [Engine Follow-ups Refine the Shown Result](0114-engine-followup-chain.md) — memory-only previews, local strength and one shared allowance |

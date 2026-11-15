@@ -1,3 +1,6 @@
+import { useEditorStore } from '@/state/editorStore';
+import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
 import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -270,6 +273,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return controller.subscribe(update);
   }, [state.controller]);
   useEffect(() => () => state.controller?.dispose(), [state.controller]);
+  useEffect(() => useEditorStore.subscribe((next, previous) => {
+    if (generalImageFollowups(state.controller) && previous.document && next.document?.id !== previous.document.id && sourceCapture?.binding.documentId === previous.document.id) {
+      generalImageFollowups(state.controller)?.discard();
+      setDismissed(true); onClose();
+    }
+  }), [onClose, sourceCapture, state.controller]);
   useEffect(() => () => {
     // Strict Mode reattaches before this microtask; an actual unmount releases its capacity.
     queueMicrotask(() => { if (!mounted.current && collectionHandoff?.kind === 'revise-version') collectionHandoff.session.dispose(); });
@@ -519,14 +528,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
       if (mounted.current && publication?.status === 'published') {
         setUndoneStep(null); keptUndo.admit(historyBefore, publication.layerId);
-        if (onComplete && !activeCollectionHandoff) onComplete({ outcome: 'kept', before: historyBefore, layerId: publication.layerId });
+        if (onComplete && !activeCollectionHandoff && !generalImageFollowups(state.controller)) onComplete({ outcome: 'kept', before: historyBefore, layerId: publication.layerId });
       }
     }
   }
   function discardResult() {
     setDismissed(true);
     revisionHandoff?.session.stop();
-    state.controller?.stop();
+    if (generalImageFollowups(state.controller)) generalImageFollowups(state.controller)!.discard();
+    else state.controller?.stop();
     if (onComplete && !activeCollectionHandoff) onComplete({ outcome: 'discarded' });
     else { revokeCapture(); onClose(); }
   }
@@ -563,6 +573,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const controller = state.controller;
     const text = (reason ?? direction).trim();
     if (!controller || !text || state.view?.transitionPending) return;
+    const session = generalImageFollowups(controller);
+    if (session?.snapshot().count) { void session.send(text); setDirection(''); return; }
     if (state.view && ['published', 'stopped', 'expired'].includes(state.view.phase)) {
       void continueAssignment(false);
       return;
@@ -751,6 +763,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     state.controller?.setPace(nextPace);
   }
   const view = state.view;
+  const followups = generalImageFollowups(state.controller);
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
   const taskError = state.error ?? view?.error ?? null;
   function changeAllowImageServices(allowed: boolean) {
@@ -826,6 +839,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {view?.taskId ? (
             <>
+              {followups ? <GeneralImageFollowups session={followups} /> : null}
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
@@ -946,11 +960,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         advice={resultAdvice ?? undefined}
         busy={loadingAsset || pairing || starting || view.transitionPending}
         onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
-        onRequestRetry={() => setRetryOpen(true)}
+        onRequestRetry={() => { if (followups?.snapshot().count) void followups.send('try again'); else setRetryOpen(true); }}
         onTryAgain={reason => sendDirection(reason)}
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
-      {settingUp && cardActive ? null : <GeneralImageActionBar suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+      {settingUp && cardActive ? null : <GeneralImageActionBar suppressDirection={!!followups?.snapshot().count || retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => { if (followups?.snapshot().count) void followups.send('try again'); else setRetryOpen(true); }} resultOnPhoto={resultOnPhoto} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason}
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}

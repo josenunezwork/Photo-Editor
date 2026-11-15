@@ -118,3 +118,31 @@ it('keeps the shown editable draft while a replacement is still being prepared',
   expect(canvas.releaseComposition).toHaveBeenCalledWith('late');
   controller.dispose();
 });
+
+it('retains an earlier native step beyond its task deadline for one chain Keep', async () => {
+  const { worker, canvas } = fixture();
+  const { createGeneralImageFollowupController, generalImageFollowups } = await import('./generalImageFollowupController');
+  let clock = 1;
+  let sequence = 0;
+  const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(worker, canvas, {
+    now: () => clock, createTaskId: () => `task-${++sequence}`,
+    createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }),
+  }), canvas);
+  vi.mocked(worker.propose).mockImplementation(turns([segment, step, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] },
+    { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Refine.' }, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] }]));
+  vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixel(50), report: { summary: 'Refined.', measurements: {} } });
+  const live = new Set<string>();
+  vi.mocked(canvas.stageNativeAdjustmentStep!).mockImplementation(async ({ step }) => { live.add('retained'); return { stagedId: 'retained', pixels: pixel(20), step }; });
+  vi.mocked(canvas.releaseComposition!).mockImplementation(async id => { live.delete(id); });
+  vi.mocked(canvas.publishComposition!).mockImplementation(async () => live.has('retained') ? { status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'overlay', binding: input.binding, sourceKey: 'kept' } : { status: 'stale' });
+  await controller.start(input);
+  const session = generalImageFollowups(controller)!;
+  await session.send('more red');
+  clock += 1_300_000;
+  session.select(1); await Promise.resolve();
+  expect(live.has('retained')).toBe(true);
+  await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+  expect(canvas.publishComposition).toHaveBeenCalledOnce();
+  expect(canvas.publish).not.toHaveBeenCalled();
+  controller.dispose();
+});

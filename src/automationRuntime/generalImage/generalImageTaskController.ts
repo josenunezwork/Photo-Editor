@@ -495,7 +495,8 @@ export function createGeneralImageTaskController(
   const candidateCompositions = new Map<string, Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan; step?: never } | { stagedId: string; step: GeneralImageNativeAdjustmentStep; plan?: never }>>();
   let transition: Readonly<{ epoch: number; abort: AbortController; kind: 'start' | 'continue' | 'publish' }> | null = null;
   const retirements = new Map<string, Readonly<{ promise: Promise<boolean>; settled: { result: boolean | null } }>>();
-  const taskRetired = () => view.taskId !== null && retirements.has(view.taskId);
+  let frozenForFollowup = false;
+  const taskRetired = () => frozenForFollowup || view.taskId !== null && retirements.has(view.taskId);
   const retiredTaskNotice = () => view.taskId !== null && retirements.get(view.taskId)?.settled.result === false
     ? { kind: 'retirement-failed' as const, text: GENERAL_IMAGE_RETIRED_TASK_COPY.uncertain }
     : { kind: 'continuation-refused' as const, text: GENERAL_IMAGE_RETIRED_TASK_COPY.freshTask };
@@ -2978,11 +2979,22 @@ export function createGeneralImageTaskController(
     async exportMethod(methodId, contentDigest) {
       return canExportMethod() ? methods.export(methodId, contentDigest, view.taskId!, view.intentRevision, eligibleMethodCandidates()) : null;
     },
+    freezeForFollowup() {
+      if (disposed || keeping || transition !== null || view.imageVariantsPending || modelReceiptInvalid || input === null
+        || !view.candidates.some(candidate => candidate.id === view.selectedCandidateId && candidate.hardChecks === 'passed')) return false;
+      frozenForFollowup = true; epoch += 1; running = false;
+      abort?.abort(); abort = new AbortController(); releaseHeld(); endDeadline();
+      // A retained preview spends nothing and keeps its native staging alive until Keep or session disposal.
+      deadline = Number.MAX_SAFE_INTEGER;
+      set({ phase: 'ready', question: null, activeRequest: null, pendingDirection: null, canProceed: false });
+      abortWorker(); return true;
+    },
     getSnapshot: () => cloneView(view),
     subscribe(listener) { if (disposed) return () => undefined; listeners.add(listener); return () => { listeners.delete(listener); }; },
     async start(nextInput) {
       if (stopTeardown || variantBatch.active || variantRevoke !== null || disposed || keeping || transition !== null || ACTIVE_PHASES.has(view.phase) || running) return;
       if (compositionCleanupUncertain) { set({ phase: 'failed', terminalReason: 'internal', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
+      frozenForFollowup = false;
       const source = sourceAsset(nextInput.assets); const mask = maskAsset(nextInput.assets);
       const maskCount = nextInput.assets.filter((asset) => asset.role === 'mask').length;
       const totalPixels = nextInput.assets.reduce((total, asset) => total + asset.width * asset.height, 0);
