@@ -4,7 +4,7 @@ import type { Document } from '@/model/Document';
 import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerAcceptedMaskV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
-import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_PROOF_BYTES_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
+import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_PROOF_BYTES_V1, CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { createCreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
 import { digestCreativePartnerNativeSourceV1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core';
@@ -54,6 +54,21 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
     if (!capture || capture.width !== width || capture.height !== height || capture.storage !== storage || !revalidate()) return null;
     const ticket = capture;
     const current = () => isCurrent() && renderer.creativeNativeCaptureIsCurrent(ticket);
+    if (
+      input.localPreview === true
+      && width * height > CREATIVE_MAX_SOURCE_PIXELS_V1
+      && typeof renderer.reduceCreativeNativeCapture === 'function'
+    ) {
+      const reduced = await renderer.reduceCreativeNativeCapture(ticket, { signal: controller.signal, isCurrent: current });
+      if (!reduced || !revalidate() || !current()) return null;
+      return Object.freeze({
+        nativeDigest: reduced.nativeDigest,
+        examinedBytes: reduced.examinedBytes,
+        examinedChannels: reduced.examinedChannels,
+        tileCount: reduced.tileCount,
+        reservedWorkingBytes: reduced.reservedWorkingBytes,
+      });
+    }
     const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current, revalidate, localPreview: input.localPreview,
       // R88/R106. The digest tallies the pixels each read reports, and the report is the Compositor's
       // own: its readback validates the tile it is handed against the capture texture's own grid,

@@ -1,0 +1,656 @@
+import type { Texture } from './texture';
+import { withCreativePartnerCaptureGlStateV1 } from './creativePartnerCaptureLease';
+import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
+import { sha256Bytes } from '@/lib/automation/core';
+
+const MAX_REDUCED_EDGE = 256;
+const REDUCTION_STRIDE = 8;
+
+const gpuProofVertexShader = `#version 300 es
+void main() {
+  vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  gl_Position = vec4(pos, 0.0, 1.0);
+}`;
+
+const nativeReduceFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D uSource;
+uniform ivec2 uSrcSize;
+uniform ivec2 uStride;
+uniform int uCheckHalfRange;
+out vec4 outColor;
+
+bool isFiniteSample(float v, bool checkHalfRange) {
+  uint bits = floatBitsToUint(v) & 0x7fffffffu;
+  return checkHalfRange ? (bits <= 0x477fe000u) : (bits < 0x7f800000u);
+}
+
+void main() {
+  ivec2 outCoord = ivec2(gl_FragCoord.xy);
+  int x0 = outCoord.x * uStride.x;
+  int y0 = outCoord.y * uStride.y;
+  int x1 = min(uSrcSize.x, x0 + uStride.x);
+  int y1 = min(uSrcSize.y, y0 + uStride.y);
+  if (x0 >= x1 || y0 >= y1) {
+    outColor = vec4(0.0);
+    return;
+  }
+  bool checkHalf = (uCheckHalfRange == 1);
+  vec3 sumRgb = vec3(0.0);
+  int count = 0;
+  for (int y = y0; y < y1; y++) {
+    for (int x = x0; x < x1; x++) {
+      vec4 s = texelFetch(uSource, ivec2(x, y), 0);
+      if (
+        !isFiniteSample(s.r, checkHalf)
+        || !isFiniteSample(s.g, checkHalf)
+        || !isFiniteSample(s.b, checkHalf)
+        || floatBitsToUint(s.a) != 0x3f800000u
+      ) {
+        outColor = vec4(0.0);
+        return;
+      }
+      sumRgb += s.rgb;
+      count += 1;
+    }
+  }
+  outColor = vec4(sumRgb / float(count), 1.0);
+}`;
+
+const complementPass0FragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D uBefore;
+uniform sampler2D uAfter;
+uniform sampler2D uCoverage;
+uniform ivec2 uSrcSize;
+uniform ivec2 uStride;
+out vec4 outColor;
+
+bool isFiniteFloat(float v) {
+  return (floatBitsToUint(v) & 0x7f800000u) != 0x7f800000u;
+}
+
+bool floatEqualsJs(float a, float b) {
+  uint ua = floatBitsToUint(a);
+  uint ub = floatBitsToUint(b);
+  if (((ua | ub) & 0x7fffffffu) == 0u) return true;
+  return ua == ub;
+}
+
+void main() {
+  ivec2 outCoord = ivec2(gl_FragCoord.xy);
+  int x0 = outCoord.x * uStride.x;
+  int y0 = outCoord.y * uStride.y;
+  int x1 = min(uSrcSize.x, x0 + uStride.x);
+  int y1 = min(uSrcSize.y, y0 + uStride.y);
+  if (x0 >= x1 || y0 >= y1) {
+    outColor = vec4(0.0);
+    return;
+  }
+  for (int y = y0; y < y1; y++) {
+    int covY = uSrcSize.y - 1 - y;
+    for (int x = x0; x < x1; x++) {
+      vec4 left = texelFetch(uBefore, ivec2(x, y), 0);
+      vec4 right = texelFetch(uAfter, ivec2(x, y), 0);
+      float sel = texelFetch(uCoverage, ivec2(x, covY), 0).r;
+      if (
+        !isFiniteFloat(left.r) || !isFiniteFloat(left.g) || !isFiniteFloat(left.b) || !isFiniteFloat(left.a)
+        || !isFiniteFloat(right.r) || !isFiniteFloat(right.g) || !isFiniteFloat(right.b) || !isFiniteFloat(right.a)
+        || !isFiniteFloat(sel) || sel < 0.0 || sel > 1.0
+        || !floatEqualsJs(left.a, right.a)
+        || (((floatBitsToUint(sel) & 0x7fffffffu) == 0u) && (
+          !floatEqualsJs(left.r, right.r)
+          || !floatEqualsJs(left.g, right.g)
+          || !floatEqualsJs(left.b, right.b)
+        ))
+      ) {
+        outColor = vec4(0.0);
+        return;
+      }
+    }
+  }
+  outColor = vec4(1.0);
+}`;
+
+export interface CreativePartnerGpuReducedNativeCaptureV1 {
+  readonly nativeDigest: string;
+  readonly examinedBytes: number;
+  readonly examinedChannels: number;
+  readonly tileCount: number;
+  readonly reservedWorkingBytes: number;
+}
+
+type CapturableTexture = Pick<Texture, 'handle' | 'width' | 'height' | 'format' | 'internalFormat' | 'storageMutationGeneration'>;
+
+interface CompiledReduceProgram {
+  readonly program: WebGLProgram;
+  readonly uSource: WebGLUniformLocation | null;
+  readonly uSrcSize: WebGLUniformLocation | null;
+  readonly uStride: WebGLUniformLocation | null;
+  readonly uCheckHalfRange: WebGLUniformLocation | null;
+}
+
+interface CompiledComplementProgram {
+  readonly program: WebGLProgram;
+  readonly uBefore: WebGLUniformLocation | null;
+  readonly uAfter: WebGLUniformLocation | null;
+  readonly uCoverage: WebGLUniformLocation | null;
+  readonly uSrcSize: WebGLUniformLocation | null;
+  readonly uStride: WebGLUniformLocation | null;
+}
+
+interface ScratchTarget {
+  readonly framebuffer: WebGLFramebuffer;
+  readonly texture: WebGLTexture;
+  readonly width: number;
+  readonly height: number;
+}
+
+function compileProgram(gl: WebGL2RenderingContext, vertexSrc: string, fragmentSrc: string): WebGLProgram | null {
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  const fs = gl.createShader(gl.FRAGMENT_SHADER);
+  const program = gl.createProgram();
+  if (!vs || !fs || !program) {
+    if (vs) gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
+    if (program) gl.deleteProgram(program);
+    return null;
+  }
+  try {
+    gl.shaderSource(vs, vertexSrc);
+    gl.compileShader(vs);
+    if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
+      gl.deleteProgram(program);
+      return null;
+    }
+    gl.shaderSource(fs, fragmentSrc);
+    gl.compileShader(fs);
+    if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+      gl.deleteProgram(program);
+      return null;
+    }
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program);
+      return null;
+    }
+    return program;
+  } finally {
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+  }
+}
+
+function createScratchTarget(
+  gl: WebGL2RenderingContext,
+  width: number,
+  height: number,
+  internalFormat: number,
+  type: number,
+): ScratchTarget | null {
+  const texture = gl.createTexture();
+  const framebuffer = gl.createFramebuffer();
+  if (!texture || !framebuffer) {
+    if (texture) gl.deleteTexture(texture);
+    if (framebuffer) gl.deleteFramebuffer(framebuffer);
+    return null;
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, gl.RGBA, type, null);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer);
+  gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  if (gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteTexture(texture);
+    return null;
+  }
+  return { framebuffer, texture, width, height };
+}
+
+function destroyScratchTarget(gl: WebGL2RenderingContext, target: ScratchTarget | null): void {
+  if (!target) return;
+  gl.deleteFramebuffer(target.framebuffer);
+  gl.deleteTexture(target.texture);
+}
+
+function readScratchPixels(
+  gl: WebGL2RenderingContext,
+  target: ScratchTarget,
+  type: number,
+  destination: Uint8Array | Float32Array,
+): void {
+  const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+  const packFields = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_PIXELS, gl.PACK_SKIP_ROWS];
+  const previousPack = packFields.map(field => gl.getParameter(field) as number);
+  try {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.framebuffer);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    for (const field of packFields) gl.pixelStorei(field, field === gl.PACK_ALIGNMENT ? 1 : 0);
+    gl.readPixels(0, 0, target.width, target.height, gl.RGBA, type, destination);
+  } finally {
+    for (let i = 0; i < packFields.length; i += 1) gl.pixelStorei(packFields[i]!, previousPack[i]!);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead && gl.isFramebuffer(previousRead) ? previousRead : null);
+  }
+}
+
+async function digestDomainBytes(domain: string, payload: Uint8Array): Promise<string | null> {
+  if (globalThis.crypto?.subtle) {
+    return sha256Bytes(payload, { domain });
+  }
+  const hasher = createCreativePartnerRawSha256V1();
+  const prefix = new TextEncoder().encode(`${domain}\u0000`);
+  if (!hasher.update(prefix) || !hasher.update(payload)) return null;
+  return hasher.finish();
+}
+
+export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
+  let vao: WebGLVertexArrayObject | null = null;
+  let reduceProg: CompiledReduceProgram | null = null;
+  let complementProg: CompiledComplementProgram | null = null;
+  let disposed = false;
+
+  const ensureVao = (): WebGLVertexArrayObject | null => {
+    if (disposed) return null;
+    vao ??= gl.createVertexArray();
+    return vao;
+  };
+
+  const ensureReduceProgram = (): CompiledReduceProgram | null => {
+    if (disposed) return null;
+    if (reduceProg) return reduceProg;
+    const program = compileProgram(gl, gpuProofVertexShader, nativeReduceFragmentShader);
+    if (!program) return null;
+    reduceProg = {
+      program,
+      uSource: gl.getUniformLocation(program, 'uSource'),
+      uSrcSize: gl.getUniformLocation(program, 'uSrcSize'),
+      uStride: gl.getUniformLocation(program, 'uStride'),
+      uCheckHalfRange: gl.getUniformLocation(program, 'uCheckHalfRange'),
+    };
+    return reduceProg;
+  };
+
+  const ensureComplementProgram = (): CompiledComplementProgram | null => {
+    if (disposed) return null;
+    if (complementProg) return complementProg;
+    const program = compileProgram(gl, gpuProofVertexShader, complementPass0FragmentShader);
+    if (!program) return null;
+    complementProg = {
+      program,
+      uBefore: gl.getUniformLocation(program, 'uBefore'),
+      uAfter: gl.getUniformLocation(program, 'uAfter'),
+      uCoverage: gl.getUniformLocation(program, 'uCoverage'),
+      uSrcSize: gl.getUniformLocation(program, 'uSrcSize'),
+      uStride: gl.getUniformLocation(program, 'uStride'),
+    };
+    return complementProg;
+  };
+
+  const reduceTextureSync = (
+    texture: CapturableTexture,
+    isCurrent: () => boolean,
+  ): {
+    readonly width: number;
+    readonly height: number;
+    readonly storage: 'rgba8' | 'rgba16f-float32';
+    readonly passCount: number;
+    readonly pixels: Uint8Array | Float32Array;
+  } | null => {
+    if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
+    const srcWidth = texture.width;
+    const srcHeight = texture.height;
+    const handle = texture.handle;
+    const generation = texture.storageMutationGeneration;
+    const format = texture.internalFormat;
+    const storage = format === gl.RGBA16F ? 'rgba16f-float32' : format === gl.RGBA8 ? 'rgba8' : null;
+    if (
+      !storage
+      || texture.format !== gl.RGBA
+      || !Number.isSafeInteger(srcWidth)
+      || !Number.isSafeInteger(srcHeight)
+      || srcWidth < 1
+      || srcHeight < 1
+      || !Number.isSafeInteger(srcWidth * srcHeight)
+      || !gl.isTexture(handle)
+      || !isCurrent()
+    ) {
+      return null;
+    }
+
+    const stillValid = () => !disposed
+      && !gl.isContextLost()
+      && isCurrent()
+      && texture.handle === handle
+      && texture.width === srcWidth
+      && texture.height === srcHeight
+      && texture.internalFormat === format
+      && texture.storageMutationGeneration === generation;
+
+    return withCreativePartnerCaptureGlStateV1(gl, () => {
+      const quadVao = ensureVao();
+      const prog = ensureReduceProgram();
+      if (!quadVao || !prog || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+
+      let prevTarget: ScratchTarget | null = null;
+      let nextTarget: ScratchTarget | null = null;
+      try {
+        const readType = storage === 'rgba8' ? gl.UNSIGNED_BYTE : gl.FLOAT;
+        const targetFormats = storage === 'rgba8'
+          ? [[gl.RGBA8, gl.UNSIGNED_BYTE] as const]
+          : [[gl.RGBA32F, gl.FLOAT] as const, [gl.RGBA16F, gl.HALF_FLOAT] as const];
+
+        let curTex: WebGLTexture = handle;
+        let curW = srcWidth;
+        let curH = srcHeight;
+        let passCount = 0;
+
+        gl.bindVertexArray(quadVao);
+        gl.useProgram(prog.program);
+        gl.uniform1i(prog.uSource, 0);
+
+        while (passCount === 0 || curW > MAX_REDUCED_EDGE || curH > MAX_REDUCED_EDGE) {
+          const strideX = curW > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
+          const strideY = curH > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
+          const dstW = Math.max(1, Math.ceil(curW / strideX));
+          const dstH = Math.max(1, Math.ceil(curH / strideY));
+
+          nextTarget = null;
+          for (const [internalFmt, texType] of targetFormats) {
+            nextTarget = createScratchTarget(gl, dstW, dstH, internalFmt, texType);
+            if (nextTarget) break;
+          }
+          if (!nextTarget) return null;
+
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, nextTarget.framebuffer);
+          gl.viewport(0, 0, dstW, dstH);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, curTex);
+          gl.uniform2i(prog.uSrcSize, curW, curH);
+          gl.uniform2i(prog.uStride, strideX, strideY);
+          gl.uniform1i(prog.uCheckHalfRange, passCount === 0 && storage === 'rgba16f-float32' ? 1 : 0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+
+          destroyScratchTarget(gl, prevTarget);
+          prevTarget = nextTarget;
+          nextTarget = null;
+          curTex = prevTarget.texture;
+          curW = dstW;
+          curH = dstH;
+          passCount += 1;
+        }
+
+        if (!prevTarget) return null;
+        const pixels = storage === 'rgba8'
+          ? new Uint8Array(prevTarget.width * prevTarget.height * 4)
+          : new Float32Array(prevTarget.width * prevTarget.height * 4);
+        readScratchPixels(gl, prevTarget, readType, pixels);
+        if (gl.getError() !== gl.NO_ERROR || !stillValid()) {
+          pixels.fill(0);
+          return null;
+        }
+
+        if (pixels instanceof Float32Array) {
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (
+              !Number.isFinite(pixels[i]!)
+              || !Number.isFinite(pixels[i + 1]!)
+              || !Number.isFinite(pixels[i + 2]!)
+              || pixels[i + 3] !== 1
+            ) {
+              pixels.fill(0);
+              return null;
+            }
+          }
+        } else {
+          for (let i = 3; i < pixels.length; i += 4) {
+            if (pixels[i] !== 255) {
+              pixels.fill(0);
+              return null;
+            }
+          }
+        }
+
+        return {
+          width: prevTarget.width,
+          height: prevTarget.height,
+          storage,
+          passCount,
+          pixels,
+        };
+      } catch {
+        return null;
+      } finally {
+        destroyScratchTarget(gl, nextTarget);
+        destroyScratchTarget(gl, prevTarget);
+      }
+    });
+  };
+
+  return Object.freeze({
+    reduceCapturePixels(
+      texture: CapturableTexture,
+      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+    ) {
+      const check = () => !input.signal.aborted && input.isCurrent();
+      const reduced = reduceTextureSync(texture, check);
+      return reduced
+        ? Object.freeze({
+            sourceWidth: texture.width,
+            sourceHeight: texture.height,
+            ...reduced,
+          })
+        : null;
+    },
+
+    async hashReducedCapture(
+      reduced: Readonly<{
+        sourceWidth: number;
+        sourceHeight: number;
+        width: number;
+        height: number;
+        storage: 'rgba8' | 'rgba16f-float32';
+        passCount: number;
+        pixels: Uint8Array | Float32Array;
+      }>,
+      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+    ): Promise<CreativePartnerGpuReducedNativeCaptureV1 | null> {
+      const check = () => !input.signal.aborted && input.isCurrent();
+      if (!check()) return null;
+      const rawBytes = new Uint8Array(reduced.pixels.buffer, reduced.pixels.byteOffset, reduced.pixels.byteLength);
+      const domain = `cp-gpu-native-source-v1:${reduced.sourceWidth}x${reduced.sourceHeight}:${reduced.storage}:${reduced.width}x${reduced.height}`;
+      const nativeDigest = await digestDomainBytes(domain, rawBytes);
+      if (!nativeDigest || !check()) return null;
+      const bytesPerSourcePixel = reduced.storage === 'rgba8' ? 4 : 16;
+      return Object.freeze({
+        nativeDigest,
+        examinedBytes: reduced.sourceWidth * reduced.sourceHeight * bytesPerSourcePixel,
+        examinedChannels: reduced.sourceWidth * reduced.sourceHeight * 4,
+        tileCount: reduced.passCount,
+        reservedWorkingBytes: rawBytes.byteLength * 2 + 256,
+      });
+    },
+
+    isTextureOpaque(texture: CapturableTexture, isCurrent: () => boolean): boolean {
+      return reduceTextureSync(texture, isCurrent) !== null;
+    },
+
+    verifyComplement(
+      before: CapturableTexture,
+      after: CapturableTexture,
+      coverageValues: Uint8Array | Float32Array,
+      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+    ): boolean {
+      if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return false;
+      const width = before.width;
+      const height = before.height;
+      if (
+        after.width !== width
+        || after.height !== height
+        || before.internalFormat !== after.internalFormat
+        || before.format !== gl.RGBA
+        || after.format !== gl.RGBA
+        || (before.internalFormat !== gl.RGBA8 && before.internalFormat !== gl.RGBA16F)
+        || !Number.isSafeInteger(width)
+        || !Number.isSafeInteger(height)
+        || width < 1
+        || height < 1
+        || !Number.isSafeInteger(width * height)
+        || coverageValues.length !== width * height
+        || !(coverageValues instanceof Uint8Array || coverageValues instanceof Float32Array)
+        || !gl.isTexture(before.handle)
+        || !gl.isTexture(after.handle)
+        || input.signal.aborted
+        || !input.isCurrent()
+      ) {
+        return false;
+      }
+
+      const beforeHandle = before.handle;
+      const afterHandle = after.handle;
+      const beforeGen = before.storageMutationGeneration;
+      const afterGen = after.storageMutationGeneration;
+      const format = before.internalFormat;
+      const stillValid = () => !disposed
+        && !gl.isContextLost()
+        && !input.signal.aborted
+        && input.isCurrent()
+        && before.handle === beforeHandle
+        && after.handle === afterHandle
+        && before.width === width
+        && before.height === height
+        && after.width === width
+        && after.height === height
+        && before.internalFormat === format
+        && after.internalFormat === format
+        && before.storageMutationGeneration === beforeGen
+        && after.storageMutationGeneration === afterGen;
+
+      return withCreativePartnerCaptureGlStateV1(gl, () => {
+        const quadVao = ensureVao();
+        const pass0Prog = ensureComplementProgram();
+        const reduce = ensureReduceProgram();
+        if (!quadVao || !pass0Prog || !reduce || gl.getError() !== gl.NO_ERROR || !stillValid()) return false;
+
+        let coverageTex: WebGLTexture | null = null;
+        let prevTarget: ScratchTarget | null = null;
+        let nextTarget: ScratchTarget | null = null;
+        try {
+          coverageTex = gl.createTexture();
+          if (!coverageTex) return false;
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, coverageTex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          if (coverageValues instanceof Uint8Array) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, coverageValues);
+          } else {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, width, height, 0, gl.RED, gl.FLOAT, coverageValues);
+          }
+          if (gl.getError() !== gl.NO_ERROR) return false;
+
+          const strideX0 = width > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
+          const strideY0 = height > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
+          let curW = Math.max(1, Math.ceil(width / strideX0));
+          let curH = Math.max(1, Math.ceil(height / strideY0));
+
+          prevTarget = createScratchTarget(gl, curW, curH, gl.RGBA8, gl.UNSIGNED_BYTE);
+          if (!prevTarget) return false;
+
+          gl.bindVertexArray(quadVao);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevTarget.framebuffer);
+          gl.viewport(0, 0, curW, curH);
+          gl.useProgram(pass0Prog.program);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, beforeHandle);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, afterHandle);
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, coverageTex);
+          gl.uniform1i(pass0Prog.uBefore, 0);
+          gl.uniform1i(pass0Prog.uAfter, 1);
+          gl.uniform1i(pass0Prog.uCoverage, 2);
+          gl.uniform2i(pass0Prog.uSrcSize, width, height);
+          gl.uniform2i(pass0Prog.uStride, strideX0, strideY0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          while (curW > MAX_REDUCED_EDGE || curH > MAX_REDUCED_EDGE) {
+            const strideX = curW > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
+            const strideY = curH > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
+            const dstW = Math.max(1, Math.ceil(curW / strideX));
+            const dstH = Math.max(1, Math.ceil(curH / strideY));
+            nextTarget = createScratchTarget(gl, dstW, dstH, gl.RGBA8, gl.UNSIGNED_BYTE);
+            if (!nextTarget) return false;
+
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, nextTarget.framebuffer);
+            gl.viewport(0, 0, dstW, dstH);
+            gl.useProgram(reduce.program);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, prevTarget.texture);
+            gl.uniform1i(reduce.uSource, 0);
+            gl.uniform2i(reduce.uSrcSize, curW, curH);
+            gl.uniform2i(reduce.uStride, strideX, strideY);
+            gl.uniform1i(reduce.uCheckHalfRange, 0);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+            destroyScratchTarget(gl, prevTarget);
+            prevTarget = nextTarget;
+            nextTarget = null;
+            curW = dstW;
+            curH = dstH;
+          }
+
+          const pixels = new Uint8Array(prevTarget.width * prevTarget.height * 4);
+          readScratchPixels(gl, prevTarget, gl.UNSIGNED_BYTE, pixels);
+          if (gl.getError() !== gl.NO_ERROR || !stillValid()) return false;
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i] !== 255 || pixels[i + 3] !== 255) return false;
+          }
+          return true;
+        } catch {
+          return false;
+        } finally {
+          destroyScratchTarget(gl, nextTarget);
+          destroyScratchTarget(gl, prevTarget);
+          if (coverageTex) gl.deleteTexture(coverageTex);
+        }
+      });
+    },
+
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      if (reduceProg) {
+        gl.deleteProgram(reduceProg.program);
+        reduceProg = null;
+      }
+      if (complementProg) {
+        gl.deleteProgram(complementProg.program);
+        complementProg = null;
+      }
+      if (vao) {
+        gl.deleteVertexArray(vao);
+        vao = null;
+      }
+    },
+  });
+}
+
+export type CreativePartnerGpuProofV1 = ReturnType<typeof createCreativePartnerGpuProofV1>;

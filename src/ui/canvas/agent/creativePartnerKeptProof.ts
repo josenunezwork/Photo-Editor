@@ -2,6 +2,7 @@ import type { Compositor } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import type { CreativePartnerAcceptedMaskV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
 import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { createCreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
 import { createCreativePartnerTileCoverageV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1 } from '@/lib/automation/agent/creativePartner/resources/tileCoverage';
 
@@ -74,6 +75,14 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
         if (!after || !current() || before.width !== width || before.height !== height || after.width !== width || after.height !== height
           || before.storage !== storage || after.storage !== storage) return false;
         const valid = () => current() && renderer.creativeNativeCaptureIsCurrent(before!) && renderer.creativeNativeCaptureIsCurrent(after!);
+        if (width * height > CREATIVE_MAX_SOURCE_PIXELS_V1 && typeof renderer.verifyCreativeNativeComplementGpu === 'function') {
+          const verified = await renderer.verifyCreativeNativeComplementGpu(before, after, coverageValues, {
+            signal: controller.signal,
+            isCurrent: valid,
+          });
+          if (!verified || !valid()) return false;
+          continue;
+        }
         let deadline = performance.now() + 8;
         for (let tile = coverage.next(); tile; tile = coverage.next()) {
           if (!valid()) return false;

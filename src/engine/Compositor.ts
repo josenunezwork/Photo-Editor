@@ -1,4 +1,5 @@
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
+import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV1 } from './gl/creativePartnerGpuProof';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import type { Document } from '@/model/Document';
 import { recordFrameTiming } from './gl/programDiagnostics';
@@ -748,6 +749,7 @@ export class Compositor {
   private checkpointBindingKey: string | null = null;
   private contentGeneration = 0;
   private creativeCaptures: CreativePartnerCaptureRegistryV1 | null = null;
+  private creativeGpuProof: CreativePartnerGpuProofV1 | null = null;
   private disposed = false;
   private backdropGeneration = 0;
   /**
@@ -1890,6 +1892,8 @@ export class Compositor {
     this.askDraftRenderer?.dispose();
     this.askDraftRenderer = null;
     this.programWarmup?.dispose();
+    this.creativeGpuProof?.dispose();
+    this.creativeGpuProof = null;
     this.creativeCaptures?.dispose();
     this.releaseComparisonSnapshot();
     this.releaseTransientComparisonCheckpoint();
@@ -2252,6 +2256,84 @@ export class Compositor {
   }
 
   releaseCreativeNativeCapture(ticket: CreativePartnerNativeCaptureV1): void { this.creativeCaptures?.release(ticket); }
+
+  /**
+   * Exhaustive GPU native-frame reduction for large local Ask sessions (ADR 0120).
+   * Every native texel is inspected on the GPU for finiteness and exact opacity before
+   * hashing the bounded reduced pyramid into a SHA-256 source identity.
+   */
+  async reduceCreativeNativeCapture(
+    ticket: CreativePartnerNativeCaptureV1,
+    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+  ): Promise<CreativePartnerGpuReducedNativeCaptureV1 | null> {
+    const { createCreativePartnerGpuProofV1 } = await import('./gl/creativePartnerGpuProof');
+    try {
+      if (this.disposed || input.signal.aborted || !input.isCurrent() || this.isContextLost()) return null;
+    } catch {
+      return null;
+    }
+    this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
+    const gpuProof = this.creativeGpuProof;
+    let reduced: ReturnType<CreativePartnerGpuProofV1['reduceCapturePixels']> = null;
+    const current = () => !this.disposed && !input.signal.aborted && input.isCurrent() && this.creativeNativeCaptureIsCurrent(ticket);
+    const accepted = this.creativeCaptures?.withTexture(ticket, texture => {
+      reduced = gpuProof.reduceCapturePixels(texture, { signal: input.signal, isCurrent: current });
+      return reduced !== null;
+    }) ?? false;
+    if (!accepted || !reduced || !current()) return null;
+    const hashed = await gpuProof.hashReducedCapture(reduced, { signal: input.signal, isCurrent: current });
+    return hashed && current() ? hashed : null;
+  }
+
+  async isLayerResourceOpaqueGpu(
+    layerId: string,
+    witness: LayerResourceResidencyWitnessV1,
+    isCurrent: () => boolean,
+  ): Promise<boolean> {
+    const { createCreativePartnerGpuProofV1 } = await import('./gl/creativePartnerGpuProof');
+    const check = () => {
+      try {
+        return !this.disposed && !this.isContextLost() && isCurrent() && this.layerResourceWitnessMatches(witness);
+      } catch {
+        return false;
+      }
+    };
+    if (!check()) return false;
+    const texture = this.resources.getTexture(layerId);
+    if (!texture) return false;
+    this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
+    return this.creativeGpuProof.isTextureOpaque(texture, check) && check();
+  }
+
+  async verifyCreativeNativeComplementGpu(
+    beforeTicket: CreativePartnerNativeCaptureV1,
+    afterTicket: CreativePartnerNativeCaptureV1,
+    coverageValues: Uint8Array | Float32Array,
+    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
+  ): Promise<boolean> {
+    const { createCreativePartnerGpuProofV1 } = await import('./gl/creativePartnerGpuProof');
+    const check = () => {
+      try {
+        return !this.disposed
+          && !this.isContextLost()
+          && !input.signal.aborted
+          && input.isCurrent()
+          && this.creativeNativeCaptureIsCurrent(beforeTicket)
+          && this.creativeNativeCaptureIsCurrent(afterTicket);
+      } catch {
+        return false;
+      }
+    };
+    if (!check()) return false;
+    this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
+    const gpuProof = this.creativeGpuProof;
+    const verified = this.creativeCaptures?.withTexture(beforeTicket, beforeTex =>
+      this.creativeCaptures?.withTexture(afterTicket, afterTex =>
+        gpuProof.verifyComplement(beforeTex, afterTex, coverageValues, { signal: input.signal, isCurrent: check }),
+      ) ?? false,
+    ) ?? false;
+    return verified && check();
+  }
 
   /** Main native pixel allocations. Driver/shader overhead and incidental presentation owners are separate. */
   creativeNativeAllocationStats() {

@@ -28,6 +28,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **On-device Ask drafts open in under a second on large photographs and stay sharp at 100% zoom.** Ask analyses a bounded copy cached per document version, verifies large native sources on the GPU instead of reading hundreds of megabytes back to the main thread, refines only the visible region when zoomed in, and still applies Keep at full resolution as one History step with exact Undo.
+
 - **Image engine progress and reveal live on the photo.** While the image engine works, the photo shows a soft Ask-signature sheen (or over the chosen area when masked) and a compact pill with plain step words and elapsed / measured expected time, sharpens streamed partial previews in place without making them keepable, wipes the finished result in across the photo, marks the tab title (and notifies only if browser permission was already granted) when you are away, and ends refused, failed or timed-out runs with one plain sentence and one next action.
 
 - Ask has a warm coral signature, a quieter top-bar pill and labelled photo drafts. Manual tools recede while reviewing a draft, returning on hover or keyboard focus; increased contrast keeps them fully visible. Workspace controls stay neutral and manual actions keep blue.
