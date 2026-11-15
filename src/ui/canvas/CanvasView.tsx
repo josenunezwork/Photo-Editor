@@ -1,6 +1,7 @@
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import type { Command } from '@/state/history';
+import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
@@ -1737,8 +1738,8 @@ export function CanvasView() {
   const setLayerThumbnails = useEditorStore((state) => state.setLayerThumbnails);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const toolOptions = useEditorStore((state) => state.toolOptions);
-  const foregroundColor = useEditorStore((state) => state.foregroundColor);
-  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const foregroundColor = useEditorStore(paintForegroundColor);
+  const backgroundColor = useEditorStore(paintBackgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const recordPickedColor = useEditorStore((state) => state.recordPickedColor);

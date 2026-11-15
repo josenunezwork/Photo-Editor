@@ -727,6 +727,18 @@ describe('ToolOptionsBar branch routing', () => {
 });
 
 describe('ToolOptionsBar Quick Mask truth', () => {
+  it('names mask paint Hide and Reveal and lets the person swap them', () => {
+    const document = createBlankDocument(32, 32, 'Mask');
+    document.layers[0]!.hasMask = true;
+    useEditorStore.setState({ document, activeTool: 'brush', maskForegroundWhite: false,
+      activeEditTarget: { kind: 'mask', layerId: document.activeLayerId! } });
+    render(<TooltipProvider><ToolOptionsBar /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: toolOptionsBarCopy.maskHide }));
+    expect(screen.getByRole('button', { name: toolOptionsBarCopy.maskReveal })).toBeTruthy();
+    act(() => useEditorStore.getState().setActiveTool('eraser'));
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.maskReveal })).toBeNull();
+  });
+
   it('names selection-mask painting before brush settings and removes settings that do not apply to a mask stroke', () => {
     renderReadyBar('brush');
     act(() => useEditorStore.setState({ quickMaskActive: true }));

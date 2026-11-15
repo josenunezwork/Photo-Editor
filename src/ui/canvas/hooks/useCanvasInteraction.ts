@@ -1,4 +1,5 @@
 import type { Command } from '@/state/history';
+import { paintForegroundColor } from '@/state/slices/workspaceSlice';
 import {
   useCallback,
   useEffect,
@@ -4082,7 +4083,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const livePaint = useEditorStore.getState();
       if (participates && (livePaint.document !== document || livePaint.activeEditTarget !== activeEditTarget
         || livePaint.activeTool !== activeTool || livePaint.toolOptions !== toolOptions
-        || livePaint.foregroundColor !== foregroundColor)) {
+        || paintForegroundColor(livePaint) !== foregroundColor)) {
         straightPaintGesture?.retire();
         event.preventDefault();
         return;

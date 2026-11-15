@@ -61,6 +61,13 @@ describe('PreferencesDialog groups', () => {
     expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().open).toBe(false);
   });
+  it('groups the four settings sections in two columns on desktop', () => {
+    renderPreferences();
+    const body = screen.getByRole('region', { name: 'Colors' }).parentElement!;
+    expect(body.className).toContain('sm:grid-cols-2');
+    expect(screen.getByRole('button', { name: 'Done' }).parentElement?.className).toContain('sm:col-span-2');
+  });
+
   it('exposes the four visible groups as named regions in reading order', () => {
     renderPreferences();
 

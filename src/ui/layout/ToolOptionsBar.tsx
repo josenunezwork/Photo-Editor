@@ -1,3 +1,4 @@
+import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -152,8 +153,8 @@ export function ToolOptionsBar() {
   const zoom = useEditorStore((state) => state.viewport.zoom);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
-  const foregroundColor = useEditorStore((state) => state.foregroundColor);
-  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const foregroundColor = useEditorStore(paintForegroundColor);
+  const backgroundColor = useEditorStore(paintBackgroundColor);
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const savedColors = useEditorStore((state) => state.savedColors);
   const addSavedColor = useEditorStore((state) => state.addSavedColor);
@@ -341,6 +342,14 @@ export function ToolOptionsBar() {
       <Separator orientation="vertical" />
       {quickMaskReroutesTool || quickMaskPausesTool ? (
         <QuickMaskStatePill paused={quickMaskPausesTool} />
+      ) : null}
+
+      {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
+        <button className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary"
+          onClick={() => useEditorStore.getState().swapColors()} type="button"
+          title={toolOptionsBarCopy.maskSwap}>
+          {foregroundColor === '#000000' ? toolOptionsBarCopy.maskHide : toolOptionsBarCopy.maskReveal}
+        </button>
       ) : null}
 
       {isSelectionTool ? (

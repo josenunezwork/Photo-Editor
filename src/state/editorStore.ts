@@ -838,6 +838,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   activeTool: ToolId;
   appearance: AppearanceState;
   experienceMode: ExperienceMode;
+  maskForegroundWhite: boolean;
   foregroundColor: string;
   backgroundColor: string;
   recentColors: string[];
