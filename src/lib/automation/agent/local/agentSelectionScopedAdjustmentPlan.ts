@@ -228,6 +228,20 @@ export function selectionScopedAdjustmentPlanAdmitsCallV1(
 }
 
 /**
+ * The digest's wire text. The synchronous and the yielding digest both format
+ * through here, so the two can never disagree on a byte of it.
+ */
+function alpha8DigestText(
+  width: number,
+  height: number,
+  length: number,
+  first: number,
+  second: number,
+): string {
+  return `a8:${width}x${height}:${length}:${first >>> 0}:${second >>> 0}`;
+}
+
+/**
  * A deterministic, synchronous digest over the exact alpha8 the reviewed
  * selection quantizes to.
  *
@@ -252,7 +266,7 @@ export function reviewedSelectionAlpha8DigestV1(
     first = Math.imul(first ^ byte, 0x01000193);
     second = Math.imul(second ^ byte, 0x85ebca6b);
   }
-  return `a8:${width}x${height}:${alpha8.length}:${first >>> 0}:${second >>> 0}`;
+  return alpha8DigestText(width, height, alpha8.length, first, second);
 }
 
 export async function reviewedSelectionAlpha8DigestAsyncV1(
@@ -275,7 +289,7 @@ export async function reviewedSelectionAlpha8DigestAsyncV1(
       sliceStart = performance.now();
     }
   }
-  return `a8:${width}x${height}:${alpha8.length}:${first >>> 0}:${second >>> 0}`;
+  return alpha8DigestText(width, height, alpha8.length, first, second);
 }
 
 /** Basis points of the grid whose alpha8 is above zero. */

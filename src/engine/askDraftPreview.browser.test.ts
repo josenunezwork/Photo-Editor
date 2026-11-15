@@ -103,7 +103,7 @@ describe('Ask preview compositor', () => {
     } finally { await page.close(); }
   }, 120_000);
 
-  it('samples multiple starter looks from one shared downscaled source and frees every GL resource on dispose', async () => {
+  it('samples multiple starter looks from one shared downscaled source, frees its render targets on dispose and everything with the compositor', async () => {
     const page = await host.browser.newPage();
     try {
       await page.goto(host.url);
@@ -183,18 +183,46 @@ describe('Ask preview compositor', () => {
             differences.push(total / ((plain.width * plain.height) * 3));
           }
           sampler.dispose();
+          // The compositor keeps one sampling child between samplers so the next
+          // set of tiles does not recompile its shaders. Its programs and quad
+          // geometry stay; every texture and framebuffer must be gone.
+          const leakedTextures = liveTextures.size;
+          const leakedFramebuffers = liveFramebuffers.size;
+          const retained = { buffers: liveBuffers.size, programs: livePrograms.size, vaos: liveVaos.size };
+          const witnessUnchanged = witness !== null && renderer.documentResourceWitnessMatches(witness);
+
+          // A second sampler reuses that child: nothing new may outlive it.
+          const second = renderer.createDraftThumbnailSampler(model, 320);
+          if (!second) throw new Error('Expected a second thumbnail sampler');
+          for (const text of ['noir', 'glow']) {
+            const compiled = thumbs.compileAskStarterDocumentV1(model, text, null);
+            if (!compiled) throw new Error(`Failed to compile ${text}`);
+            second.sample(compiled);
+          }
+          second.dispose();
+          const afterSecond = {
+            textures: liveTextures.size, framebuffers: liveFramebuffers.size,
+            buffers: liveBuffers.size, programs: livePrograms.size, vaos: liveVaos.size,
+          };
+          const glError = gl.getError();
+
+          // Disposing the compositor releases the retained child with it.
+          renderer.dispose();
           return {
             width: sampler.width,
             height: sampler.height,
             peakTextures,
             differences,
-            witnessUnchanged: witness !== null && renderer.documentResourceWitnessMatches(witness),
-            leakedTextures: liveTextures.size,
-            leakedFramebuffers: liveFramebuffers.size,
-            leakedBuffers: liveBuffers.size,
-            leakedPrograms: livePrograms.size,
-            leakedVaos: liveVaos.size,
-            glError: gl.getError(),
+            witnessUnchanged,
+            leakedTextures,
+            leakedFramebuffers,
+            retained,
+            afterSecond,
+            afterCompositorDispose: {
+              textures: liveTextures.size, framebuffers: liveFramebuffers.size,
+              buffers: liveBuffers.size, programs: livePrograms.size, vaos: liveVaos.size,
+            },
+            glError,
           };
         } finally {
           gl.createTexture = origCreateTexture;
@@ -219,9 +247,8 @@ describe('Ask preview compositor', () => {
       expect(result.witnessUnchanged).toBe(true);
       expect(result.leakedTextures).toBe(0);
       expect(result.leakedFramebuffers).toBe(0);
-      expect(result.leakedBuffers).toBe(0);
-      expect(result.leakedPrograms).toBe(0);
-      expect(result.leakedVaos).toBe(0);
+      expect(result.afterSecond).toEqual({ textures: 0, framebuffers: 0, ...result.retained });
+      expect(result.afterCompositorDispose).toEqual({ textures: 0, framebuffers: 0, buffers: 0, programs: 0, vaos: 0 });
       expect(result.glError).toBe(0);
     } finally {
       await page.close();

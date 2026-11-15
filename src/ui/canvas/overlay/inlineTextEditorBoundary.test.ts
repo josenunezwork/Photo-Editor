@@ -62,9 +62,13 @@ describe('InlineTextEditor bundle boundary', () => {
       '  const confirmDiscardIfNeeded = useCallback',
     );
 
+    // The projection wraps whichever document the frame draws: the previewed
+    // document, or its crop-rotated form while a crop is live. Either way the
+    // hide happens on the render-only copy and takes the visibility target.
     expect(renderLoop).toMatch(
-      /documentForInlineTextEdit\(\s*renderDocumentWithPreviews,\s*inlineTextVisibilityTargetRef\.current,?\s*\)/,
+      /documentForInlineTextEdit\(\s*(?:[^;]*?:\s*)?renderDocumentWithPreviews,\s*inlineTextVisibilityTargetRef\.current,?\s*\)/,
     );
+    expect(renderLoop.match(/documentForInlineTextEdit\(/g) ?? []).toHaveLength(1);
     expect(setter).toContain('if (resolved === null) {');
     expect(setter).toContain('inlineTextVisibilityTargetRef.current = null;');
     expect(setter).toContain('dirtyRef.current = true;');

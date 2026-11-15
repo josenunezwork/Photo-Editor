@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a9a20ed433a0ccafe6111b45b493fc130ab04dd8",
-  "editorRevision": "a9a20ed433a0ccafe6111b45b493fc130ab04dd8",
+  "qualifiedBase": "2e2ddffd83379fe43c1e7eeab9a906eebd7b1765",
+  "editorRevision": "2e2ddffd83379fe43c1e7eeab9a906eebd7b1765",
   "files": [
     {
       "path": "index.html",
@@ -741,7 +741,7 @@
     },
     {
       "path": "scripts/check-ui-contract.ts",
-      "sha256": "8c2baf842cfb9df021eed5af0b8d23851139c34755ffdfc888af128e6fd8b574",
+      "sha256": "cfd02cd2a2fad882ead550c190e64fae8f8f23928488b59c0d51faa210527d91",
       "bytes": 82857
     },
     {
@@ -3021,8 +3021,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "5e2cdc2ecc6d6f2603134e5beea99e0dbac25ce069c32161d93e62c8094943bc",
-      "bytes": 194861
+      "sha256": "37df355800a8fbea42b91f025ad884eb5a02000373771377dbe5c0f71faa2db0",
+      "bytes": 195017
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3106,8 +3106,8 @@
     },
     {
       "path": "src/engine/gl/fboPool.ts",
-      "sha256": "cd612c4b7e2d54428edd66e13e738fd8b5dca74beb245fb53f1109e116bea930",
-      "bytes": 10792
+      "sha256": "d7ac3c654c37ad6dd856cfa5fbf48ff9031f998e463dd015441da5e4fbaca4df",
+      "bytes": 11447
     },
     {
       "path": "src/engine/gl/framebuffer.ts",
@@ -4181,8 +4181,8 @@
     },
     {
       "path": "src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts",
-      "sha256": "b0c7aa575378d8597403cf79118445a1e289216a58043c2cf02004a484330666",
-      "bytes": 14354
+      "sha256": "750ee1534d9d0d5cac927b36c5b46a8d79aabaff52942fa75c81f8d6ef40c079",
+      "bytes": 14690
     },
     {
       "path": "src/lib/automation/agent/mcp/mcpInboxClient.ts",
@@ -5991,8 +5991,8 @@
     },
     {
       "path": "src/lib/automation/recipe/recipes.surfacePin.json",
-      "sha256": "3d252b01614df71350b869389ef32ba766b19bda78d270c00d1640275827871b",
-      "bytes": 857638
+      "sha256": "77794dc87917074b37e9823e24192e8cb9f6085183e98dc05447877924d475b5",
+      "bytes": 962577
     },
     {
       "path": "src/lib/automation/recipe/recipes.ts",
@@ -8351,8 +8351,8 @@
     },
     {
       "path": "src/state/editorStore.publicSurface.json",
-      "sha256": "664aee0dbe9546f2ba90d3b09bfc28941cc1ad9b03b300aac2d72ac0994e5828",
-      "bytes": 7249
+      "sha256": "0b8d9ffbb18941d06862c5f19fa89f595dc246c19ec59494179004d7b21fca2b",
+      "bytes": 7330
     },
     {
       "path": "src/state/editorStore.ts",

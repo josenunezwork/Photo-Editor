@@ -468,7 +468,7 @@ export const BARE_PLURAL_PATTERN = new RegExp(
  */
 export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/automation/agent/creativePartner/assignmentFixtures.ts': 1,
-  'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 2,
+  'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 1,
   'src/lib/automation/provider/aiTreatmentCompanion.ts': 1,
   'src/lib/command/commandAliases.ts': 3,
   'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts': 1,
