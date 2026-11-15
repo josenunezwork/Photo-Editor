@@ -741,11 +741,14 @@ export class OpExecutor {
   }
 
   private applyMaskedGaussianBlur(source: Texture, mask: Texture, width: number, height: number, sigmaX: number, sigmaY: number): Framebuffer {
-    const temporaries: Framebuffer[] = [];
+    let input: Framebuffer | null = null;
+    let transparency: Framebuffer | null = null;
+    let color: Framebuffer | null = null;
+    let blurredTransparency: Framebuffer | null = null;
     let result: Framebuffer | null = null;
     try {
-      const input = this.pool.acquire(width, height); temporaries.push(input);
-      const transparency = this.pool.acquire(width, height); temporaries.push(transparency);
+      input = this.pool.acquire(width, height);
+      transparency = this.pool.acquire(width, height);
       const prepare = this.program('subject-safe-blur-input', maskedBlurInputFragmentShader);
       for (const [target, mode] of [[input, 0], [transparency, 2]] as const) {
         target.bind(); prepare.use(); source.bind(0); mask.bind(1);
@@ -754,8 +757,10 @@ export class OpExecutor {
         prepare.setUniform('uWeights', { kind: 'int', value: mode });
         this.quad.drawFullscreen(prepare);
       }
-      const color = this.applyGaussianBlur(input.texture, width, height, sigmaX, sigmaY); temporaries.push(color);
-      const blurredTransparency = this.applyGaussianBlur(transparency.texture, width, height, sigmaX, sigmaY); temporaries.push(blurredTransparency);
+      color = this.applyGaussianBlur(input.texture, width, height, sigmaX, sigmaY);
+      this.pool.release(input); input = null;
+      blurredTransparency = this.applyGaussianBlur(transparency.texture, width, height, sigmaX, sigmaY);
+      this.pool.release(transparency); transparency = null;
       result = this.pool.acquire(width, height);
       const resolve = this.program('subject-safe-blur-resolve', maskedBlurResolveFragmentShader);
       result.bind(); resolve.use(); source.bind(0); color.texture.bind(1); blurredTransparency.texture.bind(2);
@@ -768,7 +773,10 @@ export class OpExecutor {
       if (result) this.pool.release(result);
       throw error;
     } finally {
-      for (const temporary of temporaries) this.pool.release(temporary);
+      if (blurredTransparency) this.pool.release(blurredTransparency);
+      if (color) this.pool.release(color);
+      if (transparency) this.pool.release(transparency);
+      if (input) this.pool.release(input);
     }
   }
 

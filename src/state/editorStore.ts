@@ -357,6 +357,17 @@ export interface LayerResourceBridge {
   rotateLayer: (layerId: string, clockwise: boolean) => void;
   clearLayer: (layerId: string) => void;
   createMask: (layer: Layer, fill: number) => void;
+  /** Non-blocking checked mask installation for unpublished regional layers. */
+  installLayerMaskCheckedAsync?: (
+    layer: Layer,
+    width: number,
+    height: number,
+    alpha8: Uint8Array,
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly stripRows?: number;
+    },
+  ) => Promise<boolean>;
   deleteMask: (layerId: string) => void;
   copyLayer: (sourceId: string, targetId: string) => void;
   restoreLayer: (sourceId: string, targetId: string) => void;
