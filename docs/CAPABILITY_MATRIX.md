@@ -41,7 +41,7 @@ the person reviews its angle before applying. No image or words leave the device
 the slider and horizon-line gesture remain available. Straightening is unavailable with group
 or adjustment masks. The document model retains source pixels but has no stored crop node or
 pre-crop frame: Undo restores the earlier frame; reopening Crop starts from the current canvas.
-See [ADR 0130](adr/0130-crop-straighten-geometry.md),
+See [ADR 0134](adr/0134-crop-straighten-geometry.md),
 [geometry tests](../src/tools/cropGeometry.test.ts) and the
 [crop browser spec](../tests/e2e/cropfeel.editor-canary.spec.ts).
 
@@ -54,7 +54,7 @@ Worker encoding keeps the form responsive. Up to 64 MP source and output, a full
 size and a scrollable 100% preview. Large document previews first show an explicitly approximate size from a
 small region. Long-edge, percent and proportional width/height controls share an alpha-aware linear-light
 resampler; For Web and Full Quality presets and per-format last-used settings stay local. Recipe export steps
-also accept resize, preset and metadata-policy options. See [ADR 0130](adr/0130-responsive-raster-export.md).
+also accept resize, preset and metadata-policy options. See [ADR 0138](adr/0138-responsive-raster-export.md).
 
 **Boundary:** TIFF, PDF and 16-bit TIFF use labelled source previews; 16-bit TIFF does not claim an encoded size.
 Above 64 MP the preview remains bounded while export remains available. Output is sRGB; source profiles and

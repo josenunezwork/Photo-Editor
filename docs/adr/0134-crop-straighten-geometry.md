@@ -1,4 +1,4 @@
-# ADR 0130: Crop and straighten share one geometry command
+# ADR 0134: Crop and straighten share one geometry command
 
 Status: Accepted.
 

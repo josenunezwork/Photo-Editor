@@ -212,7 +212,7 @@ export function PreferencesDialog({
           <ColorPreference label="Foreground" onChange={onForegroundChange} value={foregroundColor} />
           <ColorPreference label="Background" onChange={onBackgroundChange} value={backgroundColor} />
         </section>
-        <div className={DIALOG_FOOTER_CLASS + " sm:col-span-2"}>
+        <div className={DIALOG_FOOTER_CLASS + ' sm:col-span-2'}>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">
             Done
           </button>

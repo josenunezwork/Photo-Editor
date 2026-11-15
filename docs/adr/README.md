@@ -139,9 +139,9 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0130 | [Retire the Unused Creative Session Gateway](0130-retire-unused-creative-session-gateway.md) — extends 0101 to the predecessor canvas gateway and its exclusive runtime |
 | 0131 | [System Appearance and Neutral Light Chrome](0131-system-and-neutral-light-appearance.md) — completes the light palette deferred by 0112 |
 | 0132 | [Source-set catalogue measurements and local correction candidates](0132-local-catalogue-consistency-candidates.md) — local reports, bounded corrections, original preservation and no new browser authority |
-| 0130 | [GPU-Reduced Mask Install Proof and Non-Blocking Local Keep](0130-gpu-checked-mask-install-for-local-keep.md) — extends 0127's GPU residency pyramid to local layer masks and amends 0129's synchronous cutout and mask readbacks |
-| 0130 | [Conservative Enclosed Background and Attached Subject Details](0130-conservative-cutout-details.md) — extends 0129 for conservative hole recognition and working-size detail seeds |
-| 0130 | [Page Inactive Photo Sources Locally for Ask Sets](0130-local-resource-paging-for-ask-sets.md) — exact local scratch pages retain independent History within the existing admission limits |
-| 0130 | [Crop and Straighten Share One Geometry Command](0130-crop-straighten-geometry.md) |
-| 0130 | [Responsive Raster Export and Honest Encoded Previews](0130-responsive-raster-export.md) |
-| 0130 | [Photo Entry Before Unavailable Looks](0130-photo-entry-before-unavailable-looks.md) |
+| 0135 | [GPU-Reduced Mask Install Proof and Non-Blocking Local Keep](0135-gpu-checked-mask-install-for-local-keep.md) — extends 0127's GPU residency pyramid to local layer masks and amends 0129's synchronous cutout and mask readbacks |
+| 0133 | [Conservative Enclosed Background and Attached Subject Details](0133-conservative-cutout-details.md) — extends 0129 for conservative hole recognition and working-size detail seeds |
+| 0136 | [Page Inactive Photo Sources Locally for Ask Sets](0136-local-resource-paging-for-ask-sets.md) — exact local scratch pages retain independent History within the existing admission limits |
+| 0134 | [Crop and Straighten Share One Geometry Command](0134-crop-straighten-geometry.md) |
+| 0138 | [Responsive Raster Export and Honest Encoded Previews](0138-responsive-raster-export.md) |
+| 0137 | [Photo Entry Before Unavailable Looks](0137-photo-entry-before-unavailable-looks.md) |

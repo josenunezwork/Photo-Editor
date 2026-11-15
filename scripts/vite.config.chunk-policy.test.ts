@@ -1277,6 +1277,7 @@ interface ViteConfigFactory {
       chunkFileNames?: unknown;
       assetFileNames?: unknown;
       sourcemapExcludeSources?: unknown;
+      inlineDynamicImports?: unknown;
     } } };
   };
 }
