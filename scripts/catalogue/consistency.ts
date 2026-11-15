@@ -155,7 +155,10 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   if (Math.abs(requestedEv) > limit) withheld.push('Exposure match limited to ' + limit + ' EV');
   const empty = !alpha.some(value => value > 0);
   const status = empty ? 'skipped' : full && withheld.length === 0 ? 'corrected-fully' : 'corrected-partly';
-  if (empty) withheld.push('No visible pixels in source alpha');
+  if (empty) {
+    withheld.push('No visible pixels in source alpha');
+    for (const grade of Object.values(grades)) { grade.applied = false; grade.confidence = 'unavailable'; grade.reason = 'Skipped: no visible pixels in source alpha'; }
+  }
   const image = empty ? null : resampleComposite({ foreground: { ...source, data: foreground }, alpha: Float32Array.from(alpha, v => v / 255), transform });
   const padding = !full && measurement.background.uniformFraction >= 0.85
     ? bg.map((value, c) => Math.round(linearToSrgbChannel(Math.min(1, value * gains[c]!)) * 255)) : [255, 255, 255];

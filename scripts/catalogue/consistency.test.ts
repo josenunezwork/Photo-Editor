@@ -89,6 +89,7 @@ describe('catalogue source consistency and correction', () => {
     expect(result.status).toBe('skipped');
     expect(result.image).toBeNull();
     expect(result.withheld).toContain('No visible pixels in source alpha');
+    expect(Object.values(result.grades).every(grade => !grade.applied)).toBe(true);
   });
 
   it('reuses conservative enclosed-background recovery without erasing rectangular pale labels', () => {

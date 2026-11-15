@@ -100,7 +100,7 @@ async function freshOutput(input: string, out: string) {
   await mkdir(join(canonical, 'images'));
   return canonical;
 }
-function contactSheet(report: Report, results?: Map<string, WorkResult>, manifestRows?: unknown[]): string {
+function contactSheet(report: Report, results?: Map<string, WorkResult>, manifestRows?: unknown[], failures = new Map<string, string>()): string {
   const figures = (row: Report['rows'][number], result?: WorkResult) => {
     const before = result?.preview ?? (results ? null : row.preview);
     return (before ? `<figure><img alt="Before" src="${escapeHtml(before)}"><figcaption>Before</figcaption></figure>` : '')
@@ -109,7 +109,7 @@ function contactSheet(report: Report, results?: Map<string, WorkResult>, manifes
   const articles = report.rows.map(row => {
     const result = results?.get(row.path);
     const flagText = row.error ?? (row.flags.map(f => `${f.metric}: ${JSON.stringify(f.measured)} → ${JSON.stringify(f.target)} (tolerance ${f.tolerance})`).join('; ') || 'No numeric flags');
-    const withheld = results ? `<p>${escapeHtml(result?.status ?? 'skipped')}: ${escapeHtml(result?.operations?.mode ?? 'no output')}</p><p>${escapeHtml(result?.withheld.join('; ') || (result ? 'All corrections available' : row.error ?? 'worker failed'))}</p>` : '';
+    const withheld = results ? `<p>${escapeHtml(result?.status ?? 'skipped')}: ${escapeHtml(result?.operations?.mode ?? 'no output')}</p><p>${escapeHtml(result?.withheld.join('; ') || (result ? 'All corrections available' : failures.get(row.path) ?? row.error ?? 'worker failed'))}</p>` : '';
     return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${figures(row, result)}${withheld}
 <p>${escapeHtml(flagText)}</p><details><summary>Measured numbers and corrections</summary><pre>${escapeHtml(json({ before: row.measurement, setTarget: report.sets[row.product], after: result?.after, operations: result?.operations, confidence: result?.grades, withheld: result?.withheld }))}</pre></details></article>`;
   }).join('');
@@ -175,18 +175,18 @@ export async function fixCatalogue(reportPath: string, outPath: string) {
   for (const row of report.rows) {
     if (available.get(row.path) !== row.product || !inside(input, await realpath(join(input, row.path))) || hash(await readFile(join(input, row.path))) !== row.sha256) throw new Error('Source changed or escaped input: ' + row.path);
   }
-  const out = await freshOutput(input, outPath), results = new Map<string, WorkResult>(), rows: unknown[] = [], costs: Cost[] = [];
+  const out = await freshOutput(input, outPath), results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
   for (const [index, row] of report.rows.entries()) {
     const start = performance.now();
     try {
       const result = await workInProcess({ source: join(input, row.path), expectedHash: row.sha256, out, id: String(index).padStart(6, '0'), policy: report.policy, target: report.sets[row.product]! });
       results.set(row.path, result);
-      rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? findings(result.after, report.sets[row.product]!, report.policy) : null });
+      rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? findings(result.after, result.operations?.mode === 'cutout' ? { ...report.sets[row.product]!, whiteBalance: [0, 0] } : report.sets[row.product]!, report.policy) : null });
       costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
-    } catch (error) { if (error instanceof Error && error.name === 'AbortError') throw error; rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [String(error)], error: String(error) }); }
+    } catch (error) { if (error instanceof Error && error.name === 'AbortError') throw error; failures.set(row.path, String(error)); rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [String(error)], error: String(error) }); }
   }
   await writeFile(join(out, 'manifest.json'), json({ schema: 'catalogue-consistency-fix-v1', reportSha256: hash(await readFile(reportPath)), policy: report.policy, localOnly: true, providerRequests: 0, rows }), { flag: 'wx' });
-  await writeFile(join(out, 'contact-sheet.html'), contactSheet(report, results, rows), { flag: 'wx' });
+  await writeFile(join(out, 'contact-sheet.html'), contactSheet(report, results, rows, failures), { flag: 'wx' });
   await writeFile(join(out, 'performance.json'), json({ scope: 'One fresh image worker per row; wallMs excludes process startup, processWallMs includes launch and IPC; peakRssMiB includes runtime, decode, correction, encode and output analysis', images: costs }), { flag: 'wx' });
   return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out };
 }
