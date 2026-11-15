@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
-  "editorRevision": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
+  "qualifiedBase": "7677d31c1acb9ea7751531efdeb30fd571896588",
+  "editorRevision": "7677d31c1acb9ea7751531efdeb30fd571896588",
   "files": [
     {
       "path": "index.html",
@@ -6626,8 +6626,8 @@
     },
     {
       "path": "src/lib/command/cropPresetCommands.ts",
-      "sha256": "2fe738eeb10eea45ad22a976da57dd067313bec26c1bc056e2c99be57408c019",
-      "bytes": 1305
+      "sha256": "25dd1d43b347f0a973940a2d227d45bcf288d6d791a56973f046a28f0c880382",
+      "bytes": 1405
     },
     {
       "path": "src/lib/cropToSelection.ts",
@@ -6646,8 +6646,8 @@
     },
     {
       "path": "src/lib/document/documentGeometry.ts",
-      "sha256": "4ff499da7a82cdb3e289d74765858d84455695fb2834c15db094e8316c2693d4",
-      "bytes": 21535
+      "sha256": "6682aa62c25e3299b289434acf2e12a9f63d1ae87c1e694b7e7c69314b18f786",
+      "bytes": 22195
     },
     {
       "path": "src/lib/document/documentPresets.ts",
@@ -7741,8 +7741,8 @@
     },
     {
       "path": "src/lib/selection/selectionGeometry.ts",
-      "sha256": "6ec20451fad1b8f743534b7834e253bb63a3f0cc7e988d62786857ba5db78251",
-      "bytes": 10317
+      "sha256": "cd063ae6ceaf67a81b86146d9ed36274bea51caacdeb566c032630b836f0cb6e",
+      "bytes": 10977
     },
     {
       "path": "src/lib/selection/selectionHud.ts",
@@ -8475,9 +8475,24 @@
       "bytes": 3502
     },
     {
+      "path": "src/tools/autoStraighten.ts",
+      "sha256": "eba418e51381800149c5c41e51261e4943518503758b3ef7239b53737cb13c17",
+      "bytes": 3670
+    },
+    {
+      "path": "src/tools/cropGeometry.ts",
+      "sha256": "2992e97f53ec1a419aaaaee2a8c840d6e5fcfa48fbee9efdb0dc77bb50edc359",
+      "bytes": 3833
+    },
+    {
       "path": "src/tools/cropPresets.ts",
       "sha256": "7fb49b3fa875c1dbcc4753e294528b1d9854daf53727348f69866b8b33a4cbd0",
       "bytes": 1547
+    },
+    {
+      "path": "src/tools/cropSession.ts",
+      "sha256": "aacfaa4b9640e7141a9ebb8eedd44e4f7f73094f27720c1466a8ff0654d9e71f",
+      "bytes": 1119
     },
     {
       "path": "src/tools/paint/brush.ts",
@@ -10461,8 +10476,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "2410fc90d7d21435569697226bbadacd487ff1cc425bd40af0feeaa00950730a",
-      "bytes": 512389
+      "sha256": "5788a9767b088c6b81fec6d192739f904f8ebb6e83f9b03147cf70b6227c89b6",
+      "bytes": 515071
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -10816,8 +10831,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "08eb12d2c5ec8780cc543f8c8c0115b10d6aeca7d66a61e1921b41f026a0098a",
-      "bytes": 9808
+      "sha256": "6e4eca5e5faec41316f31d86a49f5345bbdc412aca609c72af1c96c1b65aa4c6",
+      "bytes": 9949
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -10866,8 +10881,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "625d4dd75e193583ab71104fc2c6b3d8dee7aca47c4b1ab73c2d671569aed359",
-      "bytes": 219853
+      "sha256": "6963294380eb3d78e8341b068ee18fd8fcbcd034fe6217909a4a495ea5f0e2e8",
+      "bytes": 220738
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -10891,8 +10906,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCropPreviewEntry.ts",
-      "sha256": "738db4238c93dcc6c3bb5e9b9b0e71ba16de3524351e2b6caf5ae14523387823",
-      "bytes": 9326
+      "sha256": "e74d194f73e7fe528641cbb953e943bea61df653408cdb72f771218b5785c766",
+      "bytes": 9549
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
@@ -10981,8 +10996,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/CropActionStrip.tsx",
-      "sha256": "c38aca26d80fbba1295c3287698a1edd442852ac4aecd691e4539a2e8254a664",
-      "bytes": 9258
+      "sha256": "47a7a8fe73adfec28ecc3709c37794a33eacd529e290fb1969b213d3e8b99e4d",
+      "bytes": 11665
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextEditor.tsx",
@@ -11046,8 +11061,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/cropActionStripCopy.ts",
-      "sha256": "563bb62f2420b1ef2ef53d877498d2ab2e6f423ca37d83f695e94f4cb0ab73b6",
-      "bytes": 349
+      "sha256": "1e590fcad09aa9db30286b7ffdde66f161436df7504e06d92f6d268fd1d0c46e",
+      "bytes": 1006
     },
     {
       "path": "src/ui/canvas/overlay/guideWorkflowLauncherCopy.ts",
@@ -12020,6 +12035,11 @@
       "bytes": 59783
     },
     {
+      "path": "src/ui/layout/CropSessionOptions.tsx",
+      "sha256": "4efc08f28c6c018fe17183ba135429fc15a376e6c82e9511ce47a3789378bbb9",
+      "bytes": 1698
+    },
+    {
       "path": "src/ui/layout/DocumentNavigator.tsx",
       "sha256": "a01bb8c98119561c3ef162282e985b728ac1e6d989cea1299e47415f1fe55ded",
       "bytes": 13127
@@ -12096,8 +12116,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "fa668fa4ad7434336638a965e6718f600550a798967d41eed7f43834394544ea",
-      "bytes": 109560
+      "sha256": "753d1f9e3a2e1830b089dd005f110a6bbee2cd1762ca8dfe35dbc6cc47b1484d",
+      "bytes": 109728
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
