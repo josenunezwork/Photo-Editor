@@ -298,5 +298,5 @@ original dimensions. Flags are review hints, including intentional colour change
 
 | Script | npm alias | Purpose |
 | --- | --- | --- |
-| `catalogue/consistencyCli.ts` | `catalogue:consistency`, `catalogue:fix` | Product folders → measured JSON and an HTML contact sheet; then source-hash-bound local PNG candidates with an exact correction manifest and before/after sheet. See [commands and measurement limits](../docs/manual/catalogue-consistency.md). |
+| `catalogue/consistencyCli.ts` | `catalogue:consistency`, `catalogue:fix` | Product folders → measured JSON and an HTML contact sheet; then source-hash-bound local PNG candidates with an exact correction manifest and before/after sheet. See [commands and measurement limits](../docs/manual/catalogue-consistency.md) and [six-set qualification](catalogue/qualification.md#source-consistency-and-correction-qualification). |
 | `catalogue/consistency.ts`, `catalogue/consistencyIO.ts` | *(imported)* | Marketplace cutout/layout/resampling reuse, set medians, bounded linear tone matching, isolated per-image workers and immutable output directories. |

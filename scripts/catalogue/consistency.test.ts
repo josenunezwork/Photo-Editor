@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
-import { correct, findings, measure, setTarget, validatePolicy } from './consistency';
+import { correct, findings, measure, setTarget, summarizeMeasurements, validatePolicy } from './consistency';
 
 const policy = { width: 100, height: 80, margin: 0.1 };
 function photo(background = [250, 244, 240], colour = [100, 60, 40], x0 = 15): DecodedSource {
@@ -18,6 +18,7 @@ describe('catalogue source consistency and correction', () => {
     expect(a.whiteBalance?.[0]).toBeGreaterThan(0);
     expect(a.exposure).toBeLessThan(b.exposure!);
     const target = setTarget([a, b]);
+    expect(summarizeMeasurements([a, b])).toMatchObject({ measuredImages: 2, backgroundRgbMedian: [252.5, 249.5, 247.5], aspectRange: [1.25, 1.25], pixelSizes: ['100x80'] });
     const flags = findings(a, target, policy);
     for (const metric of ['background-colour', 'subject-fill', 'subject-position', 'neutral-cast', 'exposure-against-set']) expect(flags.map(f => f.metric)).toContain(metric);
     expect(flags.every(f => Object.hasOwn(f, 'measured') && Object.hasOwn(f, 'tolerance'))).toBe(true);
@@ -49,6 +50,9 @@ describe('catalogue source consistency and correction', () => {
     expect(m.separation).toBe('source-alpha'); expect(m.whiteBalance).toBeNull();
   });
   it('withholds uncertain cutouts and rejects unbounded target allocations', () => {
+    const shadow = photo([255, 255, 255]);
+    for (let y = 60; y < 66; y++) for (let x = 15; x < 45; x++) shadow.rgba.set([230, 230, 230, 255], (y * 100 + x) * 4);
+    expect(correct(shadow, setTarget([measure(shadow)]), policy).image).toBeNull();
     const source = photo(); source.rgba.fill(255);
     const result = correct(source, { exposure: null, whiteBalance: null, images: 0 }, policy);
     expect(result.image).toBeNull(); expect(result.withheld.length).toBeGreaterThan(0);

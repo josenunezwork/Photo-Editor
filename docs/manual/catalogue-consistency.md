@@ -37,7 +37,7 @@ marketplace release checks. Each report includes the existing-coverage explanati
 ## What the report measures
 
 `report.json` uses schema `catalogue-consistency-v1`, records source SHA-256 digests and the
-explicit target policy, and includes every image, decode error and per-product target. The
+explicit target policy, per-product medians/ranges, pixel-size variants and outlier paths, and includes every image, decode error and per-product target. The
 HTML contact sheet retains local thumbnails, measured outlier numbers, tolerances and expandable
 measurement details. It uses no external fonts, images or scripts.
 
@@ -83,7 +83,7 @@ For a usable source alpha or single-component plain-background cutout, the fix:
 4. Encodes deterministic PNGs, decodes them and measures their colour/exposure. Post-fix geometry
    uses the actual output matte, avoiding errors from re-segmenting antialiased edges.
 
-Textured backgrounds, preserved full frames, multiple components and detected thin parts require
+Textured backgrounds, preserved full frames, multiple components, detected thin parts, shadow/reflection warnings and uncertain colour-line edges require
 review and receive no corrected output. Enclosed pale details are preserved rather than cut out.
 The heuristic can still misidentify products, shadows, holes or reflections. A uniform border is
 not semantic evidence of a correct cutout. Exposure varies legitimately with view, product contents
@@ -95,7 +95,7 @@ hash. Each row records exact gains, EV, clipping, source box, transform, separat
 after flags and withheld corrections. `images/` contains candidates; `previews/` retains original
 thumbnails; `contact-sheet.html` compares before and after. Per-image exceptions continue to the
 next image. `performance.json` holds worker wall time and peak process RSS per image, including
-runtime and codecs; wall time excludes worker launch. Each image gets a fresh sequential worker,
+runtime and codecs; worker wall time excludes launch; `processWallMs` includes launch and IPC. Each image gets a fresh sequential worker,
 so peak memory is not a cumulative high-water mark from earlier images. Decode failures have an
 exception row and no worker cost record. No concurrent image workers are launched.
 

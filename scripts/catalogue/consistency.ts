@@ -23,7 +23,7 @@ export function cutout(source: DecodedSource) {
   if (source.alphaInput) return { alpha: Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!), foreground: source.rgba, reasons: [] as string[], route: 'source-alpha', usable: true };
   // Preserving enclosed pale details avoids treating lettering as background holes.
   const separated = separatePlainProduct(source, 'auto', 'preserve');
-  return separated ? { ...separated, reasons: [...separated.evidence.reasons], route: 'marketplace-plain-background', usable: !separated.evidence.framePreserved && separated.evidence.retainedComponents === 1 && !separated.evidence.reasons.includes('thin-parts') }
+  return separated ? { ...separated, reasons: [...separated.evidence.reasons], route: 'marketplace-plain-background', usable: !separated.evidence.framePreserved && separated.evidence.retainedComponents === 1 && !separated.evidence.reasons.some(reason => ['thin-parts', 'shadow-or-reflective-subject', 'edge-colour-not-a-background-mixture'].includes(reason)) }
     : { alpha: new Uint8Array(source.width * source.height).fill(255), foreground: source.rgba, reasons: ['textured-background'], route: 'unavailable', usable: false };
 }
 export function measure(source: DecodedSource, matte = cutout(source)): Measurement {
@@ -76,9 +76,8 @@ export function findings(m: Measurement, target: SetTarget, policy: ConsistencyP
   else flags.push({ metric: 'exposure-unmeasurable', measured: null, target: null, tolerance: 0 });
   return flags;
 }
-export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy) {
+export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte = cutout(source), measurement = measure(source, matte)) {
   validatePolicy(policy);
-  const matte = cutout(source), measurement = measure(source, matte);
   if (!measurement.subject) return { image: null, operations: null, withheld: ['Uncertain cutout: geometry, background and tone withheld', ...measurement.reasons] };
   const bg = measurement.background.rgb.map(v => linear[v]!);
   const grey = bg.reduce((sum, v) => sum + v, 0) / 3;
@@ -107,4 +106,25 @@ export function thumbnail(source: { width: number; height: number; rgba: Uint8Ar
   const canvas = { width: Math.max(1, Math.round(source.width * scale)), height: Math.max(1, Math.round(source.height * scale)) };
   const transform: LayoutTransform = { scale, translateX: 0, translateY: 0, canvas, mode: 'centre', placedBox: { left: 0, top: 0, right: canvas.width, bottom: canvas.height } };
   return resampleComposite({ foreground: { ...source, data: source.rgba }, alpha: Float32Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]! / 255), transform }).rgba;
+}
+
+export function summarizeMeasurements(items: Measurement[]) {
+  const background = items.filter(m => m.background.samples > 0), subject = items.flatMap(m => m.subject ? [m.subject] : []);
+  const range = (values: number[]) => values.length ? [Math.min(...values), Math.max(...values)] : null;
+  const vector = (values: number[][], count: number) => values.length ? Array.from({ length: count }, (_, c) => median(values.map(v => v[c]!))) : null;
+  return {
+    measuredImages: items.length,
+    backgroundRgbMedian: vector(background.map(m => m.background.rgb), 3),
+    backgroundRmsMedian: background.length ? median(background.map(m => m.background.rms)) : null,
+    backgroundRmsRange: range(background.map(m => m.background.rms)),
+    subjectFillMedian: subject.length ? median(subject.map(s => s.fill)) : null,
+    subjectFillRange: range(subject.map(s => s.fill)),
+    subjectCentreMedian: vector(subject.map(s => s.centre), 2),
+    subjectMarginsMedian: vector(subject.map(s => s.margins), 4),
+    aspectMedian: items.length ? median(items.map(m => m.aspect)) : null,
+    aspectRange: range(items.map(m => m.aspect)),
+    pixelSizes: [...new Set(items.map(m => m.width + 'x' + m.height))].sort(),
+    exposureRange: range(items.flatMap(m => m.exposure === null ? [] : [m.exposure])),
+    whiteBalanceMedian: setTarget(items).whiteBalance,
+  };
 }
