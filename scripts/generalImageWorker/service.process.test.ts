@@ -134,6 +134,40 @@ async function preparedReferenceServiceFixture(collection=false,withMask=false){
 }
 afterEach(async () => { await service?.close(); service = null; vi.unstubAllGlobals(); });
 describe('paired worker HTTP boundary', () => {
+ it('discovers without credentials but refuses another origin on both handshake legs and operational routes', async () => {
+  const f = await fixture();
+  const anonymous = { Authorization: '' };
+  expect((await f.call('discover', null, { ...anonymous, Origin: 'https://untrusted.example' })).status).toBe(403);
+  const discovery = await f.call('discover', null, anonymous);
+  expect(discovery.status).toBe(200);
+  const { challenge } = await discovery.json() as { challenge: string };
+  expect(challenge).toMatch(/^[a-f0-9]{64}$/);
+  expect((await f.call('connect', { challenge }, { ...anonymous, Origin: 'https://untrusted.example' })).status).toBe(403);
+  const connected = await f.call('connect', { challenge }, anonymous);
+  expect(connected.status).toBe(200);
+  const credential = await connected.json() as { version: string; token: string };
+  expect(credential.token).not.toBe(token);
+  expect((await f.call('connect', { challenge }, anonymous)).status).toBe(403);
+  expect((await f.call('status', null, { Authorization: `Bearer ${credential.token}`, Origin: 'https://untrusted.example' })).status).toBe(403);
+  expect((await f.call('status', null, { Authorization: `Bearer ${credential.token}` })).status).toBe(200);
+  expect((await f.call('status')).status).toBe(200);
+ });
+ it('never exposes provider credentials through discovery or connection', async () => {
+  const f = await fixture();
+  const backendSecret = 'worker-only-provider-key';
+  vi.mocked(f.backend.status).mockImplementation(async () => { throw Error(backendSecret); });
+  const discovery = await f.call('discover', null, { Authorization: '' });
+  const value = await discovery.json() as { version: string; challenge: string };
+  expect(Object.keys(value).sort()).toEqual(['challenge', 'version']);
+  const connected = await f.call('connect', { challenge: value.challenge }, { Authorization: '' });
+  const body = await connected.text();
+  expect(body).not.toContain(backendSecret);
+  expect(Object.keys(JSON.parse(body)).sort()).toEqual(['token', 'version']);
+  expect(f.backend.status).not.toHaveBeenCalled();
+  expect(f.backend.propose).not.toHaveBeenCalled();
+  expect(f.backend.imageEdit).not.toHaveBeenCalled();
+ });
+
  it('advertises collection sample selection only for an actual ready fixed provider',async()=>{
   const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{events.push(event);},close:async()=>{}};
   const f=await fixture(journal),status=await f.backend.status(new AbortController().signal);
