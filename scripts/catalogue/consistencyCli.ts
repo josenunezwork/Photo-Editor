@@ -1,0 +1,38 @@
+import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
+
+export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075]
+npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR
+One subfolder per product (nested product directories supported); PNG/JPEG, no symlinks.
+Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
+Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
+Destinations must be new and separate from originals; rerun into a fresh directory.
+No network or model calls. Exit 0 complete, 2 partial/withheld, 1 usage/fatal.`;
+async function main() {
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help')) { process.stdout.write(CONSISTENCY_USAGE + '\n'); return; }
+  if (argv[0] === '--worker') {
+    let input = ''; for await (const chunk of process.stdin) input += String(chunk);
+    const result = await worker(JSON.parse(input) as Parameters<typeof worker>[0]);
+    process.stdout.write(JSON.stringify(result)); return;
+  }
+  const options = new Map<string, string>();
+  for (let i = 0; i < argv.length; i += 2) {
+    const key = argv[i]!, value = argv[i + 1];
+    if (!['--input', '--report', '--out', '--width', '--height', '--margin'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
+    options.set(key, value);
+  }
+  const out = options.get('--out');
+  if (!out) throw new Error('--out required');
+  if (options.has('--report')) {
+    if (options.size !== 2) throw new Error('Fix accepts only --report and --out; target policy comes from report');
+    const result = await fixCatalogue(options.get('--report')!, out);
+    process.stdout.write(JSON.stringify(result) + '\n');
+    if (result.withheld || result.partial) process.exitCode = 2;
+  } else {
+    if (!options.has('--input')) throw new Error('--input required');
+    const result = await reportCatalogue(options.get('--input')!, out, { width: Number(options.get('--width') ?? 1200), height: Number(options.get('--height') ?? 1200), margin: Number(options.get('--margin') ?? 0.075) });
+    process.stdout.write(JSON.stringify(result) + '\n');
+    if (result.errors) process.exitCode = 2;
+  }
+}
+main().catch(error => { process.stderr.write(String(error) + '\n'); process.exitCode = 1; });
