@@ -1,3 +1,4 @@
+import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import type { Command } from '@/state/history';
@@ -8549,19 +8550,17 @@ export function CanvasView() {
       : null;
   }, []);
 
-  const openLocalSegmentationSelection = useCallback((initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject') => {
-    const compositor = compositorRef.current;
+  const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; });
+  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode) => {
+    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode);
     const currentDocument = useEditorStore.getState().document;
-    if (!compositor || !currentDocument) {
-      showToast('Open or create a document before selecting a subject, background, or sky.', 'info');
-      return;
-    }
+    if (!compositorRef.current || !currentDocument) return;
     if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {
       showToast('This document is too large for the local selection model. Use manual selection tools instead.', 'info');
       return;
     }
     setLocalSegmentationSelection(initialKind);
-  }, [showToast]);
+  }, [selectSubject, showToast]);
 
   const openSamSelection = useCallback(() => {
     if (!__AGENTIC_PROVIDERS__) return;

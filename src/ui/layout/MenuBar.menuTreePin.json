@@ -1676,16 +1676,14 @@
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a subject",
             "commandId": "editor.select.subject",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Background",
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a background",
             "commandId": "editor.select.background",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Sky",
@@ -4045,16 +4043,14 @@
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a subject",
             "commandId": "editor.select.subject",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Background",
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a background",
             "commandId": "editor.select.background",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Sky",
@@ -6373,16 +6369,14 @@
             "disabled": false,
             "disabledReason": "Open or create a document before selecting a subject",
             "commandId": "editor.select.subject",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Background",
             "disabled": false,
             "disabledReason": "Open or create a document before selecting a background",
             "commandId": "editor.select.background",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "sideEffect": "reversible-edit"
           },
           {
             "label": "Sky",

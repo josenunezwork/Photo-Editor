@@ -1,3 +1,4 @@
+import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
 import { ASK_STARTER_THUMBNAIL_CSS_PX } from '@/engine/askDraftPreview';
 import type { DraftThumbnailSampler, ReadbackPixels } from '@/engine/Compositor';
 import { creativeStreamedSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
@@ -76,80 +77,15 @@ const SELECTION_NEUTRAL_COMPILER = createCreativePartnerSelectionNeutralCompiler
 const PHOTO_STATISTICS_MAX_EDGE = 256;
 const DEFAULT_SLICE_SIZE = 1;
 
-const modelKeyCache = new WeakMap<Document, string>();
-const binaryTokens = new WeakMap<object, number>();
-let nextBinaryToken = 1;
-
-function binaryToken(value: object): number {
-  let token = binaryTokens.get(value);
-  if (token === undefined) {
-    token = nextBinaryToken++;
-    binaryTokens.set(value, token);
-  }
-  return token;
-}
-
-function visualJsonReplacer(_key: string, value: unknown): unknown {
-  if (value !== null && typeof value === 'object' && ArrayBuffer.isView(value)) {
-    return { view: value.constructor.name, byteLength: value.byteLength, token: binaryToken(value) };
-  }
-  return value;
-}
-
-/**
- * Hashes only the document properties that change rendered output or starter
- * compilation, so layer renames, active-layer switches, guides, DPI and store
- * viewport/tool ticks never re-render starter thumbnails.
- */
 export function askStarterModelKey(document: Document): string {
-  const cached = modelKeyCache.get(document);
-  if (cached !== undefined) return cached;
-  const key = JSON.stringify({
-    id: document.id,
-    width: document.width,
-    height: document.height,
-    selection: creativePartnerSelectionIdentityV1(document.selection),
-    lutAssets: document.lutAssets ?? null,
-    layers: document.layers.map((layer, index) => ({
-      id: layer.id,
-      type: layer.type,
-      parentId: layer.parentId,
-      visible: layer.visible,
-      opacity: layer.opacity,
-      blendMode: layer.blendMode,
-      clipToBelow: layer.clipToBelow,
-      blendIf: layer.blendIf,
-      offset: layer.offset,
-      size: layer.size,
-      sourceSize: layer.sourceSize,
-      rotation: layer.rotation,
-      quad: layer.quad ?? null,
-      hasMask: layer.hasMask,
-      maskEnabled: layer.maskEnabled,
-      maskLinked: layer.maskLinked,
-      adjustmentScope: layer.adjustmentScope,
-      adjustmentSelection: layer.adjustmentSelection ?? null,
-      // A locked single-layer S2 document refuses effect attachment on click; keep the tile honest.
-      baseLocked: index === 0 && document.layers.length === 1 && layer.effects.length > 0 ? layer.locked : false,
-      effects: layer.effects,
-      styles: layer.styles,
-      text: layer.text ?? null,
-      vector: layer.vector ?? null,
-      smartObject: layer.smartObject ?? null,
-    })),
-  }, visualJsonReplacer);
-  modelKeyCache.set(document, key);
-  return key;
+  return subjectPhotoModelKey(document, creativePartnerSelectionIdentityV1(document.selection));
 }
 
 export function askStarterPhotoContentKey(
   document: Document,
   renderer: Pick<CreativePartnerStarterThumbnailRenderer, 'getSourceRevision' | 'resources'>,
 ): string {
-  const layerRevisions = document.layers
-    .map(layer => `${layer.id}:${renderer.resources.getTexture(layer.id) ? 1 : 0}:${renderer.getSourceRevision(layer.id)}:${renderer.resources.getMaskGeneration(layer.id)}`)
-    .join('|');
-  return `${askStarterModelKey(document)}#${layerRevisions}`;
+  return subjectPhotoContentKey(document, renderer, creativePartnerSelectionIdentityV1(document.selection));
 }
 
 function uniqueThumbId(existingIds: ReadonlySet<string>, base: string): string {

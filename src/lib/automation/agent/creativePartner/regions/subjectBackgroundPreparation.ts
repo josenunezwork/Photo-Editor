@@ -1,8 +1,7 @@
 import { applyCutoutDetailMask, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
-import { regionMaskIsAdmittedV1 } from './regionAdmission';
-import { regionGridIsAdmittedV1, regionComplementMaskV1 } from './regionMaskAlgebra';
+import { regionMaskIsAdmittedV1, regionGridIsAdmittedV1, regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import type { SubjectBackgroundTarget } from './subjectBackgroundRequest';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
@@ -15,6 +14,8 @@ export interface SubjectBackgroundSource {
   readonly sourceTier: CreativeAssignmentSourceV1['sourceTier'];
   readonly versionKey?: string;
   readonly cacheScope?: object;
+  readonly publicationToken?: object;
+  readonly publicationEpoch?: number;
 }
 export interface SubjectBackgroundCutoutResult {
   readonly alpha: Uint8Array;
@@ -43,7 +44,6 @@ type CachedCutoutVersion =
       readonly kind: 'ready';
       readonly width: number;
       readonly height: number;
-      readonly sourceTier: CreativeAssignmentSourceV1['sourceTier'];
       readonly workingWidth: number;
       readonly workingHeight: number;
       readonly workingAlpha: Uint8Array;
@@ -58,7 +58,6 @@ type CachedCutoutVersion =
       readonly kind: 'absent';
       readonly width: number;
       readonly height: number;
-      readonly sourceTier: CreativeAssignmentSourceV1['sourceTier'];
       readonly status: 'no-subject' | 'translucent';
     };
 
@@ -169,7 +168,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
 
     const scope = current.cacheScope ?? instanceScope;
     const cached = current.versionKey !== undefined ? readVersionCache(scope, current.versionKey) : null;
-    if (cached && cached.width === current.width && cached.height === current.height && cached.sourceTier === current.sourceTier) {
+    if (cached && cached.width === current.width && cached.height === current.height) {
       if (cached.kind === 'absent') {
         status = cached.status;
         pending = Promise.resolve();
@@ -210,7 +209,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) {
           if (isCurrent()) {
             status = 'translucent';
-            if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, sourceTier: held.sourceTier, status: 'translucent' });
+            if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'translucent' });
           }
           return;
         }
@@ -226,7 +225,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         const rawSeed = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.seedAlpha;
         if (!result || !regionMaskIsAdmittedV1(result, workingSource.width, workingSource.height)) {
           status = 'no-subject';
-          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, sourceTier: held.sourceTier, status: 'no-subject' });
+          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject' });
           return;
         }
         let alpha: Uint8Array;
@@ -241,7 +240,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
         if (!regionMaskIsAdmittedV1(alpha, workingSource.width, workingSource.height)) {
           status = 'no-subject';
-          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, sourceTier: held.sourceTier, status: 'no-subject' });
+          if (held.versionKey !== undefined) writeVersionCache(scope, held.versionKey, { kind: 'absent', width: held.width, height: held.height, status: 'no-subject' });
           return;
         }
         working = { width: workingSource.width, height: workingSource.height, alpha };
@@ -269,7 +268,6 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             kind: 'ready',
             width: held.width,
             height: held.height,
-            sourceTier: held.sourceTier,
             workingWidth: workingSource.width,
             workingHeight: workingSource.height,
             workingAlpha: alpha,
@@ -287,7 +285,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     });
   }
 
-  return {
+  const preparation = {
     prepare,
     invalidate,
     getStatus(): SubjectBackgroundStatus { if (!matches(source, ports.read())) invalidate(); return status; },
@@ -301,7 +299,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       }
       if (current.versionKey !== undefined) {
         const cached = readVersionCache(current.cacheScope ?? instanceScope, current.versionKey);
-        if (cached?.kind === 'ready' && cached.width === current.width && cached.height === current.height && cached.sourceTier === current.sourceTier) {
+        if (cached?.kind === 'ready' && cached.width === current.width && cached.height === current.height) {
           return { width: cached.workingWidth, height: cached.workingHeight, alpha: cached.workingAlpha, backgroundFeatureless: cached.backgroundFeatureless };
         }
       }
@@ -383,6 +381,13 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read()) || !fullMask) return null;
       return target === 'subject' ? fullMask.slice() : regionComplementMaskV1(fullMask);
     },
+    async getRefined(target: SubjectBackgroundTarget, signal: AbortSignal): Promise<Uint8Array | null> {
+      prepare();
+      await pending;
+      if (signal.aborted || disposed) return null;
+      return preparation.forKeep(target, 'local', signal);
+    },
     dispose() { disposed = true; invalidate(); },
   };
+  return preparation;
 }

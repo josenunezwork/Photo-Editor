@@ -1,10 +1,8 @@
 import { rasterizePolygon, rasterizeRectangle, type PointShape, type RectShape, type Selection } from '@/model/Selection';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 
-export function regionGridIsAdmittedV1(width: number, height: number, maximumPixels = CREATIVE_MAX_SOURCE_PIXELS_V1): boolean {
-  return Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
-    && width * height <= maximumPixels;
-}
+export { regionGridIsAdmittedV1, regionComplementMaskV1 } from '@/lib/selection/subjectMask';
+import { regionGridIsAdmittedV1 } from '@/lib/selection/subjectMask';
 
 function alpha8(selection: Selection): Uint8Array {
   const src = selection.data;
@@ -55,17 +53,3 @@ export function regionMaskSupportV1(mask: Uint8Array): Readonly<{ edited: number
 }
 
 /** Pure future protection algebra only. W1 admission never enables protection. */
-export function regionComplementMaskV1(protectedCoverage: Uint8Array): Uint8Array {
-  const length = protectedCoverage.length;
-  const out = new Uint8Array(length);
-  let i = 0;
-  if ((protectedCoverage.byteOffset & 3) === 0) {
-    const words = length >>> 2;
-    const src32 = new Uint32Array(protectedCoverage.buffer, protectedCoverage.byteOffset, words);
-    const dst32 = new Uint32Array(out.buffer, 0, words);
-    for (let w = 0; w < words; w += 1) dst32[w] = ~src32[w]!;
-    i = words << 2;
-  }
-  for (; i < length; i += 1) out[i] = 255 - protectedCoverage[i]!;
-  return out;
-}

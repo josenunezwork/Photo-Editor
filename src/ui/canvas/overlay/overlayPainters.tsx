@@ -3,9 +3,8 @@
  *
  * Everything here is module scope: pure geometry plus 2D-context draw calls that
  * receive the context, the document->screen mapping, and the data to paint as
- * arguments. Nothing reads component state, the editor store, or a ref, so this
- * module cannot change render timing — it is the same code the render loop
- * already called, addressed by import instead of by lexical scope.
+ * arguments. Boundary reuse keys immutable coverage and the complete view; no
+ * painter reads component state or the editor store.
  *
  * `RulerOverlay` is presentational: props in, JSX out, no hooks. `RULER_TOP_HEIGHT`
  * stays private to it because the vertical ruler's tick offsets are the only
@@ -437,7 +436,31 @@ function rasterSelectionBoundary(
  * budget to a faithful, visible-resolution raster boundary so a hover preview
  * cannot create an unbounded Path2D or misrepresent the mask as its bounds.
  */
+const selectionBoundaryCache: { plane: WeakRef<Float32Array>; key: string; boundary: SelectionBoundary }[] = [];
+
 export function selectionBoundary(
+  selection: Selection,
+  viewport: { zoom: number; panX: number; panY: number },
+  canvasSize: { width: number; height: number },
+  appearance: 'committed' | 'preview',
+): SelectionBoundary {
+  const b = selection.bounds;
+  const key = [selection.width, selection.height, b?.x, b?.y, b?.w, b?.h,
+    viewport.zoom, viewport.panX, viewport.panY, canvasSize.width, canvasSize.height, appearance].join(':');
+  const index = selectionBoundaryCache.findIndex(entry => entry.plane.deref() === selection.data && entry.key === key);
+  if (index >= 0) {
+    const [entry] = selectionBoundaryCache.splice(index, 1);
+    selectionBoundaryCache.unshift(entry!);
+    return entry!.boundary;
+  }
+  const boundary = buildSelectionBoundary(selection, viewport, canvasSize, appearance);
+  // Selection planes are immutable. Four recent views reuse their edges without retaining photo-sized masks.
+  selectionBoundaryCache.unshift({ plane: new WeakRef(selection.data), key, boundary });
+  if (selectionBoundaryCache.length > 4) selectionBoundaryCache.pop();
+  return boundary;
+}
+
+function buildSelectionBoundary(
   selection: Selection,
   viewport: { zoom: number; panX: number; panY: number },
   canvasSize: { width: number; height: number },
@@ -456,10 +479,13 @@ export function selectionBoundary(
   let segments = 0;
 
   for (let y = minY; y <= maxY; y += 1) {
+    const row = y * selection.width;
+    const nextRow = row + selection.width;
     for (let x = minX; x <= maxX; x += 1) {
-      const value = (selection.data[y * selection.width + x] ?? 0) >= 0.5;
-      const right = x + 1 < selection.width ? (selection.data[y * selection.width + x + 1] ?? 0) >= 0.5 : false;
-      const down = y + 1 < selection.height ? (selection.data[(y + 1) * selection.width + x] ?? 0) >= 0.5 : false;
+      const value = (selection.data[row + x] ?? 0) >= 0.5;
+      const right = x + 1 < selection.width ? (selection.data[row + x + 1] ?? 0) >= 0.5 : false;
+      const down = y + 1 < selection.height ? (selection.data[nextRow + x] ?? 0) >= 0.5 : false;
+      if (value === right && value === down && !(value && (x === 0 || y === 0))) continue;
       const sx = viewport.panX + x * viewport.zoom;
       const sy = viewport.panY + y * viewport.zoom;
 
