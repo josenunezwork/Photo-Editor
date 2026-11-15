@@ -616,8 +616,8 @@ export interface CanvasActions extends AutomationCanvasActions {
    * AutomationCanvasActions.
    */
   sampleMergedPixels: (maxEdge?: number) => PixelBuffer | null;
-  /** Opens the human-reviewed, local-only segmentation selection workflow. */
-  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate') => void;
+  /** Selects the cached subject/background directly; Sky opens local review. */
+  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode) => unknown | Promise<unknown>;
   /** Opens the paired, human-reviewed SAM 3.1 selection workflow. */
   openSamSelection: () => void;
   /*

@@ -1,3 +1,4 @@
+import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
@@ -8385,19 +8386,37 @@ export function CanvasView() {
       : null;
   }, []);
 
-  const openLocalSegmentationSelection = useCallback((initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject') => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-    if (!compositor || !currentDocument) {
-      showToast('Open or create a document before selecting a subject, background, or sky.', 'info');
-      return;
+  const subjectSelectionRef = useRef<ReturnType<typeof import('./segmentation-lazy/LocalSegmentationSelectionHost')['createCanvasSubjectSelection']> | null>(null);
+  const subjectSelectionLoadingRef = useRef<Promise<void> | null>(null);
+  const subjectSelectionMountedRef = useRef(true);
+  useEffect(() => {
+    subjectSelectionMountedRef.current = true;
+    return () => { subjectSelectionMountedRef.current = false; subjectSelectionRef.current?.dispose(); subjectSelectionRef.current = null; };
+  }, []);
+  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode) => {
+    if (initialKind !== 'sky-estimate') {
+      const selectionMode = mode ?? useEditorStore.getState().toolOptions.selectionMode;
+      const document = useEditorStore.getState().document;
+      if (guideWorkflowEditIsActive()) { showToast(SUBJECT_SELECTION_COPY.busy, 'info'); return { status: 'no-op', reason: SUBJECT_SELECTION_COPY.busy }; }
+      try {
+        if (!subjectSelectionRef.current) {
+          const loading = subjectSelectionLoadingRef.current ??= import('./segmentation-lazy/LocalSegmentationSelectionHost').then(({ createCanvasSubjectSelection }) => {
+            if (subjectSelectionMountedRef.current) subjectSelectionRef.current = createCanvasSubjectSelection(() => compositorRef.current, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; });
+          });
+          try { await loading; } finally { if (subjectSelectionLoadingRef.current === loading) subjectSelectionLoadingRef.current = null; }
+        }
+        if (useEditorStore.getState().document !== document || !subjectSelectionRef.current) return { status: 'no-op', reason: SUBJECT_SELECTION_COPY.stale };
+        return await subjectSelectionRef.current.select(initialKind, selectionMode);
+      } catch { showToast(SUBJECT_SELECTION_COPY.unavailable, 'info'); return { status: 'no-op', reason: SUBJECT_SELECTION_COPY.unavailable }; }
     }
+    const currentDocument = useEditorStore.getState().document;
+    if (!compositorRef.current || !currentDocument) return;
     if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {
       showToast('This document is too large for the local selection model. Use manual selection tools instead.', 'info');
       return;
     }
     setLocalSegmentationSelection(initialKind);
-  }, [showToast]);
+  }, [guideWorkflowEditIsActive, showToast]);
 
   const openSamSelection = useCallback(() => {
     if (!__AGENTIC_PROVIDERS__) return;

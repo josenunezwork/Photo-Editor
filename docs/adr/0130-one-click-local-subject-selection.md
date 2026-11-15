@@ -1,0 +1,28 @@
+# 0130 — One-Click Local Subject and Background Selection
+
+## Status
+
+Accepted, decided by the planning session under the owner's delegation.
+
+## Context
+
+Select > Subject and Select > Background open a second review workflow and refuse ordinary large photographs,
+although the editor already computes and caches subject cutouts for Ask under ADR 0129.
+
+## Decision
+
+The existing Subject and Background command ids directly apply a normal selection after the person's invocation.
+They share ADR 0129's renderer-scoped visual-version cache, local inference, fallback and full-size edge refinement.
+The selection tools expose the same actions, including their current combine mode and Shift/Alt modifiers.
+Sky retains its existing review workflow. No provider or image engine participates.
+
+Command invocation is the explicit action accepting this selection, as with Select All or Color Range. Inference
+publishes nothing until the source is checked again; a changed document, active edit, disposal or absent subject
+leaves selection and History unchanged. Success creates one ordinary selection History command with exact Undo.
+The closed run-editor-command automation transport can invoke these existing ids without opening UI.
+
+## Consequences
+
+Large photos use bounded working inference followed by full-resolution refinement. Selection commands do not need
+Ask open. Local model assets still load on first use; cold and warm latency and edge quality require measurement
+on real photographs, rather than being implied by the shared cache or the model's presence.

@@ -375,7 +375,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     });
   }
 
-  return {
+  const preparation = {
     prepare,
     invalidate,
     getStatus(): SubjectBackgroundStatus { if (!matches(source, ports.read())) invalidate(); return status; },
@@ -442,6 +442,13 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read()) || !fullMask) return null;
       return target === 'subject' ? fullMask.slice() : regionComplementMaskV1(fullMask);
     },
+    async getRefined(target: SubjectBackgroundTarget, signal: AbortSignal): Promise<Uint8Array | null> {
+      prepare();
+      await pending;
+      if (signal.aborted || disposed) return null;
+      return preparation.forKeep(target, 'local', signal);
+    },
     dispose() { disposed = true; invalidate(); },
   };
+  return preparation;
 }
