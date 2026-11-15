@@ -82,6 +82,7 @@ const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Golden hour': 'Less golden', 'Winter tones': 'Less wintry', 'Autumn tones': 'Less autumn warmth', Pastel: 'Less pastel',
   'Night look': 'Less night', 'High key': 'Less high key', 'Low key': 'Less low key', 'Noir: black and white, more contrast': 'Less noir',
   'More pop': 'Less pop', Moodier: 'Less moody', 'Vintage feel': 'Less vintage', 'Cinematic feel': 'Less cinematic', Softer: 'Crisper',
+  Cleaner: 'Less clean', 'More natural': 'Less natural',
 });
 
 function joinWords(words: readonly string[], connective: 'and' | 'or'): string {

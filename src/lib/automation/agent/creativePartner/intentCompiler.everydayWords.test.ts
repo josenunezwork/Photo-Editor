@@ -2,7 +2,10 @@ import { analysePhotoStatistics } from './photoStatistics';
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
-import { creativeAssignmentFieldChangesV1, interpretCreativeAssignmentForModelV1, interpretCreativeAssignmentLocallyV1, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
+import { creativeAssignmentFieldChangesV1, interpretCreativeAssignmentForModelV1, interpretCreativeAssignmentLocallyV1, readSubjectBackgroundRequest, scaleCreativeAssignmentChangeV1 } from './intentCompiler';
+import { creativeAssignmentGraphSupportV1 } from './capabilityRelease';
+import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
+import { interpretSubjectBackgroundRequestV1 } from './regions/subjectBackgroundRequest';
 import { parseCreativeAssignmentCp2OperationValueV1 } from './assignmentValidation';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1 } from './replyLine';
@@ -318,5 +321,64 @@ describe('photo corrections respect reviewed region capabilities', () => {
     const missing = interpretCreativeAssignmentLocallyV1({ ...request('fix the exposure', graph), scope,
       photoStatistics: measured(40, 40, 40) });
     expect(missing.code === 'interpreted' && missing.graph.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
+  });
+});
+
+describe('everyday tone and colour phrasing sweep', () => {
+  const everydayPhrases = [
+    'pop', 'make the colours pop', 'make the colors pop', 'pop the colours', 'boost the colours',
+    'punchy', 'vivid', 'richer', 'less flat',
+    'washed out', 'it looks washed out', 'too washed out', 'less washed out',
+    'dull', 'it looks dull', 'too dull', 'less dull',
+    'too yellow', 'it looks too yellow', 'too blue', 'too orange', 'too harsh',
+    'softer', 'crisper', 'sharper',
+    'cleaner', 'clean it up', 'make it cleaner',
+    'brighter background', 'brighten the background', 'lighten the background',
+    'whiter background', 'make the background whiter', 'cleaner background', 'make the subject pop',
+    'more natural', 'natural colours', 'make it look more natural',
+    'less saturated', 'mute the colours', 'tone down the colours',
+    'fade it',
+    'lift the shadows', 'open up the shadows', 'deeper shadows',
+    'tone down the highlights', 'calm down the highlights', 'bring back the highlights', 'brighten the whites',
+    'it looks too dark', 'too contrasty', 'less contrasty', 'more contrasty',
+    'too glaring', 'too muddy', 'less muddy',
+  ] as const;
+
+  function draftsOnDevice(text: string): boolean {
+    const regional = readSubjectBackgroundRequest(text, 'local');
+    if (regional) {
+      const attempt = creativeAssignmentAttemptFixtureV1();
+      const bgRegion = { ...creativeAssignmentRegionFixtureV1(), regionId: 'bg-region', acceptanceId: 'acc-bg', source: { ...attempt.source }, width: attempt.source.width, height: attempt.source.height };
+      const subjectRegion = { ...creativeAssignmentRegionFixtureV1(), regionId: 'sub-region', acceptanceId: 'acc-sub', source: { ...attempt.source }, width: attempt.source.width, height: attempt.source.height };
+      const regions = regional.map(entry => entry.target === 'background' ? bgRegion : subjectRegion);
+      const capability = issueSubjectBackgroundCapabilityV1(attempt, regions);
+      if (!capability) return false;
+      const result = interpretSubjectBackgroundRequestV1(
+        { attempt, brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] }, graph: { ...EMPTY, sourceDigest: attempt.source.sourceDigest }, currentDraft: null, scope: { kind: 'whole-photo' }, text, subjectBackgroundCapability: capability },
+        regional.map(entry => ({ target: entry.target, region: entry.target === 'background' ? bgRegion : subjectRegion })),
+      );
+      return result.code === 'interpreted'
+        && result.brief.clauses.every(clause => clause.support === 'executable')
+        && result.graph.operations.length > 0
+        && creativeAssignmentGraphSupportV1({ graph: result.graph, source: attempt.source, subjectBackgroundCapability: capability, attemptOrigin: 'local' }).support === 'executable';
+    }
+    const result = interpretCreativeAssignmentLocallyV1(request(text));
+    return result.code === 'interpreted' && result.brief.clauses.length > 0
+      && result.brief.clauses.every(clause => clause.support === 'executable')
+      && result.graph.operations.length > 0;
+  }
+
+  it('drafts all 56 everyday tone and colour phrasings on device', () => {
+    const unserved = everydayPhrases.filter(phrase => !draftsOnDevice(phrase));
+    expect(everydayPhrases.length).toBe(56);
+    expect(unserved).toEqual([]);
+  });
+
+  it('drafts "make the colours pop" through vibrance so skin and saturated colours stay protected', () => {
+    for (const phrase of ['make the colours pop', 'make the colors pop', 'pop the colours', 'boost the colours']) {
+      const result = run(phrase);
+      expect(result.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+      expect(result.graph.operations).toMatchObject([{ kind: 'vibrance', vibrancePermille: 320, saturationPermille: 0 }]);
+    }
   });
 });

@@ -59,7 +59,7 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string
 
 /** The qualities a person can name. Each moves fields of the admitted native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
-  | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
+  | 'colourPop' | 'clarity' | 'cleaner' | 'natural' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
   | 'tint' | 'goldenHour' | 'winter' | 'autumn' | 'pastel' | 'night' | 'highKey' | 'lowKey' | 'noir'
   | 'vignette' | 'grain' | 'sepia' | 'glow' | 'dreamy' | 'shadows' | 'highlights' | 'dynamicRange';
 type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
@@ -89,7 +89,10 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   vibrance: { steps: [['vibrance', 'vibrancePermille', 250, 80]], numbers: 'permille', label: null },
   saturation: { steps: [['vibrance', 'saturationPermille', 150, 50]], numbers: 'permille', label: null },
   vivid: { steps: [['vibrance', 'vibrancePermille', 300, 100], ['vibrance', 'saturationPermille', 120, 40]], numbers: 'permille', label: null },
+  colourPop: { steps: [['vibrance', 'vibrancePermille', 320, 105]], numbers: 'permille', label: null },
   clarity: { steps: [['clarity', 'amountPermille', 150, 50]], numbers: 'permille', label: null },
+  cleaner: { steps: [['clarity', 'amountPermille', 140, 45], ['shadows-highlights', 'shadowsPermille', 120, 40]], numbers: 'none', label: 'Cleaner' },
+  natural: { steps: [['vibrance', 'saturationPermille', -105, -35], ['brightness-contrast', 'contrastPermille', -60, -20]], numbers: 'none', label: 'More natural' },
   blur: { steps: [['gaussian-blur', 'stdDevMilliPixels', 1500, 500]], numbers: 'pixels', label: null },
   sharpen: { steps: [['sharpen', 'scalePermille', 900, 300]], numbers: 'permille', label: null },
   pop: { steps: [['brightness-contrast', 'contrastPermille', 120, 40], ['vibrance', 'vibrancePermille', 250, 80]], numbers: 'none', label: 'More pop' },
@@ -149,8 +152,10 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     cold: ['temperature', -1], yellow: ['temperature', 1], orange: ['temperature', 1], blue: ['temperature', -1],
     green: ['tint', -1], magenta: ['tint', 1], pink: ['tint', 1],
     underexpose: ['exposure', -1], overexpose: ['exposure', 1], dim: ['exposure', -1],
-    flat: ['contrast', -1], flatter: ['contrast', -1], harsh: ['softer', -1],
-    richer: ['vibrance', 1],
+    flat: ['contrast', -1], flatter: ['contrast', -1], contrasty: ['contrast', 1], harsh: ['softer', -1],
+    richer: ['vibrance', 1], 'colour-pop': ['colourPop', 1],
+    cleaner: ['cleaner', 1], natural: ['natural', 1], dull: ['pop', 1],
+    glaring: ['highlights', 1], muddy: ['clarity', -1],
     goldenhour: ['goldenHour', 1], winter: ['winter', 1], autumn: ['autumn', 1], pastel: ['pastel', 1],
     night: ['night', 1], highkey: ['highKey', 1], lowkey: ['lowKey', 1], noir: ['noir', 1],
   }),
@@ -159,7 +164,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     temperature: ['temperature', 0], exposure: ['exposure', 0], brightness: ['brightness', 1], contrast: ['contrast', 1],
     vibrance: ['vibrance', 1], saturation: ['saturation', 1], clarity: ['clarity', 1], sharpness: ['sharpen', 1],
     // "More colour" after black and white brings saturation back; on its own it is more saturation.
-    colour: ['saturation', 1], color: ['saturation', 1],
+    colour: ['saturation', 1], color: ['saturation', 1], colours: ['saturation', 1], colors: ['saturation', 1],
   }),
   increase: Object.freeze(['more', 'increase', 'raise', 'boost', 'add', 'up', 'higher', 'stronger', 'extra']),
   decrease: Object.freeze(['less', 'decrease', 'reduce', 'lower', 'down', 'weaker', 'fewer']),
@@ -168,23 +173,25 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   /** With a number, these make it a change from the current value instead of a value to set. */
   relative: Object.freeze(['by', 'increase', 'decrease', 'reduce', 'raise', 'lower', 'add', 'boost']),
   filler: Object.freeze(['please', 'make', 'it', 'its', "it's", 'is', 'the', 'this', 'that', 'photo', 'image', 'picture', 'area', 'region', 'selection', 'selected',
-    'whole', 'entire', 'globally', 'overall', 'a', 'an', 'some', 'much', 'to', 'set', 'again', 'further', 'even', 'just', 'give', 'look', 'feel', 'style',
+    'whole', 'entire', 'globally', 'overall', 'a', 'an', 'some', 'much', 'to', 'set', 'again', 'further', 'even', 'just', 'give', 'look', 'looks', 'feel', 'style',
     'tone', 'turn', 'bring', 'get', 'can', 'you', 'could', 'would', 'ev', 'stop', 'stops', 'px', 'pixels', 'way', 'lot', 'lots', 'very', 'really', 'bit', 'of', 'more']),
   /** Several words read as one before anything else, so "black and white" is not split on its "and". */
   phrases: Object.freeze<Record<string, string>>({
     'lift the shadows': 'lifted-shadows', 'lift shadows': 'lifted-shadows', 'lifted shadows': 'lifted-shadows',
     'brighten the shadows': 'lifted-shadows', 'brighten shadows': 'lifted-shadows',
-    'open the shadows': 'lifted-shadows', 'open shadows': 'lifted-shadows', 'more shadow detail': 'lifted-shadows',
-    'deepen the shadows': 'deepened-shadows', 'deepen shadows': 'deepened-shadows',
+    'open the shadows': 'lifted-shadows', 'open shadows': 'lifted-shadows', 'open up the shadows': 'lifted-shadows', 'open up shadows': 'lifted-shadows', 'more shadow detail': 'lifted-shadows',
+    'deepen the shadows': 'deepened-shadows', 'deepen shadows': 'deepened-shadows', 'deeper shadows': 'deepened-shadows',
     'darken the shadows': 'deepened-shadows', 'darken shadows': 'deepened-shadows',
     'crush the shadows': 'deepened-shadows', 'crush shadows': 'deepened-shadows',
     'recover the highlights': 'recovered-highlights', 'recover highlights': 'recovered-highlights',
     'darken the highlights': 'recovered-highlights', 'darken highlights': 'recovered-highlights',
     'tame the highlights': 'recovered-highlights', 'tame highlights': 'recovered-highlights',
+    'calm down the highlights': 'recovered-highlights', 'calm the highlights': 'recovered-highlights', 'soften the highlights': 'recovered-highlights',
     'pull back the highlights': 'recovered-highlights', 'pull back highlights': 'recovered-highlights',
+    'bring back the highlights': 'recovered-highlights', 'bring back highlights': 'recovered-highlights',
     'save the highlights': 'recovered-highlights', 'save highlights': 'recovered-highlights',
     'the sky is blown out': 'recovered-highlights', 'too bright in the highlights': 'recovered-highlights',
-    'brighter highlights': 'brighter-highlights', 'more dynamic range': 'hdr', 'dynamic range': 'hdr',
+    'brighter highlights': 'brighter-highlights', 'brighten the whites': 'brighter-highlights', 'whiter whites': 'brighter-highlights', 'more dynamic range': 'hdr', 'dynamic range': 'hdr',
     'film grain': 'grain',
     'darken the edges': 'vignette', 'darken the corners': 'vignette', 'white vignette': 'white-vignette',
     'black and white': 'monochrome', 'black & white': 'monochrome', 'b&w': 'monochrome', 'b & w': 'monochrome', 'teal and orange': 'teal-orange', 'teal & orange': 'teal-orange',
@@ -195,6 +202,12 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     'high contrast black and white': 'noir', 'black and white high contrast': 'noir', 'bw high contrast': 'noir',
     'high contrast monochrome': 'noir', 'monochrome high contrast': 'noir',
     'softer light': 'softer', 'more dramatic': 'more contrast', 'deeper blacks': 'more contrast', 'more punch': 'more contrast',
+    'the colours pop': 'colour-pop', 'the colors pop': 'colour-pop', 'colours pop': 'colour-pop', 'colors pop': 'colour-pop',
+    'pop the colours': 'colour-pop', 'pop the colors': 'colour-pop', 'boost the colours': 'colour-pop', 'boost the colors': 'colour-pop',
+    'make it washed out': 'matte-fade', 'less washed out': 'a bit pop', 'too washed out': 'pop', 'washed out': 'pop',
+    'less dull': 'a bit pop', 'too dull': 'pop',
+    'clean it up': 'cleaner', 'natural colours': 'natural', 'natural colors': 'natural',
+    'mute the colours': 'muted', 'mute the colors': 'muted', 'mute it': 'muted',
     'richer colors': 'richer', 'richer colours': 'richer', 'colors richer': 'richer', 'colours richer': 'richer',
     'warm tones': 'warm', 'cool tones': 'cool', 'autumn tones': 'autumn', 'look like winter': 'winter',
     'pink tint': 'pink', 'green tint': 'green', 'magenta tint': 'magenta', 'tint it green': 'green',
