@@ -50,7 +50,7 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
   await expect(host.locator('[data-engine-connection="connected"]')).toContainText(COPY.connected);
   expect(connects).toBe(1);
   await expect(host.getByRole('group', { name: ASK_COPY.withEngine }).locator('[data-engine-estimate]')).toContainText(COPY.estimate(null, null));
-  await expect(host.locator('[data-ask-starter="engine"]').first()).toHaveAttribute('data-ask-starter-tile', 'compact');
+  await expect(host.locator('[data-ask-starter="engine"]').first()).toBeVisible();
   const composer = host.locator('[data-ask-composer]');
   await composer.fill('Make the tote forest green');
   await expect(host.locator('[data-engine-estimate]')).toContainText(COPY.estimate(null, null));

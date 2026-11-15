@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "36a9299a8ed7340aeb5573bc1dae55f6677cb7cf",
-  "editorRevision": "36a9299a8ed7340aeb5573bc1dae55f6677cb7cf",
+  "qualifiedBase": "f56ed95045fb6913ffebcb6e3307c9de9b2b6a61",
+  "editorRevision": "f56ed95045fb6913ffebcb6e3307c9de9b2b6a61",
   "files": [
     {
       "path": "index.html",
@@ -9336,8 +9336,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx",
-      "sha256": "4efde259158ca759a951765bf85fc3daa396b4cc38f29858c9f5a501d99951d4",
-      "bytes": 27523
+      "sha256": "a7ac7cadde87a25c04b92aa87346657f3c196fac00a6f543fca45a51398a430d",
+      "bytes": 27585
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx",

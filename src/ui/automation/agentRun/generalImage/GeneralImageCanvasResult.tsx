@@ -21,8 +21,8 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkSte
 
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
-const RESULT_CONTROL_CLASS = ASK_CONTROL_CLASS.replace('min-h-11', 'min-h-8').replace('px-3 py-2', 'px-2 py-1') + ' h-8 whitespace-nowrap';
-const RESULT_PRIMARY_CLASS = ASK_PRIMARY_CLASS.replace('min-h-11', 'min-h-8').replace('px-3 py-2', 'px-2 py-1') + ' h-8 whitespace-nowrap';
+// Read at render, not at module load: Ask's copy module sits in another chunk that may not have initialised yet.
+const compactResultClass = (base: string) => base.replace('min-h-11', 'min-h-8').replace('px-3 py-2', 'px-2 py-1') + ' h-8 whitespace-nowrap';
 
 // Progress and the result overlap while checking; either one keeps ordinary canvas suggestions out of the way.
 function useDraftPresence(presented: boolean): void {
@@ -364,14 +364,14 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
     </div>
     {controlsOnPhoto ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
       <div className="flex items-center gap-1">
-        <button type="button" className={RESULT_CONTROL_CLASS} aria-pressed={before} onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); setRevealState('settled'); setBefore(true); }}
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); setRevealState('settled'); setBefore(true); }}
           onPointerUp={() => setBefore(false)} onPointerCancel={() => setBefore(false)} onLostPointerCapture={() => setBefore(false)} onBlur={() => setBefore(false)}
           onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); setRevealState('settled'); setBefore(true); } }}
           onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); setBefore(false); } }}>{COPY.before}</button>
-        <button type="button" className={RESULT_CONTROL_CLASS} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
-        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={RESULT_PRIMARY_CLASS} disabled={busy || before || !!keepBlockedReason} onClick={onKeep}>{busy ? COPY.keeping : keepLabel}</button> : null}
-        <button type="button" className={RESULT_CONTROL_CLASS} aria-expanded={onRequestRetry ? undefined : choosingReason} disabled={busy} onClick={() => onRequestRetry ? onRequestRetry() : setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
-        <button type="button" className={RESULT_CONTROL_CLASS} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
+        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || before || !!keepBlockedReason} onClick={onKeep}>{busy ? COPY.keeping : keepLabel}</button> : null}
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={onRequestRetry ? undefined : choosingReason} disabled={busy} onClick={() => onRequestRetry ? onRequestRetry() : setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>
         {options}
       </div>
       {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}
