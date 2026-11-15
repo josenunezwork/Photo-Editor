@@ -4,10 +4,16 @@ import { GeneralImageRetry } from './GeneralImageRetry';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import {
+  generalImageAreaClipPath,
+  generalImageAreaRegionFrame,
+  generalImageResultMatchesAreaDocument,
+  useGeneralImageAreaPreview,
+} from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 
 const draftPresenters = new Set<object>();
@@ -31,6 +37,8 @@ export interface GeneralImageCanvasResultProps {
   readonly pixels: GeneralImagePixels;
   /** The document the result was made from; the layer shows only over that document. */
   readonly documentId: string;
+  readonly sourceCapture?: GeneralImageCapture | null;
+  readonly areaScoped?: boolean;
   /** The action bar's own Keep label, or null when its conditions do not allow keeping. */
   readonly keepLabel: string | null;
   readonly keepDescriptionId?: string;
@@ -88,6 +96,7 @@ export interface GeneralImageCanvasProgressProps {
   /** The newest attempt, shown over the photo while work continues. */
   readonly latest: Readonly<{ id: string; number: number; pixels: GeneralImagePixels }> | null;
   readonly documentId: string;
+  readonly sourceCapture?: GeneralImageCapture | null;
   /** Told whether the progress layer is mounted over the photo. */
   readonly onPresentedChange?: (presented: boolean) => void;
   /**
@@ -112,26 +121,37 @@ export function generalImageRegionFrame(bounds: Readonly<{ x: number; y: number;
  * The latest draft and reported regions stay over the source photo while the panel owns the working controls.
  * This layer changes no document pixels or History.
  */
-export function GeneralImageCanvasProgress({ step, latest, documentId, onPresentedChange, regions = [], sourceSize = null }: GeneralImageCanvasProgressProps) {
+export function GeneralImageCanvasProgress({ step, latest, documentId, sourceCapture = null, onPresentedChange, regions = [], sourceSize = null }: GeneralImageCanvasProgressProps) {
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const url = useResultUrl(latest?.pixels ?? null);
+  const areaPreview = useGeneralImageAreaPreview(sourceCapture, latest?.pixels ?? null);
+  const fullUrl = useResultUrl(areaPreview.areaEdit ? null : latest?.pixels ?? null);
+  const fallbackAreaUrl = useResultUrl(areaPreview.areaEdit && !areaPreview.patchUrl ? latest?.pixels ?? null : null);
+  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : fullUrl;
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
   const presented = host !== null && openDocument !== null && openDocument.id === documentId;
   useDraftPresence(presented);
   if (!host || openDocument === null || openDocument.id !== documentId) return null;
-  const drawn = latest !== null && url !== null && resultMatchesDocument(openDocument, documentId, latest.pixels);
-  // Regions are placed by proportion of the source they were found in, so they need a source of the photo's shape.
-  const outlined = sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
-    const frame = generalImageRegionFrame(region.bounds, sourceSize);
-    return frame ? [{ id: region.id, number: index + 1, frame }] : [];
-  }) : [];
+  const matches = latest !== null && (areaPreview.areaEdit
+    ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, latest.pixels) && areaPreview.frameStyle !== null
+    : resultMatchesDocument(openDocument, documentId, latest.pixels));
+  const drawn = latest !== null && url !== null && matches;
+  // Regions are placed by proportion of the source they were found in, or projected from the area crop into the full photo.
+  const outlined = areaPreview.areaEdit
+    ? regions.flatMap((region, index) => {
+        const frame = generalImageAreaRegionFrame(region.bounds, areaPreview.areaEdit!);
+        return frame ? [{ id: region.id, number: index + 1, frame }] : [];
+      })
+    : sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
+        const frame = generalImageRegionFrame(region.bounds, sourceSize);
+        return frame ? [{ id: region.id, number: index + 1, frame }] : [];
+      }) : [];
   return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     {drawn ? <div className="absolute" style={generalImageCanvasResultFrame(viewport, openDocument)}>
-      <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none checkerboard" />
-      <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{step === 'checking' ? COPY.checkingDraft : COPY.attemptLabel(latest.number)}</span>
+      <img alt={COPY.attemptAlt(latest!.number)} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : 'absolute inset-0 h-full w-full select-none checkerboard'} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
+      <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{step === 'checking' ? COPY.checkingDraft : COPY.attemptLabel(latest!.number)}</span>
     </div> : null}
     {/* Above the attempt, so what was found stays in view while an edit is shown. */}
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={generalImageCanvasResultFrame(viewport, openDocument)}>
@@ -151,12 +171,15 @@ function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keepLabel, keepDescriptionId, busy, advice, keepBlockedReason, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ candidateId, pixels, documentId, sourceCapture = null, areaScoped = false, keepLabel, keepDescriptionId, busy, advice, keepBlockedReason, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const url = useResultUrl(pixels);
+  const areaPreview = useGeneralImageAreaPreview(sourceCapture, pixels);
+  const fullUrl = useResultUrl(areaPreview.areaEdit ? null : pixels);
+  const fallbackAreaUrl = useResultUrl(areaPreview.areaEdit && !areaPreview.patchUrl ? pixels : null);
+  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : fullUrl;
   const [split, setSplit] = useState(0);
   const [comparing, setComparing] = useState(false);
   const [before, setBefore] = useState(false);
@@ -171,16 +194,24 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keep
   }, []);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
   useEffect(() => { setSplit(0); setComparing(false); setBefore(false); setChoosingReason(false); }, [candidateId]);
-  const presented = host !== null && url !== null && resultMatchesDocument(openDocument, documentId, pixels);
+  const matches = areaPreview.areaEdit
+    ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, pixels) && areaPreview.frameStyle !== null
+    : resultMatchesDocument(openDocument, documentId, pixels);
+  const presented = host !== null && url !== null && matches;
   usePresentedReport(presented && controlsOnPhoto ? candidateId : null, null, onPresentedChange);
   useDraftPresence(presented);
   if (!presented) return null;
   const frame = generalImageCanvasResultFrame(viewport, openDocument!);
+  const showAreaLine = areaScoped || areaPreview.areaScoped;
+  const activeSplit = comparing && controlsOnPhoto ? split : 0;
+  const imageClipPath = areaPreview.areaEdit
+    ? generalImageAreaClipPath(areaPreview.areaEdit.cropRect, openDocument!.width, activeSplit, before)
+    : `inset(0 0 0 ${String(before ? 100 : activeSplit)}%)`;
   // The photo stays in view: the actions are one compact bar at the top of the canvas area and the slider sits on the
   // image's own bottom edge. (A live run showed a card over the lower half of the photo hiding what was being judged.)
   return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div className="absolute" style={frame}>
-      <img alt={COPY.resultAlt} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none checkerboard" style={{ clipPath: `inset(0 0 0 ${String(before ? 100 : comparing && controlsOnPhoto ? split : 0)}%)` }} />
+      <img alt={COPY.resultAlt} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : 'absolute inset-0 h-full w-full select-none checkerboard'} style={{ ...(areaPreview.areaEdit ? areaPreview.frameStyle : {}), clipPath: imageClipPath }} />
       {comparing && controlsOnPhoto ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
@@ -197,6 +228,7 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keep
         <button type="button" className={ASK_CONTROL_CLASS} aria-expanded={onRequestRetry ? undefined : choosingReason} disabled={busy} onClick={() => onRequestRetry ? onRequestRetry() : setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>
       </div>
+      {showAreaLine ? <p data-general-image-area-preserved="true" className="max-w-xl text-[12px] leading-4 text-secondary">{COPY.onlyMarkedAreaChanged}</p> : null}
       {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}
       {keepBlockedReason ? <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> : null}
       {choosingReason ? <GeneralImageRetry busy={busy} onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} /> : null}

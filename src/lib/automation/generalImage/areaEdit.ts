@@ -11,6 +11,8 @@ export interface AreaEditRect {
 
 export interface AreaEditProviderTarget {
   readonly provider?: string | null;
+  readonly model?: string | null;
+  readonly tier?: string | null;
   readonly executionRevision?: string | null;
 }
 

@@ -1,0 +1,187 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
+import { GeneralImageCanvasResult } from './GeneralImageCanvasResult';
+import {
+  generalImageAreaClipPath,
+  generalImageAreaCropFrame,
+  generalImageAreaRegionFrame,
+} from './generalImageAreaPreview';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
+
+let workspace: HTMLElement;
+
+beforeEach(() => {
+  workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  document.body.append(workspace);
+  vi.stubGlobal('URL', Object.assign(URL, {
+    createObjectURL: vi.fn(() => 'blob:area-patch'),
+    revokeObjectURL: vi.fn(),
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  workspace.remove();
+  vi.unstubAllGlobals();
+  act(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({ resourceBridge: null });
+  });
+});
+
+describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () => {
+  it('projects crop frames, worker regions, and document-aligned Compare/Before clip paths', () => {
+    expect(
+      generalImageAreaCropFrame(
+        { x: 100, y: 50, width: 200, height: 100 },
+        { width: 400, height: 200 },
+      ),
+    ).toEqual({ left: '25%', top: '25%', width: '50%', height: '50%' });
+
+    expect(
+      generalImageAreaClipPath({ x: 100, y: 50, width: 200, height: 100 }, 400, 0, false),
+    ).toBe('inset(0 0 0 0%)');
+    expect(
+      generalImageAreaClipPath({ x: 100, y: 50, width: 200, height: 100 }, 400, 50, false),
+    ).toBe('inset(0 0 0 50%)');
+    expect(
+      generalImageAreaClipPath({ x: 100, y: 50, width: 200, height: 100 }, 400, 20, false),
+    ).toBe('inset(0 0 0 0%)');
+    expect(
+      generalImageAreaClipPath({ x: 100, y: 50, width: 200, height: 100 }, 400, 80, false),
+    ).toBe('inset(0 0 0 100%)');
+    expect(
+      generalImageAreaClipPath({ x: 100, y: 50, width: 200, height: 100 }, 400, 50, true),
+    ).toBe('inset(0 0 0 100%)');
+
+    expect(
+      generalImageAreaRegionFrame(
+        { x: 50, y: 25, width: 100, height: 50 },
+        {
+          documentWidth: 400,
+          documentHeight: 200,
+          maskBounds: { x: 120, y: 40, width: 120, height: 80 },
+          cropRect: { x: 100, y: 20, width: 200, height: 100 },
+          requestWidth: 100,
+          requestHeight: 50,
+          scaleX: 0.5,
+          scaleY: 0.5,
+          linearScale: 0.5,
+          pixelRetention: 0.25,
+          sourceAreaPixels: 9600,
+          effectiveAreaPixels: 2400,
+          effectiveAreaWidth: 60,
+          effectiveAreaHeight: 40,
+          cropped: true,
+        },
+      ),
+    ).toEqual({ left: '50%', top: '35%', width: '50%', height: '50%' });
+  });
+
+  it('presents a cropped area result over a wide photo, states Only the marked area changed, and supports Hold-Before', async () => {
+    const doc = createBlankDocument(400, 200, 'Wide Product');
+    const rawMask = new Float32Array(doc.width * doc.height);
+    for (let y = 55; y < 135; y += 1) {
+      for (let x = 165; x < 235; x += 1) {
+        rawMask[y * doc.width + x] = 1;
+      }
+    }
+    const feathered = ensureFeatheredAreaMask(rawMask, doc.width, doc.height, { featherRadiusPx: 6 });
+    const pixels = new Uint8Array(doc.width * doc.height * 4);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = 180;
+      pixels[i + 1] = 175;
+      pixels[i + 2] = 170;
+      pixels[i + 3] = 255;
+    }
+    const witness = Object.freeze({});
+    const compositor = {
+      captureDocumentResourceWitness: () => witness,
+      documentResourceWitnessMatches: () => true,
+      readCompositePixelsSrgb: () => ({ width: doc.width, height: doc.height, data: pixels }),
+      readCompositeRegionPixelsSrgb: (_target: unknown, rect: { x: number; y: number; w: number; h: number }) => {
+        const out = new Uint8Array(rect.w * rect.h * 4);
+        for (let row = 0; row < rect.h; row += 1) {
+          const srcStart = ((rect.y + row) * doc.width + rect.x) * 4;
+          out.set(pixels.subarray(srcStart, srcStart + rect.w * 4), row * rect.w * 4);
+        }
+        return { width: rect.w, height: rect.h, data: out };
+      },
+    };
+    act(() => {
+      useEditorStore.getState().setDocument(doc);
+      useEditorStore.setState({
+        viewport: { zoom: 1.5, panX: 20, panY: 10 },
+        resourceBridge: { uploadLayer: () => true, disposeLayer: () => undefined } as never,
+      });
+    });
+
+    const port = createGeneralImageCanvasPort({
+      compositor: () => compositor as never,
+      generation: () => 1,
+    });
+
+    const capture = await port.capture(new AbortController().signal, {
+      selection: 'editable',
+      areaMask: feathered,
+      providerTarget: { provider: 'openai', model: 'gpt-image-1.5' },
+      areaEdit: true,
+    });
+    expect(capture?.areaEdit).toBeDefined();
+    expect(capture!.asset.width).toBeLessThan(doc.width);
+
+    const candidateRgba = new Uint8Array(capture!.asset.width * capture!.asset.height * 4);
+    for (let i = 0; i < candidateRgba.length; i += 4) {
+      candidateRgba[i] = 40;
+      candidateRgba[i + 1] = 120;
+      candidateRgba[i + 2] = 90;
+      candidateRgba[i + 3] = 255;
+    }
+    const candidatePixels = encodeGeneralImagePixels(
+      capture!.asset.width,
+      capture!.asset.height,
+      candidateRgba,
+    )!;
+
+    const onKeep = vi.fn();
+    render(
+      <GeneralImageCanvasResult
+        candidateId="cand-area-1"
+        pixels={candidatePixels}
+        documentId={doc.id}
+        sourceCapture={capture}
+        keepLabel="Keep"
+        busy={false}
+        onKeep={onKeep}
+        onTryAgain={vi.fn()}
+        onDiscard={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(COPY.onlyMarkedAreaChanged)).toBeTruthy();
+    expect(
+      workspace.querySelector('[data-general-image-area-preserved="true"]')?.textContent,
+    ).toBe('Only the marked area changed');
+
+    const img = screen.getByAltText(COPY.resultAlt);
+    expect(img.style.left).not.toBe('');
+    expect(img.style.width).not.toBe('100%');
+    expect(img.style.clipPath).toBe('inset(0 0 0 0%)');
+
+    const beforeButton = screen.getByRole('button', { name: COPY.before });
+    const keepButton = screen.getByRole('button', { name: 'Keep' });
+    fireEvent(beforeButton, new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+    expect(img.style.clipPath).toBe('inset(0 0 0 100%)');
+    expect(keepButton).toHaveProperty('disabled', true);
+    fireEvent.pointerUp(beforeButton);
+    expect(img.style.clipPath).toBe('inset(0 0 0 0%)');
+    expect(keepButton).toHaveProperty('disabled', false);
+  });
+});
