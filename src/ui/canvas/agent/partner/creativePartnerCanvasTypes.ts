@@ -213,7 +213,7 @@ export interface CreativePartnerStarterThumbnailsJobV1 {
   readonly dpr?: number;
   readonly signal: AbortSignal;
   readonly onPlain?: (plainUrl: string) => void;
-  readonly onLook: (starterText: string, url: string) => void;
+  readonly onLook: (starterText: string, url: string | null) => void;
 }
 
 /**

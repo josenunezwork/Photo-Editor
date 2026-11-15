@@ -53,7 +53,7 @@ export function AskStartingPoints({
       className="grid gap-1">
       <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.withEngine}</p>
       {engineEstimate}
-      <div className={tilesActive ? 'grid grid-cols-4 gap-1' : 'flex flex-wrap gap-1'}>{engineStarters.map(starter => tilesActive ? renderTileStarter(starter, 'compact') : renderStarter(starter))}</div>
+      <div className="flex flex-wrap gap-1">{engineStarters.map(renderStarter)}</div>
     </div> : null;
   return <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className={`grid gap-2 ${ASK_SHORT_CHROME.starterGap}`}>
     {introduced ? <p data-ask-intro="true" className="text-[12px] leading-4 text-secondary">{area ? ASK_COPY.areaStarters : ASK_COPY.firstScreen}</p> : null}
@@ -64,7 +64,7 @@ export function AskStartingPoints({
       return <Fragment key={group}><div role="group" aria-label={ASK_COPY[group]} className="grid gap-1">
         <p className="text-[11px] leading-4 text-secondary">{ASK_COPY[group]}</p>
         {tilesActive ? (
-          <div className="grid grid-cols-4 gap-1" data-ask-starter-tiles={group}>
+          <div className={`grid grid-cols-4 gap-1 content-start ${room === 'featured' ? 'min-h-[88px] [@media(max-height:820px)]:min-h-14' : 'min-h-[68px] [@media(max-height:820px)]:min-h-11'}`} data-ask-starter-tiles={group}>
             {starters.map(starter => renderTileStarter(starter, room))}
           </div>
         ) : (

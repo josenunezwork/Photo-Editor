@@ -32,6 +32,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- Ask suggestions compare the original and fix in a split thumbnail cropped to the most changed area. Ineffective suggestions disappear, and hovering or focusing previews immediately on the photo without History.
+
 - **Image engine progress and reveal live on the photo.** While the image engine works, the photo shows a soft Ask-signature sheen (or over the chosen area when masked) and a compact pill with plain step words and elapsed / measured expected time, sharpens streamed partial previews in place without making them keepable, wipes the finished result in across the photo, marks the tab title (and notifies only if browser permission was already granted) when you are away, and ends refused, failed or timed-out runs with one plain sentence and one next action.
 
 - Ask has a warm coral signature, a quieter top-bar pill and labelled photo drafts. Manual tools recede while reviewing a draft, returning on hover or keyboard focus; increased contrast keeps them fully visible. Workspace controls stay neutral and manual actions keep blue.

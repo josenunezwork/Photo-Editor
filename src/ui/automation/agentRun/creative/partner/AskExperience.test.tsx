@@ -2,7 +2,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creati
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -257,35 +257,52 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByText(ASK_COPY.followUpHint)).toBeTruthy();
   });
 
-  it.each(ASK_STARTERS.filter(starter => starter.id === 'warmer' || starter.id === 'enhance'))('auditions $id after the dwell only, and suppresses a pending audition when a draft arrives', async starter => {
-    vi.useFakeTimers();
-    try {
-      const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
-      const empty = creativeAssignmentViewFixtureV1({ brief: null });
-      const onInput = vi.fn();
-      const mounted = render(<AskExperience {...props({ view: empty, photo, onInput })} />);
-      const chip = screen.getByRole('button', { name: starter.label });
-      fireEvent.focus(chip);
-      vi.advanceTimersByTime(120);
-      expect(photo.audition).not.toHaveBeenCalled();
-      fireEvent.pointerEnter(chip);
-      vi.advanceTimersByTime(119);
-      expect(photo.audition).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1);
-      expect(photo.audition).toHaveBeenCalledExactlyOnceWith(starter.text);
-      expect(onInput).not.toHaveBeenCalled();
-      fireEvent.pointerLeave(chip);
-      expect(photo.endAudition).toHaveBeenCalledOnce();
-      photo.audition.mockClear();
-      fireEvent.pointerEnter(chip);
-      mounted.rerender(<AskExperience {...props({ view: await creativeAssignmentCheckedViewFixtureV1(), photo, onInput })} />);
-      vi.advanceTimersByTime(120);
-      expect(photo.audition).not.toHaveBeenCalled();
-      mounted.rerender(<AskExperience {...props({ view: empty, photo, onInput })} />);
-      fireEvent.pointerEnter(screen.getByRole('button', { name: starter.label }));
-      vi.advanceTimersByTime(120);
-      expect(photo.audition).toHaveBeenCalledExactlyOnceWith(starter.text);
-    } finally { vi.useRealTimers(); }
+  it.each(ASK_STARTERS.filter(starter => starter.id === 'warmer' || starter.id === 'enhance'))('auditions $id immediately on focus and hover without duplicate previews', async starter => {
+    const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
+    const empty = creativeAssignmentViewFixtureV1({ brief: null });
+    const onInput = vi.fn();
+    const mounted = render(<AskExperience {...props({ view: empty, photo, onInput })} />);
+    const chip = screen.getByRole('button', { name: starter.label });
+    fireEvent.focus(chip);
+    expect(photo.audition).toHaveBeenCalledExactlyOnceWith(starter.text);
+    fireEvent.pointerEnter(chip);
+    expect(photo.audition).toHaveBeenCalledTimes(1);
+    expect(onInput).not.toHaveBeenCalled();
+    fireEvent.pointerLeave(chip);
+    await waitFor(() => expect(photo.endAudition).toHaveBeenCalledOnce());
+    photo.audition.mockClear();
+    mounted.rerender(<AskExperience {...props({ view: await creativeAssignmentCheckedViewFixtureV1(), photo, onInput })} />);
+    fireEvent.pointerEnter(chip);
+    expect(photo.audition).not.toHaveBeenCalled();
+    mounted.rerender(<AskExperience {...props({ view: empty, photo, onInput })} />);
+    fireEvent.pointerEnter(screen.getByRole('button', { name: starter.label }));
+    expect(photo.audition).toHaveBeenCalledExactlyOnceWith(starter.text);
+  });
+
+  it('replaces adjacent tile previews without clearing between them', async () => {
+    const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), photo })} />);
+    const first = screen.getByRole('button', { name: ASK_STARTERS[0]!.label });
+    const next = screen.getByRole('button', { name: ASK_STARTERS[1]!.label });
+    fireEvent.pointerEnter(first);
+    fireEvent.pointerLeave(first);
+    fireEvent.pointerEnter(next);
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(photo.audition.mock.calls.map(call => call[0])).toEqual([ASK_STARTERS[0]!.text, ASK_STARTERS[1]!.text]);
+    expect(photo.endAudition).not.toHaveBeenCalled();
+    fireEvent.pointerLeave(next);
+    await waitFor(() => expect(photo.endAudition).toHaveBeenCalledOnce());
+  });
+
+  it('restores a local audition when crossing onto a non-previewing engine choice', async () => {
+    const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), photo, onOpenEngineStarter: vi.fn() })} />);
+    const local = screen.getByRole('button', { name: ASK_STARTERS[0]!.label });
+    const engine = screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label });
+    fireEvent.pointerEnter(local);
+    fireEvent.pointerLeave(local);
+    fireEvent.pointerEnter(engine);
+    await waitFor(() => expect(photo.endAudition).toHaveBeenCalledOnce());
   });
 
   it('withdraws the starters once the composer holds words', () => {
@@ -1098,19 +1115,21 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
           captureBefore: vi.fn(),
           starterThumbnails: {
             plainUrl: 'data:image/jpeg;base64,PLAIN',
-            looks: { 'golden hour': 'data:image/jpeg;base64,GOLDEN' },
+            looks: { 'golden hour': 'data:image/jpeg;base64,GOLDEN', enhance: null },
           },
         },
       })}
     />,
   );
 
+  expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label })).toBeNull();
   const goldenHour = screen.getByRole('button', { name: 'Golden hour' });
   expect(goldenHour.textContent).toBe('Golden hour');
   expect(goldenHour.className).toContain('focus-ring');
   expect(goldenHour.getAttribute('data-ask-starter-tile')).toBe('featured');
   const goldenThumb = goldenHour.querySelector('[data-ask-starter-thumb="ready"]')!;
   expect(goldenThumb.getAttribute('aria-hidden')).toBe('true');
+  expect(goldenThumb.querySelector('[data-ask-starter-split]')?.className).toContain('bg-graph-neutral');
   expect(goldenThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,GOLDEN');
   expect(goldenThumb.querySelector('img')?.getAttribute('alt')).toBe('');
 
@@ -1118,10 +1137,12 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   const cinematic = screen.getByRole('button', { name: 'Cinematic' });
   const cinematicThumb = cinematic.querySelector('[data-ask-starter-thumb="placeholder"]')!;
   expect(cinematicThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,PLAIN');
+  expect(cinematic.className).toContain('invisible');
+  expect(goldenHour.className).not.toContain('invisible');
 
-  // Engine starters use the same tile and decorative photo as other starting points.
+  // Engine work has no local result to compare before the person chooses sharing.
   const whiteBg = screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label });
-  expect(whiteBg.querySelector('[data-ask-starter-thumb]')?.getAttribute('data-ask-starter-thumb')).toBe('placeholder');
+  expect(whiteBg.querySelector('[data-ask-starter-thumb]')).toBeNull();
   expect(whiteBg.getAttribute('data-ask-starter')).toBe('engine');
 
   // Clicking a tile still drafts that exact look.

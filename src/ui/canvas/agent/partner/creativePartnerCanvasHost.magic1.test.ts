@@ -189,20 +189,27 @@ describe('MAGIC1 S1 background admission', () => {
 });
 
 describe('MAGIC1 S3 ports on the canvas session', () => {
-  it('auditions through the prepared adapter before any send, and refuses without one', async () => {
-    const f = fixture(); f.setAvailable(false);
+  it('auditions before native preparation without binding a source or waiting for its digest', async () => {
+    const f = fixture(true);
+    f.setAvailable(false);
     expect(await f.session.audition(wholePhoto())).toEqual({ code: 'refused', reason: 'needs-source' });
     f.setAvailable(true);
-    await vi.advanceTimersByTimeAsync(CREATIVE_PARTNER_BACKGROUND_ADMISSION_DELAY_MS_V1);
-    const auditioning = f.session.audition(wholePhoto(), { presentation: { visualLabel: 'Warmer', announceShown: '', announceCleared: '' } });
-    const made = f.settle(0);
-    const handle = await auditioning;
+    vi.mocked(f.ports.previewTransientDocument).mockImplementation(request => request.kind === 'show'
+      ? { code: 'shown', leaseToken: 'starter-lease' } : { code: 'cleared' });
+    const handle = await f.session.audition(wholePhoto(), { presentation: { visualLabel: 'Warmer', announceShown: '', announceCleared: '' } });
     expect(handle.code).toBe('auditioning');
-    expect(made.adapter.audition).toHaveBeenCalledWith(wholePhoto(), { visualLabel: 'Warmer', announceShown: '', announceCleared: '' });
+    expect(mocked.create).not.toHaveBeenCalled();
+    expect(f.renderer.captureCompositeSample).not.toHaveBeenCalled();
+    expect(f.ports.previewTransientDocument).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'show', sourceDocument: f.document(),
+      presentation: { visualLabel: 'Warmer', announceShown: '', announceCleared: '', previewAtViewport: true },
+    }));
     if (handle.code !== 'auditioning') throw new Error(handle.reason);
+    expect(handle.isShowing()).toBe(true);
     expect(await handle.clear()).toBe('cleared');
-    // An audition binds nothing either.
     expect(f.session.client.getView().source).toBeNull();
+    expect(useEditorStore.getState().document).toBe(f.document());
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('captures the photo without the draft at the displayed size and placement', async () => {

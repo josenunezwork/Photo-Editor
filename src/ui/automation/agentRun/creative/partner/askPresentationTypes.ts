@@ -79,8 +79,8 @@ export interface AskBeforeImage {
 export interface AskStarterThumbnailsView {
   /** Quiet plain-photo placeholder rendered first from the shared downscaled source. */
   readonly plainUrl: string | null;
-  /** Keyed by `starter.text` so identical wording always shows the identical look. */
-  readonly looks: Readonly<Record<string, string>>;
+  /** Split images keyed by `starter.text`; null means no visible change, absent means pending. */
+  readonly looks: Readonly<Record<string, string | null>>;
 }
 
 /**

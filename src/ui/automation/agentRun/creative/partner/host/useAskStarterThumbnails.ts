@@ -21,7 +21,7 @@ interface CachedStarterThumbnails {
   documentId: string;
   enhanceSignature: string;
   plainUrl: string | null;
-  looks: Record<string, string>;
+  looks: Record<string, string | null>;
 }
 
 const SAME_DOCUMENT_EDIT_DEBOUNCE_MS = 60;
