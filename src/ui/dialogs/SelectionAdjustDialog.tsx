@@ -67,7 +67,7 @@ export function SelectionAdjustDialog({
             {COPY.operation}
             <select className="focus-ring min-h-8 rounded border border-control bg-input px-2 text-primary" value={kind}
               onChange={(event) => refinement.onKindChange(event.target.value as SelectionAdjustKind)}>
-              {(Object.keys(COPY.operations) as SelectionAdjustKind[]).map((operation) => <option key={operation} value={operation}>{COPY.operations[operation]}</option>)}
+              {(Object.keys(selectionAdjustLabels) as SelectionAdjustKind[]).map((operation) => <option key={operation} value={operation}>{COPY.operations[operation]}</option>)}
             </select>
           </label>
         </> : null}

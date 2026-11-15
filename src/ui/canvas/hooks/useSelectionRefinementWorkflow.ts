@@ -1,7 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import type { Document } from '@/model/Document';
 import type { Selection, SelectionBounds } from '@/model/Selection';
+import type { Compositor } from '@/engine/Compositor';
+import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -32,8 +34,12 @@ export interface SelectionRefinementView {
   id: number;
   token: object;
   decision: object;
-  kind: SelectionAdjustKind;
-  radii: Record<SelectionAdjustKind, number>;
+  kind: RefinementKind;
+  radii: Record<RefinementKind, number>;
+  source: Selection | null;
+  preview: Selection | null;
+  previewBusy: boolean;
+  mode: RefinementViewMode;
   name: string;
   width: number | null;
   height: number | null;
@@ -90,7 +96,7 @@ function exact(claim: Claim, state: State): boolean {
     && state.history.redoStack.length === claim.redoCount;
 }
 function facts(state: State) {
-  return { name: state.document?.name ?? '', width: state.document?.width ?? null,
+  return { source: state.document?.selection ?? null, name: state.document?.name ?? '', width: state.document?.width ?? null,
     height: state.document?.height ?? null, bounds: state.document?.selection?.bounds ? { ...state.document.selection.bounds } : null,
     feather: state.document?.selection?.feather ?? 0, hasSelection: !!state.document?.selection };
 }
@@ -136,7 +142,7 @@ function selectionSuccessor(source: Document, result: Document): boolean {
 }
 
 /** Owns one manual selection decision; native commands retain all masks and Undo resources. */
-export function useSelectionRefinementWorkflow() {
+export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor | null>) {
   const [view, setView] = useState<SelectionRefinementView | null>(null);
   const visitRef = useRef<Visit | null>(null);
   const mountedRef = useRef(false);
@@ -151,7 +157,7 @@ export function useSelectionRefinementWorkflow() {
     visit.focusPending = false;
     visit.stopOpening();
     visit.stop();
-    publish(visit, { ...visit.view, ready: false, message });
+    publish(visit, { ...visit.view, ready: false, preview: null, previewBusy: false, message });
   }, [publish]);
   const close = useCallback((token: object, restore = true) => {
     const visit = visitRef.current;
@@ -225,7 +231,7 @@ export function useSelectionRefinementWorkflow() {
     const state = useEditorStore.getState(), claim = committedPresentation(canvas) ? capture(state) : null;
     const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]') ?? globalThis.document.activeElement;
     const visit: Visit = {
-      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { feather: 12, grow: 8, shrink: 8, border: 6 },
+      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { feather: 12, grow: 8, shrink: 8, border: 6, smooth: 3, edge: 8 }, preview: null, previewBusy: true, mode: 'overlay',
         ...facts(state), ready: !!claim, message: claim ? null : COPY.refused },
       outcomeSequence: 0, claim, canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body
         && trigger !== globalThis.document.documentElement ? new WeakRef(trigger) : null,
@@ -270,10 +276,10 @@ export function useSelectionRefinementWorkflow() {
     });
     visit.stopOpening = () => { window.cancelAnimationFrame(frame); stopOpening(); };
   }, []);
-  const change = useCallback((token: object, kind: SelectionAdjustKind, radius?: number) => {
+  const change = useCallback((token: object, kind: RefinementKind, radius?: number) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || visit.dispatch) return;
-    publish(visit, { ...visit.view, kind, ...(radius === undefined ? {} : {
+    publish(visit, { ...visit.view, kind, decision: {}, preview: null, previewBusy: true, ...(radius === undefined ? {} : {
       radii: { ...visit.view.radii, [kind]: Math.min(1024, Math.max(0, Math.round(Number.isFinite(radius) ? radius : 0))) },
     }) });
   }, [publish]);
@@ -285,12 +291,14 @@ export function useSelectionRefinementWorkflow() {
     visit.claim = canvas && visible(canvas) && committedPresentation(canvas) ? capture(state) : null;
     visit.departed = false;
     watch(visit);
-    publish(visit, { ...visit.view, decision: {}, ...facts(state), ready: !!visit.claim, message: visit.claim ? null : COPY.refused });
+    publish(visit, { ...visit.view, decision: {}, preview: null, previewBusy: true, ...facts(state), ready: !!visit.claim, message: visit.claim ? null : COPY.refused });
   }, [publish, watch]);
 
   const apply = useCallback((token: object, decision: object) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready || visit.dispatch) return;
+    if (visit.view.previewBusy || !visit.view.preview) return;
+    const preview = visit.view.preview;
     const kind = visit.view.kind, radius = visit.view.radii[kind], sequence = ++visit.outcomeSequence;
     visit.drain();
     const claim = visit.claim, before = useEditorStore.getState(), source = before.document;
@@ -327,10 +335,7 @@ export function useSelectionRefinementWorkflow() {
     try {
       if (!visit.departed && visitRef.current === visit && exact(claim, useEditorStore.getState())) {
         dispatched = true;
-        if (kind === 'feather') before.featherActiveSelection(radius);
-        else if (kind === 'grow') before.growActiveSelection(radius);
-        else if (kind === 'shrink') before.shrinkActiveSelection(radius);
-        else before.borderActiveSelection(radius);
+        before.setSelectionDirect(preview, label);
       }
     } catch { threw = true; }
     const after = useEditorStore.getState();
@@ -343,7 +348,7 @@ export function useSelectionRefinementWorkflow() {
       && historyMatches(after.history) && !!command && commandPublishedForDocument(after.document) === command;
     visit.claim = confirmed ? capture(after) : null;
     watch(visit);
-    publish(visit, { ...visit.view, decision: {}, ...(confirmed ? facts(after) : {}), ready: !!visit.claim,
+    publish(visit, { ...visit.view, decision: {}, preview: null, previewBusy: true, ...(confirmed ? facts(after) : {}), ready: !!visit.claim,
       message: refinementApplyOutcomeText(sequence, kind, radius, confirmed ? (threw ? 'publishedWithError' : 'published')
         : !dispatched ? 'retired' : exact(claim, after) ? 'unchanged' : 'uncertain') });
   }, [publish, retire, watch]);
@@ -367,7 +372,43 @@ export function useSelectionRefinementWorkflow() {
       || after.savedSelectionDialog !== 'save') { retire(visit, COPY.saveFailed); return; }
     close(token, false);
   }, [close, publish, retire]);
-  return { view, open, close, focus, change, review, apply, save };
+  const preview = useCallback((token: object, decision: object, mask: Selection | null, draft = false) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready) return;
+    visit.drain();
+    if (!visit.claim || !exact(visit.claim, useEditorStore.getState())) { retire(visit); return; }
+    publish(visit, { ...visit.view, preview: mask, previewBusy: draft, message: mask ? visit.view.message : COPY.previewFailed });
+  }, [publish, retire]);
+  const mode = useCallback((token: object, mode: RefinementViewMode) => {
+    const visit = visitRef.current;
+    if (visit?.view.token === token) publish(visit, { ...visit.view, mode });
+  }, [publish]);
+  const refineEdge = useCallback(async (source: Selection, radius: number, softened: Selection) => {
+    const document = useEditorStore.getState().document;
+    if (!document || document.selection !== source || !compositor?.current) return null;
+    const { edgeRefinementSeed, edgeRefinementMask } = await import('@/lib/selection/refinementMask');
+    if (radius === 0) return softened;
+    // A soft seed supplies an unknown band; four grid cells per radius avoid a stair-stepped matte.
+    const spacing = Math.max(2, radius / 4);
+    const alpha = await compositor.current.refineSubjectCutoutGpu(document, edgeRefinementSeed(softened), {
+      width: Math.max(1, Math.ceil(source.width / spacing)),
+      height: Math.max(1, Math.ceil(source.height / spacing)),
+    });
+    return alpha ? edgeRefinementMask(source, alpha) : null;
+  }, [compositor]);
+  const applyCompact = useCallback(async (token: object, decision: object) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready || !visit.view.source) return;
+    const { source, kind, radii } = visit.view;
+    if (kind === 'edge') return;
+    try {
+      const { refinementMask } = await import('@/lib/selection/refinementMask');
+      const mask = refinementMask(source, kind, radii[kind]);
+      preview(token, decision, mask);
+      apply(token, decision);
+    } catch { preview(token, decision, null); }
+  }, [preview, apply]);
+  return { view, open, close, focus, change, review, apply, applyCompact, save, preview, mode, refineEdge };
 }
 
 export type SelectionRefinementWorkflow = ReturnType<typeof useSelectionRefinementWorkflow>;
