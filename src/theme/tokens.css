@@ -43,6 +43,7 @@
   --warn-surface: #3b3727;
   --warn-border: #a08a33;
   --control-fill: var(--bg-panel-raised);
+  --control-track-fill: #323234;
   --control-hover: #404043;
   --control-hairline: rgba(255, 255, 255, 0.06);
   --ruler-ink: #8b8b90;

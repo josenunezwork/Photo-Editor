@@ -37,7 +37,8 @@ existing coarse-pointer floors. Explicit call-site height overrides remain delib
 The earlier requirement for permanent 3:1 outlines is superseded: `prefers-contrast: more` restores
 `--border-control`. Fill separation has a measured 1.30:1 product floor at rest, distinct from the
 unchanged 4.5:1 prose rule. The contract gate measures 1.50:1 on the app, 1.31:1 on panels and 1.61:1
-on raised panels; requested outlines retain 3.10:1 or better on every control state.
+on raised panels. The app segmented track clears 1.33:1 and its selected segment 1.40:1; inset
+tracks clear 2.00:1 for selection. Requested outlines retain 3.10:1 or better on every control state.
 
 The menu and tool options bars share one uninterrupted app surface. Document tabs and the status bar
 lose their horizontal rules. Rounded panel cards sit on the app tone; dock handles keep their

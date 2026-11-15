@@ -292,6 +292,14 @@ test('Graphite controls separate by fill and restore outlines with increased con
   expect(wash.inset).toBe('4px');
   expect(wash.radius).toBe('8px');
   expect(wash.fill).not.toBe('rgba(0, 0, 0, 0)');
+  await page.getByRole('button', { name: 'File', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: /Export for Web/ }).click();
+  const format = page.getByRole('combobox', { name: 'Export format', includeHidden: true });
+  await expect(format).toHaveCSS('background-color', 'rgb(44, 44, 46)');
+  await format.click();
+  await page.mouse.move(400, 400);
+  await expect(format).toHaveAttribute('aria-expanded', 'true');
+  await expect(format).toHaveCSS('background-color', 'rgb(44, 44, 46)');
 });
 
 
@@ -307,6 +315,9 @@ test('nested inset fields and composed semantic actions keep their visual roles'
     </section>
     <button class="focus-ring h-8 rounded border border-control bg-input bg-action border-action-border hover:bg-action-hover text-white">Primary</button>
     <button class="focus-ring-danger h-8 rounded border border-control bg-input bg-danger-action hover:bg-danger-action-hover text-white">Destructive</button>
+    <button aria-pressed="true" class="h-7 border border-control bg-input aria-pressed:bg-active">Selected filter</button>
+    <button data-state="open" class="h-7 border border-control bg-input data-[state=open]:bg-active">Open options</button>
+    <button class="graphite-dock-divider focus-ring bg-panel-raised hover:bg-accent-muted focus:bg-accent-muted">Resize handle</button>
     <input aria-label="Invalid channel" class="h-7 rounded border border-danger bg-input" aria-invalid="true" value="invalid">`;
     document.body.append(host);
   });
@@ -318,6 +329,11 @@ test('nested inset fields and composed semantic actions keep their visual roles'
   await expect(primary).toHaveCSS('background-color', 'rgb(0, 114, 228)');
   await expect(host.getByRole('button', { name: 'Destructive' })).toHaveCSS('background-color', 'rgb(189, 48, 40)');
   await expect(host.getByRole('textbox', { name: 'Invalid channel' })).toHaveCSS('border-color', 'rgb(255, 69, 58)');
+  await expect(host.getByRole('button', { name: 'Selected filter' })).toHaveCSS('background-color', 'rgb(72, 72, 74)');
+  await expect(host.getByRole('button', { name: 'Open options' })).toHaveCSS('background-color', 'rgb(72, 72, 74)');
+  const handle = host.getByRole('button', { name: 'Resize handle' });
+  await handle.hover();
+  await expect(handle).toHaveCSS('background-color', await page.evaluate(() => { const el = document.createElement('span'); el.style.color = 'var(--accent-muted)'; document.body.append(el); const rgb = getComputedStyle(el).color; el.remove(); return rgb; }));
   await page.emulateMedia({ contrast: 'more' });
   await expect(host.getByRole('textbox', { name: 'Invalid channel' })).toHaveCSS('border-color', 'rgb(255, 69, 58)');
 });

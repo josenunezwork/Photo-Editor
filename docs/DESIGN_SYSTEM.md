@@ -49,6 +49,7 @@ can be overridden independently for appearance themes; the existing light palett
 --warn-surface:          #3b3727;
 --warn-border:           #a08a33;
 --control-fill:          var(--bg-panel-raised);
+--control-track-fill:    #323234;
 --control-hover:         #404043;
 --control-hairline:      rgba(255, 255, 255, 0.06);
 --ruler-ink:             #8b8b90;
@@ -86,6 +87,10 @@ not a claim that ordinary fill steps reach 3:1. Text still requires 4.5:1.
 | Inset field / panel | 1.31:1 | 1.30:1 |
 | Inset field / raised panel | 1.61:1 | 1.30:1 |
 | Raised field / inset card | 1.31:1 | 1.30:1 |
+| Segmented track / app | 1.33:1 | 1.30:1 |
+| Selected segment / app track | 1.40:1 | 1.30:1 |
+| Selected segment / inset track | 2.00:1 | 1.30:1 |
+| Selected segment / raised track | 1.53:1 | 1.30:1 |
 | Increased contrast outline / active | 3.10:1 | 3.00:1 |
 | Increased contrast outline / raised | 3.85:1 | 3.00:1 |
 | Increased contrast outline / panel | 4.73:1 | 3.00:1 |

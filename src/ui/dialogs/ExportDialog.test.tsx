@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
@@ -82,7 +85,7 @@ import {
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
-import { inadmissibleProseTokens } from '@/theme/proseAdmission';
+import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
 import {
   CanvasActionsProvider,
   type CanvasActions,
@@ -1175,21 +1178,10 @@ describe('Export for Web names the reason a queue control is refused', () => {
   });
 });
 
-/*
- * Round 7, dialogs-and-forms-3. The only dialog subtitle in the app renders
- * inside DIALOG_HEADER_CLASS, which paints `bg-panel-raised` from an imported
- * constant — and rule 13 of the UI contract expands className INITIALIZERS only,
- * so it has never seen this node. The admission table is the one the rule reads;
- * asserting against the table rather than against a copied token list is what
- * keeps the two in step the day a surface is retuned.
- */
+/* The shared raised header inherits its text; measure emitted tokens against both shipped palettes. */
 describe('Export for Web keeps its raised header on a token that carries prose', () => {
   it('says its name once and emits no text token the raised header it renders on fails', () => {
     renderExportDialog();
-
-    const banned = inadmissibleProseTokens('bg-panel-raised');
-    // Guards the loop below against a table that stops banning anything.
-    expect(banned.length).toBeGreaterThan(0);
 
     // UX12 — the subtitle restated the title, so the header carries the name alone and the
     // dialog declares no description rather than reading a removed sentence aloud on open.
@@ -1198,10 +1190,23 @@ describe('Export for Web keeps its raised header on a token that carries prose',
     const header = screen.getByRole('heading', { name: 'Export for Web' }).parentElement!;
     expect(header.textContent).toBe('Export for Web');
 
+    const emitted = new Set(['text-primary']);
     for (const element of Array.from(header.querySelectorAll<HTMLElement>('*')).concat(header)) {
-      const emitted = (typeof element.className === 'string' ? element.className : '').split(/\s+/u);
-      for (const token of banned) {
-        expect(emitted).not.toContain(token);
+      const classes = typeof element.className === 'string' ? element.className.split(/\s+/u) : [];
+      for (const token of ['text-primary', 'text-secondary', 'text-muted']) {
+        if (classes.includes(token)) emitted.add(token);
+      }
+    }
+    const css = readFileSync(resolve(import.meta.dirname ?? __dirname, '../../theme/tokens.css'), 'utf8');
+    for (const selector of [':root', ":root[data-theme='light']"]) {
+      const block = css.slice(css.indexOf(selector + ' {')).split('}')[0];
+      const tokens = new Map(Array.from(block.matchAll(/--([\w-]+):\s*(#[\da-f]{6})/giu), match => [match[1], match[2]]));
+      const background = tokens.get('bg-panel-raised');
+      expect(background).toBeDefined();
+      for (const token of emitted) {
+        const foreground = tokens.get(token);
+        expect(foreground).toBeDefined();
+        expect(contrastRatio(foreground!, background!), selector + ' ' + token).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
       }
     }
   });

@@ -51,11 +51,11 @@ export type EditorChromeSeat = 'dock' | 'options' | 'rail' | 'status' | 'tabs';
  * - `status`  → `StatusBar.tsx`'s `<footer>`:       `h-statusbar`, `border-t`, `bg-app`.
  */
 const EDITOR_CHROME_SEAT_CLASS: Record<EditorChromeSeat, string> = {
-  dock: 'min-h-0 border-l border-strong bg-panel',
-  options: 'h-optionsbar border-b border-strong bg-panel-raised',
+  dock: 'graphite-dock min-h-0 border-l border-strong bg-panel',
+  options: 'graphite-top h-optionsbar border-b border-strong bg-panel-raised',
   rail: 'w-toolbar border-r border-strong bg-panel',
-  status: 'h-statusbar border-t border-strong bg-app',
-  tabs: 'h-8 min-h-8 border-b border-strong bg-app [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12',
+  status: 'graphite-status h-statusbar border-t border-strong bg-app',
+  tabs: 'graphite-tabs h-8 min-h-8 border-b border-strong bg-app [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12',
 };
 
 export interface EditorChromeSkeletonProps {

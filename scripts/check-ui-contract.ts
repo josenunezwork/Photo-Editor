@@ -1652,6 +1652,10 @@ export const CONTROL_FILL_PAIRS = [
   ['panel inset', 'bg-input', 'bg-panel'],
   ['raised inset', 'bg-input', 'bg-panel-raised'],
   ['field on inset card', 'bg-panel', 'bg-input'],
+  ['app segmented track', 'control-track-fill', 'bg-app'],
+  ['selected segment on app track', 'bg-active', 'control-track-fill'],
+  ['selected segment on inset track', 'bg-active', 'bg-input'],
+  ['selected segment on raised track', 'bg-active', 'bg-panel'],
 ] as const;
 
 /** ADR 0112 reserves 3:1 outlines for increased contrast and measures ordinary fill steps. */
