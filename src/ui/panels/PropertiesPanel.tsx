@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
@@ -737,9 +738,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <div className="text-[12px] font-medium text-secondary">{state.title}</div>
           <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {state.actions.map((action) => (
+            {state.actions.map((action, index) => (
               <button
-                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                className={`focus-ring inline-flex h-7 items-center gap-1.5 rounded px-2 text-[11px] transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${index === 0 ? 'bg-action text-white hover:bg-action-hover' : 'bg-panel text-secondary hover:bg-hover hover:text-primary'}`}
+                title={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions ? FIRST_RUN_EMPTY_COPY.editorStarting : undefined}
                 disabled={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions}
                 key={action.kind}
                 onClick={() => runEmptyStateAction(action.kind)}

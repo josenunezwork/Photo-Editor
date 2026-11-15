@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
@@ -179,8 +180,8 @@ const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
   { value: 'title', label: 'Title' },
 ];
 
-export const EMPTY_PROJECT_PRIMARY_MESSAGE = 'Add Files, Add Folder, or drop supported images here.';
-export const EMPTY_PROJECT_SECONDARY_MESSAGE = 'You can also use Add Current Document.';
+export const EMPTY_PROJECT_PRIMARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyTitle;
+export const EMPTY_PROJECT_SECONDARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyBody;
 export const AUTOMATE_PROJECT_INGEST_BUSY_REASON = 'Finish adding files before automating this project.';
 export const PROJECT_AUTOMATION_LAUNCH_LABEL = 'AI & Automation';
 export const PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME = 'Open AI and automation for this project';
@@ -1669,6 +1670,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         >
           <p>{EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
           <p className="mt-1 text-[11px]">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
+          <button type="button" aria-disabled={ingestBusy} title={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : undefined}
+            className="focus-ring mt-3 inline-flex h-8 items-center rounded bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover aria-disabled:opacity-50"
+            onClick={() => { if (!ingestBusy) void handleAddFiles(); }}>{FIRST_RUN_EMPTY_COPY.addPhotos}</button>
         </div>
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded border border-dashed border-border bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">

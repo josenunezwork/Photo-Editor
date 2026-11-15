@@ -1,8 +1,10 @@
+import { PNG } from 'pngjs';
 import { expect, test } from '@playwright/test';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { assertNoViewportOverflow, collectBrowserErrors, dropImagePngsOnto, getStatus, libraryApi, makeImagePngDataTransfer, openFreshEditor } from './helpers';
 
@@ -17,7 +19,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const open = hub.getByRole('button', { name: 'Open File', exact: true });
     await expect(open).toBeVisible();
     expect(await open.evaluate(element => getComputedStyle(element).height)).toBe('28px');
-    expect(await open.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(58, 58, 60)');
+    expect(await open.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(0, 113, 227)');
     await assertNoViewportOverflow(page);
     const sample = hub.getByRole('button', { name: START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleCitrus), exact: true });
     await sample.focus();
@@ -93,4 +95,22 @@ test('paste opens a clipboard image through the visible photo entry', async ({ p
   await expect(page.locator('#project-hub')).toBeHidden();
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(48);
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
+});
+
+test('an empty project offers the existing file picker where its photos will appear', async ({ page }) => {
+  await openFreshEditor(page);
+  const created = await libraryApi(page).createProject('First project');
+  await page.locator('[data-hub-nav="projects"]').click();
+  await page.locator(`[data-project-card="${created.id}"]`).click();
+  const empty = page.locator('[data-project-documents-empty="true"]');
+  await expect(empty).toBeVisible();
+  await page.evaluate(() => { Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: undefined }); });
+  const picker = page.waitForEvent('filechooser');
+  await empty.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }).click();
+  const chooser = await picker;
+  const photo = new PNG({ width: 16, height: 16 });
+  photo.data.fill(255);
+  await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG.sync.write(photo) });
+  await expect(empty).toBeHidden();
+  await expect(page.locator('[data-project-doc-grid="true"]')).toBeVisible();
 });

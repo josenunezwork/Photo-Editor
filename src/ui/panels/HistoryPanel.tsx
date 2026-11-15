@@ -1,3 +1,5 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { historyTimelineRowIsVisible, historyTimelineScrollports } from './historyTimelineScroll';
 import {
@@ -1202,6 +1204,11 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           />
         </div>
       ) : null}
+      {hasDocument && !filtering && entries.length === 1 ? <div className="px-3 py-2 text-[11px] leading-4 text-secondary" data-history-first-edit="true">
+              <p>{FIRST_RUN_EMPTY_COPY.historyFirstEdit}</p>
+              {__AGENT_RUNS__ ? <button type="button" className="focus-ring mt-2 rounded bg-panel-raised px-2 py-1 text-primary hover:bg-hover"
+                onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : null}
+            </div> : null}
       <div
         aria-label="History timeline"
         aria-orientation={emptyState ? undefined : 'vertical'}
@@ -1231,6 +1238,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
         {emptyState ? (
           <HistoryEmptyState
             onClearSearch={clearHistoryFilters}
+            onOpenPhoto={actions ? () => void actions.openFilePicker() : undefined}
             state={emptyState}
           />
         ) : (
@@ -1676,10 +1684,12 @@ function HistoryBookmarkNameDialog({
 
 function HistoryEmptyState({
   onClearSearch,
+  onOpenPhoto,
   state,
 }: {
   onClearSearch: (event: MouseEvent<HTMLButtonElement>) => void;
   state: HistoryPanelEmptyState;
+  onOpenPhoto?: () => void;
 }) {
   const Icon = state.kind === 'clear-search' ? Search : FileText;
 
@@ -1687,7 +1697,10 @@ function HistoryEmptyState({
     <div className="flex min-h-[170px] flex-col items-center justify-center px-3 py-6 text-center">
       <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
       <div className="text-[12px] font-medium text-secondary">{state.title}</div>
-      <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
+      <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.kind === 'no-document' ? FIRST_RUN_EMPTY_COPY.historyPurpose : state.body}</div>
+      {state.kind === 'no-document' && onOpenPhoto ? <button type="button"
+        className="focus-ring mt-3 h-7 rounded bg-action px-3 text-[11px] text-white hover:bg-action-hover"
+        onClick={onOpenPhoto}>{FIRST_RUN_EMPTY_COPY.openPhoto}</button> : null}
       {state.kind === 'clear-search' ? (
         <button
           className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"

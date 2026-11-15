@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
 
@@ -424,7 +425,7 @@ describe('LayersPanel document and row presentation', () => {
     renderPanel();
 
     expect(screen.getByText('No document')).toBeTruthy();
-    expect(screen.getByText('Open or create a document to build a layer stack.')).toBeTruthy();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.layersPhotoBody)).toBeTruthy();
     // With no document the find tools wait behind Find Layers, which carries the search's refusal.
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open or create a document to search layers' }).getAttribute('aria-disabled')).toBe('true');
@@ -1243,7 +1244,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     renderPanel();
 
     expect(screen.getByText('No layers yet')).toBeTruthy();
-    expect(screen.getByText('Add a raster layer or group to start building the stack.')).toBeTruthy();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.layersEmptyBody)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Add layer' }));
     expect(useEditorStore.getState().document?.layers).toHaveLength(1);
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('1');

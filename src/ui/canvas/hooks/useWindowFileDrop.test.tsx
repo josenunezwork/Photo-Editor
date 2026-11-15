@@ -35,9 +35,15 @@ describe('window file drop', () => {
     const { result } = renderHook(() => useWindowFileDrop(drop));
     const card = document.createElement('div'); document.body.append(card);
     card.addEventListener('dragover', event => event.preventDefault());
-    card.addEventListener('drop', event => { event.preventDefault(); event.stopPropagation(); });
+    const consume = (event: Event) => event.preventDefault();
+    card.addEventListener('drop', consume);
     drag('dragenter'); drag('dragover', card);
     expect(result.current).toBe(false);
+    drag('dragenter'); drag('drop', card);
+    expect(result.current).toBe(false);
+    expect(drop).not.toHaveBeenCalled();
+    card.removeEventListener('drop', consume);
+    card.addEventListener('drop', event => { event.preventDefault(); event.stopPropagation(); });
     drag('dragenter'); drag('drop', card);
     expect(result.current).toBe(false);
     expect(drop).not.toHaveBeenCalled();
