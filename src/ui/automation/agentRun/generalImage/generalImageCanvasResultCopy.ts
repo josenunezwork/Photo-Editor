@@ -1,3 +1,5 @@
+import { generalImageMoney } from './generalImageMoney';
+
 /** Copy for the result layer shown over the photo. */
 export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   region: 'Result on your photo',
@@ -9,7 +11,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   kept: 'Kept.',
   keeping: 'Keeping…',
   checked: (summary: string) => `Checked: ${summary.trim().replace(/\s+/g, ' ')}`,
-  notReviewed: 'Not model-checked. Judge the result on your photo.',
+  notReviewed: 'Review the result on your photo.',
   undo: 'Undo',
   checkFailed: 'This result did not pass its checks. Try again or discard it.',
   spendingStopped: 'The spending limit could not cover the next step.',
@@ -83,7 +85,7 @@ export function generalImageResultHeadline(review: string, summary: string): str
 
 export function generalImageQuietSpend(model: number, modelLimit: number, image: number, imageLimit: number | null): string | null {
   if (model <= 0 && image <= 0) return null;
-  const money = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;
+  const money = generalImageMoney;
   const parts = [];
   if (model > 0) parts.push(`Up to ${money(model)} of your ${money(modelLimit)} limit`);
   if (image > 0 && imageLimit !== null && imageLimit > 0) parts.push(`Up to ${money(image)} of your ${money(imageLimit)} image limit`);

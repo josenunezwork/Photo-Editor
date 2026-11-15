@@ -141,6 +141,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- Image-engine money is shown to the cent: remaining allowances round down and request costs round up.
+
 - Hub photo drops and image pastes open a visible document while canvas imports still place a layer.
 - Undo and Redo track the exact opened or saved state for the unsaved mark, including trimmed and coalesced History.
 - Unsaved-close offers Save a Copy and returns to the close decision after delivery; browser downloads keep unsaved state and recovery data until a confirmed file write.
