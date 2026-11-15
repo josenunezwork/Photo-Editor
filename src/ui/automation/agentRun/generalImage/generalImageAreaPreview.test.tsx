@@ -180,10 +180,7 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
       />,
     );
 
-    expect(screen.getByText(COPY.onlyMarkedAreaChanged)).toBeTruthy();
-    expect(
-      workspace.querySelector('[data-general-image-area-preserved="true"]')?.textContent,
-    ).toBe('Only the marked area changed');
+    expect(workspace.querySelector('[data-general-image-area-preserved="true"]')).toBeNull();
 
     const img = screen.getByAltText(COPY.resultAlt);
     expect(img.style.left).not.toBe('');
@@ -259,9 +256,10 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
           sourceCapture={capture}
         />,
       );
-      expect(workspace.querySelector('[data-general-image-photo-sheen="masked"]')).not.toBeNull();
+      expect(workspace.querySelector('[data-general-image-photo-sheen="changed"]')).not.toBeNull();
       const partialImg = screen.getByAltText(COPY.partialAlt);
-      expect(partialImg.style.left).not.toBe('');
+      expect(partialImg.parentElement!.style.left).not.toBe('');
+      expect(partialImg.style.filter).toBe('');
       expect(workspace.querySelectorAll('button')).toHaveLength(0);
       progress.unmount();
 
@@ -280,7 +278,7 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
         />,
       );
       expect(screen.getByTestId('options-strip')).toBeTruthy();
-      expect(workspace.querySelector('[data-general-image-area-preserved="true"]')).not.toBeNull();
+      expect(workspace.querySelector('[data-general-image-area-preserved="true"]')).toBeNull();
       const reveal = workspace.querySelector<HTMLElement>('[data-general-image-reveal]')!;
       expect(reveal.dataset.generalImageReveal).toBe('wiping');
       act(() => { vi.advanceTimersByTime(500); });

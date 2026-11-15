@@ -141,6 +141,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 
+- Engine result controls and small option thumbnails fit in the canvas margin, with advice and costs in the panel, one refinement input, even-height suggestion buttons, and a quiet Jobs button. Partial previews shimmer only where the edit differs, keeping untouched parts sharp.
+
 - Image-engine money is shown to the cent: remaining allowances round down and request costs round up.
 
 - Hub photo drops and image pastes open a visible document while canvas imports still place a layer.

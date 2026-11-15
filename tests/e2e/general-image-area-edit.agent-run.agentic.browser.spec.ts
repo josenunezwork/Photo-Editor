@@ -1,3 +1,4 @@
+import { expectCompactEngineResult } from './engine-result-layout-fixtures';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { isRecord } from '@/lib/guards';
@@ -132,9 +133,8 @@ async function readCurrentFullComposite(page: Page, panel: Locator, width: numbe
   return decoded!;
 }
 
-test('marks an area from Ask, sends a padded crop + mask to the engine, guarantees zero delta outside the feather after Keep, and restores exact Undo', async ({
-  page,
-}) => {
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+test(`marks an area from Ask, sends a padded crop + mask to the engine, guarantees zero delta outside the feather after Keep, and restores exact Undo at ${viewport.width}`, async ({ page }, testInfo) => {
   const docW = 320;
   const docH = 240;
   const photo = createSyntheticPhotoPng(docW, docH);
@@ -195,7 +195,7 @@ test('marks an area from Ask, sends a padded crop + mask to the engine, guarante
   await page.addInitScript(() => {
     window.localStorage.clear();
   });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize(viewport);
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
 
@@ -251,6 +251,9 @@ test('marks an area from Ask, sends a padded crop + mask to the engine, guarante
   await expect(page.locator('[data-general-image-area-preserved="true"]')).toHaveText(
     CANVAS_RESULT_COPY.onlyMarkedAreaChanged,
   );
+
+  await expectCompactEngineResult(page);
+  await page.screenshot({ path: testInfo.outputPath(`area-result-${viewport.width}.png`) });
 
   // Verify the worker received a padded crop smaller than the 320x240 photo AND a selection mask with protected corners.
   expect(serviceRequests).toHaveLength(1);
@@ -321,3 +324,5 @@ test('marks an area from Ask, sends a padded crop + mask to the engine, guarante
   const afterUndo = await readCurrentFullComposite(page, panel, docW, docH);
   expect(afterUndo.equals(photo.rawRgba)).toBe(true);
 });
+
+}

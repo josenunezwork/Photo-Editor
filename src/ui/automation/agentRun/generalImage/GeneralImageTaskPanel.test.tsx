@@ -990,8 +990,8 @@ describe('GeneralImageTaskPanel', () => {
       expect(progress.querySelector('[data-general-image-now]')).toBeTruthy();
       expect(progress.querySelector('[data-general-image-spend="true"]')).toBeNull();
       expect(details.open).toBe(false);
-      // Nothing else in the open: the photo is on the canvas, the status is inside Details.
-      expect([...body.children].filter(child => !child.classList.contains('sr-only'))).toEqual([progress, details]);
+      // Review advice stays beside the photo while the task status remains inside Details.
+      expect([...body.children].filter(child => !child.classList.contains('sr-only'))).toEqual([body.querySelector('[data-general-image-review-advice]'), progress, details]);
       expect(details.contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(true);
       expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
       // The Keep description target and Stop stay where they were.

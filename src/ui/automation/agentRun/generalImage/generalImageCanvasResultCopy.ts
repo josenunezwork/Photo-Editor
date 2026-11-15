@@ -11,7 +11,6 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   kept: 'Kept.',
   keeping: 'Keeping…',
   checked: (summary: string) => `Checked: ${summary.trim().replace(/\s+/g, ' ')}`,
-  notReviewed: 'Review the result on your photo.',
   undo: 'Undo',
   checkFailed: 'This result did not pass its checks. Try again or discard it.',
   spendingStopped: 'The spending limit could not cover the next step.',

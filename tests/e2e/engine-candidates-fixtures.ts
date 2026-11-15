@@ -1,3 +1,4 @@
+import { expectCompactEngineResult } from './engine-result-layout-fixtures';
 import { expect, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
@@ -76,6 +77,7 @@ export async function exerciseEngineCandidates(page: Page, options: Readonly<{ p
   await expect(result).toBeVisible();
   const strip = result.getByRole('group', { name: OPTIONS.filmstrip });
   await expect(strip.getByRole('button', { name: OPTIONS.option(3), exact: true })).toBeVisible();
+  await expectCompactEngineResult(page);
   expect(imageCalls).toBe(1);
   expect((await page.evaluate(() => window.gimpshopAutomation!.getStatus())).history.undoCount).toBe(before.history.undoCount);
   await strip.getByRole('button', { name: OPTIONS.option(1), exact: true }).focus();

@@ -1,14 +1,27 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
-import { GeneralImageCandidateFilmstrip } from './GeneralImageCandidateFilmstrip';
+import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
 vi.mock('./useCandidateImageUrl', () => ({ useCandidateImageUrl: () => 'blob:photo' }));
 const candidates = [1, 2, 3].map(index => ({ id: `candidate-${index}`, pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' } })) as GeneralImageCandidate[];
 function Fixture() { const [selectedId, select] = useState('candidate-1'); return <GeneralImageCandidateFilmstrip candidates={candidates} selectedId={selectedId} busy={false} onSelect={select} canTryMore={false} />; }
+afterEach(() => { cleanup(); localStorage.clear(); });
 describe('candidate filmstrip', () => {
+  it('shows the keyboard hint once per device and leaves notes out of compact canvas controls', () => {
+    const first = render(<GeneralImageCandidateNotes cost={100_001} />);
+    expect(screen.getByText(COPY.keys)).toBeTruthy();
+    expect(screen.getByText(COPY.cost(100_001))).toBeTruthy();
+    first.unmount();
+    const second = render(<GeneralImageCandidateNotes cost={100_001} />);
+    expect(screen.queryByText(COPY.keys)).toBeNull();
+    second.unmount();
+    render(<GeneralImageCandidateFilmstrip compact candidates={candidates} selectedId="candidate-1" busy={false} onSelect={vi.fn()} canTryMore={false} />);
+    expect(screen.queryByText(COPY.keys)).toBeNull();
+    expect(screen.queryByText(COPY.cost(100_001))).toBeNull();
+  });
   it('switches with arrows, number keys, focus and hover', () => {
     render(<Fixture />);
     const group = screen.getByRole('group', { name: COPY.filmstrip });

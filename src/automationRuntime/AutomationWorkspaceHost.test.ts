@@ -107,6 +107,8 @@ describe('openJobProjectDestination', () => {
 
   it('seats the Jobs launcher in the editor stage’s gutters, not the raw viewport corner', () => {
     expect(AUTOMATION_JOBS_LAUNCHER_BASE_CLASS).toContain('min-h-11');
+    expect(AUTOMATION_JOBS_LAUNCHER_BASE_CLASS).toContain('floating-material');
+    expect(AUTOMATION_JOBS_LAUNCHER_BASE_CLASS).not.toContain('bg-action');
     // Every inset is measured by AppShell: the right gutter subtracts whatever
     // right dock column the stage draws (the panel dock, or the Ask column),
     // so the launcher can no longer enter a dock, Ask, or the status row — and
