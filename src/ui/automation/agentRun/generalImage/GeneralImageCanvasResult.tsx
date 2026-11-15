@@ -167,6 +167,12 @@ export function GeneralImageCanvasProgress({
   const partialBlurPx = partialPreview ? (partialPreview.index === 0 ? 10 : partialPreview.index === 1 ? 5 : 2) : 0;
   const partialOpacity = partialPreview ? (partialPreview.index === 0 ? 0.84 : partialPreview.index === 1 ? 0.91 : 0.96) : 0;
   const maskValid = editableMask !== null && maskUrl !== null && resultMatchesDocument(openDocument, documentId, editableMask);
+  const hostW = host.clientWidth;
+  const hostH = host.clientHeight;
+  const rawPillX = photoFrame.left + photoFrame.width / 2;
+  const rawPillBottom = photoFrame.top + photoFrame.height - 12;
+  const pillX = hostW > 0 ? Math.min(Math.max(rawPillX, 120), Math.max(120, hostW - 120)) : rawPillX;
+  const pillY = hostH > 0 ? Math.min(Math.max(rawPillBottom, 64), Math.max(64, hostH - 60)) : rawPillBottom;
   // Regions are placed by proportion of the source they were found in, so they need a source of the photo's shape.
   const outlined = sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
     const frame = generalImageRegionFrame(region.bounds, sourceSize);
@@ -201,7 +207,7 @@ export function GeneralImageCanvasProgress({
         <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[10px] font-medium leading-4 text-white">{String(region.number)}</span>
       </div>)}
     </div> : null}
-    {showWait ? <div data-general-image-photo-pill={photoStep} className="floating-material pointer-events-none absolute inset-x-8 top-4 mx-auto flex w-fit max-w-[calc(100%-4rem)] items-center gap-2 rounded-full px-3 py-1.5 text-[12px] leading-4 text-primary">
+    {showWait ? <div data-general-image-photo-pill={photoStep} className="pointer-events-none absolute flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{ left: pillX, top: pillY, transform: 'translate(-50%, -100%)' }}>
       <span aria-hidden="true" data-general-image-photo-pill-dot={reducedMotion ? 'static' : 'pulse'} className={reducedMotion ? 'h-2 w-2 shrink-0 rounded-full' : 'h-2 w-2 shrink-0 rounded-full animate-pulse'} style={{ backgroundColor: 'var(--ask)' }} />
       <span className="font-medium">{COPY.photoStep[photoStep]}</span>
       {timingLabel ? <span className="numeric text-secondary">{timingLabel}</span> : null}
