@@ -132,20 +132,12 @@ export const BOOT_GZIP_BUDGET_BYTES = 700 * KB;
 // Measurements, rejected alternatives and prior rationale:
 // docs/plan/18-bundle-fence-history.md § 22.
 export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1510 * KB;
-// The Agent family remains a first-use fetch with its own aggregate ceiling.
-// Per-lane escalation still applies independently of available headroom; see
-// docs/agents/bundle-audit.md § 5.2 and the attribution in the fence history.
-//
-// Repriced 2026-11-14 after ADR 0101 removes the legacy reviewed-run workspace,
-// Autopilot grants and procedure UI. The standalone build measures 333,846 bytes
-// (333.85 kB) on Node 26.12.1 / zlib 1.2.12. Measured + 12%, rounded to the
-// nearest 5 kB, is 375 kB: 41,154 bytes (12.33%) for the on-device Ask operations
-// and wording now in flight, plus emitted-reference and compression variation.
-// Keeping 760 kB leaves 127.65% headroom and no useful growth warning; pricing
-// only hash churn would ignore the requested Ask work. This changes no emitted
-// bytes, roots, consent, spending or document authority. The previous argument
-// and both artifact measurements are in docs/plan/18-bundle-fence-history.md § 21.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 375 * KB;
+// Ask is fetched on first open, so its aggregate does not add startup or
+// install-precache bytes. At the planning session's measured 374.7 kB gzip,
+// the 375 kB ceiling encourages shorter code instead of better on-device work.
+// The owner-delegated 450 kB ceiling leaves 75.3 kB for that work while retaining
+// a bounded first-open download. Entry, boot and install ceilings stay separate.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 450 * KB;
 // Repriced 2026-11-14 after the same ADR 0101 retirement. The agentic build
 // retains the optional image engine and measures 652,004 bytes (652.00 kB)
 // on Node 26.12.1 / zlib 1.2.12. Measured + 12%, rounded to the nearest 5 kB,

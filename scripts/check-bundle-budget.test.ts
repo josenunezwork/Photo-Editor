@@ -667,7 +667,7 @@ describe('evaluateBundleBudget', () => {
     expect(ENTRY_GZIP_BUDGET_BYTES).toBe(340 * KB);
     expect(BOOT_GZIP_BUDGET_BYTES).toBe(700 * KB);
     expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1510 * KB);
-    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(375 * KB);
+    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(450 * KB);
     expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(730 * KB);
     expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(560 * KB);
     expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(565 * KB);
@@ -821,7 +821,7 @@ describe('evaluateBundleBudget', () => {
 describe('optionalAggregateBudgetForMode', () => {
   it('keeps standalone and hosted at the common optional aggregates', () => {
     const expected = {
-      onDemandGzipBytes: 375 * KB,
+      onDemandGzipBytes: 450 * KB,
       nonAgentOnDemandGzipBytes: 560 * KB,
     };
     expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
@@ -833,7 +833,7 @@ describe('optionalAggregateBudgetForMode', () => {
     process.env.VITE_AGENTIC_BUILD = 'true';
     try {
       expect(optionalAggregateBudgetForMode('standalone')).toEqual({
-        onDemandGzipBytes: 375 * KB,
+        onDemandGzipBytes: 450 * KB,
         nonAgentOnDemandGzipBytes: 560 * KB,
       });
       expect(optionalAggregateBudgetForMode('agentic')).toEqual({
