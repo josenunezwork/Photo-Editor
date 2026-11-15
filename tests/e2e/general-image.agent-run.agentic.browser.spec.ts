@@ -1607,7 +1607,7 @@ test('engine result wording, draft review and same-request corrections at deskto
   const before = await nativeStatus(page);
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(viewport);
-    await expect(page.locator('[data-general-image-canvas-result-bar]').getByText(CANVAS_RESULT_COPY.checkingDraft, { exact: true })).toBeVisible();
+    await expect(panel.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checkingDraft);
     await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath(`working-${viewport.width}x${viewport.height}.png`), animations: 'disabled' });
   }
@@ -1680,12 +1680,12 @@ for (const reviewTiming of ['keep-first', 'accept-first', 'concern-first'] as co
       const bar = page.locator('[data-general-image-canvas-result-bar]');
       const keep = bar.getByRole('button', { name: COPY.keep, exact: true });
       await expect(keep).toBeEnabled();
-      await expect(bar).toContainText(CANVAS_RESULT_COPY.checkingDraft);
+      await expect(panel.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checkingDraft);
       expect(before.undo).toBe(0);
       await page.screenshot({ path: testInfo.outputPath(`${reviewTiming}-checking-1440x900.png`), animations: 'disabled' });
       if (reviewTiming !== 'keep-first') {
         review.resolve();
-        await expect(bar.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checked(advice));
+        await expect(panel.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checked(advice));
         await expect(keep).toBeEnabled();
         await expect(page.locator('[data-contextual-action-bar="true"]')).toHaveCount(0);
         expect(await nativeStatus(page)).toEqual(before);

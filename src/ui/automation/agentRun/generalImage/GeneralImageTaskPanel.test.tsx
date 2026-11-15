@@ -1074,6 +1074,15 @@ describe('GeneralImageTaskPanel', () => {
     }
   });
 
+  it.each([null, 0])('keeps real review advice beside the result while omitting an absent review (%s)', async revision => {
+    const reviewed = { ...candidate, review: 'unreviewed' as const, reviewRevision: revision, reviewSummary: 'The edge near the hair looks rough.' };
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [reviewed], selectedCandidateId: reviewed.id });
+    await pairTask(task.controller);
+    const advice = document.querySelector('[data-general-image-review-advice]');
+    if (revision === null) expect(advice).toBeNull();
+    else expect(advice?.textContent).toBe(RESULT_COPY.checked(reviewed.reviewSummary));
+  });
+
   it.each(['planning', 'stopped', 'expired'] as const)('uses the phase-neutral pending verdict in %s', async phase => {
     const pending = { ...candidate, review: 'pending' as const, reviewSummary: 'Pending evidence summary.' };
     const task = liveController({ ...idle, taskId: 'task-1', phase, source, candidates: [pending], selectedCandidateId: pending.id });

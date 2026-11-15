@@ -236,7 +236,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     ...(state.worker?.regionCapabilities ? { supportsRegions: state.worker.regionCapabilities.length > 0 } : {}) }), [goal, assets, state.worker]);
   const selected = selectedCandidate(state.view);
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
-  const resultAdvice = selected ? selected.review === 'pending' ? RESULT_COPY.checkingDraft : selected.review === 'unreviewed' ? null : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary)) : null;
+  const resultAdvice = selected ? selected.review === 'pending' ? RESULT_COPY.checkingDraft : selected.review === 'unreviewed' && selected.reviewRevision === null ? null : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary)) : null;
   useEffect(() => { setRetryOpen(false); }, [selected?.id]);
   const stageSource = state.view?.taskId ? state.view.source : source;
   const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
@@ -618,7 +618,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const current = controller.getSnapshot();
     // An overdue request still reaches steer, whose deadline refusal retains the person's words.
     const inTime = current.deadlineAt === null || current.deadlineAt > Date.now();
-    if (followupSession?.snapshot().count && (current.phase === 'published' || inTime && ['ready', 'partial'].includes(current.phase))) {
+    if (reason === undefined && followupSession?.snapshot().count && (current.phase === 'published' || inTime && ['ready', 'partial'].includes(current.phase))) {
       void followupSession.send(text);
       if (reason === undefined) setDirection('');
       return;
@@ -925,7 +925,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? CANDIDATE_COPY.choose : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary)}</p> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && areaScopedResult ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
-              {resultAdvice && selected?.review !== 'unreviewed' && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
+              {resultAdvice && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{undoneStep !== null && undoneStep === view.steps.length ? COPY.keptUndone : COPY.kept}</p>

@@ -1,3 +1,4 @@
+import { generalImageMoney } from './generalImageMoney';
 import { generalImageConnection } from './generalImageConnection';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
@@ -29,8 +30,6 @@ interface HostProps {
 type TaskHost = ComponentType<HostProps>;
 
 const PhotoWarmup = retryableSurface(async () => ({ default: (await import('./GeneralImagePhotoWarmup')).GeneralImagePhotoWarmup }), 'Photo Preview', 'inline');
-
-const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
 export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend'> & Readonly<{ onOpenChange?: (open: boolean) => void;
@@ -114,7 +113,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<Suspense fallback={null}>{setup && actions?.generalImage ? <PhotoWarmup pairingAddress={setup.pairingAddress} enabled={!opening.current}
     capture={signal => actions.generalImage!.capture(signal, { selection: 'ignore' })} /> : null}</Suspense><section className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
-    {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), dollars(setup.maxModelCostMicros), setup.allowImageServices ? dollars(setup.maxImageCostMicros) : null)}</p> : null}
+    {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}
     <div className="flex flex-wrap gap-2">
       {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>

@@ -45,6 +45,9 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     act(() => generalImageSessionSetup.set(setup));
     // How long and how much, from the limits chosen at setup, before anything is sent.
     expect(screen.getByText(COPY.engineBounds(20, '$0.90'))).toBeTruthy();
+    act(() => generalImageSessionSetup.set({ ...setup, maxModelCostMicros: 1_999_000 }));
+    expect(screen.getByText(COPY.engineBounds(20, '$1.99'))).toBeTruthy();
+    act(() => generalImageSessionSetup.set(setup));
     expect(screen.getByText(/on the model\. You can stop/)).toBeTruthy();
     // With the image service allowed, the line names both limits.
     act(() => generalImageSessionSetup.set({ ...setup, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
