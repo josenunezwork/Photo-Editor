@@ -4,7 +4,10 @@ import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoveryS
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 
-type Pixels = Pick<SaveTiledRecoverySessionOptions, 'readLayerPixels' | 'readMaskPixels'>;
+type Pixels = Pick<
+  SaveTiledRecoverySessionOptions,
+  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision'
+>;
 type ReadSession = (id: string) => DocumentTabSession['session'];
 
 /** A tab is protected only while its document and saved selections still match the stored write. */

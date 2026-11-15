@@ -763,6 +763,8 @@ export class Compositor {
   /** True only while compositeRegion() replays under the document-space scissor. */
   private regionReplayActive = false;
   private readonly sourceRevisions = new Map<string, number>();
+  private readonly textureIdentityIds = new WeakMap<object, number>();
+  private nextTextureIdentityId = 1;
   private readonly layerResourceWitnesses = new WeakMap<object, Readonly<{
     layerId: string;
     texture: Texture;
@@ -1241,6 +1243,49 @@ export class Compositor {
 
   getSourceRevision(layerId: string): number {
     return this.sourceRevisions.get(layerId) ?? 0;
+  }
+
+  private getTextureIdentityId(texture: object): number {
+    const existing = this.textureIdentityIds.get(texture);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created = this.nextTextureIdentityId;
+    this.nextTextureIdentityId += 1;
+    this.textureIdentityIds.set(texture, created);
+    return created;
+  }
+
+  /**
+   * Monotonic token for a layer's pixel backing store so crash recovery can
+   * retain already-persisted tile manifests when only metadata or other layers changed.
+   */
+  getLayerPixelRevisionToken(layerId: string): string | null {
+    if (this.disposed || this.isContextLost()) {
+      return null;
+    }
+    const texture = this.resources.getTexture(layerId);
+    if (!texture) {
+      return null;
+    }
+    const id = this.getTextureIdentityId(texture);
+    return `${id}:${texture.width}x${texture.height}:${texture.storageMutationGeneration}:${this.getSourceRevision(layerId)}`;
+  }
+
+  /**
+   * Monotonic token for a layer mask's pixel backing store so crash recovery
+   * can retain already-persisted mask tiles when the mask itself did not change.
+   */
+  getMaskPixelRevisionToken(layerId: string): string | null {
+    if (this.disposed || this.isContextLost()) {
+      return null;
+    }
+    const mask = this.resources.getMask(layerId);
+    if (!mask) {
+      return null;
+    }
+    const id = this.getTextureIdentityId(mask);
+    return `${id}:${mask.width}x${mask.height}:${mask.storageMutationGeneration}:${this.getSourceRevision(layerId)}:${this.resources.getMaskGeneration(layerId)}`;
   }
 
   /**

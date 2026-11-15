@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
-import { IndexedDbTileStore } from './tileStore';
+import { IndexedDbTileStore, extractRgbaTiles, tileFingerprint, tileStorageKey } from './tileStore';
 import { autosaveProtectionSnapshot, reportAutosaveOutcome, resetAutosaveProtection } from './autosaveStatus';
 
 import {
@@ -454,8 +454,8 @@ describe('IndexedDB recovery persistence', () => {
   });
 
   it('rejects an oversized recovery before reading GPU pixels', async () => {
-    const layer = createRasterLayer({ name: 'Huge', width: 9000, height: 9000 });
-    const document = createDocument({ name: 'Too large', width: 9000, height: 9000, layers: [layer] });
+    const layer = createRasterLayer({ name: 'Huge', width: 18000, height: 18000 });
+    const document = createDocument({ name: 'Too large', width: 18000, height: 18000, layers: [layer] });
     const readLayerPixels = vi.fn(() => null);
 
     await expect(saveTiledRecoverySession({
@@ -466,6 +466,254 @@ describe('IndexedDB recovery persistence', () => {
       viewport: { zoom: 1, panX: 0, panY: 0 },
     })).resolves.toMatchObject({ status: 'limit' });
     expect(readLayerPixels).not.toHaveBeenCalled();
+  });
+
+  it('keeps a 50 MP photo with masks, adjustments, selection, and text layer recoverable and stores unchanged pixel resources once', async () => {
+    resetAutosaveProtection();
+    const width = 8660;
+    const height = 5774; // 50,002,840 px (~50.0 MP)
+    const photoLayer = { ...createRasterLayer({ name: 'Photo', width, height }), hasMask: true };
+    const adjustmentLayer = createAdjustmentLayer({ name: 'Exposure', width, height, effects: [] });
+    const textContent = { ...createTextContent(width, height), content: 'Summer Catalogue' };
+    const textLayer = { ...createRasterLayer({ name: 'Headline', width, height }), text: textContent, hasMask: true };
+
+    const photoPixels = new Uint8Array(width * height * 4);
+    photoPixels.fill(180);
+    // Stamp deterministic non-uniform photo detail into tile (0,0) so round-trip verifies exact pixels.
+    for (let i = 0; i < 1024; i += 4) {
+      photoPixels[i] = (i * 7) & 0xff;
+      photoPixels[i + 1] = (i * 13) & 0xff;
+      photoPixels[i + 2] = (i * 29) & 0xff;
+      photoPixels[i + 3] = 255;
+    }
+
+    const maskPixels = new Uint8Array(width * height * 4).fill(255);
+    for (let i = 0; i < 4096; i += 4) {
+      const v = (i >> 2) & 0xff;
+      maskPixels[i] = v;
+      maskPixels[i + 1] = v;
+      maskPixels[i + 2] = v;
+      maskPixels[i + 3] = 255;
+    }
+
+    const textPixels = new Uint8Array(width * height * 4);
+    for (let i = 0; i < 2048; i += 4) {
+      textPixels[i] = 250;
+      textPixels[i + 1] = 240;
+      textPixels[i + 2] = 220;
+      textPixels[i + 3] = 255;
+    }
+
+    const selectionMask = new Float32Array(width * height);
+    selectionMask[0] = 1;
+    selectionMask[1] = 0.5;
+    const selection = createSelectionFromMask(width, height, selectionMask);
+
+    const firstDoc: Document = {
+      ...createDocument({
+        name: '50MP Studio',
+        width,
+        height,
+        layers: [photoLayer, adjustmentLayer, textLayer],
+      }),
+      selection,
+    };
+
+    let photoToken = 'photo-rev-1';
+    let photoMaskToken = 'photo-mask-rev-1';
+    let textToken = 'text-rev-1';
+    const textMaskToken = 'text-mask-rev-1';
+
+    const readPhotoSpy = vi.fn(() => ({ width, height, data: photoPixels }));
+    const readTextSpy = vi.fn(() => ({ width, height, data: textPixels }));
+    const readMaskSpy = vi.fn((layer: { id: string }) => ({
+      width,
+      height,
+      data: layer.id === photoLayer.id ? maskPixels : new Uint8Array(width * height * 4).fill(255),
+    }));
+
+    const saveForDoc = (doc: Document) => saveTiledRecoverySession({
+      document: doc,
+      readLayerPixels: (layer) => (layer.id === photoLayer.id ? readPhotoSpy() : readTextSpy()),
+      readMaskPixels: (layer) => readMaskSpy(layer),
+      readLayerPixelRevision: (layer) => (layer.id === photoLayer.id ? photoToken : textToken),
+      readMaskPixelRevision: (layer) => (layer.id === photoLayer.id ? photoMaskToken : textMaskToken),
+      tabId: 'tab-50mp',
+      viewport: { zoom: 0.25, panX: 0, panY: 0 },
+    });
+
+    const firstResult = await saveForDoc(firstDoc);
+    expect(firstResult.status).toBe('saved');
+    expect(autosaveProtectionSnapshot()).toEqual({ code: 'protected', tabCount: 0 });
+    expect(readPhotoSpy).toHaveBeenCalledTimes(1);
+    expect(readTextSpy).toHaveBeenCalledTimes(1);
+
+    // Checkpoint 2: adjustment/opacity metadata change + text edit. Unchanged 50 MP photo & masks must NOT be re-read!
+    textToken = 'text-rev-2';
+    const updatedTextLayer = {
+      ...textLayer,
+      opacity: 0.85,
+      text: { ...textContent, content: 'Autumn Catalogue' },
+    };
+    const secondDoc: Document = {
+      ...firstDoc,
+      revision: firstDoc.revision + 1,
+      layers: [photoLayer, { ...adjustmentLayer, opacity: 0.7 }, updatedTextLayer],
+    };
+    const secondResult = await saveForDoc(secondDoc);
+    expect(secondResult.status).toBe('saved');
+    expect(readPhotoSpy).toHaveBeenCalledTimes(1);
+    expect(readMaskSpy).toHaveBeenCalledTimes(2); // Only from checkpoint 1 (2 masked layers); 0 calls on checkpoint 2!
+    expect(readTextSpy).toHaveBeenCalledTimes(2);
+
+    // Checkpoint 3: mask brush stroke on photo mask only -> photo pixels & text pixels are still NOT re-read!
+    photoMaskToken = 'photo-mask-rev-2';
+    maskPixels[0] = 42;
+    maskPixels[1] = 42;
+    maskPixels[2] = 42;
+    const thirdDoc: Document = {
+      ...secondDoc,
+      revision: secondDoc.revision + 1,
+    };
+    const thirdResult = await saveForDoc(thirdDoc);
+    expect(thirdResult.status).toBe('saved');
+    expect(readPhotoSpy).toHaveBeenCalledTimes(1);
+    expect(readTextSpy).toHaveBeenCalledTimes(2);
+    expect(readMaskSpy).toHaveBeenCalledTimes(3); // Only photoLayer's mask read on checkpoint 3!
+
+    // Restore the checkpoint and verify the 50 MP photo, updated mask, and updated text metadata round-trip intact.
+    const offered = await loadRecoverySession('tab-50mp');
+    expect(offered && isTiledRecoverySession(offered)).toBe(true);
+    if (!offered || !isTiledRecoverySession(offered)) {
+      throw new Error('Expected recoverable 50 MP tiled session.');
+    }
+    expect(offered.document.layers[2]?.text?.content).toBe('Autumn Catalogue');
+    const snapshot = await loadTiledRecoverySnapshot(offered);
+    expect(snapshot).not.toBeNull();
+    const restoredPhoto = await loadTiledRecoveryPixels(snapshot!, offered.layerResources[0]!.source!);
+    const restoredMask = await loadTiledRecoveryPixels(snapshot!, offered.layerResources[0]!.mask!);
+    expect(restoredPhoto?.data.subarray(0, 1024)).toEqual(photoPixels.subarray(0, 1024));
+    expect(restoredMask?.data[0]).toBe(42);
+    snapshot?.release();
+  });
+
+  it('reads both legacy v1 archive records and older uncompressed tiled-v2 records without checkpointId', async () => {
+    // 1. Legacy v1 archive record in gimpshop-recovery.
+    const legacyArchive = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]);
+    await saveRecoverySession(
+      legacyArchive,
+      { name: 'Old V1 Session', width: 640, height: 480, layerCount: 2, savedAt: 1700000000000 },
+      'tab-legacy-v1',
+    );
+    const loadedV1 = await loadRecoverySession('tab-legacy-v1');
+    expect(loadedV1).not.toBeNull();
+    expect(loadedV1 && !isTiledRecoverySession(loadedV1)).toBe(true);
+    if (!loadedV1 || isTiledRecoverySession(loadedV1)) {
+      throw new Error('Expected legacy v1 session.');
+    }
+    expect(loadedV1.name).toBe('Old V1 Session');
+    expect(loadedV1.archive).toEqual(legacyArchive);
+
+    // 2. Pre-checkpointId, pre-compression tiled-v2 record with omitted newer Document fields and raw StoredTiles.
+    const oldLayer = createRasterLayer({ name: 'Old Layer', width: 16, height: 16 });
+    const rawOldDoc: Record<string, unknown> = {
+      ...createDocument({ name: 'Old Tiled V2', width: 16, height: 16, layers: [oldLayer] }),
+      selection: null,
+    };
+    delete rawOldDoc.annotations;
+    delete rawOldDoc.layoutFrames;
+    delete rawOldDoc.lutAssets;
+    delete rawOldDoc.originalEmbeddedSources;
+
+    const oldTabId = 'tab-old-tiled-v2';
+    const oldTileDocId = `recovery-v2/${encodeURIComponent(oldTabId)}`;
+    const oldPixels = new Uint8Array(16 * 16 * 4).fill(99);
+    const oldTiles = extractRgbaTiles(oldPixels, 16, 16, undefined, 256);
+    const oldStore = new IndexedDbTileStore();
+
+    await oldStore.saveDocument(
+      {
+        documentId: oldTileDocId,
+        estimatedBytes: oldPixels.byteLength,
+        payload: {
+          kind: 'tiled-v2',
+          tabId: oldTabId,
+          tileDocumentId: oldTileDocId,
+          name: 'Old Tiled V2',
+          width: 16,
+          height: 16,
+          layerCount: 1,
+          savedAt: 1700000005000,
+          viewport: { zoom: 1, panX: 0, panY: 0 },
+          document: rawOldDoc,
+          layerResources: [{
+            layerId: oldLayer.id,
+            source: { resourceId: `source/${oldLayer.id}`, width: 16, height: 16, tileSize: 256 },
+            mask: null,
+          }],
+          selectionResource: null,
+        },
+        resourceIds: [`source/${oldLayer.id}`],
+        savedAt: 1700000005000,
+        sessionKey: oldTabId,
+        version: 1,
+      },
+      [{
+        checkpoint: {
+          documentId: oldTileDocId,
+          height: 16,
+          layerId: `source/${oldLayer.id}`,
+          revision: 1,
+          savedAt: 1700000005000,
+          tileSize: 256,
+          width: 16,
+        },
+        mode: 'replace',
+        tiles: oldTiles,
+      }],
+    );
+
+    // Overwrite tile row in IndexedDB to strip `encoding`, matching pre-compression builds on disk.
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open('gimpshop-tile-checkpoints');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('tiles', 'readwrite');
+        tx.objectStore('tiles').put(
+          {
+            column: 0,
+            row: 0,
+            width: 16,
+            height: 16,
+            data: oldPixels.slice(),
+            fingerprint: tileFingerprint(oldPixels),
+          },
+          tileStorageKey(oldTileDocId, `source/${oldLayer.id}`, { column: 0, row: 0 }),
+        );
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+
+    const loadedOldTiled = await loadRecoverySession(oldTabId);
+    expect(loadedOldTiled && isTiledRecoverySession(loadedOldTiled)).toBe(true);
+    if (!loadedOldTiled || !isTiledRecoverySession(loadedOldTiled)) {
+      throw new Error('Expected old tiled-v2 session.');
+    }
+    expect(loadedOldTiled.checkpointId).toBeUndefined();
+    const migratedDoc = migrateRecoveryDocumentMetadata(loadedOldTiled.document);
+    expect(migratedDoc.annotations).toEqual([]);
+    expect(migratedDoc.layoutFrames).toEqual([]);
+
+    const oldSnapshot = await loadTiledRecoverySnapshot(loadedOldTiled);
+    expect(oldSnapshot).not.toBeNull();
+    const restoredOldPixels = await loadTiledRecoveryPixels(
+      oldSnapshot!,
+      loadedOldTiled.layerResources[0]!.source!,
+    );
+    expect(restoredOldPixels?.data).toEqual(oldPixels);
+    oldSnapshot?.release();
   });
 
   it('clears only the requested tiled tab and its tile document', async () => {
