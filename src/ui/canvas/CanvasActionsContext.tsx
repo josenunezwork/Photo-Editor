@@ -272,6 +272,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   prepareAgentAutopilotOutputV1: (input: AgentAutopilotOutputInputV1) => Promise<AgentAutopilotOutputResultV1>;
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   /** Human-only local previews; absent from the closed automation command surface. */
+  prepareAskSetPaging?: () => Promise<void>;
   previewAskSetLook?: (document: Document, look: KeptAskLook, mode: AskSetMode) => Promise<AskSetPreview>;
   captureAskSetReference?: (document: Document) => Promise<AskSetReferenceStatistics>;
   switchDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;

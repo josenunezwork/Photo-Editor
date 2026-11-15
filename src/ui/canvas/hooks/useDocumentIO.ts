@@ -1116,6 +1116,30 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return true;
   }, [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef]);
 
+  const setPagingEnabled = useRef(false);
+  const refreshPagedTabBytes = useCallback(async () => {
+    const renderer = compositorRef.current;
+    if (!renderer || !setPagingEnabled.current) return;
+    const { residentTabBytes } = await import('./documentTabPaging');
+    commitDocumentTabState(documentTabsRef.current.map(tab => ({ ...tab, memoryBytes: residentTabBytes(renderer, tab) })));
+  }, [commitDocumentTabState, compositorRef, documentTabsRef]);
+  const prepareAskSetPaging = useCallback(async (resourceVisitOwned = false) => {
+    const renderer = compositorRef.current;
+    if (!renderer) return;
+    const { pageInactiveDocument, acquireDocumentResourceVisit } = await import('./documentTabPaging');
+    const release = resourceVisitOwned ? undefined : await acquireDocumentResourceVisit(renderer);
+    setPagingEnabled.current = true;
+    try {
+      for (const tab of documentTabsRef.current) {
+        if (tab.session?.document) {
+          try { await pageInactiveDocument(renderer, tab.session.document); }
+          catch { /* Failed scratch writes retain their textures and remain charged to tab admission. */ }
+        }
+      }
+      await refreshPagedTabBytes();
+    } finally { release?.(); }
+  }, [compositorRef, documentTabsRef, refreshPagedTabBytes]);
+
   const syncLiveDocumentTab = useCallback((tabId: string) => {
     const session = useEditorStore.getState().captureDocumentSession();
     const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
@@ -1269,6 +1293,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       let nextTabId = previousTabId;
       let addedTab = false;
       let operationSucceeded = false;
+      let releaseResourceVisit: (() => void) | undefined;
 
       try {
       await options.beforePending?.(transitionToken, Object.freeze({ document: documentBefore, tabId: previousTabId }));
@@ -1278,6 +1303,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // Acquire inside the unwind boundary: a throwing Zustand subscriber must
       // still release the transition token and every partially projected flag.
       acquireTabBusy();
+      if (setPagingEnabled.current && compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
       if (documentBefore) {
         captureLiveDocumentTab(previousTabId);
       }
@@ -1305,6 +1331,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       captureLiveDocumentTab(nextTabId);
+      if (setPagingEnabled.current) await prepareAskSetPaging(true);
       try { options.onPermanentPublication?.(Object.freeze({ tabId: nextTabId, document: new WeakRef(documentAfter), epoch: useEditorStore.getState().documentReplacementEpoch })); } catch { /* Observer cannot change publication. */ }
       // Library callers can own a revocable presentation claim independently
       // of this completed native Open. Other entry points still reveal the canvas.
@@ -1354,6 +1381,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (options.failureFeedback) options.failureFeedback.reported = true;
       return false;
       } finally {
+        releaseResourceVisit?.();
         if (tokenActive) {
           useEditorStore.getState().releaseDocumentTransition(transitionToken);
           tokenActive = false;
@@ -1387,7 +1415,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
     return opened;
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -1876,16 +1904,23 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
+      let releaseResourceVisit: (() => void) | undefined;
       try {
+        if (setPagingEnabled.current && compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
         observeDocumentTabTransition(observer, () => ({ phase: 'publication', owner: {
           tabId: targetTabId,
           document: targetTab.session?.document ? new WeakRef(targetTab.session.document) : null,
           epoch: useEditorStore.getState().documentReplacementEpoch + 1,
         } }));
         captureLiveDocumentTab(currentTabId);
+        if (setPagingEnabled.current && targetTab.session?.document && compositorRef.current) {
+          const { hydrateDocumentResources } = await import('./documentTabPaging');
+          await hydrateDocumentResources(compositorRef.current, targetTab.session.document);
+        }
         commitDocumentTabState(documentTabsRef.current, targetTabId);
         restoreLiveDocumentTab(targetTab);
         syncLiveDocumentTab(targetTabId);
+        if (setPagingEnabled.current) await prepareAskSetPaging(true);
         // Observation follows the native publication, never a fulfilled void promise.
         if (observer) try {
           const state = useEditorStore.getState();
@@ -1910,6 +1945,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: 'refused', code: 'failure' };
         showToast(errorMessage(error, 'The document tab could not be switched.'), 'error');
       } finally {
+        releaseResourceVisit?.();
         releaseObservedTabBusy();
       }
     } finally {
@@ -1917,7 +1953,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string): Promise<
     | { action: 'cancel' | 'discard' }
@@ -1999,6 +2035,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ? useEditorStore.getState().history : closingTab.session?.history ?? null;
       let transitionToken: DocumentTransitionToken | null = null;
       let busyHeld = false;
+      let releaseResourceVisit: (() => void) | undefined;
       let retainedCloseFence = false;
       let releaseCorrespondence = () => true;
       const quarantineClose = (phase: 'publishing' | 'restoring') => {
@@ -2145,6 +2182,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         };
         busyHeld = true;
         acquireTabBusy();
+        if (setPagingEnabled.current && compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
         assertNoEffectDraft();
         if (!releaseCorrespondence()) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
 
@@ -2195,6 +2233,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             tabId: finalTargetId, document: targetTab.session?.document ? new WeakRef(targetTab.session.document) : null,
             epoch: source.documentReplacementEpoch + 1,
           } }));
+          if (setPagingEnabled.current && targetTab.session?.document && compositorRef.current) {
+            const { hydrateDocumentResources } = await import('./documentTabPaging');
+            await hydrateDocumentResources(compositorRef.current, targetTab.session.document);
+          }
           publishCloseStep(() => restoreLiveDocumentTab(targetTab, transitionToken ?? undefined), () => {
             const restored = useEditorStore.getState();
             const expectedDraft = targetTab.session?.effectDraft;
@@ -2297,6 +2339,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           code: retainedCloseFence ? 'quarantined' : 'failure' };
         showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
       } finally {
+        releaseResourceVisit?.();
         finishCloseTransition();
       }
     } finally {
@@ -2939,6 +2982,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     exportLayered('photoshop', fileName, options), [exportLayered]);
 
   return {
+    prepareAskSetPaging,
+    refreshPagedTabBytes,
     captureLiveDocumentTab,
     closeDocumentTab,
     createNewDocument,

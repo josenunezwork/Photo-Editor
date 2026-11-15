@@ -18,6 +18,6 @@ export const ASK_SET_COPY = {
   recipe: 'Save as recipe', recipeName: 'Recipe name', recipeSaved: 'Recipe saved on this device.', recipeFailed: 'The recipe could not be saved on this device.',
   lookLabel: 'Look',
   preparing: 'Preparing previews…', ready: 'Ready to review',
-  progress: (done: number, total: number) => `${done} of ${countNoun(total, 'photo')} processed`,
+  progress: (done: number, total: number, name?: string) => `${done} of ${total}${name ? `: ${name}` : ''}`,
   summary: (applied: number, skipped: number) => `${countNoun(applied, 'photo')} changed; ${countNoun(skipped, 'photo')} skipped.`,
 };

@@ -96,6 +96,44 @@ export class ResourceManager {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
   private resources = new Map<string, LayerResources>();
+  private pagedResources = new Map<string, import('./documentResourcePage').DocumentResourcePage>();
+  private pendingHydration = new Map<string, Promise<void>>();
+
+  isLayerResourcePaged(id: string): boolean { return this.pagedResources.has(id); }
+
+  /** Publishes a cold page only after its local write completes; a failed write leaves the texture intact. */
+  async pageLayerResource(id: string, canRelease: () => boolean = () => true): Promise<boolean> {
+    const resource = this.resources.get(id);
+    if (!resource) return this.pagedResources.has(id);
+    const { writeDocumentResourcePage } = await import('./documentResourcePage');
+    const snapshot = this.captureLayerResourceSnapshot(id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+    if (!snapshot) return false;
+    const page = await writeDocumentResourcePage(snapshot);
+    if (this.resources.get(id) !== resource || !canRelease()) { await page.remove(); return false; }
+    this.dispose(id);
+    this.pagedResources.set(id, page);
+    return true;
+  }
+
+  async hydrateLayerResource(id: string): Promise<void> {
+    const pending = this.pendingHydration.get(id);
+    if (pending) return pending;
+    const page = this.pagedResources.get(id);
+    if (!page) return;
+    const hydration = (async () => {
+      const snapshot = await page.read();
+      if (this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
+      this.restoreLayerResourceSnapshot(snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      this.pagedResources.delete(id);
+      void page.remove().catch(() => {});
+    })();
+    this.pendingHydration.set(id, hydration);
+    try { await hydration; } finally { this.pendingHydration.delete(id); }
+  }
+
+  private assertResourceResident(id: string): void {
+    if (this.pagedResources.has(id)) throw new Error('Load the local photo page before reading its pixels.');
+  }
   private selection: Texture | null = null;
   private nextMaskGeneration = 0;
   /**
@@ -163,6 +201,7 @@ export class ResourceManager {
   }
 
   getTexture(layerId: string): Texture | null {
+    this.assertResourceResident(layerId);
     return this.resources.get(layerId)?.texture ?? null;
   }
 
@@ -225,6 +264,7 @@ export class ResourceManager {
   }
 
   getMask(layerId: string): Texture | null {
+    this.assertResourceResident(layerId);
     return this.resources.get(layerId)?.mask ?? null;
   }
 
@@ -363,6 +403,7 @@ export class ResourceManager {
   }
 
   captureLayerResourceSnapshot(layerId: string, maxBytes: number): LayerResourceSnapshot | null {
+    this.assertResourceResident(layerId);
     const resource = this.resources.get(layerId);
 
     if (!resource) {
@@ -636,6 +677,7 @@ export class ResourceManager {
    * multi-hundred-megabyte snapshot.
    */
   captureSnapshot(maxBytes: number): ResourceManagerSnapshot {
+    if (this.pagedResources.size) throw new Error('A resident-only checkpoint cannot cover paged photos.');
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
     let byteLength = 0;
 
@@ -749,6 +791,9 @@ export class ResourceManager {
   }
 
   dispose(layerId: string): void {
+    const page = this.pagedResources.get(layerId);
+    this.pagedResources.delete(layerId);
+    if (page) void page.remove().catch(() => {});
     const resource = this.resources.get(layerId);
 
     if (!resource) {
@@ -783,6 +828,7 @@ export class ResourceManager {
   }
 
   disposeAll(): void {
+    for (const id of this.pagedResources.keys()) this.dispose(id);
     for (const layerId of this.resources.keys()) {
       this.dispose(layerId);
     }

@@ -81,6 +81,7 @@ export interface AskSetRunPorts {
   readonly switchTo: (id: string) => Promise<void>;
   readonly current: () => Document | null;
   readonly commit: (name: string, before: Document, after: Document) => boolean;
+  readonly onStart?: (index: number, target: AskSetTarget) => void;
   readonly onProgress: (outcomes: readonly AskSetOutcome[]) => void;
 }
 
@@ -89,6 +90,7 @@ export async function applyAskSet(look: KeptAskLook, targets: readonly AskSetTar
   const outcomes: AskSetOutcome[] = [];
   for (const target of targets) {
     const start = performance.now();
+    ports.onStart?.(outcomes.length + 1, target);
     let reason: string | null = signal.aborted ? ASK_SET_COPY.stopped : target.reason ?? null;
     if (!reason && !target.preview) reason = ASK_SET_COPY.previewFailed;
     if (!reason && target.preview) {

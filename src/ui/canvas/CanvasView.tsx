@@ -5160,6 +5160,8 @@ export function CanvasView() {
     saveProject,
     setLoadedDocument,
     switchDocumentTab,
+    prepareAskSetPaging,
+    refreshPagedTabBytes,
     syncLiveDocumentTab,
     withRevertedDocumentState,
     withTransientDocumentLease,
@@ -5212,6 +5214,7 @@ export function CanvasView() {
       }
     }
 
+    let releaseResourceVisit: (() => void) | undefined;
     const result = await writeRecoveryCheckpointTabs(
       () => { syncLiveDocumentTab(activeDocumentTabIdRef.current); return documentTabsRef.current; },
       (id) => id === activeDocumentTabIdRef.current
@@ -5220,6 +5223,20 @@ export function CanvasView() {
       {
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        prepareDocument: async document => {
+          if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
+            const paging = await import('./hooks/documentTabPaging');
+            releaseResourceVisit = await paging.acquireDocumentResourceVisit(compositor);
+            if (tabTransitionRef.current) throw new Error('Recovery waits for the photo change.');
+            await paging.hydrateDocumentResources(compositor, document);
+          }
+        },
+        releaseDocument: async document => {
+          if (releaseResourceVisit) {
+            try { if (document) await (await import('./hooks/documentTabPaging')).pageInactiveDocument(compositor, document); }
+            finally { releaseResourceVisit(); releaseResourceVisit = undefined; }
+          }
+        },
       },
     );
     return { ...result, ok: result.ok && !tabTransitionRef.current && !compositor.isContextLost() };
@@ -9060,11 +9077,21 @@ export function CanvasView() {
       publishCreativeStudioSelection,
       prepareAgentAutopilotOutputV1,
       releaseCreativeStudioReview,
+      prepareAskSetPaging,
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;
         if (!renderer) throw new Error('Renderer unavailable');
         const { previewAskSetLook } = await import('./agent/partner/askSetPreview');
-        const result = previewAskSetLook(renderer, document, look, mode);
+        const { hydrateDocumentResources, pageInactiveDocument, acquireDocumentResourceVisit } = await import('./hooks/documentTabPaging');
+        const release = await acquireDocumentResourceVisit(renderer);
+        let result;
+        try {
+          await hydrateDocumentResources(renderer, document);
+          result = previewAskSetLook(renderer, document, look, mode);
+        } finally {
+          try { await pageInactiveDocument(renderer, document); await refreshPagedTabBytes(); }
+          finally { release(); }
+        }
         if (!('before' in result)) throw new Error('Preview unavailable');
         return result;
       },

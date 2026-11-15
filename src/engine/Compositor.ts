@@ -2026,6 +2026,11 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  invalidateLayerCache(layerId: string): void {
+    this.ops.invalidateLayer(layerId);
+    this.invalidate();
+  }
+
   disposeLayerResource(layerId: string): void {
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
