@@ -1495,6 +1495,91 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     })).rejects.toThrow('Automation lost its source document tab.');
     expect(ports.tabOperationBusyRef.current).toBe(false);
   });
+
+  it('upgrades a progressive hub open to full resolution only while its preview layer witness still matches', async () => {
+    useEditorStore.getState().setDocument(null, { dirty: false });
+    useEditorStore.getState().setHubOpen(true);
+    const emptyTab = createEmptyDocumentTab('hub-tab');
+    useDocumentTabsStore.getState().publish([emptyTab], emptyTab.id);
+
+    const ports = lifecyclePorts(createBlankDocument(8, 8, 'Unused'));
+    const uploadImageToLayer = vi.fn();
+    const uploadScaledImageToLayer = vi.fn();
+    let witnessMatches = true;
+    ports.compositorRef.current = {
+      caps: { maxTextureSize: 8192 },
+      resources: {},
+      isContextLost: () => false,
+      uploadImageToLayer,
+      uploadScaledImageToLayer,
+      captureLayerResourceWitness: vi.fn(() => ({ layerId: 'layer-1', generation: 1 })),
+      layerResourceWitnessMatches: vi.fn(() => witnessMatches),
+      disposeLayerResource: vi.fn(),
+    } as never;
+
+    const openedDoc = createBlankDocument(4800, 3200, 'Mountain');
+    const primaryLayer = openedDoc.layers[0]!;
+    let resolveFull!: (payload: { layerId: string; bitmap: ImageBitmap; close: () => void } | null) => void;
+    const fullResolutionReady = new Promise<{ layerId: string; bitmap: ImageBitmap; close: () => void } | null>((resolve) => {
+      resolveFull = resolve;
+    });
+    vi.mocked(decodeToDocument).mockResolvedValueOnce({
+      document: openedDoc,
+      warning: null,
+      fullResolutionReady,
+    } as never);
+
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const file = new File(['jpeg'], 'mountain.jpg', { type: 'image/jpeg' });
+    await expect(result.current.openImageInDocumentTab(file, 'open')).resolves.toBe(true);
+
+    expect(decodeToDocument).toHaveBeenCalledWith(
+      file,
+      expect.anything(),
+      expect.any(Function),
+      expect.objectContaining({
+        progressive: true,
+        uploadPreviewToLayer: expect.any(Function),
+      }),
+    );
+    expect(useEditorStore.getState().document?.id).toBe(openedDoc.id);
+    expect(useEditorStore.getState().hubOpen).toBe(false);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    ports.dirtyRef.current = false;
+    const closeFirst = vi.fn();
+    const fullBitmap = { width: 4800, height: 3200 } as ImageBitmap;
+    resolveFull({ layerId: primaryLayer.id, bitmap: fullBitmap, close: closeFirst });
+    await waitFor(() => expect(closeFirst).toHaveBeenCalledTimes(1));
+    expect(uploadImageToLayer).toHaveBeenCalledWith(primaryLayer.id, fullBitmap);
+    expect(ports.dirtyRef.current).toBe(true);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // Second open where the user edits the layer before Stage 2 finishes: witness mismatch skips upload.
+    useEditorStore.getState().setDocument(null, { dirty: false });
+    useEditorStore.getState().setHubOpen(true);
+    useDocumentTabsStore.getState().publish([emptyTab], emptyTab.id);
+    uploadImageToLayer.mockClear();
+    witnessMatches = false;
+
+    const secondDoc = createBlankDocument(4800, 3200, 'PaintedBeforeSwap');
+    let resolveSecond!: (payload: { layerId: string; bitmap: ImageBitmap; close: () => void } | null) => void;
+    vi.mocked(decodeToDocument).mockResolvedValueOnce({
+      document: secondDoc,
+      warning: null,
+      fullResolutionReady: new Promise((resolve) => {
+        resolveSecond = resolve;
+      }),
+    } as never);
+
+    await expect(result.current.openImageInDocumentTab(file, 'open')).resolves.toBe(true);
+    const closeSecond = vi.fn();
+    resolveSecond({ layerId: secondDoc.layers[0]!.id, bitmap: fullBitmap, close: closeSecond });
+    await waitFor(() => expect(closeSecond).toHaveBeenCalledTimes(1));
+    expect(uploadImageToLayer).not.toHaveBeenCalled();
+  });
 });
 
 /**

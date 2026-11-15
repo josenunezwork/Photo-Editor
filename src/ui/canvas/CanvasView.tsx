@@ -172,6 +172,11 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import {
+  clearHubOpenTransitionFrame,
+  getHubOpenTransitionFrame,
+  useHubOpenTransitionFrame,
+} from '@/lib/shell/hubOpenTransition';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
@@ -1722,6 +1727,9 @@ export function CanvasView() {
   // (the store enforces the invariant); document-opening paths leave it and the
   // last-tab close returns to it.
   const hubOpen = useEditorStore((state) => state.hubOpen);
+  const showPanels = useEditorStore((state) => state.showPanels);
+  const zenMode = useEditorStore((state) => state.zenMode);
+  const hubOpenTransitionFrame = useHubOpenTransitionFrame();
   const setViewport = useEditorStore((state) => state.setViewport);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
@@ -1989,7 +1997,7 @@ export function CanvasView() {
     useDocumentTabsStore.getState().publish(tabs, activeTabId);
   }, [activeDocumentTabIdRef]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestRef.current = {
       document,
       viewport,
@@ -2004,6 +2012,12 @@ export function CanvasView() {
     // The rAF loop only redraws when `dirtyRef` is set, so a channel toggle that reached the store
     // but not this effect would appear to do nothing until some unrelated edit dirtied the canvas.
   }, [canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, viewport]);
+
+  useEffect(() => {
+    if (hubOpen || !document) {
+      clearHubOpenTransitionFrame();
+    }
+  }, [document, hubOpen]);
 
   // History can return to the exact object captured by a completed save. That
   // object identity—not its id/revision—is the savepoint, because divergent
@@ -3329,59 +3343,72 @@ export function CanvasView() {
     };
   }, [canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
 
-  useEffect(() => {
+  const syncCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
 
     if (!container || !canvas || !overlay) {
+      return;
+    }
+
+    const rect = container.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.max(1, rect.width);
+    const height = Math.max(1, rect.height);
+    const pixelWidth = Math.max(1, Math.round(width * dpr));
+    const pixelHeight = Math.max(1, Math.round(height * dpr));
+
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+
+    if (overlay.width !== pixelWidth || overlay.height !== pixelHeight) {
+      overlay.width = pixelWidth;
+      overlay.height = pixelHeight;
+    }
+
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    overlay.style.width = canvas.style.width;
+    overlay.style.height = canvas.style.height;
+    if (shouldPublishCanvasSizeDuringRecovery(useEditorStore.getState().automationIsolationQuarantine !== null)) {
+      try {
+        setCanvasSize({ width, height, dpr });
+      } catch (error) {
+        // A quarantine can be published after the check above by a concurrent
+        // recovery boundary. DOM/overlay sizing already completed safely.
+        if (useEditorStore.getState().automationIsolationQuarantine === null) throw error;
+      }
+    }
+    dirtyRef.current = true;
+  }, [setCanvasSize]);
+
+  // Measure the stage synchronously when chrome visibility changes so leaving
+  // the full-bleed Hub sizes the WebGL canvas and fits the viewport before the
+  // first frame paints rather than wiping the buffer on a post-paint resize.
+  useLayoutEffect(() => {
+    syncCanvasStageSize();
+  }, [canvasGeneration, hubOpen, showPanels, syncCanvasStageSize, zenMode]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+
+    if (!container) {
       return undefined;
     }
 
-    const resize = () => {
-      const rect = container.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      const width = Math.max(1, rect.width);
-      const height = Math.max(1, rect.height);
-      const pixelWidth = Math.max(1, Math.round(width * dpr));
-      const pixelHeight = Math.max(1, Math.round(height * dpr));
-
-      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
-        canvas.width = pixelWidth;
-        canvas.height = pixelHeight;
-      }
-
-      if (overlay.width !== pixelWidth || overlay.height !== pixelHeight) {
-        overlay.width = pixelWidth;
-        overlay.height = pixelHeight;
-      }
-
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      overlay.style.width = canvas.style.width;
-      overlay.style.height = canvas.style.height;
-      if (shouldPublishCanvasSizeDuringRecovery(useEditorStore.getState().automationIsolationQuarantine !== null)) {
-        try {
-          setCanvasSize({ width, height, dpr });
-        } catch (error) {
-          // A quarantine can be published after the check above by a concurrent
-          // recovery boundary. DOM/overlay sizing already completed safely.
-          if (useEditorStore.getState().automationIsolationQuarantine === null) throw error;
-        }
-      }
-      dirtyRef.current = true;
-    };
-
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(syncCanvasStageSize);
     observer.observe(container);
-    resize();
-    window.addEventListener('resize', resize);
+    syncCanvasStageSize();
+    window.addEventListener('resize', syncCanvasStageSize);
 
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', syncCanvasStageSize);
     };
-  }, [canvasGeneration, setCanvasSize]);
+  }, [canvasGeneration, syncCanvasStageSize]);
 
   // Keep the GPU viewport backdrop in sync with the active theme, and force a
   // redraw so the change shows immediately (even with no document open).
@@ -3502,6 +3529,15 @@ export function CanvasView() {
           }
 
           dirtyRef.current = false;
+          if (
+            latest.document
+            && !useEditorStore.getState().hubOpen
+            && latest.canvasSize.width > 1
+            && latest.canvasSize.height > 1
+            && getHubOpenTransitionFrame() !== null
+          ) {
+            window.requestAnimationFrame(() => clearHubOpenTransitionFrame());
+          }
         } catch (error) {
           renderHaltedRef.current = true;
           revokeAllDisplayedTransientFrames();
@@ -5738,14 +5774,26 @@ export function CanvasView() {
           });
           return snapshot ? attachSourceRawDigest(snapshot, sourceRawDigest) : null;
         }
-        const pixels = scopedExportPixels(compositor, capturedDocument, scope);
+        const boundedEdge = Math.max(64, Math.floor(maxEdge ?? 768));
+        const useDirectSample = scope === 'document'
+          && !trustedCropRect
+          && Math.max(capturedDocument.width, capturedDocument.height) > boundedEdge;
+        const pixels = useDirectSample
+          ? readPixelOnlyDocumentOutput(
+              pixelOutputPurpose,
+              capturedDocument,
+              (target) => compositor.captureCompositeSample(target, boundedEdge),
+            )
+          : scopedExportPixels(compositor, capturedDocument, scope);
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
-        const scale = Math.min(1, Math.max(64, Math.floor(maxEdge ?? 768)) / Math.max(pixels.width, pixels.height));
+        const scale = Math.min(1, boundedEdge / Math.max(pixels.width, pixels.height));
         const width = Math.max(1, Math.round(pixels.width * scale));
         const height = Math.max(1, Math.round(pixels.height * scale));
+        const originalWidth = useDirectSample ? capturedDocument.width : pixels.width;
+        const originalHeight = useDirectSample ? capturedDocument.height : pixels.height;
         const blob = await encodePixelsToBlob(pixels, { format: 'png', scale, matte, flattenAlpha });
         const dataUrl = includeDataUrl ? await blobToDataUrl(blob) : '';
-        return documentIsCurrent() ? attachSourceRawDigest(createExactCompositeSnapshot(blob, dataUrl, height, pixels.height, pixels.width, width), sourceRawDigest) : null;
+        return documentIsCurrent() ? attachSourceRawDigest(createExactCompositeSnapshot(blob, dataUrl, height, originalHeight, originalWidth, width), sourceRawDigest) : null;
       } catch { return null; }
     },
     [documentTabsRef],
@@ -6541,9 +6589,34 @@ export function CanvasView() {
       return;
     }
 
+    const expectedDocument = useEditorStore.getState().document ?? undefined;
+    const expectedRevision = expectedDocument?.revision;
+
     void (async () => {
       try {
-        const snapshot = await snapshotComposite({ maxEdge: 192 });
+        // Yield until after the opened photo presents its first frame so thumbnail
+        // readback never competes with shader warmup or first composite paint.
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          };
+          const timer = window.setTimeout(finish, 40);
+          window.requestAnimationFrame(() => {
+            window.clearTimeout(timer);
+            finish();
+          });
+        });
+        if (token && !isCurrentRecentCapture(captureLedger, id, token)) return;
+        const snapshot = await snapshotComposite({
+          expectedDocument,
+          expectedRevision,
+          maxBytes: MAX_LIBRARY_THUMBNAIL_BYTES,
+          maxEdge: 192,
+          minEdge: 48,
+        });
         let thumbnail = snapshot?.dataUrl;
 
         // Drop an oversized thumbnail rather than let saveRecentAsset reject the
@@ -9696,6 +9769,22 @@ export function CanvasView() {
         key={`webgl-canvas-${canvasGeneration.toString()}`}
         ref={canvasRef}
       />
+      {!hubOpen && document && hubOpenTransitionFrame ? (
+        <img
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute z-[1] select-none"
+          data-hub-open-preview="true"
+          draggable={false}
+          src={hubOpenTransitionFrame.src}
+          style={{
+            left: viewport.panX,
+            top: viewport.panY,
+            width: document.width * viewport.zoom,
+            height: document.height * viewport.zoom,
+          }}
+        />
+      ) : null}
       {historyScrubPreview ? (
         <img
           alt=""

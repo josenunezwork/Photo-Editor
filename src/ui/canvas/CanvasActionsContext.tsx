@@ -194,6 +194,8 @@ export interface OpenImageFileOptions {
   confirmDiscard?: boolean;
   /** The initiating surface owns whether successful opening leaves the Hub. */
   preserveHubOnOpen?: boolean;
+  /** Enables progressive preview handoff when a Hub workflow transitions to the editor on completion. */
+  interactiveOpenFromHub?: boolean;
   /** Automation-owned transient sources must not pollute the operator's Recents. */
   recordRecent?: boolean;
   /** @internal The caller already owns automationExecutionGate. */

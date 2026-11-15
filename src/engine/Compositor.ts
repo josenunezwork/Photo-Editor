@@ -688,6 +688,7 @@ export class Compositor {
     rectKey: string;
   }>();
   private readonly askDraftSelectionCache: { current: AskDraftSelectionCache | null } = { current: null };
+  private readonly previewTargetSizes = new Map<string, { readonly width: number; readonly height: number }>();
   private askDraftModelCache: {
     source: Document;
     window: AskDraftPreviewWindow;
@@ -835,6 +836,17 @@ export class Compositor {
 
   uploadImageToLayer(layerId: string, source: TexImageSource): void {
     const sourceSize = getTexImageSourceSize(source);
+    this.uploadScaledImageToLayer(layerId, source, sourceSize.width, sourceSize.height);
+  }
+
+  uploadScaledImageToLayer(layerId: string, source: TexImageSource, targetWidth: number, targetHeight: number): void {
+    const sourceSize = getTexImageSourceSize(source);
+    const exactMatch = sourceSize.width === targetWidth && sourceSize.height === targetHeight;
+    if (exactMatch) {
+      this.previewTargetSizes.delete(layerId);
+    } else {
+      this.previewTargetSizes.set(layerId, { width: targetWidth, height: targetHeight });
+    }
     const destination = this.resources.ensureLayerTexture(layerId, sourceSize.width, sourceSize.height);
     const temp = new Texture(this.gl, {
       width: sourceSize.width,
@@ -860,7 +872,24 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  private materializeLayerPreviewTexture(layerId: string): void {
+    const target = this.previewTargetSizes?.get(layerId);
+    if (!target) return;
+    this.previewTargetSizes.delete(layerId);
+    const texture = this.resources.getTexture(layerId);
+    if (texture && (texture.width !== target.width || texture.height !== target.height)) {
+      this.resampleDrawableToLayer(
+        layerId,
+        'layer',
+        { x: 0, y: 0, w: texture.width, h: texture.height },
+        target.width,
+        target.height,
+      );
+    }
+  }
+
   uploadPixelsToLayer(layerId: string, width: number, height: number, pixels: Uint8Array): void {
+    this.previewTargetSizes.delete(layerId);
     const destination = this.resources.ensureLayerTexture(layerId, width, height);
     const temp = new Texture(this.gl, {
       width,
@@ -960,8 +989,13 @@ export class Compositor {
     if (this.askDraftDocument) this.releaseAskDraftResources();
     this.releaseComparisonSnapshot();
     this.syncSelection(document);
-    const accumulator = this.composite(document);
-    this.present(accumulator, viewport, canvasSize, document);
+    const direct = this.directSingleLayerSampleTexture(document);
+    if (direct) {
+      this.presentTexture(direct, viewport, canvasSize, document);
+    } else {
+      const accumulator = this.composite(document);
+      this.present(accumulator, viewport, canvasSize, document);
+    }
     // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads
     // it via getPerfStats(). True end-to-end GPU time comes from runBenchmark().
     pushPerfSample(this.perf, performance.now() - start);
@@ -1786,15 +1820,22 @@ export class Compositor {
   }
 
   present(accumulator: Framebuffer, viewport: Viewport, canvasSize: CanvasSize, document: Document): void {
+    this.presentTexture(accumulator.texture, viewport, canvasSize, document);
+  }
+
+  private presentTexture(texture: Texture, viewport: Viewport, canvasSize: CanvasSize, document: Document): void {
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
 
+    const scaledPreview = typeof texture.width === 'number'
+      && typeof texture.height === 'number'
+      && (texture.width !== document.width || texture.height !== document.height);
     try {
-      accumulator.texture.setFilter(viewport.zoom >= 1 ? this.gl.NEAREST : this.gl.LINEAR);
+      texture.setFilter(viewport.zoom >= 1 && !scaledPreview ? this.gl.NEAREST : this.gl.LINEAR);
       this.presentProgram.use();
-      accumulator.texture.bind(0);
+      texture.bind(0);
       this.presentProgram.setUniform('uAccumulator', { kind: 'sampler2D', value: 0 });
       this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
       this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
@@ -1807,7 +1848,7 @@ export class Compositor {
       this.presentProgram.setUniform('uChannelMask', channels.mask);
       this.quad.drawFullscreen(this.presentProgram);
     } finally {
-      accumulator.texture.setFilter(this.gl.NEAREST);
+      texture.setFilter(this.gl.NEAREST);
     }
   }
 
@@ -1969,6 +2010,7 @@ export class Compositor {
   }
 
   captureLayerResourceSnapshot(layerId: string, maxBytes: number): LayerResourceSnapshot | null {
+    this.materializeLayerPreviewTexture(layerId);
     return this.resources.captureLayerResourceSnapshot(layerId, maxBytes);
   }
 
@@ -2050,6 +2092,9 @@ export class Compositor {
   }
 
   captureDrawableTiles(layerId: string, kind: DrawableKind, sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
+    if (kind === 'layer') {
+      this.materializeLayerPreviewTexture(layerId);
+    }
     return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects);
   }
 
@@ -2069,6 +2114,7 @@ export class Compositor {
   }
 
   disposeLayerResource(layerId: string): void {
+    this.previewTargetSizes?.delete(layerId);
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
     this.ops.invalidateLayer(layerId);
@@ -3018,6 +3064,7 @@ export class Compositor {
   }
 
   copyLayerTexture(sourceId: string, targetId: string): boolean {
+    this.materializeLayerPreviewTexture(sourceId);
     const source = this.resources.getTexture(sourceId);
 
     if (!source || sourceId === targetId) {
@@ -3226,6 +3273,9 @@ export class Compositor {
     blendMode: BlendMode = 'normal',
     effect?: PaintCoverageEffect,
   ): void {
+    if (kind === 'layer') {
+      this.materializeLayerPreviewTexture(layerId);
+    }
     const destination = this.drawableTexture(layerId, kind);
     const backup = this.resources.getTexture(backupId);
 
@@ -3368,6 +3418,9 @@ export class Compositor {
     opacity: number,
     replace = false,
   ): boolean {
+    if (kind === 'layer') {
+      this.materializeLayerPreviewTexture(layerId);
+    }
     const destination = this.drawableTexture(layerId, kind);
     const source = replace ? null : this.resources.getTexture(sourceId);
 
@@ -3649,7 +3702,7 @@ export class Compositor {
     // directly avoids reallocating and rendering a full-resolution float accumulator.
     const direct = this.directSingleLayerSampleTexture(document);
     if (direct) {
-      if (width === document.width && height === document.height) {
+      if (width === direct.width && height === direct.height) {
         return this.readTextureSrgb(direct, width, height, false);
       }
       try {
@@ -3710,7 +3763,11 @@ export class Compositor {
       return null;
     }
     const texture = this.resources.getTexture(layer.id);
-    return texture && texture.width === document.width && texture.height === document.height ? texture : null;
+    if (!texture) return null;
+    const previewTarget = this.previewTargetSizes?.get(layer.id);
+    const matchesDocument = (texture.width === document.width && texture.height === document.height)
+      || (previewTarget?.width === document.width && previewTarget.height === document.height);
+    return matchesDocument ? texture : null;
   }
 
   /** Bounded direct rect resample; avoids global-grid phase dropping a 1px region. */

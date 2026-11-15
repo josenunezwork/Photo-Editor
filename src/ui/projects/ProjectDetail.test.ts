@@ -235,7 +235,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenDocument'),
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenVersionCopy'),
     );
-    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true });');
+    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true, interactiveOpenFromHub: true });');
     expect(linkedOpen).toContain('if (!opened.opened) {');
     expect(linkedOpen.indexOf('if (!opened.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
   });

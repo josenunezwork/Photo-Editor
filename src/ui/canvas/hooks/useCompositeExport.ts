@@ -39,6 +39,7 @@ import type { RecentFileKind } from '@/lib/recent/recent';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { awaitPendingFullResolutionUpgrade } from '@/lib/shell/hubOpenTransition';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, ToastAction, ToastTone, CompositeSnapshot } from '@/ui/canvas/CanvasActionsContext';
 import { createExactCompositeSnapshot } from '@/ui/canvas/snapshot/boundedCompositeSnapshot';
 import { scopedExportPixels, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions';
@@ -183,6 +184,8 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         if (!delivery) showToast(failure.message, 'error');
         throw failure;
       }
+
+      await awaitPendingFullResolutionUpgrade(currentDocument.id);
 
       let captureStarted = false;
       try {
