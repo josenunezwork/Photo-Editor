@@ -163,7 +163,7 @@ export function ScopesPanel() {
         {hasDocument ? (
           <canvas aria-label={MODE_CAPTIONS[mode]} className="block h-auto w-full" ref={canvasRef} />
         ) : (
-          <div className="flex h-32 items-center justify-center px-3 text-center text-[11px] text-muted">
+          <div className="flex h-32 items-center justify-center px-3 text-center text-[11px] text-on-canvas">
             Open a document to read its waveform, parade, and vectorscope.
           </div>
         )}

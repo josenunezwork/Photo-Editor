@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Added
+- Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys and a dark grey canvas surround.
+
 ### Changed
 - Opening Ask downloads less JavaScript by removing the unused predecessor creative-session workspace and Autopilot output runtime; the other-photo review and recipe saver load when you choose Apply to Other Photos.
 - Ask chooses a stable row of visibly different starting points for each photo, balancing quick fixes, moods and finishing touches; similar and already-satisfied looks disappear. Background choices stay beside the row when supported, and more starting points open on demand.

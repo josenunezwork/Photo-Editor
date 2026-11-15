@@ -36,7 +36,7 @@ export interface AppearanceState {
   accent: string;
 }
 
-export const DEFAULT_APPEARANCE: AppearanceState = { theme: 'dark', accent: DEFAULT_ACCENT };
+export const DEFAULT_APPEARANCE: AppearanceState = { theme: 'system', accent: DEFAULT_ACCENT };
 
 const STORAGE_KEY = 'gimpshop:appearance';
 export const APPEARANCE_RESOLVED_EVENT = 'gimpshop:appearance-resolved';
@@ -63,7 +63,7 @@ function mixHex(a: string, b: string, t: number): string {
  */
 const PANEL_SURFACE: Readonly<Record<ResolvedThemeMode, string>> = {
   dark: '#2c2c2e',
-  light: '#f2f3f5',
+  light: '#f2f2f2',
 };
 
 /** WCAG 2.1 AA floor for body text (1.4.3). */
@@ -246,7 +246,7 @@ export function applyAppearance(state: AppearanceState): void {
   root.style.colorScheme = resolvedTheme;
 
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-  themeColorMeta?.setAttribute('content', resolvedTheme === 'light' ? '#e6e7ea' : '#1c1c1e');
+  themeColorMeta?.setAttribute('content', resolvedTheme === 'light' ? '#e6e6e6' : '#1c1c1e');
 
   const vars = accentVarsFor(normalized.accent, resolvedTheme);
   root.style.setProperty('--accent', vars.accent);
@@ -284,6 +284,6 @@ export function watchSystemAppearance(): () => void {
  * matches the DOM canvas backdrop under both themes.
  */
 export function canvasBackdropRgb(theme: ThemeMode): [number, number, number] {
-  const color = hexToRgba(resolveThemeMode(theme) === 'light' ? '#aeb2b9' : '#121212');
+  const color = hexToRgba(resolveThemeMode(theme) === 'light' ? '#404040' : '#121212');
   return [color.r, color.g, color.b];
 }
