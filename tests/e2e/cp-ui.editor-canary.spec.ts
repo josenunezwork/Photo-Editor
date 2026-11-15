@@ -594,7 +594,7 @@ for (const screen of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }
         };
         await settled();
         const before = await getStatus(page);
-        await host.getByRole('button', { name: ASK_STARTERS.find(starter => starter.id === 'warmer')!.label, exact: true }).click();
+        await submitPublicAsk(page, ASK_STARTERS.find(starter => starter.id === 'warmer')!.text);
         const bar = page.locator('[data-ask-draft-bar="true"]');
         await expect(bar.locator('[data-ask-keep="bar"]')).toBeEnabled();
         await settled();
