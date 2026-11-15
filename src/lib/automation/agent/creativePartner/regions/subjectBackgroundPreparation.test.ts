@@ -174,6 +174,32 @@ describe('large source subject preparation', () => {
     await second;
     expect(cache.isBackgroundFeatureless()).toBe(true);
 
+    // A wide bokeh wash whose colour shifts across the frame (exceeding the eroded window's p85)
+    // still produces sub-pixel change under an additional background blur and is treated as already smooth.
+    const bokehWidth = 200, bokehHeight = 140;
+    const bokehAlpha = Uint8Array.from({ length: bokehWidth * bokehHeight }, (_, i) => {
+      const x = i % bokehWidth, y = Math.floor(i / bokehWidth);
+      return x >= 55 && x < 145 && y >= 25 && y < 125 ? 255 : 0;
+    });
+    const bokehRgba = new Uint8Array(bokehWidth * bokehHeight * 4);
+    for (let i = 0; i < bokehWidth * bokehHeight; i++) {
+      const x = i % bokehWidth, y = Math.floor(i / bokehWidth);
+      if (bokehAlpha[i]! > 0) {
+        bokehRgba.set([124, 88, 66, 255], i * 4);
+      } else {
+        const r = Math.round(70 + 110 * (x / bokehWidth) + 28 * Math.sin(y / 14));
+        const g = Math.round(95 + 75 * (y / bokehHeight) + 22 * Math.cos(x / 16));
+        const b = Math.round(60 + 50 * ((x + y) / (bokehWidth + bokehHeight)));
+        bokehRgba.set([r, g, b, 255], i * 4);
+      }
+    }
+    const bokehSource: SubjectBackgroundSource = { identity: {}, width: bokehWidth, height: bokehHeight, revision: 1, sourceTier: 'S0' };
+    const bokehCache = createSubjectBackgroundPreparation({ read: () => bokehSource, capture: () => bokehRgba, cutout: async () => bokehAlpha });
+    const bokehBg = bokehCache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    await bokehBg;
+    expect(bokehCache.isBackgroundFeatureless()).toBe(true);
+
     const portrait = createSubjectPortrait(160, 107);
     let portraitSource: SubjectBackgroundSource = { identity: {}, width: portrait.width, height: portrait.height, revision: 1, sourceTier: 'S0' };
     const portraitCache = createSubjectBackgroundPreparation({

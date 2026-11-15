@@ -14,6 +14,22 @@ function sourceOf(photo: AskOnDevicePhotoV1): CreativeAssignmentSourceV1 {
     width: photo.width, height: photo.height, sourceDigest: UNREAD_DIGEST, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' };
 }
 
+function interpretOnDevice(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null) {
+  const words = text.trim();
+  if (!words) return null;
+  const source = sourceOf(photo);
+  if (!Number.isSafeInteger(source.width) || !Number.isSafeInteger(source.height) || source.width < 1 || source.height < 1) return null;
+  const assignmentId = 'ask-on-device-reading';
+  try {
+    return interpretCreativeAssignmentLocallyV1({
+      attempt: { sessionId: assignmentId, assignmentId, intentRevision: 1, workEpoch: 1, attemptId: assignmentId, source, parentBranchId: null, origin: 'local' },
+      brief: { version: 'creative-assignment-v1', assignmentId, originalText: words, intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
+      graph: { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null },
+      currentDraft: null, scope: { kind: 'whole-photo' }, text: words, photoStatistics,
+    });
+  } catch { return null; }
+}
+
 /**
  * MAGIC1: the on-device planner's own reading of `text` as a first request on this photo, synchronously and with no
  * authority: it renders, sends, admits and keeps nothing. The graph it returns is only what that planner would build;
@@ -21,20 +37,14 @@ function sourceOf(photo: AskOnDevicePhotoV1): CreativeAssignmentSourceV1 {
  * needing an answer or another workflow), which is the one case a request may leave the device (MAGIC1 addition A).
  */
 export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): CreativeAssignmentGraphV1 | null {
-  const words = text.trim();
-  if (!words) return null;
-  const source = sourceOf(photo);
-  if (!Number.isSafeInteger(source.width) || !Number.isSafeInteger(source.height) || source.width < 1 || source.height < 1) return null;
-  const assignmentId = 'ask-on-device-reading';
-  let result: ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
-  try {
-    result = interpretCreativeAssignmentLocallyV1({
-      attempt: { sessionId: assignmentId, assignmentId, intentRevision: 1, workEpoch: 1, attemptId: assignmentId, source, parentBranchId: null, origin: 'local' },
-      brief: { version: 'creative-assignment-v1', assignmentId, originalText: words, intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
-      graph: { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null },
-      currentDraft: null, scope: { kind: 'whole-photo' }, text: words, photoStatistics,
-    });
-  } catch { return null; }
-  if (result.code !== 'interpreted' || result.graph.operations.length === 0) return null;
+  const result = interpretOnDevice(text, photo, photoStatistics);
+  if (!result || result.code !== 'interpreted' || result.graph.operations.length === 0) return null;
   return result.brief.clauses.every(clause => clause.support === 'executable') ? result.graph : null;
+}
+
+/** True when the on-device planner handles `text` completely, either with a draft or an already-satisfied reply. */
+export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): boolean {
+  const result = interpretOnDevice(text, photo, photoStatistics);
+  return !!result && result.code === 'interpreted' && result.brief.clauses.length > 0
+    && result.brief.clauses.every(clause => clause.support === 'executable' || clause.support === 'already-satisfied');
 }

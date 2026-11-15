@@ -38,7 +38,7 @@ import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/a
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
-import { askOnDeviceGraphV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
@@ -693,7 +693,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
     const document = useEditorStore.getState().document;
     const photo = photoNow();
     return document !== null && (autoCorrectionKind(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
-      || photo !== null && askOnDeviceGraphV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null) !== null);
+      || photo !== null && askOnDeviceServesV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null));
   };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     if (generalImageTasksAvailable && input.type === 'submit') void generalImageConnection.discover();

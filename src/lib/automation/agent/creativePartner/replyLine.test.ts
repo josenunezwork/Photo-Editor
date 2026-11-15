@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeBalancedPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1 } from './replyLine';
+import {
+  CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAlreadySatisfiedReplyV1, describeBalancedPhotoReplyV1,
+  describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentHintV1,
+} from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
 function graphFor(text: string, graph: CreativeAssignmentGraphV1 = EMPTY, conversation?: CreativeAssignmentConversationV1): CreativeAssignmentGraphV1 {
@@ -152,6 +155,13 @@ it('limits an unchanged lighting or colour reply to the requested correction', (
   expect(describeBalancedPhotoReplyV1().text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto);
   expect(describeBalancedPhotoReplyV1('light').text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedLight);
   expect(describeBalancedPhotoReplyV1('colour').text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedColour);
+  expect(describeAlreadySatisfiedReplyV1('Make it brighter')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyBright);
+  expect(describeAlreadySatisfiedReplyV1('too dark')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyBright);
+  expect(describeAlreadySatisfiedReplyV1('Make it darker')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyDark);
+  expect(describeAlreadySatisfiedReplyV1('Increase contrast')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyHighContrast);
+  expect(describeAlreadySatisfiedReplyV1('too flat')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyHighContrast);
+  expect(describeAlreadySatisfiedReplyV1('make the colours pop')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyVivid);
+  expect(describeAlreadySatisfiedReplyV1('Make it warmer')).toBeNull();
 });
 
 

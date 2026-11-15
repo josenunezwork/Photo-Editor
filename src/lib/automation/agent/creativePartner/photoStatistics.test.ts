@@ -164,6 +164,16 @@ describe('studio product backgrounds and neutral white-balance references', () =
     const offWhiteOps = autoCorrection(offWhite, 'all');
     expect(offWhiteOps.some(op => op.kind === 'exposure' && op.exposureMilliEv < 0)).toBe(false);
     expect(offWhiteOps.some(op => op.kind === 'temperature')).toBe(false);
+
+    // Near-monochrome ceramic or small hardware on a studio sweep already looks balanced rather than
+    // drafting a sub-pixel clarity or vibrance adjustment.
+    const ceramicPlate = studioProduct([252, 252, 250], [186, 183, 178]);
+    expect(autoCorrection(ceramicPlate, 'all')).toEqual([]);
+    const smallHardware = analysePhotoStatistics(image(i => {
+      const x = i % 40, y = Math.floor(i / 40);
+      return x >= 17 && x < 23 && y >= 17 && y < 23 ? [68, 62, 54, 255] : [250, 250, 249, 255];
+    }, 1600), undefined, { width: 40, height: 40 })!;
+    expect(autoCorrection(smallHardware, 'all')).toEqual([]);
   });
 
   it('reports already-balanced colours instead of estimating a cyan cast from a warm product or skin tone', () => {

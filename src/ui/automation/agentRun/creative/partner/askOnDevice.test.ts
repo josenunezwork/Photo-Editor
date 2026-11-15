@@ -1,7 +1,7 @@
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { askOnDeviceGraphV1 } from './askOnDevice';
+import { askOnDeviceGraphV1, askOnDeviceServesV1 } from './askOnDevice';
 import { ASK_ENGINE_STARTERS, ASK_STARTERS } from './askCopy';
 
 const photo = { documentId: 'document-1', width: 1200, height: 800 } as const;
@@ -43,4 +43,13 @@ it('uses ready measurements for Enhance and refuses to invent them', () => {
   const measured = analysePhotoStatistics(pixels);
   expect(askOnDeviceGraphV1('enhance', photo, measured)?.operations.length).toBeGreaterThan(0);
   expect(askOnDeviceGraphV1('enhance', photo, null)).toBeNull();
+  expect(askOnDeviceServesV1('enhance', photo, null)).toBe(false);
+
+  // Already-bright photo stays on the device (answers in one sentence rather than handing off to the engine).
+  const bright = new Uint8Array(400).fill(238);
+  for (let i = 3; i < bright.length; i += 4) bright[i] = 255;
+  const brightStats = analysePhotoStatistics(bright);
+  expect(askOnDeviceGraphV1('Make it brighter', photo, brightStats)).toBeNull();
+  expect(askOnDeviceServesV1('Make it brighter', photo, brightStats)).toBe(true);
+  expect(askOnDeviceServesV1('remove the background', photo, brightStats)).toBe(false);
 });

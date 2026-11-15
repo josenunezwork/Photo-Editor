@@ -429,7 +429,7 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
     expect(tooColdOnWarm.code === 'interpreted' && tooColdOnWarm.graph.operations)
       .toMatchObject([{ kind: 'temperature', temperaturePermille: 200 }]);
 
-    // Already wide-dynamic-range image + "too flat"
+    // Already wide-dynamic-range image + "too flat" replies already high contrast rather than a sub-pixel clarity pass
     const wideRgba = makeSyntheticImage(20, 20, (x, y) => {
       const idx = y * 20 + x;
       if (idx < 120) return [5, 5, 6];
@@ -440,8 +440,22 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
     const tooFlatOnWide = interpretCreativeAssignmentLocallyV1({ ...request('too flat'), photoStatistics: wideStats });
     expect(tooFlatOnWide.code).toBe('interpreted');
     if (tooFlatOnWide.code === 'interpreted') {
-      expect(tooFlatOnWide.graph.operations.some(op => op.kind === 'clarity' && op.amountPermille > 0)).toBe(true);
+      expect(tooFlatOnWide.graph.operations).toEqual([]);
+      expect(tooFlatOnWide.brief.clauses).toMatchObject([{ operation: null, support: 'already-satisfied' }]);
     }
+
+    // Already bright photo + "Make it brighter" and monochrome photo + "make the colours pop" answer in one sentence
+    const snowStats = analysePhotoStatistics(makeSyntheticImage(20, 20, (x, y) =>
+      (x + y) % 5 === 0 ? [246, 246, 248] : [234, 235, 238]), undefined, { width: 20, height: 20 })!;
+    const brighterOnSnow = interpretCreativeAssignmentLocallyV1({ ...request('Make it brighter'), photoStatistics: snowStats });
+    expect(brighterOnSnow).toMatchObject({ code: 'interpreted', graph: EMPTY, brief: { clauses: [{ support: 'already-satisfied' }] } });
+
+    const monoStats = analysePhotoStatistics(makeSyntheticImage(20, 20, (x, y) => {
+      const v = 40 + ((x * 9 + y * 5) % 180);
+      return [v, v, v];
+    }), undefined, { width: 20, height: 20 })!;
+    const popOnMono = interpretCreativeAssignmentLocallyV1({ ...request('make the colours pop'), photoStatistics: monoStats });
+    expect(popOnMono).toMatchObject({ code: 'interpreted', graph: EMPTY, brief: { clauses: [{ support: 'already-satisfied' }] } });
   });
 
   it('keeps newly clipped pixels under 2% across Quick fixes, typed tone requests and Golden hour', () => {

@@ -488,10 +488,23 @@ function planPhotoAwareValues(
   direction: number,
   flags: Readonly<{ small: boolean; complaint: boolean; strong: boolean; large: boolean; singleClause: boolean }>,
   stats: PhotoStatistics,
-): readonly Readonly<[OperationKind, Values]>[] | null {
+): readonly Readonly<[OperationKind, Values]>[] | 'already-satisfied' | null {
   const { small, complaint, strong, large, singleClause } = flags;
   const studio = isStudioLightBackground(stats);
   const boost = strong || complaint && large ? 2 : 1;
+
+  if (singleClause) {
+    if ((property === 'exposure' || property === 'brightness') && direction > 0
+      && stats.medianLuminance >= 0.78 && stats.lowLuminance >= 0.14
+      && (stats.darkFraction ?? 0) < 0.025 && (stats.safeHighlightByte ?? 0) >= 238) {
+      return 'already-satisfied';
+    }
+    if ((property === 'exposure' || property === 'brightness') && direction < 0
+      && stats.medianLuminance <= 0.015 && stats.highLuminance <= 0.1
+      && (stats.safeShadowByte ?? 255) <= 4) {
+      return 'already-satisfied';
+    }
+  }
 
   if (complaint && !large && singleClause) {
     if (property === 'exposure' && direction > 0 && (stats.medianLuminance > 0.42 || studio)) {
@@ -507,10 +520,10 @@ function planPhotoAwareValues(
     }
     if (property === 'contrast' && direction > 0 && stats.highLuminance - stats.lowLuminance > 0.78) {
       const sol = solveSafeContrast(stats, 85);
-      if (sol.contrastPermille >= 45 && sol.gain >= 1.05) {
+      if (sol.contrastPermille >= 42 && sol.gain >= 1.035) {
         return [['brightness-contrast', { brightnessPermille: sol.brightnessPermille, contrastPermille: sol.contrastPermille }]];
       }
-      return [['clarity', { amountPermille: (stats.safeShadowByte ?? 20) <= 8 ? 70 : 135, radiusPixels: 8 }]];
+      return 'already-satisfied';
     }
   }
 
@@ -562,30 +575,40 @@ function planPhotoAwareValues(
     const wanted = small ? 50 : 150 * boost;
     const sol = solveSafeContrast(stats, wanted);
     if (sol.brightnessPermille === 0 && sol.contrastPermille === wanted) return null;
-    if (sol.contrastPermille >= (small ? 30 : 55) && sol.gain >= (small ? 1.03 : 1.06)) {
+    if (sol.contrastPermille >= (small ? 25 : 42) && sol.gain >= (small ? 1.025 : 1.035)) {
       return [['brightness-contrast', { brightnessPermille: singleClause ? sol.brightnessPermille : 0, contrastPermille: sol.contrastPermille }]];
     }
     if (!singleClause) return [['brightness-contrast', { brightnessPermille: 0, contrastPermille: Math.max(25, sol.contrastPermille) }]];
-    if (studio) {
-      if ((stats.safeHighlightByte ?? 255) <= 245) return [['brightness-contrast', { brightnessPermille: 80, contrastPermille: 60 }]];
-      return [['clarity', { amountPermille: (stats.safeShadowByte ?? 20) <= 8 ? 65 : 145, radiusPixels: 10 }]];
+    return 'already-satisfied';
+  }
+
+  if ((property === 'colourPop' || property === 'vibrance' || property === 'saturation' || property === 'vivid') && direction > 0 && singleClause) {
+    if (((stats.meanChroma ?? 0.1) < 0.045 && stats.colourfulFraction < 0.05)
+      || (studio && (stats.nearWhiteNeutralFraction ?? 0) >= 0.55 && (stats.meanChroma ?? 0.1) < 0.09)
+      || (stats.safeVibranceFloorPermille ?? 1000) < 140
+      || ((stats.safeVibrancePermille ?? 1000) < 65 && stats.colourfulFraction >= 0.2)) {
+      return 'already-satisfied';
     }
-    return [
-      ['brightness-contrast', { brightnessPermille: 0, contrastPermille: -80 }],
-      ['clarity', { amountPermille: 180, radiusPixels: 10 }],
-    ];
   }
 
   if (property === 'colourPop' && direction > 0) {
     const wanted = small ? 105 : 320 * boost;
-    const vib = Math.min(wanted, Math.floor((stats.safeVibrancePermille ?? 1000) * 0.88));
-    if (vib >= wanted && (stats.meanChroma ?? 0.1) >= 0.045) return null;
-    if (!singleClause || (vib >= (small ? 80 : 220) && (stats.meanChroma ?? 0.1) >= 0.045)) {
-      return [['vibrance', { vibrancePermille: Math.max(40, vib), saturationPermille: 0 }]];
+    const vibBoth = Math.min(wanted, Math.floor((stats.safeVibrancePermille ?? 1000) * 0.88));
+    if (vibBoth >= wanted && (stats.meanChroma ?? 0.1) >= 0.07) return null;
+    if (!singleClause || (vibBoth >= (small ? 80 : 200) && (stats.meanChroma ?? 0.1) >= 0.07)) {
+      return [['vibrance', { vibrancePermille: Math.max(40, vibBoth), saturationPermille: 0 }]];
     }
+    const vibFloor = Math.min(wanted, Math.floor((stats.safeVibranceFloorPermille ?? 1000) * 0.82));
+    const vibUse = Math.max(vibBoth, Math.min(small ? 95 : 280, vibFloor));
+    const satUse = !small && (stats.meanChroma ?? 0.1) < 0.08 && (stats.safeVibranceFloorPermille ?? 1000) >= 260 ? 65 : 0;
+    if ((stats.meanChroma ?? 0.1) * ((vibUse * 0.7 + satUse) / 1000) < 0.011) return 'already-satisfied';
     const out: [OperationKind, Values][] = [];
-    if (vib >= 40) out.push(['vibrance', { vibrancePermille: Math.floor(vib * 0.85), saturationPermille: 0 }]);
-    out.push(['clarity', { amountPermille: (stats.safeShadowByte ?? 20) <= 8 ? 65 : 125, radiusPixels: 8 }]);
+    if (vibUse + satUse > vibBoth && (stats.safeHighlightByte ?? 0) > 0) {
+      const k = (253.6 / stats.safeHighlightByte!) / (1 + 0.28 * ((vibUse + satUse) / 1000));
+      const bPerm = k < 1 ? Math.max(-220, Math.floor((k - 1) * 2000)) : 0;
+      if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    }
+    out.push(['vibrance', { vibrancePermille: Math.max(40, vibUse), saturationPermille: satUse }]);
     return out;
   }
 
@@ -672,6 +695,53 @@ function planPhotoAwareValues(
     return out;
   }
 
+  return null;
+}
+
+export type CreativeAssignmentAlreadySatisfiedKindV1 = 'bright' | 'dark' | 'contrast' | 'vivid';
+/** Classifies single-clause tone and colour requests that can report the photo already has that quality. */
+export function creativeAssignmentAlreadySatisfiedKindV1(text: string): CreativeAssignmentAlreadySatisfiedKindV1 | null {
+  const clauses = splitSubmission(text);
+  if (clauses.length !== 1) return null;
+  const wording = clauses[0]!;
+  if (readColorTreatment(wording) || autoCorrectionKind(wording) || readSubjectBackgroundRequest(wording, 'local')
+    || creativeAssignmentFollowUpV1(wording)) return null;
+  const reading = read(wording);
+  if (reading.numbers.length > 0) return null;
+  const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
+  const core = reading.tokens.filter(token => !vocabulary.filler.includes(token));
+  if (core.length > 1 && creativeAssignmentLookV1(core.join(' '))) return null;
+  const properties = new Map<CreativeAssignmentPropertyV1, Implied>();
+  let adjective = false, increase = false, decrease = false, down = false, complaint = false;
+  for (const token of reading.tokens) {
+    if (token === 'overly') { complaint = true; continue; }
+    if (token === 'way' || token === 'strong') continue;
+    const describing = vocabulary.adjectives[token];
+    const known = describing ?? vocabulary.nouns[token];
+    if (known) {
+      const previous = properties.get(known[0]);
+      if (previous !== undefined && previous !== 0 && known[1] !== 0 && previous !== known[1]) return null;
+      properties.set(known[0], describing ? known[1] : previous ?? known[1]);
+      if (describing) adjective = true;
+      continue;
+    }
+    if (creativeAssignmentLookV1(vocabulary.lookAliases[token] ?? token) && !vocabulary.filler.includes(token)) return null;
+    if (vocabulary.relative.includes(token)) { if (token === 'by') continue; }
+    if (token === 'down' || token === 'up') { if (token === 'down') down = true; else increase = true; continue; }
+    if (vocabulary.decrease.includes(token)) { decrease = true; continue; }
+    if (vocabulary.increase.includes(token)) { increase = true; continue; }
+    if (vocabulary.small.includes(token) || vocabulary.filler.includes(token)) continue;
+    return null;
+  }
+  if (properties.size !== 1 || (increase && (decrease || down && !adjective))) return null;
+  if (complaint && (!adjective || increase || decrease || down)) return null;
+  const [property, implied] = [...properties.entries()][0]!;
+  const direction = complaint ? -implied : adjective ? implied * (decrease ? -1 : 1)
+    : decrease || down ? -1 : increase ? 1 : implied;
+  if ((property === 'exposure' || property === 'brightness') && direction > 0) return 'bright';
+  if ((property === 'exposure' || property === 'brightness') && direction < 0) return 'dark';
+  if (property === 'contrast' && direction > 0) return 'contrast';
+  if ((property === 'colourPop' || property === 'vibrance' || property === 'saturation' || property === 'vivid') && direction > 0) return 'vivid';
   return null;
 }
 
@@ -836,6 +906,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   if (request.attempt.origin === 'local' && scope.kind === 'whole-photo' && request.photoStatistics
     && steps.every(([kind]) => !findOperation(request.graph, kind, scope))) {
     const planned = planPhotoAwareValues(property, direction, { small, complaint, strong, large, singleClause }, request.photoStatistics);
+    if (planned === 'already-satisfied') return one({ operation: null, scope, support: 'already-satisfied' });
     if (planned && planned.every(([kind]) => !findOperation(request.graph, kind, scope))) {
       const items: ParsedItem[] = [];
       for (const [kind, override] of planned) {

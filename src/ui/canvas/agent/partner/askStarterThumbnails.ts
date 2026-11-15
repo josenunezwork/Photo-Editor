@@ -10,7 +10,7 @@ import {
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { Document } from '@/model/Document';
-import { askOnDeviceGraphV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { askOnDeviceGraphV1, askOnDeviceServesV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import {
   createCreativePartnerSelectionNeutralCompilerV1,
   creativePartnerDocumentWithoutSelectionV1,
@@ -166,12 +166,11 @@ export function compileAskStarterDocumentV1(
     return document;
   }
 
-  const graph = askOnDeviceGraphV1(
-    starterText,
-    { documentId: document.id, width: document.width, height: document.height },
-    photoStatistics,
-  );
-  if (!graph) return null;
+  const starterPhoto = { documentId: document.id, width: document.width, height: document.height };
+  const graph = askOnDeviceGraphV1(starterText, starterPhoto, photoStatistics);
+  if (!graph) {
+    return photoStatistics && askOnDeviceServesV1(starterText, starterPhoto, photoStatistics) ? document : null;
+  }
 
   const existingIds = new Set(plain.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
   const globals = graph.operations.filter(operation => operation.scope.kind === 'whole-photo');
