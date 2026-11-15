@@ -1331,7 +1331,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       captureLiveDocumentTab(nextTabId);
-      if (setPagingEnabled.current) await prepareAskSetPaging(true);
+      if (setPagingEnabled.current && !options.retainBusyOnSuccess && !options.transitionToken) await prepareAskSetPaging(true);
       try { options.onPermanentPublication?.(Object.freeze({ tabId: nextTabId, document: new WeakRef(documentAfter), epoch: useEditorStore.getState().documentReplacementEpoch })); } catch { /* Observer cannot change publication. */ }
       // Library callers can own a revocable presentation claim independently
       // of this completed native Open. Other entry points still reveal the canvas.

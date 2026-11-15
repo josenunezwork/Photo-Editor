@@ -1,7 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RESOURCE_PAGE_STRIP_BYTES, writeDocumentResourcePage } from './documentResourcePage';
-import type { RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -24,7 +23,7 @@ it('stores and restores exact History tiles with at most one bounded strip per r
   });
   const sizes: number[] = await new Promise((resolve, reject) => {
     const request = database.transaction('pages').objectStore('pages').getAll();
-    request.onsuccess = () => resolve((request.result as RawTextureTileSnapshot[]).map(tile => tile.data.byteLength)); request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve((request.result as Array<{ data: Blob }>).map(tile => tile.data.size)); request.onerror = () => reject(request.error);
   });
   expect(sizes).toHaveLength(2);
   expect(Math.max(...sizes)).toBeLessThanOrEqual(RESOURCE_PAGE_STRIP_BYTES);

@@ -458,6 +458,25 @@ describe('useDocumentLifecycle close ordering', () => {
     resetTabAndEditorStores();
   });
 
+  it.each([false, true])('pages ordinary opens but retains a temporary lease source (retained busy: %s)', async retainBusyOnSuccess => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const pageLayerResource = vi.fn().mockResolvedValue(undefined);
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = {
+      resources: { pageLayerResource, isLayerResourcePaged: () => false },
+      invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
+    } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await result.current.prepareAskSetPaging();
+    await expect(result.current.runAsNewDocumentTab('Opened', async token => {
+      useEditorStore.getState().setDocument(opened, { transitionToken: token });
+    }, { retainBusyOnSuccess })).resolves.toBe(true);
+    expect(pageLayerResource).toHaveBeenCalledTimes(retainBusyOnSuccess ? 0 : source.layers.length);
+  });
+
   it('restores the source after a failed open while token-authorized cleanup disposes only the detached session', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened then failed');
