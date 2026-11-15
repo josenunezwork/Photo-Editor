@@ -17,7 +17,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(align: 'left' | 'center' | 'right' = 'left', selectionBounds?: { x: number; y: number; w: number; h: number }, offset = { x: 10, y: 20 }) {
+function setup(align: 'left' | 'center' | 'right' = 'left', selectionBounds?: { x: number; y: number; w: number; h: number }, offset = { x: 10, y: 20 }, photoSize = { width: 100, height: 60 }) {
   const ctx = {
     font: '', textAlign: 'left', textBaseline: 'top',
     measureText(text: string) {
@@ -31,7 +31,7 @@ function setup(align: 'left' | 'center' | 'right' = 'left', selectionBounds?: { 
   vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) });
   const layer = createRasterLayer({ id: 'text', name: 'Text', width: 20, height: 10, offset });
   layer.text = { ...createTextContent(20, 10), content: 'Hi', x: 2, y: 2, align };
-  const created = createDocument({ name: 'Growth', width: 100, height: 60, layers: [layer], activeLayerId: layer.id });
+  const created = createDocument({ name: 'Growth', ...photoSize, layers: [layer], activeLayerId: layer.id });
   const document = selectionBounds ? { ...created, selection: { id: 'selection', width: 100, height: 60, data: new Float32Array(6000), bounds: selectionBounds, feather: 0 } } : created;
   useEditorStore.getState().setResourceBridge(null);
   useEditorStore.getState().setDocument(document);
@@ -67,6 +67,62 @@ function setup(align: 'left' | 'center' | 'right' = 'left', selectionBounds?: { 
 }
 
 describe('native point-text source growth', () => {
+  it.each([[4000, 3000], [6000, 4000], [10000, 5000]])('keeps caption storage and history bounded on a %i × %i photo', (width, height) => {
+    const { resources } = setup('left', undefined, undefined, { width, height });
+    useEditorStore.getState().addTextLayer({ content: 'New text', fontSize: 200, position: { x: width * 0.8, y: height * 0.8 } });
+    const before = useEditorStore.getState().document!;
+    const layer = before.layers.find(entry => entry.id === before.activeLayerId)!;
+    const original = resources.get(layer.id)!.source.data.slice();
+    expect(layer.sourceSize.w * layer.sourceSize.h).toBeLessThan(100_000);
+    expect(layer.offset.x + layer.text!.x).toBe(width * 0.8);
+    expect(layer.offset.y + layer.text!.y).toBe(height * 0.8);
+    const state = useEditorStore.getState();
+    expect(state.commitTextSplices(layer.id, { documentId: before.id, expectedDocument: before, baseRevision: before.revision,
+      baseContent: 'New text', splices: [{ start: 0, end: 8, insert: 'An ordinary caption' }], finalContent: 'An ordinary caption' })).toBe('committed');
+    const after = useEditorStore.getState().document!;
+    const edited = after.layers.find(entry => entry.id === layer.id)!;
+    const expectedBytes = 16 * (layer.sourceSize.w * layer.sourceSize.h + edited.sourceSize.w * edited.sourceSize.h);
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(expectedBytes);
+    expect(expectedBytes).toBeLessThan(2_000_000);
+    expect(useEditorStore.getState().documentByteAdmissionWarning).toBeNull();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(resources.get(layer.id)!.source.data).toEqual(original);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toBe(after);
+    expect(resources.get(layer.id)!.source.width).toBe(edited.sourceSize.w);
+  });
+
+  it('grows compact captions for new lines and styled runs instead of clipping them to the placeholder', () => {
+    setup();
+    useEditorStore.getState().addTextLayer({ content: 'Hi', fontSize: 24, position: { x: 50, y: 30 } });
+    const before = useEditorStore.getState().document!;
+    const layer = before.layers.find(entry => entry.id === before.activeLayerId)!;
+    useEditorStore.getState().setTextContent(layer.id, { content: 'Longer caption\nSecond line', underline: true,
+      runs: [{ start: 0, end: 6, style: { fontSize: 40, italic: true } }] });
+    const grown = useEditorStore.getState().document!.layers.find(entry => entry.id === layer.id)!;
+    expect(grown.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
+    expect(grown.sourceSize.h).toBeGreaterThan(layer.sourceSize.h);
+    expect(grown.offset.x + grown.text!.x).toBe(50);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('does not publish a newly measured text source over a changed document', () => {
+    const { ctx, bridge } = setup();
+    const foreign = createDocument({ name: 'Foreign', width: 100, height: 60, layers: [], activeLayerId: null });
+    const createLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge({ ...bridge, createLayer });
+    ctx.measureText = () => {
+      useEditorStore.setState({ document: foreign });
+      return { width: 30, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 30, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 5 };
+    };
+    useEditorStore.getState().addTextLayer({ content: 'Caption' });
+    expect(useEditorStore.getState().document).toBe(foreign);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(createLayer).not.toHaveBeenCalled();
+  });
+
   it('grows the source and restores exact native before/after through Undo and Redo', () => {
     const { document, layer, resources, install, dispose } = setup();
     useEditorStore.getState().setTextContent(layer.id, { content: 'Longer label' });

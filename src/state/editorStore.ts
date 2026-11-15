@@ -1,6 +1,6 @@
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { create } from 'zustand';
@@ -5747,7 +5747,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
     },
     addTextLayer: (request, mutationOptions) => {
-      const before = get().document;
+      const beforeState = get();
+      const before = beforeState.document;
 
       if (!before) {
         return;
@@ -5796,13 +5797,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
           }
         : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow };
-      const layer = createRasterLayer({
+      let layer = createRasterLayer({
         name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,
         height: before.height,
         parentId: parentForNewLayer(before),
       });
       layer.text = text;
+      layer = planNewPointTextLayerV1(layer);
+      if (get().document !== before || get().history !== beforeState.history
+        || get().documentReplacementEpoch !== beforeState.documentReplacementEpoch || get().resourceBridge !== beforeState.resourceBridge) return;
+      if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, insertionIndexAboveActive(before, layer.parentId)))) return;
       const index = insertionIndexAboveActive(before, layer.parentId);
 
       runDocumentCommand(

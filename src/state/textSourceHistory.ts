@@ -186,7 +186,7 @@ export function createTextSourceHistory(options: TextSourceHistoryOptions) {
       const nextSize = layerSourceSize(nextLayer);
       if (nextSize.w !== size.w || nextSize.h !== size.h) throw new Error('Text source dimensions changed.');
       const workingBytes = retained ? (owner.replace ? 24 : 64) : (owner.replace ? 84 : 124);
-      if (!options.admit(retained ? 0 : memoryBytes!, workingBytes)) {
+      if (!options.admit(retained ? 0 : memoryBytes!, 0, oldArea * workingBytes)) {
         throw admissionError;
       }
       owner.assertOwner();
@@ -230,7 +230,7 @@ export function createTextSourceHistory(options: TextSourceHistoryOptions) {
         return;
       }
       const owner = ownerFor(after, false);
-      if (!options.admit(0, 40)) throw new Error('Text history exceeds available memory.');
+      if (!options.admit(0, 0, oldArea * 40)) throw new Error('Text history exceeds available memory.');
       owner.assertOwner();
       if (!retained || owner.restore?.call(owner.bridge, beforeId, layer.id) !== true) {
         throw new Error('Text source could not be restored exactly.');
