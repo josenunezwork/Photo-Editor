@@ -2,8 +2,8 @@ import { COLOR_FIELDS, COLOR_NEUTRAL, COLOR_RANGES, readColorTreatment } from '.
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import {
-  autoCorrection, autoCorrectionKind, isStudioLightBackground, safeNegativeExposureMilliEv, safePositiveExposureMilliEv,
-  safeTemperaturePermille, safeTintPermille, solveSafeContrast, type PhotoStatistics,
+  autoCorrection, autoCorrectionKind, isStudioLightBackground, linearToSrgbUnit, safeNegativeExposureMilliEv,
+  safePositiveExposureMilliEv, safeTemperaturePermille, safeTintPermille, solveSafeContrast, srgbByteToLinear, type PhotoStatistics,
 } from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
@@ -417,6 +417,8 @@ export function creativeAssignmentContextualFollowUpV1(wording: string, request:
 
 type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>> }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
+const supportAt = (request: InterpretInput, operation: CreativeAssignmentOperationValueV1, scope: CreativeAssignmentScopeV1): CreativeAssignmentSupportV1 =>
+  creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin });
 
 /** A follow-up applied to the last change: every field it moved, moved again by a fraction of that move. */
 function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, scope: CreativeAssignmentScopeV1): readonly ParsedItem[] {
@@ -455,7 +457,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   for (const entry of byOperation.values()) {
     const operation = operationOf(request.attempt.origin, entry.kind, entry.values);
     if (!operation) return failure('needs-clarification');
-    items.push({ operation, scope: entry.scope, support: creativeAssignmentOperationSupportV1({ operation, scope: entry.scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
+    items.push({ operation, scope: entry.scope, support: supportAt(request, operation, entry.scope) });
   }
   return items;
 }
@@ -470,23 +472,17 @@ function look(entry: CreativeAssignmentLookV1, request: InterpretInput, scope: C
     && ((request.photoStatistics?.borderLightNeutralFraction ?? 0) >= 0.5 || (request.photoStatistics?.borderNeutralFraction ?? 0) >= 0.55)
     ? entry.operations.filter(operation => operation.kind !== 'temperature')
     : entry.operations;
-  return operations.map(operation => ({ operation, scope, look: entry,
-    support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) }));
+  return operations.map(operation => ({ operation, scope, look: entry, support: supportAt(request, operation, scope) }));
 }
 
-const srgbByteToLinear = (byte: number): number => {
-  const c = Math.max(0, Math.min(1, byte / 255));
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-};
-const linearToSrgbUnit = (value: number): number => {
-  const c = Math.max(0, Math.min(1, value));
-  return c <= 0.0031308 ? c * 12.92 : 1.055 * (c ** (1 / 2.4)) - 0.055;
+const pushPrePull = (out: [OperationKind, Values][], k: number, minB = -220, cPerm = 0): void => {
+  const bPerm = k < 1 ? Math.max(minB, Math.floor((k - 1) * 2000)) : 0;
+  if (bPerm < 0 || cPerm !== 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: cPerm }]);
 };
 
 /**
- * Moderates mirrored complaints on photos already in the opposite state and rolls tone/colour
- * steps off before pushing more than 2% of unclipped pixels to 0 or 255. Dramatic moods (noir,
- * lowKey, highKey, night, moody, cinematic) keep their intentional contrast/exposure crush.
+ * Moderates mirrored complaints on photos already in the opposite state and rolls tone, colour
+ * and mood steps off before pushing more than 2% of unclipped pixels into tonal blowout or crush.
  */
 function planPhotoAwareValues(
   property: CreativeAssignmentPropertyV1,
@@ -585,9 +581,8 @@ function planPhotoAwareValues(
     const peakByte = wanted > 0 ? (stats.safeRedHighlightByte ?? 0) : (stats.safeBlueHighlightByte ?? 0);
     const maxPostBc = peakByte > 0 ? ((253.0 / 255) / (1 + 0.3 * (targetMag / 1000)) - floorOffset) / slant : 2;
     const k = peakByte > 0 ? maxPostBc / (peakByte / 255) : 2;
-    const bPerm = k < 1 ? Math.max(-350, Math.floor((k - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [];
-    if (bPerm < 0 || cPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: cPerm }]);
+    pushPrePull(out, k, -350, cPerm);
     out.push(['temperature', { temperaturePermille: targetT, tintPermille: 0 }]);
     return out;
   }
@@ -605,10 +600,8 @@ function planPhotoAwareValues(
       ? Math.max(stats.safeRedHighlightByte ?? 0, stats.safeBlueHighlightByte ?? 0)
       : (stats.safeHighlightByte ?? 0);
     const channelGain = 1 + (direction > 0 ? 0.06 : 0.12) * (targetMag / 1000);
-    const k = peakByte > 0 ? (253.8 / peakByte) / channelGain : 1;
-    const bPerm = k < 1 ? Math.max(-260, Math.floor((k - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [];
-    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    pushPrePull(out, peakByte > 0 ? (253.8 / peakByte) / channelGain : 1, -260);
     out.push(['temperature', { temperaturePermille: 0, tintPermille: targetTi }]);
     return out;
   }
@@ -646,9 +639,7 @@ function planPhotoAwareValues(
     if ((stats.meanChroma ?? 0.1) * ((vibUse * 0.7 + satUse) / 1000) < 0.011) return 'already-satisfied';
     const out: [OperationKind, Values][] = [];
     if (vibUse + satUse > vibBoth && (stats.safeHighlightByte ?? 0) > 0) {
-      const k = (253.6 / stats.safeHighlightByte!) / (1 + 0.28 * ((vibUse + satUse) / 1000));
-      const bPerm = k < 1 ? Math.max(-220, Math.floor((k - 1) * 2000)) : 0;
-      if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+      pushPrePull(out, (253.6 / stats.safeHighlightByte!) / (1 + 0.28 * ((vibUse + satUse) / 1000)));
     }
     out.push(['vibrance', { vibrancePermille: Math.max(40, vibUse), saturationPermille: satUse }]);
     return out;
@@ -664,9 +655,7 @@ function planPhotoAwareValues(
       const vibUse = Math.max(safeCeil, Math.min(wanted, safeFloor));
       const out: [OperationKind, Values][] = [];
       if (vibUse > safeCeil && (stats.safeHighlightByte ?? 0) > 0) {
-        const k = (253.6 / stats.safeHighlightByte!) / (1 + 0.28 * (vibUse / 1000));
-        const bPerm = k < 1 ? Math.max(-220, Math.floor((k - 1) * 2000)) : 0;
-        if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+        pushPrePull(out, (253.6 / stats.safeHighlightByte!) / (1 + 0.28 * (vibUse / 1000)));
       }
       out.push(['vibrance', { vibrancePermille: Math.max(35, vibUse), saturationPermille: 0 }]);
       return out;
@@ -680,9 +669,7 @@ function planPhotoAwareValues(
     const satUse = Math.floor(wantedSat * scale);
     const out: [OperationKind, Values][] = [];
     if (singleClause && vibUse + satUse > safeCeil && (stats.safeHighlightByte ?? 0) > 0) {
-      const k = (253.6 / stats.safeHighlightByte!) / (1 + 0.28 * ((vibUse + satUse) / 1000));
-      const bPerm = k < 1 ? Math.max(-220, Math.floor((k - 1) * 2000)) : 0;
-      if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+      pushPrePull(out, (253.6 / stats.safeHighlightByte!) / (1 + 0.28 * ((vibUse + satUse) / 1000)));
     }
     out.push(['vibrance', { vibrancePermille: vibUse, saturationPermille: satUse }]);
     return out;
@@ -716,10 +703,8 @@ function planPhotoAwareValues(
     const peak = Math.max(stats.safeRedHighlightByte ?? 0, (stats.safeHighlightByte ?? 0) * 0.98);
     const postEvRed = peak > 0 ? linearToSrgbUnit(Math.min(1, srgbByteToLinear(peak) * evGain)) * 255 : 0;
     const tempVibGain = (1 + 0.3 * (finalT / 1000) + 0.06 * (ti / 1000)) * (1 + 0.32 * (vib / 1000));
-    const neededK = postEvRed > 0 ? (253.0 / postEvRed) / tempVibGain : 1;
-    const bPerm = neededK < 1 ? Math.max(-340, Math.floor((neededK - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [['exposure', { exposureMilliEv: ev }]];
-    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    pushPrePull(out, postEvRed > 0 ? (253.0 / postEvRed) / tempVibGain : 1, -340);
     out.push(['temperature', { temperaturePermille: finalT, tintPermille: ti }]);
     out.push(['vibrance', { vibrancePermille: Math.max(0, vib), saturationPermille: 0 }]);
     return out;
@@ -734,10 +719,8 @@ function planPhotoAwareValues(
     if (finalT === wantedT && vib === (small ? 65 : 200) && (stats.safeVibrancePermille ?? 1000) >= 400) return null;
     const peak = Math.max(stats.safeRedHighlightByte ?? 0, (stats.safeHighlightByte ?? 0) * 0.98);
     const tempVibGain = (1 + 0.3 * (finalT / 1000)) * (1 + 0.32 * (vib / 1000));
-    const neededK = peak > 0 ? (253.0 / peak) / tempVibGain : 1;
-    const bPerm = neededK < 1 ? Math.max(-340, Math.floor((neededK - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [];
-    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    pushPrePull(out, peak > 0 ? (253.0 / peak) / tempVibGain : 1, -340);
     out.push(['temperature', { temperaturePermille: finalT, tintPermille: 0 }]);
     out.push(['vibrance', { vibrancePermille: Math.max(0, vib), saturationPermille: 0 }]);
     return out;
@@ -752,10 +735,8 @@ function planPhotoAwareValues(
     const evGain = 2 ** (ev / 1000);
     const peak = Math.max(stats.safeBlueHighlightByte ?? 0, (stats.safeHighlightByte ?? 0) * 0.98);
     const postEvBlue = peak > 0 ? linearToSrgbUnit(Math.min(1, srgbByteToLinear(peak) * evGain)) * 255 : 0;
-    const neededK = postEvBlue > 0 ? (253.2 / postEvBlue) / (1 - 0.3 * (finalT / 1000)) : 1;
-    const bPerm = neededK < 1 ? Math.max(-340, Math.floor((neededK - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [['exposure', { exposureMilliEv: ev }]];
-    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    pushPrePull(out, postEvBlue > 0 ? (253.2 / postEvBlue) / (1 - 0.3 * (finalT / 1000)) : 1, -340);
     out.push(['temperature', { temperaturePermille: finalT, tintPermille: 0 }]);
     out.push(['vibrance', { vibrancePermille: 0, saturationPermille: small ? -40 : -120 }]);
     return out;
@@ -769,11 +750,68 @@ function planPhotoAwareValues(
     ];
   }
 
-  if (property === 'cinematic' && direction > 0 && singleClause && studio) {
+  if (property === 'cinematic' && direction > 0 && singleClause) {
+    const wantedC = small ? 50 : 150;
+    const finalT = studio ? (small ? -30 : -70) : (small ? -40 : -120);
+    const gb = 1 - 0.3 * (finalT / 1000);
+    const gr = 1 + 0.3 * (finalT / 1000);
+    const hiPeak = Math.max(stats.safeHighlightByte ?? 0, stats.safeBlueHighlightByte ?? 0);
+    const sol = solveSafeContrast(stats, wantedC, {
+      hiByte: hiPeak,
+      floorByte: 1.6 / gr,
+      ceilByte: Math.min(253.8, 253.6 / gb),
+    });
+    if (!studio && sol.brightnessPermille === 0 && sol.contrastPermille === wantedC) return null;
+    let bPerm = sol.brightnessPermille;
+    let cPerm = sol.contrastPermille;
+    if (cPerm < 20) {
+      cPerm = (stats.safeShadowByte ?? 255) <= 8 && (stats.safeBlueHighlightByte ?? 0) * gb > 253.6 ? -12 : 0;
+      const slant = cPerm < 0 ? Math.tan(((cPerm / 1000) + 1) * Math.PI / 4) : 1;
+      const maxPostBc = ((253.6 / 255) / gb - 0.5 * (1 - slant)) / slant;
+      const k = (stats.safeBlueHighlightByte ?? 0) > 0 ? maxPostBc / (stats.safeBlueHighlightByte! / 255) : 1;
+      bPerm = k < 1 ? Math.max(studio ? -180 : -320, Math.floor((k - 1) * 2000)) : 0;
+    }
     return [
-      ['brightness-contrast', { brightnessPermille: 0, contrastPermille: small ? 50 : 150 }],
-      ['temperature', { temperaturePermille: small ? -30 : -70, tintPermille: 0 }],
+      ['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: cPerm }],
+      ['temperature', { temperaturePermille: finalT, tintPermille: 0 }],
       ['vibrance', { vibrancePermille: 0, saturationPermille: small ? -35 : -100 }],
+    ];
+  }
+
+  if (property === 'moody' && direction > 0 && singleClause) {
+    const wantedEv = small ? -80 : -250;
+    const wantedC = small ? 50 : 150;
+    const ev = safeNegativeExposureMilliEv(stats.safeShadowByte, wantedEv, 1.8);
+    const evGain = 2 ** (ev / 1000);
+    const loAfterEv = linearToSrgbUnit(srgbByteToLinear(stats.safeShadowByte ?? 0) * evGain) * 255;
+    const hiAfterEv = linearToSrgbUnit(Math.min(1, srgbByteToLinear(stats.safeHighlightByte ?? 255) * evGain)) * 255;
+    const ceilByte = Math.min(252, Math.max(210, (stats.safeHighlightByte ?? 252) - (small ? 3 : 8)));
+    const sol = solveSafeContrast(stats, wantedC, {
+      loByte: loAfterEv,
+      hiByte: hiAfterEv,
+      floorByte: 1.8,
+      ceilByte,
+      minBrightnessPermille: -380,
+      maxBrightnessPermille: 0,
+    });
+    if (ev === wantedEv && sol.brightnessPermille === 0 && sol.contrastPermille === wantedC) return null;
+    let bPerm = sol.brightnessPermille;
+    let cPerm = sol.contrastPermille;
+    const remEv = wantedEv - ev;
+    if (remEv < -30 && bPerm > Math.round(remEv * 0.75)) {
+      bPerm = Math.max(-280, Math.round(remEv * 0.9));
+      const gLo = (loAfterEv / 255) * (1 + (bPerm / 1000) * 0.5);
+      const gHi = (hiAfterEv / 255) * (1 + (bPerm / 1000) * 0.5);
+      let maxSlant = gHi > 0.5 ? (ceilByte / 255 - 0.5) / (gHi - 0.5) : 4;
+      if (gLo < 0.5) maxSlant = Math.min(maxSlant, (0.5 - 1.8 / 255) / (0.5 - gLo));
+      cPerm = gLo < 2.2 / 255
+        ? -10
+        : Math.max(0, Math.min(wantedC, Math.floor(((Math.atan(Math.max(1, maxSlant)) * 4 / Math.PI) - 1) * 1000)));
+    }
+    return [
+      ['exposure', { exposureMilliEv: ev }],
+      ['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: cPerm }],
+      ['vibrance', { vibrancePermille: 0, saturationPermille: small ? -40 : -120 }],
     ];
   }
 
@@ -845,7 +883,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     const fractions = (scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics)?.colorRangeFractions;
     const absent = color.kind === 'color-range' && fractions?.length === 6 && Object.values(fractions).every(value => Number.isFinite(value) && value >= 0 && value <= 1)
       && COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005);
-    return one({ operation, scope, support: absent ? 'unsupported' : creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
+    return one({ operation, scope, support: absent ? 'unsupported' : supportAt(request, operation, scope) });
   }
   const correctionKind = autoCorrectionKind(wording);
   if (correctionKind) {
@@ -853,9 +891,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     if (request.attempt.origin !== 'local' || !statistics) return failure('unsupported');
     let target = scope;
     let corrections = autoCorrection(statistics, correctionKind);
-    const supported = (operation: CreativeAssignmentOperationValueV1, at: CreativeAssignmentScopeV1) =>
-      creativeAssignmentOperationSupportV1({ operation, scope: at, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin });
-    if (scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supported(operation, scope) !== 'executable'))) {
+    if (scope.kind === 'region' && (!request.regionPhotoStatistics || corrections.some(operation => supportAt(request, operation, scope) !== 'executable'))) {
       target = { kind: 'whole-photo' };
       if (!request.photoStatistics) return one({ operation: null, scope: target, support: 'unsupported' });
       corrections = autoCorrection(request.photoStatistics, correctionKind);
@@ -869,7 +905,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
         values[field] = clampField(request.attempt.origin, correction.kind, field, (current[field] ?? 0) + delta);
       }
       const operation = operationOf(request.attempt.origin, correction.kind, values);
-      return { operation, scope: target, support: operation ? supported(operation, target) : 'unsupported' };
+      return { operation, scope: target, support: operation ? supportAt(request, operation, target) : 'unsupported' };
     });
   }
   if (/^(?:remove|clear) (?:the |my )?vignette$/u.test(text)) {
@@ -880,8 +916,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   if (/^(?:invert(?: the colo[u]?rs)?|negative)$/u.test(text)) {
     if (request.attempt.origin !== 'local') return failure('unsupported');
     const operation = { kind: 'invert' as const, enabled: !inversionEnabled(request.graph, scope) };
-    return one({ operation, scope,
-      support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
+    return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
   // A semantic noun never supplies a mask. The region review owns that identity.
   if (/\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
@@ -969,19 +1004,31 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     // An explicit value is the person's own number: out of range asks, it is never clamped.
     const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');
-    return one({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
+    return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
   if (direction === 0) return failure('needs-clarification');
   if (spec.absolute) {
     // A place, not a direction: "a bit more black and white" asks something it cannot say.
     if (increase || decrease || down || small || direction !== 1) return failure('needs-clarification');
     for (const [kind, field, value] of steps) values.get(kind)![field] = value;
+    if (property === 'noir' && request.attempt.origin === 'local' && scope.kind === 'whole-photo'
+      && request.photoStatistics && singleClause && steps.every(([kind]) => !findOperation(request.graph, kind, scope))) {
+      const bc = values.get('brightness-contrast')!;
+      const stats = request.photoStatistics;
+      if (stats.medianLuminance < 0.06 || (stats.darkFraction ?? 0) > 0.68) {
+        bc.brightnessPermille = 160;
+        bc.contrastPermille = 185;
+      } else if (stats.highLuminance > 0.85 && stats.medianLuminance > 0.22 && !isStudioLightBackground(stats)) {
+        bc.brightnessPermille = -90;
+        bc.contrastPermille = 220;
+      }
+    }
     const items: ParsedItem[] = [];
     for (const [kind, entry] of values) {
       const operation = operationOf(request.attempt.origin, kind, entry);
       // Outside what this origin may set (the model route's CP2 § 2): not approximated.
       if (!operation) return failure('unsupported');
-      items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
+      items.push({ operation, scope, support: supportAt(request, operation, scope) });
     }
     return items;
   }
@@ -992,10 +1039,9 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     if (planned && planned.every(([kind]) => !findOperation(request.graph, kind, scope))) {
       const items: ParsedItem[] = [];
       for (const [kind, override] of planned) {
-        const entry = { ...NEUTRAL[kind], ...override };
-        const operation = operationOf(request.attempt.origin, kind, entry);
+        const operation = operationOf(request.attempt.origin, kind, { ...NEUTRAL[kind], ...override });
         if (!operation) return failure('needs-clarification');
-        items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
+        items.push({ operation, scope, support: supportAt(request, operation, scope) });
       }
       return items;
     }
@@ -1008,7 +1054,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   for (const [kind, entry] of values) {
     const operation = operationOf(request.attempt.origin, kind, entry);
     if (!operation) return failure('needs-clarification');
-    items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }),
+    items.push({ operation, scope, support: supportAt(request, operation, scope),
       ...(kind === 'shadows-highlights' ? { requestedDirections: Object.fromEntries(steps.map(([, field, step]) => [field, step * direction])) } : {}) });
   }
   return items;

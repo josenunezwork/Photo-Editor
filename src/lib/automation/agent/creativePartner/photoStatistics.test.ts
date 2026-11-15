@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection, autoCorrectionKind,
-  safeTintPermille, solveSafeContrast,
+  safeNegativeExposureMilliEv, safeTintPermille, solveSafeContrast,
 } from './photoStatistics';
 
 const image = (pixel: (index: number) => readonly number[], count = 1000) => {
@@ -220,5 +220,16 @@ describe('studio product backgrounds and neutral white-balance references', () =
     // Saturated crimson shadows ([140, 1, 0]) record the lowest positive channel (1) rather than skipping min === 0.
     const crimsonBox = analysePhotoStatistics(image(() => [140, 1, 0, 255], 400), undefined, { width: 20, height: 20 })!;
     expect(crimsonBox.safeShadowByte).toBe(1);
+
+    // Custom contrast bounds reserve cooling headroom below 255 and prevent positive brightness lifts in darkening moods.
+    const creamStudio = studioProduct([246, 245, 242], [115, 52, 40]);
+    const cooledSol = solveSafeContrast(creamStudio, 150, { ceilByte: 253.6 / 1.021 });
+    expect(cooledSol.brightnessPermille).toBeLessThan(0);
+    expect(cooledSol.contrastPermille).toBeGreaterThanOrEqual(80);
+    const darkInterior = analysePhotoStatistics(image(i => i < 200 ? [6, 5, 5, 255] : [130, 118, 104, 255], 1000))!;
+    const moodySol = solveSafeContrast(darkInterior, 150, { floorByte: 1.8, maxBrightnessPermille: 0 });
+    expect(moodySol.brightnessPermille).toBeLessThanOrEqual(0);
+    expect(safeNegativeExposureMilliEv(2, -250)).toBe(-250);
+    expect(safeNegativeExposureMilliEv(2, -250, 1.8)).toBeGreaterThan(-250);
   });
 });

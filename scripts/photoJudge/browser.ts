@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { chromium, type Page } from '@playwright/test';
+import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { thumbnail } from './images';
@@ -29,18 +29,26 @@ export async function startJudge() {
     return { browser, origin, environment, close: async () => { try { await browser!.close(); } finally { await server.close(); } } };
   } catch (error) { await browser?.close(); await server.close(); throw error; }
 }
-export async function openPhoto(browser: Awaited<ReturnType<typeof startJudge>>['browser'], dataUrl: string, name: string, origin = 'http://127.0.0.1:14300') {
+export async function createJudgeWorkerContext(browser: Awaited<ReturnType<typeof startJudge>>['browser'], origin = 'http://127.0.0.1:14300') {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
-  const blocked: string[] = [], errors: string[] = [];
+  const blocked: string[] = [];
+  await context.route('**/*', route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin === origin) return route.continue();
+    if (req.method() === 'GET' && url.href === `${GENERAL_IMAGE_WORKER_ORIGIN}/v1/discover` && !req.postDataBuffer()) return route.abort();
+    blocked.push(url.origin); return route.abort();
+  });
+  await context.routeWebSocket('**/*', ws => ws.close());
+  return { context, takeBlocked: () => blocked.splice(0), close: () => context.close() };
+}
+export async function openPhoto(browser: Awaited<ReturnType<typeof startJudge>>['browser'], dataUrl: string, name: string, origin = 'http://127.0.0.1:14300', shared?: { context: BrowserContext; takeBlocked: () => string[] }) {
+  const owned = shared ? null : await createJudgeWorkerContext(browser, origin);
+  const active = shared ?? owned!;
+  active.takeBlocked();
+  const errors: string[] = [];
+  let page: Page | undefined;
   try {
-    await context.route('**/*', route => {
-      const req = route.request(), url = new URL(req.url());
-      if (url.origin === origin) return route.continue();
-      if (req.method() === 'GET' && url.href === `${GENERAL_IMAGE_WORKER_ORIGIN}/v1/discover` && !req.postDataBuffer()) return route.abort();
-      blocked.push(url.origin); return route.abort();
-    });
-    await context.routeWebSocket('**/*', ws => ws.close());
-    const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
+    page = await active.context.newPage(); page.on('pageerror', e => errors.push(e.message));
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     await page.locator('[data-hub-open-ask]').click({ timeout: 60000 });
     await page.waitForFunction(() => window.gimpshopAutomation?.readiness.state === 'ready', undefined, { timeout: 60000 });
@@ -50,8 +58,18 @@ export async function openPhoto(browser: Awaited<ReturnType<typeof startJudge>>[
       const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
       const d = useEditorStore.getState().document!; return { width: d.width, height: d.height }; 
     });
-    return { page, dimensions, blocked, errors, close: () => context.close() };
-  } catch (error) { await context.close(); throw error; }
+    return { page, dimensions, blocked: active.takeBlocked, errors, close: async () => { await page?.close(); await owned?.close(); } };
+  } catch (error) { await page?.close(); await owned?.close(); throw error; }
+}
+export async function canReusePhoto(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    const { readAskResponse } = await (0, eval)('import("/scripts/photoJudge/observation.ts")') as typeof import('./observation');
+    const composer = document.querySelector('[data-ask-composer="true"]') as HTMLTextAreaElement | null;
+    return readAskResponse(document) === null
+      && document.querySelector('[data-ask-draft-bar="true"]') === null
+      && document.querySelector('[data-ask-starters]') !== null
+      && composer !== null && composer.value === '';
+  });
 }
 export async function capturePhoto(page: Page) {
   const bounds = () => page.evaluate(async () => {
@@ -82,7 +100,19 @@ export async function requestLook(page: Page, request: typeof REQUESTS[number]) 
     const details = page.locator('[data-ask-starters] details');
     if (!await details.evaluate(e => (e as HTMLDetailsElement).open)) await details.locator('summary').click();
   }
-  if (!request.starter) await composer.fill(request.text);
+  if (request.starter) {
+    const group = ASK_MORE_MOODS.some(s => s.id === request.id)
+      ? '[data-ask-starter-tiles="more-moods"]'
+      : '[data-ask-starter-tiles]:not([data-ask-starter-tiles="more-moods"])';
+    await page.waitForFunction(
+      sel => document.querySelectorAll(`${sel} [data-ask-starter-thumb="empty"], ${sel} [data-ask-starter-thumb="placeholder"]`).length === 0,
+      group,
+      { timeout: 15000 },
+    );
+  }
+  const starterButton = page.locator('[data-ask-starters]').getByRole('button', { name: request.label, exact: true });
+  const clickStarter = request.starter && await starterButton.count() > 0;
+  if (!clickStarter) await composer.fill(request.text);
   await page.evaluate(async () => {
     const { readAskResponse } = await (0, eval)('import("/scripts/photoJudge/observation.ts")') as typeof import('./observation');
     type Observation = { started: number | null; draftAt: number | null; observer: MutationObserver };
@@ -100,7 +130,7 @@ export async function requestLook(page: Page, request: typeof REQUESTS[number]) 
     observation.observer.observe(document.body, { childList: true, subtree: true }); target.__photoJudge = observation;
   });
   const started = performance.now();
-  if (request.starter) await page.locator('[data-ask-starters]').getByRole('button', { name: request.label, exact: true }).click({ timeout: 15000 });
+  if (clickStarter) await starterButton.click({ timeout: 15000 });
   else await composer.press('Enter');
   // A promise is truthy to waitForFunction; the asynchronous module load stays before input.
   const response = await page.waitForFunction(() =>

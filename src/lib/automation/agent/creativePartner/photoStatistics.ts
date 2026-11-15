@@ -45,6 +45,8 @@ const LINEAR = Float64Array.from({ length: 256 }, (_, i) => linear(i / 255));
 const SAFE_CEIL_LIN = linear(254.2 / 255);
 const SAFE_FLOOR_LIN = linear(0.8 / 255);
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
+export const srgbByteToLinear = (byte: number): number => LINEAR[byte] ?? linear(clamp(byte / 255, 0, 1));
+export const linearToSrgbUnit = (value: number): number => srgb(clamp(value, 0, 1));
 function percentile(histogram: Uint32Array, count: number, fraction: number): number {
   const rank = Math.max(1, Math.ceil(count * fraction));
   let total = 0;
@@ -86,11 +88,12 @@ export function safePositiveExposureMilliEv(safeHighlightByte: number | undefine
 }
 
 /** Caps negative exposure so fewer than the allowed tail of positive pixels crush to 0. */
-export function safeNegativeExposureMilliEv(safeShadowByte: number | undefined, wantedMilliEv: number): number {
+export function safeNegativeExposureMilliEv(safeShadowByte: number | undefined, wantedMilliEv: number, floorByte = 0.8): number {
   if (wantedMilliEv >= 0 || safeShadowByte === undefined || safeShadowByte >= 255) return wantedMilliEv;
-  const inLin = LINEAR[safeShadowByte] ?? linear(safeShadowByte / 255);
-  if (inLin <= SAFE_FLOOR_LIN) return 0;
-  return Math.min(0, Math.max(wantedMilliEv, Math.ceil(Math.log2(SAFE_FLOOR_LIN / inLin) * 1000)));
+  const inLin = srgbByteToLinear(safeShadowByte);
+  const floorLin = floorByte === 0.8 ? SAFE_FLOOR_LIN : linear(clamp(floorByte / 255, 0, 1));
+  if (inLin <= floorLin) return 0;
+  return Math.min(0, Math.max(wantedMilliEv, Math.ceil(Math.log2(floorLin / inLin) * 1000)));
 }
 
 /** Caps tint gain so magenta (+tint) and green (-tint) roll off before pushing sRGB highlights to 255. */
@@ -119,26 +122,38 @@ export function safeTemperaturePermille(stats: PhotoStatistics, wantedTemperatur
   return Math.trunc(t * 1000) || 0;
 }
 
+export interface SafeContrastBounds {
+  readonly loByte?: number;
+  readonly hiByte?: number;
+  readonly floorByte?: number;
+  readonly ceilByte?: number;
+  readonly minBrightnessPermille?: number;
+  readonly maxBrightnessPermille?: number;
+}
+
 /**
  * Finds a brightness-contrast pair that maximises effective midtone slope while keeping the
- * sampled shadow and highlight tails inside [1, 254]. Studio high-key photos allow only a gentle
- * pre-pull so near-white paper stays crisp while midtone ceramics and products gain contrast.
+ * sampled shadow and highlight tails inside [floorByte, ceilByte]. Studio high-key photos allow
+ * only a gentle pre-pull so near-white paper stays crisp while midtone subjects gain contrast.
  */
 export function solveSafeContrast(
   stats: PhotoStatistics,
   wantedContrastPermille = 150,
+  bounds?: SafeContrastBounds,
 ): Readonly<{ brightnessPermille: number; contrastPermille: number; gain: number }> {
-  const lo = (stats.safeShadowByte ?? 0) / 255;
-  const hi = (stats.safeHighlightByte ?? 255) / 255;
-  const yMin = 0.8 / 255;
-  const yMax = 254.2 / 255;
+  const lo = (bounds?.loByte ?? stats.safeShadowByte ?? 0) / 255;
+  const hi = (bounds?.hiByte ?? stats.safeHighlightByte ?? 255) / 255;
+  const yMin = (bounds?.floorByte ?? 0.8) / 255;
+  const yMax = (bounds?.ceilByte ?? 254.2) / 255;
+  const minBrightness = bounds?.minBrightnessPermille ?? (isStudioLightBackground(stats) ? -180 : -450);
+  const maxBrightness = bounds?.maxBrightnessPermille ?? 450;
   const wantedSlant = Math.tan(((wantedContrastPermille / 1000) + 1) * Math.PI / 4);
-  if ((lo - 0.5) * wantedSlant + 0.5 >= yMin && (hi - 0.5) * wantedSlant + 0.5 <= yMax) {
+  if (0 >= minBrightness && 0 <= maxBrightness
+    && (lo - 0.5) * wantedSlant + 0.5 >= yMin && (hi - 0.5) * wantedSlant + 0.5 <= yMax) {
     return { brightnessPermille: 0, contrastPermille: wantedContrastPermille, gain: wantedSlant };
   }
-  const minBrightness = isStudioLightBackground(stats) ? -180 : -450;
   let best = { brightnessPermille: 0, contrastPermille: 0, gain: 1 };
-  for (let bPermille = minBrightness; bPermille <= 450; bPermille += 10) {
+  for (let bPermille = minBrightness; bPermille <= maxBrightness; bPermille += 10) {
     const b = (bPermille / 1000) * 0.5;
     const gLo = b < 0 ? lo * (1 + b) : lo + (1 - lo) * b;
     const gHi = b < 0 ? hi * (1 + b) : hi + (1 - hi) * b;

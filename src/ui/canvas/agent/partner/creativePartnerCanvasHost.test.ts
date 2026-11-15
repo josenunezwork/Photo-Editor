@@ -626,3 +626,24 @@ it('pauses new source preparation while preserving the session', async () => {
   expect(mocked.create).toHaveBeenCalledOnce();
   vi.useRealTimers();
 });
+
+it('waits for environment and raster WebGL texture upload before rendering starter thumbnails', async () => {
+  const f = fixture(9, 5, true);
+  let textureReady = false;
+  const createSampler = vi.fn(() => null);
+  f.environment.renderer = {
+    createDraftThumbnailSampler: createSampler,
+    getSourceRevision: () => 1,
+    resources: { getTexture: () => (textureReady ? {} : null), getMaskGeneration: () => 0 },
+  } as unknown as Compositor;
+  f.setAdmissionAvailable(false);
+  setTimeout(() => { f.setAdmissionAvailable(true); }, 8);
+  setTimeout(() => { textureReady = true; }, 24);
+  await f.session.renderStarterThumbnails!({
+    starters: [{ text: 'Make it warmer' }],
+    dpr: 1,
+    signal: new AbortController().signal,
+    onLook: vi.fn(),
+  });
+  expect(createSampler).toHaveBeenCalledOnce();
+});

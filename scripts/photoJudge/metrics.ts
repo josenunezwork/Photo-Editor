@@ -8,7 +8,8 @@ export interface LookMetrics {
   flags: string[];
 }
 export type CastDirection = 'warm' | 'cool' | null;
-export interface MeasureLookOptions { expectedCast?: CastDirection }
+export type ClippingDirection = 'both' | 'high' | 'low' | null;
+export interface MeasureLookOptions { expectedCast?: CastDirection; expectedClipping?: ClippingDirection }
 /** Classifies requests that explicitly ask for warm or cool colour shifts so intended toning is not counted as an accidental cast. */
 export function expectedCastDirection(request: string): CastDirection {
   const s = request.trim().toLowerCase();
@@ -16,6 +17,18 @@ export function expectedCastDirection(request: string): CastDirection {
   const cool = /\b(?:cooler|cool|colder|cold|winter|night|cinematic|filmic)\b/u.test(s);
   if (warm && !cool) return 'warm';
   if (cool && !warm) return 'cool';
+  return null;
+}
+/** Classifies requests that explicitly ask for stark contrast, darkened shadows or blown highlights so intended extremes are not counted as clipping damage. */
+export function expectedClippingDirection(request: string): ClippingDirection {
+  const s = request.trim().toLowerCase();
+  if (/\btoo\s+(?:dark|bright|contrasty)\b/u.test(s)) return null;
+  if (/\b(?:noir|high[\s-]*contrast|contrasty)\b/u.test(s)) return 'both';
+  const low = /\b(?:low[\s-]*key|night(?:\s+look)?|darker|darken|underexpos(?:e|ed)|dim|(?:deepen|darken|crush)\s+(?:the\s+)?shadows)\b/u.test(s);
+  const high = /\b(?:high[\s-]*key|overexpos(?:e|ed)|brighter\s+highlights|brighten\s+(?:the\s+)?whites|whiter\s+whites)\b/u.test(s);
+  if (low && high) return 'both';
+  if (low) return 'low';
+  if (high) return 'high';
   return null;
 }
 function circularAngleDiff(a: number, b: number): number {
@@ -28,14 +41,20 @@ export function measureLook(before: PixelImage, after: PixelImage, options?: Mea
     || before.data.length !== before.width * before.height * 4 || !before.width || !before.height) throw Error('Images must have matching nonempty RGBA dimensions');
   let difference = 0, clipped = 0, neutral = 0, border = 0, bx = 0, by = 0, ax = 0, ay = 0;
   const pixels = before.width * before.height;
+  const expectedClip = options?.expectedClipping ?? null;
   for (let p = 0; p < pixels; p++) {
-    const i = p * 4; let newlyClipped = false;
+    const i = p * 4; let hi = 0, lo = 0;
     for (let c = 0; c < 3; c++) {
       const b = before.data[i + c]!, a = after.data[i + c]!;
       difference += Math.abs(a - b);
-      if (b > 0 && b < 255 && (a === 0 || a === 255)) newlyClipped = true;
+      if (b >= 8 && b <= 246 && a === 255) hi++;
+      if (b >= 8 && b <= 246 && a === 0) lo++;
     }
-    if (newlyClipped) clipped++;
+    const afterLuma = .2126 * after.data[i]! + .7152 * after.data[i + 1]! + .0722 * after.data[i + 2]!;
+    const realHi = hi >= 2 || (hi === 1 && afterLuma > 238);
+    const realLo = lo >= 2 || (lo === 1 && afterLuma < 18);
+    if ((realHi && expectedClip !== 'high' && expectedClip !== 'both')
+      || (realLo && expectedClip !== 'low' && expectedClip !== 'both')) clipped++;
     const x = p % before.width, y = Math.floor(p / before.width);
     if (x >= before.width * .1 && x < before.width * .9 && y >= before.height * .1 && y < before.height * .9) continue;
     border++;

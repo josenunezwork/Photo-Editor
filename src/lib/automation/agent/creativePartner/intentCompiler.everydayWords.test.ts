@@ -527,7 +527,7 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
       return newly / n;
     }
 
-    for (const phrase of ['enhance', 'Make it brighter', 'Make it warmer', 'Increase contrast', 'too dark', 'make the colours pop', 'warmer', 'golden hour', 'autumn', 'pink tint']) {
+    for (const phrase of ['enhance', 'Make it brighter', 'Make it warmer', 'Increase contrast', 'too dark', 'make the colours pop', 'warmer', 'golden hour', 'autumn', 'pink tint', 'cinematic', 'moody']) {
       const result = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: stats });
       expect(result.code).toBe('interpreted');
       if (result.code !== 'interpreted') continue;
@@ -614,5 +614,111 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
     expect(studioCinematic.code === 'interpreted' && studioCinematic.graph.operations).toMatchObject([
       { kind: 'brightness-contrast' }, { kind: 'temperature', temperaturePermille: -70 }, { kind: 'vibrance' },
     ]);
+
+    function renderSynthetic(src: Uint8Array, ops: CreativeAssignmentGraphV1['operations']): Uint8Array {
+      const n = src.length / 4;
+      const buf = new Float64Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        buf[i * 3] = srgbToLin(src[i * 4]! / 255);
+        buf[i * 3 + 1] = srgbToLin(src[i * 4 + 1]! / 255);
+        buf[i * 3 + 2] = srgbToLin(src[i * 4 + 2]! / 255);
+      }
+      for (const op of ops) {
+        if (op.kind === 'exposure') {
+          const g = 2 ** (op.exposureMilliEv / 1000);
+          for (let j = 0; j < n * 3; j++) buf[j] = Math.max(0, buf[j]! * g);
+        } else if (op.kind === 'brightness-contrast') {
+          const b = (op.brightnessPermille / 1000) * 0.5;
+          const slant = Math.tan(((op.contrastPermille / 1000) + 1) * Math.PI / 4);
+          for (let j = 0; j < n * 3; j++) {
+            let v = linToSrgb(clamp01(buf[j]!));
+            v = b < 0 ? v * (1 + b) : v + (1 - v) * b;
+            buf[j] = srgbToLin(clamp01((v - 0.5) * slant + 0.5));
+          }
+        } else if (op.kind === 'temperature') {
+          const t = op.temperaturePermille / 1000, ti = op.tintPermille / 1000;
+          const gr = 1 + 0.3 * t + 0.06 * ti, gg = 1 - 0.12 * ti, gb = 1 - 0.3 * t + 0.06 * ti;
+          for (let i = 0; i < n; i++) {
+            buf[i * 3] = srgbToLin(clamp01(linToSrgb(clamp01(buf[i * 3]!)) * gr));
+            buf[i * 3 + 1] = srgbToLin(clamp01(linToSrgb(clamp01(buf[i * 3 + 1]!)) * gg));
+            buf[i * 3 + 2] = srgbToLin(clamp01(linToSrgb(clamp01(buf[i * 3 + 2]!)) * gb));
+          }
+        } else if (op.kind === 'vibrance') {
+          const vib = op.vibrancePermille / 1000, sat = op.saturationPermille / 1000;
+          for (let i = 0; i < n; i++) {
+            const pr = linToSrgb(clamp01(buf[i * 3]!)), pg = linToSrgb(clamp01(buf[i * 3 + 1]!)), pb = linToSrgb(clamp01(buf[i * 3 + 2]!));
+            const luma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+            const s = Math.max(pr, pg, pb) - Math.min(pr, pg, pb);
+            const k = Math.max(0, 1 + sat + vib * (1 - clamp01(s)));
+            buf[i * 3] = srgbToLin(clamp01(luma + (pr - luma) * k));
+            buf[i * 3 + 1] = srgbToLin(clamp01(luma + (pg - luma) * k));
+            buf[i * 3 + 2] = srgbToLin(clamp01(luma + (pb - luma) * k));
+          }
+        }
+      }
+      const out = new Uint8Array(src.length);
+      for (let i = 0; i < n; i++) {
+        out[i * 4] = Math.round(linToSrgb(clamp01(buf[i * 3]!)) * 255);
+        out[i * 4 + 1] = Math.round(linToSrgb(clamp01(buf[i * 3 + 1]!)) * 255);
+        out[i * 4 + 2] = Math.round(linToSrgb(clamp01(buf[i * 3 + 2]!)) * 255);
+        out[i * 4 + 3] = 255;
+      }
+      return out;
+    }
+
+    // Cinematic and Moody preserve bright sunset skies, cream studio backdrops and dark interiors without timid edits.
+    const sunsetRgba = makeSyntheticImage(40, 40, (x, y) =>
+      y < 14 ? [238, 233, 228] : y >= 30 ? [8, 7, 9] : [142, 114, 96]);
+    const sunsetStats = analysePhotoStatistics(sunsetRgba, undefined, { width: 40, height: 40 })!;
+    for (const [phrase, reply] of [['cinematic', 'Cinematic feel'], ['moody', 'Moodier']] as const) {
+      const res = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: sunsetStats });
+      expect(res.code).toBe('interpreted');
+      if (res.code !== 'interpreted') continue;
+      expect(describeCreativeAssignmentDraftReplyV1({ text: phrase, before: EMPTY, after: res.graph })?.text).toBe(reply);
+      const rendered = renderSynthetic(sunsetRgba, res.graph.operations);
+      let clipped = 0, diff = 0;
+      for (let i = 0; i < 1600; i++) {
+        const dr = rendered[i * 4]!, dg = rendered[i * 4 + 1]!, db = rendered[i * 4 + 2]!;
+        if (dr === 0 || dg === 0 || db === 0 || dr === 255 || dg === 255 || db === 255) clipped++;
+        diff += Math.abs(dr - sunsetRgba[i * 4]!) + Math.abs(dg - sunsetRgba[i * 4 + 1]!) + Math.abs(db - sunsetRgba[i * 4 + 2]!);
+      }
+      expect(clipped / 1600).toBeLessThan(0.02);
+      expect(diff / (1600 * 3)).toBeGreaterThanOrEqual(phrase === 'moody' ? 6 : 3.5);
+      if (phrase === 'moody') expect(rendered[0]!).toBeLessThan(sunsetRgba[0]!);
+    }
+
+    const creamStudioRgba = makeSyntheticImage(40, 40, (x, y) =>
+      x >= 14 && x < 26 && y >= 14 && y < 26 ? [115, 52, 40] : [246, 245, 242]);
+    const creamStudioStats = analysePhotoStatistics(creamStudioRgba, undefined, { width: 40, height: 40 })!;
+    for (const phrase of ['cinematic', 'moody']) {
+      const res = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: creamStudioStats });
+      expect(res.code).toBe('interpreted');
+      if (res.code !== 'interpreted') continue;
+      const rendered = renderSynthetic(creamStudioRgba, res.graph.operations);
+      expect(Math.max(rendered[0]!, rendered[1]!, rendered[2]!)).toBeLessThan(255);
+    }
+
+    // Noir preserves facial shadow sculpting on ultra-dark low-key portraits while keeping full monochrome punch.
+    const lowKeyPortraitRgba = makeSyntheticImage(40, 40, (x, y) =>
+      x >= 16 && x < 24 && y >= 16 && y < 24 ? [184, 168, 152] : [16, 14, 13]);
+    const lowKeyPortraitStats = analysePhotoStatistics(lowKeyPortraitRgba, undefined, { width: 40, height: 40 })!;
+    const noirDark = interpretCreativeAssignmentLocallyV1({ ...request('noir'), photoStatistics: lowKeyPortraitStats });
+    expect(noirDark.code).toBe('interpreted');
+    if (noirDark.code === 'interpreted') {
+      const rendered = renderSynthetic(lowKeyPortraitRgba, noirDark.graph.operations);
+      expect(rendered[0]!).toBeGreaterThan(0);
+    }
+
+    // Make it brighter visibly lifts midtones and shadows while keeping a bright sky unclipped.
+    const skyLandscapeRgba = makeSyntheticImage(40, 40, (_x, y) =>
+      y < 12 ? [242, 247, 251] : [58, 66, 52]);
+    const skyLandscapeStats = analysePhotoStatistics(skyLandscapeRgba, undefined, { width: 40, height: 40 })!;
+    const brighterSky = interpretCreativeAssignmentLocallyV1({ ...request('Make it brighter'), photoStatistics: skyLandscapeStats });
+    expect(brighterSky.code).toBe('interpreted');
+    if (brighterSky.code === 'interpreted') {
+      const rendered = renderSynthetic(skyLandscapeRgba, brighterSky.graph.operations);
+      expect(Math.max(rendered[0]!, rendered[1]!, rendered[2]!)).toBeLessThan(255);
+      expect(rendered[25 * 40 * 4 + 1]! - skyLandscapeRgba[25 * 40 * 4 + 1]!).toBeGreaterThanOrEqual(12);
+    }
   });
 });
