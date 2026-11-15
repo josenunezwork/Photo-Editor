@@ -8,7 +8,7 @@ const tickets = new WeakMap<object, readonly string[]>();
 
 export function issueSubjectBackgroundCapabilityV1(attempt: CreativeAssignmentAttemptV1, regions: readonly CreativeAssignmentRegionV1[]): SubjectBackgroundCapabilityV1 | null {
   const sourceIdentity = canonicalStableJson(attempt.source, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
-  if (attempt.origin !== 'local' || sourceIdentity === null || regions.length === 0 || regions.length > 2 || regions.some(region =>
+  if (attempt.origin !== 'local' || sourceIdentity === null || regions.length === 0 || regions.length > 8 || regions.some(region =>
     canonicalStableJson(region.source, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) !== sourceIdentity
     || region.width !== attempt.source.width || region.height !== attempt.source.height || region.polarity !== 'edit-inside')) return null;
   const identities = regions.map(region => canonicalStableJson(region, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1));
@@ -19,11 +19,11 @@ export function issueSubjectBackgroundCapabilityV1(attempt: CreativeAssignmentAt
 }
 
 export function combineSubjectBackgroundCapabilitiesV1(capabilities: readonly SubjectBackgroundCapabilityV1[]): SubjectBackgroundCapabilityV1 | null {
-  if (capabilities.length === 0 || capabilities.length > 2) return null;
+  if (capabilities.length === 0 || capabilities.length > 8) return null;
   const identities = capabilities.map(capability => tickets.get(capability));
   if (identities.some(identity => !identity)) return null;
   const all = [...new Set(identities.flatMap(identity => identity ?? []))];
-  if (all.length > 2) return null;
+  if (all.length > 8) return null;
   const ticket = Object.freeze({}) as SubjectBackgroundCapabilityV1;
   tickets.set(ticket, Object.freeze(all));
   return ticket;
