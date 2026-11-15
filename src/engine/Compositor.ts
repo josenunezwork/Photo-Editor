@@ -1592,7 +1592,7 @@ export class Compositor {
     this.ops.setDocumentLutAssets(document.lutAssets);
     this.syncSelection(document);
     this.ensureCompositeTargets(document.width, document.height);
-    const exactSpatialOps = this.ops.isExactSpatialOps();
+    const exactSpatialOps = this.ops.isExactSpatialOps?.() ?? false;
 
     if (
       this.cachedComposite &&
@@ -1601,7 +1601,7 @@ export class Compositor {
       this.cachedSelection === document.selection &&
       this.cachedRevision === document.revision &&
       this.cachedVariant === variant &&
-      this.cachedExactSpatialOps === exactSpatialOps &&
+      (this.cachedExactSpatialOps ?? false) === exactSpatialOps &&
       this.cachedWidth === document.width &&
       this.cachedHeight === document.height
     ) {
@@ -1632,6 +1632,31 @@ export class Compositor {
       throw new Error('Composite targets were not initialized.');
     }
 
+    const roots = document.layers.filter((layer) => layer.parentId === null);
+    if (!this.resources || this.renderLayerSequence !== Compositor.prototype.renderLayerSequence) {
+      let read = this.accumulatorA;
+      const write = this.accumulatorB;
+      read.bind();
+      this.gl.clearColor(0, 0, 0, 0);
+      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      read = this.renderLayerSequence(roots, document, read, write, variant);
+      this.cachedComposite = read;
+      this.cachedRootScopeKey = null;
+      this.cachedRootEntryKeys = null;
+      this.penultimateComposite = null;
+      this.penultimateEntryKeys = null;
+      this.cachedDocumentId = document.id;
+      this.cachedLayers = document.layers;
+      this.cachedSelection = document.selection;
+      this.cachedRevision = document.revision;
+      this.cachedVariant = variant;
+      this.cachedExactSpatialOps = exactSpatialOps;
+      this.cachedWidth = document.width;
+      this.cachedHeight = document.height;
+      recordCompositeMode(this.perf, 'full');
+      return read;
+    }
+
     const parentById = new Map<string, string | null>();
     for (const layer of document.layers) {
       parentById.set(layer.id, layer.parentId ?? null);
@@ -1640,7 +1665,6 @@ export class Compositor {
       ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
       : '';
     const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
-    const roots = document.layers.filter((layer) => layer.parentId === null);
     const visibleEntries = buildLayerSequence(roots).filter((entry) => {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
       return layer.visible && layer.opacity > 0;
