@@ -1,3 +1,4 @@
+import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -44,7 +45,7 @@ async function openTask(page: Page) {
   const host = page.locator('[data-creative-partner-host="true"]');
   await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
   await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
-  await expect(host.locator('[data-general-image-engine="none"]')).toContainText(SETUP_COPY.engineNotRunning);
+  await expect(host.locator('[data-engine-connection="absent"]')).toContainText(ENGINE_CONNECTION_COPY.absent);
   await host.getByRole('button', { name: SETUP_COPY.enterAddress, exact: true }).click();
   await expect(page.getByLabel(SETUP_COPY.pairingAddress, { exact: true })).toBeFocused();
   await expect(page.getByRole('textbox', { name: SETUP_COPY.goal, exact: true })).toBeVisible();

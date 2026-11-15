@@ -1,3 +1,4 @@
+import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
@@ -37,6 +38,11 @@ import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
 
+const engineConnection = vi.hoisted(() => ({ state: { phase: 'absent' as const, worker: null }, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
+  get: () => engineConnection.state, subscribe: () => () => undefined,
+  discover: engineConnection.discover, connect: engineConnection.connect,
+} }));
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn(), sampleMergedPixels: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
@@ -546,7 +552,7 @@ describe('Ask production workspace host', () => {
       const root = document.querySelector('[data-ask-experience="true"]')!;
       const visible = (selector: string) => [...root.querySelectorAll(selector)].filter(shown);
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.map(starter => starter.label), ASK_COPY.submit]);
+        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => starter.group === 'fixes').map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => `✦${starter.label}`), ...ASK_IMAGE_STARTERS.map(starter => `✦${starter.label}`), ...ASK_STARTERS.filter(starter => starter.group !== 'fixes').map(starter => starter.label), ENGINE_CONNECTION_COPY.copy, ASK_COPY.submit]);
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
@@ -558,7 +564,7 @@ describe('Ask production workspace host', () => {
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       expect(await screen.findByText(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' }))).toBeTruthy();
       expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
-      expect(screen.getByText(GENERAL_IMAGE_SETUP_COPY.engineNotRunning)).toBeTruthy();
+      expect(screen.getByText(ENGINE_CONNECTION_COPY.absent)).toBeTruthy();
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
     } finally { delete (actions as { flattenImage?: unknown }).flattenImage; }
   });
@@ -850,7 +856,7 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
-  it('offers one disconnected-engine reply and opens the existing address flow only on click', async () => {
+  it('offers one disconnected-engine reply and probes on click while retaining the words', async () => {
     const { dispatch } = sessionFixture(null, creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' }));
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
@@ -862,13 +868,13 @@ describe('Ask production workspace host', () => {
     expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
     expect(screen.queryByTestId('engine-task')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
-    const task = await screen.findByTestId('engine-task');
-    expect(task.dataset.revealAddress).toBe('true');
-    expect(task.textContent).toBe('Make the glass card navy');
+    await waitFor(() => expect(engineConnection.connect).toHaveBeenCalledOnce());
+    expect(screen.queryByTestId('engine-task')).toBeNull();
+    expect((composer as HTMLTextAreaElement).value).toBe('Make the glass card navy');
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
-  it('offers the image-service starters only while the remembered setup allows the image service (GIA-ASK)', async () => {
+  it('retains image-service starting points without changing the remembered sharing choice', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     sessionFixture();
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
@@ -877,11 +883,13 @@ describe('Ask production workspace host', () => {
     const remembered = { pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
     try {
       act(() => generalImageSessionSetup.set(remembered));
-      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
+      expect(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeTruthy();
+      expect(generalImageSessionSetup.get()?.allowImageServices ?? false).toBe(false);
       act(() => generalImageSessionSetup.set({ ...remembered, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
       for (const starter of ASK_IMAGE_STARTERS) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
       act(() => generalImageSessionSetup.clear());
-      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
+      expect(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeTruthy();
+      expect(generalImageSessionSetup.get()?.allowImageServices ?? false).toBe(false);
     } finally { generalImageSessionSetup.clear(); }
   });
 
@@ -1194,7 +1202,7 @@ it('requires a fresh interaction for a later automatically opened photo', async 
   expect(session.prepareSource).toHaveBeenCalledOnce();
 });
 
-it('opens a send card from a connected engine starter even with remembered sharing choices', async () => {
+it('sends a connected engine starter directly after sharing choices are confirmed', async () => {
   const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
   const { dispatch } = sessionFixture();
   useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
@@ -1204,7 +1212,7 @@ it('opens a send card from a connected engine starter even with remembered shari
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     fireEvent.click(await screen.findByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label }));
     const task = await screen.findByTestId('engine-task');
-    expect(task.dataset.express).toBe('false');
+    expect(task.dataset.express).toBe('true');
     expect(task.textContent).toBe(ASK_ENGINE_STARTERS[0]!.text);
     expect(dispatch).not.toHaveBeenCalled();
   } finally { generalImageSessionSetup.clear(); }

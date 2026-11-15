@@ -19,7 +19,8 @@ the same tab use those confirmed choices. A changed image service still requires
 remains authoritative; a forecast never increases an allowance.
 
 One small status sits beside Ask's composer: connected, working, or the exact copyable `npm run engine` command when
-absent. Engine starting points use Ask's tile style. Unsupported typed requests retain the editor-tool alternatives
+absent. While a request owns the composer, the same status fits in Ask’s existing header without taking space
+from the request or its actions. Engine starting points follow Quick fixes in Ask's tile style, so the engine is visible before the decorative finishing controls. Unsupported typed requests retain the editor-tool alternatives
 and connection action. A chip before sending gives a time estimate from completed requests on this device, otherwise
 “about a minute”. Cost is omitted until comparable completed tasks have worker model-usage reports; ceilings are not
 prices. The bounded history stays in this tab's session storage and contains no photo, request words or credential.

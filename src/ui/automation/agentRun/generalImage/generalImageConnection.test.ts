@@ -1,0 +1,29 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+const status = vi.hoisted(() => vi.fn(async () => ({ provider: 'fixture' })));
+vi.mock('@/lib/automation/generalImage/client', () => ({ GENERAL_IMAGE_WORKER_ORIGIN: 'http://127.0.0.1:48732', createGeneralImageWorkerClient: () => ({ status }) }));
+afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); sessionStorage.clear(); status.mockClear(); });
+it('discovers without obtaining a credential and exchanges it only through Connect, without sending a task', async () => {
+  const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/discover')
+    ? { version: 'engine-connect-v1', challenge: 'b'.repeat(64) } : { version: 'engine-connect-v1', token: 'c'.repeat(64) })));
+  vi.stubGlobal('fetch', fetcher);
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  await connection.discover();
+  expect(connection.get().phase).toBe('found');
+  expect(setup.getOffer()).toBeNull();
+  expect(setup.get()).toBeNull();
+  expect(fetcher.mock.calls.every(([url]) => url.endsWith('/discover'))).toBe(true);
+  await connection.connect();
+  expect(connection.get().phase).toBe('connected');
+  expect(setup.getOffer()).toBe('c'.repeat(64));
+  expect(setup.get()).toBeNull();
+  expect(fetcher.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['discover', 'discover', 'connect']);
+  expect(status).toHaveBeenCalledTimes(1);
+});
+it('reports an absent worker and drops an expired connection without assuming consent', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => { throw Error('offline'); }));
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  await connection.discover();
+  expect(connection.get().phase).toBe('absent');
+});

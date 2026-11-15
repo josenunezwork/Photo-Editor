@@ -88,6 +88,11 @@ export const generalImageSessionSetup = Object.freeze({
   },
   /** A worker token offered by its own link and not yet used for a task: it prefills pairing and decides nothing else. */
   getOffer: (): string | null => offer,
+  /** The origin-checked, one-use handshake offers pairing, never a sharing choice. */
+  offer: (token: string): void => {
+    if (!TOKEN.test(token)) return;
+    offer = token; write(OFFER_KEY, token); notify();
+  },
   /** Takes an `#engine=` token out of the address bar. Returns whether one was taken. */
   consumeOfferFromLocation: (): boolean => {
     if (typeof window === 'undefined') return false;

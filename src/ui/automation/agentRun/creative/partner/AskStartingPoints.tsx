@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { Document } from '@/model/Document';
 import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -26,6 +26,7 @@ export function askSubjectStartersEligible(document: Document | null): boolean {
 export function AskStartingPoints({
   area,
   engineStarters,
+  engineEstimate,
   renderStarter,
   renderTileStarter,
   hasPhoto = false,
@@ -41,19 +42,26 @@ export function AskStartingPoints({
   onMoreMoodsOpenChange?: (open: boolean) => void;
   area: boolean;
   engineStarters: readonly AskStarter[];
+  engineEstimate?: ReactNode;
   renderStarter: (starter: AskStarter) => ReactNode;
   renderTileStarter?: (starter: AskStarter, room: AskStarterTileRoom) => ReactNode;
 }>) {
   const available = (starter: AskStarter) => !area || askStarterAvailableInArea(starter, measuredEnhance);
   const extraMoods = ASK_MORE_MOODS.filter(available);
   const tilesActive = hasPhoto && renderTileStarter !== undefined;
+  const engineGroup = !area && engineStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.withEngine}
+      className="grid gap-1">
+      <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.withEngine}</p>
+      {engineEstimate}
+      <div className={tilesActive ? 'grid grid-cols-4 gap-1' : 'flex flex-wrap gap-1'}>{engineStarters.map(starter => tilesActive ? renderTileStarter(starter, 'compact') : renderStarter(starter))}</div>
+    </div> : null;
   return <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className={`grid gap-2 ${ASK_SHORT_CHROME.starterGap}`}>
     {introduced ? <p data-ask-intro="true" className="text-[12px] leading-4 text-secondary">{area ? ASK_COPY.areaStarters : ASK_COPY.firstScreen}</p> : null}
     {(['fixes', 'moods', 'finishing'] as const).map(group => {
       const starters = ASK_STARTERS.filter(starter => starter.group === group && available(starter));
       if (starters.length === 0) return null;
       const room: AskStarterTileRoom = group === 'moods' ? 'featured' : 'compact';
-      return <div key={group} role="group" aria-label={ASK_COPY[group]} className="grid gap-1">
+      return <Fragment key={group}><div role="group" aria-label={ASK_COPY[group]} className="grid gap-1">
         <p className="text-[11px] leading-4 text-secondary">{ASK_COPY[group]}</p>
         {tilesActive ? (
           <div className="grid grid-cols-4 gap-1" data-ask-starter-tiles={group}>
@@ -74,16 +82,12 @@ export function AskStartingPoints({
             <div className="mt-1 flex flex-wrap gap-1">{extraMoods.map(renderStarter)}</div>
           )}
         </details> : null}
-      </div>;
+      </div>{group === 'fixes' ? engineGroup : null}</Fragment>;
     })}
     {!area && subjectBackground ? <div role="group" aria-label={ASK_COPY.subjectBackground} className="grid gap-1">
       <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.subjectBackground}</p>
       <div className="flex flex-wrap gap-1">{ASK_SUBJECT_STARTERS.map(renderStarter)}</div>
     </div> : null}
-    {!area && engineStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.withEngine}
-      className={tilesActive ? 'grid gap-1 border-t border-border pt-2' : 'grid gap-1'}>
-      <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.withEngine}</p>
-      <div className="flex flex-wrap gap-1">{engineStarters.map(renderStarter)}</div>
-    </div> : null}
+
   </div>;
 }

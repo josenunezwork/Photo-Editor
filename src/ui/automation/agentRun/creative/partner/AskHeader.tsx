@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { PanelsLeftRight } from 'lucide-react';
 import type { AskBody, AskExperienceProps } from './askPresentationTypes';
@@ -28,6 +28,7 @@ const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
 
 export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selectedArea' | 'onInput' | 'onShowEditorPanels' | 'onRequestPeek' | 'onClose' | 'sourceLabel' | 'canAdmitCurrentPhoto'> {
   readonly titleId: string;
+  readonly engineStatus?: ReactNode;
   /** Before a first request the scope and photo name are kept for assistive technology only. */
   readonly simplifiedEmpty?: boolean;
   /** The task owns Ask's body and composer, so parent navigation cannot conceal it. */
@@ -69,7 +70,7 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
  * with them: making 1440 × 700 a modal sheet is a far larger product change than the
  * fit problem asks for.
  */
-export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, simplifiedEmpty = false, taskWorkspaceActive = false }: AskHeaderProps) {
+export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, simplifiedEmpty = false, taskWorkspaceActive = false, engineStatus }: AskHeaderProps) {
   const scopeLabel = selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto;
   const escapes = <>
     {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
@@ -83,7 +84,8 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
       <h2 id={titleId} className="sr-only">{ASK_COPY.title}</h2>
       <p className="sr-only">{scopeLabel}</p>
       {sourceLabel ? <p className="sr-only" aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1">{escapes}</div>
+      <div className="min-w-0 flex-1">{engineStatus}</div>
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">{escapes}</div>
     </header>;
   }
 
