@@ -7,7 +7,7 @@ import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePart
 import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/assignmentInterruption';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
-import { AskStartingPoints } from './AskStartingPoints';
+import { AskStartingPoints, type AskStarterTileRoom } from './AskStartingPoints';
 import { AskComposer } from './AskComposer';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
@@ -299,10 +299,36 @@ export function AskExperience(props: AskExperienceProps) {
     starterTimer.current = window.setTimeout(() => { starterTimer.current = null; if (canAuditionStarter.current) photo.audition(starter.text); }, ASK_STARTER_HOVER_MS);
   };
   const leaveStarter = () => { cancelStarterHover(); photo?.endAudition(); };
+  const hasOpenPhoto = Boolean(view.source && view.sourceStatus !== 'unavailable') || canAdmitCurrentPhoto;
+  const starterThumbnails = photo?.starterThumbnails ?? null;
   const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring inline-flex min-h-6 min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onBlur={leaveStarter}
     onClick={() => chooseStarter(starter)}>{starter.label}</button>;
+  const starterTileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
+    const lookUrl = starterThumbnails?.looks[starter.text] ?? null;
+    const plainUrl = starterThumbnails?.plainUrl ?? null;
+    const imageUrl = lookUrl ?? plainUrl;
+    const frameHeight = room === 'featured'
+      ? `h-[68px] ${ASK_SHORT_CHROME.starterMoodThumb}`
+      : `h-12 ${ASK_SHORT_CHROME.starterThumb}`;
+    return <button type="button" key={starter.id}
+      className="focus-ring group flex min-w-0 flex-col items-stretch rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-strong hover:bg-hover"
+      data-ask-starter="on-device"
+      data-ask-starter-tile={room}
+      onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }}
+      onPointerLeave={leaveStarter}
+      onBlur={leaveStarter}
+      onClick={() => chooseStarter(starter)}>
+      <span aria-hidden="true"
+        data-ask-starter-thumb={lookUrl ? 'ready' : plainUrl ? 'placeholder' : 'empty'}
+        className={`relative w-full overflow-hidden rounded-t bg-canvas ${frameHeight}`}>
+        {imageUrl ? <img src={imageUrl} alt="" decoding="async"
+          className={`h-full w-full object-cover transition-opacity duration-150 ${lookUrl ? 'opacity-100' : 'opacity-65'}`} /> : null}
+      </span>
+      <span className="w-full px-0.5 py-1 text-center text-[11px] leading-3.5 text-primary">{starter.label}</span>
+    </button>;
+  };
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
@@ -494,8 +520,9 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!taskWorkspaceActive && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
+          hasPhoto={hasOpenPhoto} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
           subjectBackground={props.subjectBackgroundEligible} engineStarters={engineStarters}
-          measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} /> : null}
+          measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={<>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{props.getEditorCommands ? <AskEditorTools commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine)} /> : null}</>} /> : null}
         {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
@@ -556,9 +583,10 @@ export function AskExperience(props: AskExperienceProps) {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
-      {simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="border-t border-border px-3 pt-3">
-        <AskStartingPoints area={areaStarters} introduced={false} subjectBackground={props.subjectBackgroundEligible}
-          engineStarters={engineStarters} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} />
+      {simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
+        <AskStartingPoints area={areaStarters} introduced={false} hasPhoto={hasOpenPhoto}
+          onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange} subjectBackground={props.subjectBackgroundEligible}
+          engineStarters={engineStarters} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} />
       </div> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}

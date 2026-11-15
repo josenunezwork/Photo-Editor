@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { useEditorStore } from '@/state/editorStore';
+import { askStarterAvailableInArea } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
+import { ASK_MORE_MOODS, ASK_STARTERS, type AskStarter } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import type { AskStarterThumbnailsView } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { askStarterModelKey } from '@/ui/canvas/agent/partner/askStarterThumbnails';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+
+export interface UseAskStarterThumbnailsInput {
+  readonly active: boolean;
+  readonly startersVisible: boolean;
+  readonly area: boolean;
+  readonly measuredEnhance: CreativeAssignmentGraphV1 | null;
+  readonly session: CreativePartnerCanvasSessionV1 | null;
+}
+
+interface CachedStarterThumbnails {
+  contentKey: string;
+  documentId: string;
+  enhanceSignature: string;
+  plainUrl: string | null;
+  looks: Record<string, string>;
+}
+
+const SAME_DOCUMENT_EDIT_DEBOUNCE_MS = 60;
+
+export function useAskStarterThumbnails({
+  active,
+  startersVisible,
+  area,
+  measuredEnhance,
+  session,
+}: UseAskStarterThumbnailsInput): Readonly<{
+  starterThumbnails: AskStarterThumbnailsView | null;
+  onMoreMoodsOpenChange: (open: boolean) => void;
+}> {
+  const [moreMoodsOpen, setMoreMoodsOpen] = useState(false);
+  const [rendered, setRendered] = useState<Readonly<{ documentId: string; view: AskStarterThumbnailsView }> | null>(null);
+  const cacheRef = useRef<CachedStarterThumbnails | null>(null);
+
+  // Visual-only store selectors keep pan, zoom, tool, layer-selection and rename ticks at zero re-renders.
+  const documentId = useEditorStore(state => state.document?.id ?? null);
+  const modelKey = useEditorStore(state => (state.document ? askStarterModelKey(state.document) : null));
+  const historyTop = useEditorStore(state => state.history.undoStack.at(-1) ?? null);
+  const redoTop = useEditorStore(state => state.history.redoStack.at(-1) ?? null);
+  const replacementEpoch = useEditorStore(state => state.documentReplacementEpoch);
+
+  useEffect(() => {
+    if (!startersVisible) {
+      setMoreMoodsOpen(false);
+    }
+  }, [startersVisible]);
+
+  useEffect(() => {
+    if (documentId === null) {
+      cacheRef.current = null;
+      setRendered(null);
+    }
+  }, [documentId]);
+
+  const enhanceSignature = useMemo(
+    () => JSON.stringify(measuredEnhance?.operations ?? null),
+    [measuredEnhance],
+  );
+
+  const wantedStarters = useMemo(() => {
+    const available = (starter: AskStarter) => !area || askStarterAvailableInArea(starter, measuredEnhance);
+    const visible = ASK_STARTERS.filter(available);
+    if (!moreMoodsOpen) return visible;
+    return [...visible, ...ASK_MORE_MOODS.filter(available)];
+  }, [area, measuredEnhance, moreMoodsOpen]);
+
+  useEffect(() => {
+    if (!active || !startersVisible || !documentId || !modelKey || !session?.renderStarterThumbnails) {
+      return undefined;
+    }
+
+    const liveKey = session.peekStarterThumbnailKey?.() ?? modelKey;
+    const cached = cacheRef.current;
+    const sameContent = cached !== null && cached.contentKey === liveKey && cached.documentId === documentId;
+
+    if (sameContent) {
+      setRendered(previous => {
+        if (
+          previous?.documentId === documentId
+          && previous.view.plainUrl === cached.plainUrl
+          && Object.keys(previous.view.looks).length === Object.keys(cached.looks).length
+          && Object.entries(cached.looks).every(([key, value]) => previous.view.looks[key] === value)
+        ) {
+          return previous;
+        }
+        return { documentId, view: { plainUrl: cached.plainUrl, looks: { ...cached.looks } } };
+      });
+    }
+
+    const startersToRender = sameContent
+      ? wantedStarters.filter(starter => {
+          if (starter.id === 'enhance' && cached.enhanceSignature !== enhanceSignature) return true;
+          return !(starter.text in cached.looks);
+        })
+      : wantedStarters;
+
+    if (startersToRender.length === 0) {
+      return undefined;
+    }
+
+    const abort = new AbortController();
+    const sameDocumentEdit = !sameContent && cached?.documentId === documentId;
+    const startBatch = () => {
+      if (abort.signal.aborted) return;
+      const resolvedKey = session.peekStarterThumbnailKey?.() ?? liveKey;
+      let entry = cacheRef.current;
+      if (!entry || entry.contentKey !== resolvedKey || entry.documentId !== documentId) {
+        entry = {
+          contentKey: resolvedKey,
+          documentId,
+          enhanceSignature,
+          plainUrl: null,
+          looks: {},
+        };
+        cacheRef.current = entry;
+      } else {
+        entry.enhanceSignature = enhanceSignature;
+      }
+
+      let flushQueued = false;
+      const flush = () => {
+        flushQueued = false;
+        if (abort.signal.aborted || cacheRef.current !== entry) return;
+        setRendered({
+          documentId,
+          view: { plainUrl: entry.plainUrl, looks: { ...entry.looks } },
+        });
+      };
+      const scheduleFlush = () => {
+        if (flushQueued) return;
+        flushQueued = true;
+        queueMicrotask(flush);
+      };
+
+      const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+        ? window.devicePixelRatio
+        : 1;
+
+      void session.renderStarterThumbnails?.({
+        starters: startersToRender,
+        dpr,
+        signal: abort.signal,
+        onPlain: plainUrl => {
+          if (abort.signal.aborted || cacheRef.current !== entry) return;
+          if (entry.plainUrl === plainUrl) return;
+          entry.plainUrl = plainUrl;
+          scheduleFlush();
+        },
+        onLook: (starterText, url) => {
+          if (abort.signal.aborted || cacheRef.current !== entry) return;
+          entry.looks[starterText] = url;
+          scheduleFlush();
+        },
+      });
+    };
+
+    if (!sameDocumentEdit) {
+      startBatch();
+      return () => {
+        abort.abort();
+      };
+    }
+
+    const timer = window.setTimeout(startBatch, SAME_DOCUMENT_EDIT_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+  }, [
+    active,
+    startersVisible,
+    documentId,
+    modelKey,
+    historyTop,
+    redoTop,
+    replacementEpoch,
+    session,
+    wantedStarters,
+    enhanceSignature,
+  ]);
+
+  const onMoreMoodsOpenChange = useCallback((open: boolean) => {
+    setMoreMoodsOpen(open);
+  }, []);
+
+  const starterThumbnails = rendered && rendered.documentId === documentId ? rendered.view : null;
+  return { starterThumbnails, onMoreMoodsOpenChange };
+}

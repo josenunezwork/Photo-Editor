@@ -76,6 +76,13 @@ export interface AskBeforeImage {
   isCurrent(): boolean;
 }
 
+export interface AskStarterThumbnailsView {
+  /** Quiet plain-photo placeholder rendered first from the shared downscaled source. */
+  readonly plainUrl: string | null;
+  /** Keyed by `starter.text` so identical wording always shows the identical look. */
+  readonly looks: Readonly<Record<string, string>>;
+}
+
 /**
  * MAGIC1 A1 — what Ask may do to the photo's display, and nothing else: a render-only audition of the on-device
  * planner's draft for some words (no assignment, frame, review or History; it never enables Keep), and a picture of
@@ -85,6 +92,10 @@ export interface AskPhotoPorts {
   /** Shows the on-device draft for these words over the photo; does nothing when the planner or the photo cannot. */
   readonly audition: (text: string) => void;
   readonly measuredEnhance?: CreativeAssignmentGraphV1 | null;
+  /** Live local look thumbnails for the open photo; absent when no photo is open or rendering is unavailable. */
+  readonly starterThumbnails?: AskStarterThumbnailsView | null;
+  /** Signals when More Moods opens so its extra looks render on demand. */
+  readonly onMoreMoodsOpenChange?: (open: boolean) => void;
   /** Ends any audition, restoring a draft it displaced. */
   readonly endAudition: () => void;
   /** True from an audition's start until its end has settled; Keep waits for it (CP1 §11). */

@@ -20,6 +20,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Ask starting points preview on your photo.** When a photo is open, Quick fixes, Moods, More Moods and Finishing touches show live thumbnails of your photo with that exact look, rendered locally from one shared preview source while keeping the composer immediately ready to type; image-engine and subject actions stay separate text choices, and Ask without a photo keeps its text pills.
+
 - **Pro gives layers room.** Compact blend-mode guidance keeps the full explanation on hover, focus or click. The default dock split shows several whole layer rows while keeping Inspector controls visible; dragged splits stay yours.
 
 - **Automation uses the values you supply.** Color Range and all 21 parameterized photo filters complete without opening controls, preserve their result receipts, and retain native Undo. Empty Color Range matches respect Replace and Intersect. Command results distinguish unverified callbacks from witnessed edits, and preparation refusals retain their machine-readable codes.

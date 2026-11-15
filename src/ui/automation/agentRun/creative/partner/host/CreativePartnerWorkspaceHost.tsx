@@ -4,6 +4,7 @@ import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photo
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
+import { useAskStarterThumbnails } from './useAskStarterThumbnails';
 import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel';
@@ -510,8 +511,43 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
   const measuredStatistics = useSyncExternalStore(observePhotoStatistics, readPhotoStatistics, readPhotoStatistics);
   const currentPhoto = photoNow();
   const measuredEnhance = currentPhoto ? askOnDeviceGraphV1('enhance', currentPhoto, measuredStatistics) : null;
-  const photoPorts = useMemo<AskPhotoPorts | undefined>(() => session ? { audition, endAudition, auditioning, captureBefore, measuredEnhance } : undefined,
-    [audition, auditioning, captureBefore, endAudition, session, measuredEnhance]);
+  const selectedAreaView = session?.selectedArea?.getView();
+  const areaStarters = view?.scope.kind === 'region' || (selectedAreaView !== undefined
+    && (selectedAreaView.target === 'selected-area' || (selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything')));
+  const startersVisible = Boolean(
+    active
+    && !generalImageOpen
+    && body === 'conversation'
+    && presentation !== 'sheet-peek'
+    && presentation !== 'editor-panels'
+    && currentDocumentId !== null
+    && draft.text.length === 0
+    && view !== null
+    && (
+      (view.brief === null && !messages.some(message => message.role === 'user'))
+      || (view.currentDraft === null && view.brief !== null && view.brief.clauses.length > 0
+        && view.brief.clauses.every(clause => clause.support === 'already-satisfied'))
+    ),
+  );
+  const { starterThumbnails, onMoreMoodsOpenChange } = useAskStarterThumbnails({
+    active,
+    startersVisible,
+    area: areaStarters,
+    measuredEnhance,
+    session,
+  });
+  const photoPorts = useMemo<AskPhotoPorts | undefined>(
+    () => (session ? {
+      audition,
+      endAudition,
+      auditioning,
+      captureBefore,
+      measuredEnhance,
+      starterThumbnails,
+      onMoreMoodsOpenChange,
+    } : undefined),
+    [audition, auditioning, captureBefore, endAudition, session, measuredEnhance, starterThumbnails, onMoreMoodsOpenChange],
+  );
   // MAGIC1 A1 item 3: Undo beside "Kept." is the editor's own Undo of the one command the Keep added (MAGIC1 E4's hook).
   const keptUndo = useGeneralImageKeptUndo();
   // After that Undo, Ask continues from the restored photo (Continue From This Photo's own admission) and says so.
