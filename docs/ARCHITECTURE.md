@@ -629,22 +629,42 @@ segmentation path.
 ### Ask request and draft presentation
 
 `src/ui/automation/agentRun/creative/partner/AskExperience.tsx` composes the conversation,
-composer, review and retained session. On-device starting points submit through the same path
-as the composer. `AskConversation.tsx` presents the person's words and a short reply; request
+composer, review and retained session. In the shared desktop row, opening Ask folds the right dock
+to a narrow rail, refits the photo, and consolidates canvas controls ([ADR 0111](adr/0111-ask-gives-the-photo-the-stage.md));
+Graphite gives Ask a warm coral signature (`#ff7a50`) with a neutral 1 px draft hairline (`--graph-neutral`)
+and dims inactive tool/dock rails to 60% opacity while a draft is visible ([ADR 0112](adr/0112-graphite-theme.md)).
+On-device starting points submit through the same path as the composer: Ask renders local candidates through
+the GPU sampler and selects up to three visibly distinct split thumbnails (strongest fix, mood, finishing touch)
+cropped to the most changed area, with `More Starting Points` and eligible subject/background text choices
+beside the row; hover and keyboard focus immediately audition at viewport resolution via the render-only lease
+([ADR 0121](adr/0121-ask-split-starting-points.md), [ADR 0126](adr/0126-photo-specific-starting-points.md)).
+`AskConversation.tsx` presents the person's words and a short reply; request
 reuse and interpretation details live in More Options. `AskPhotoDraft.tsx` portals the draft
 bar over the photo with Hold to See Before, Discard and Keep when Ask is in its column layout. It obtains the before image while
 the session is quiet; the comparison is presentation only. The bar keeps the Keep position
-stable during checking, and `useAskKeep.ts` retains exact-frame publication checks. After Keep,
-the panel offers Undo only for its own still-current History change.
+stable during checking, and `useAskKeep.ts` gates Keep in the UI while the host's private boundary verifies
+native-operations correspondence and applies the edit at full document size ([ADR 0106](adr/0106-drafts-preview-keep-applies.md)). After Keep,
+the panel offers Undo only for its own still-current History change, and kept whole-photo looks can be
+previewed and applied to other open photos or saved as a local recipe ([ADR 0114](adr/0114-kept-ask-look-on-open-photos.md)).
 
 `src/lib/automation/agent/creativePartner/intentCompiler.ts` resolves supported relative
 follow-ups against the last change and unkept step. It admits the native on-device adjustment
 ranges, including black and white through saturation; model-authored values retain their
-narrower bounds (ADR 0099). `assignmentCoordinator.ts` under
-`src/automationRuntime/creativePartner/` owns strength scaling and checked draft preparation.
+narrower bounds (ADR 0099). Single-clause brightness, darkness, contrast, vividness and shallow-DOF blur requests
+with no safe visible headroom return `'already-satisfied'` in plain words without staging an invisible draft or
+routing to the image engine ([ADR 0125](adr/0125-on-device-already-satisfied-and-cast-diagnostics.md)), and
+`Cinematic`, `Moody` and `Noir` adapt to photo highlight/shadow headroom ([ADR 0128](adr/0128-perceptual-clipping-diagnostics-and-mood-rolloff.md)).
+`assignmentCoordinator.ts` under `src/automationRuntime/creativePartner/` owns strength scaling and checked draft preparation.
 Eligible drafts show More and Less controls in the photo bar.
-`src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts` admits the source in the background
+`src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts` renders drafts at display resolution (refining only the
+visible region plus filter halo at high zoom, with 256 px photo statistics cached per `(renderer, document version)`),
+uses exhaustive GPU `texelFetch` pyramid reduction (`cp-gpu-native-source-v1`, unit opacity, regional complement)
+above `CREATIVE_MAX_SOURCE_PIXELS_V1` (3 MP) instead of reading full-resolution tiles back to CPU ([ADR 0124](adr/0124-gpu-native-identity-for-large-local-drafts.md)),
+caches working subject cutouts (`≤ 1500 px`, `≤ 8` versions) in `createSubjectBackgroundPreparation` with
+edge-aware/GPU refinement (`subjectCutoutGpuRefine`) at full size on Keep ([ADR 0129](adr/0129-working-cutout-cache-and-edge-upsampling.md)),
 and owns draft/audition presentation separately from native Keep publication.
+Local quality diagnostics run via `npm run photos:judge` (`scripts/photoJudge/cli.ts`), which exercises Ask in private
+headless Chromium without pressing Keep or contacting external networks ([ADR 0113](adr/0113-local-ask-photo-diagnostics.md), [ADR 0125](adr/0125-on-device-already-satisfied-and-cast-diagnostics.md), [ADR 0128](adr/0128-perceptual-clipping-diagnostics-and-mood-rolloff.md)).
 
 ### How big automation actually is, and what that costs
 
@@ -1181,7 +1201,7 @@ in both modes. A command that targets a Pro-only Scopes or Navigator panel may s
 it, but that is navigation, not authorization. Automation status reports `experienceMode` for operator
 context. Native `.gimpshop` serialization does not include the preference.
 
-The **Project Hub** (`src/ui/hub/ProjectHub.tsx`) is the PM-first landing surface: a route-free, full-bleed layer
+The **Project Hub** (`src/ui/hub/ProjectHub.tsx`) is the photo-first landing surface ([ADR 0120](adr/0120-photo-first-project-hub.md)): Open File, paste, and a blank canvas lead for both new and returning users (alongside two locally authored illustrated samples and a brief introduction to Ask's preview-and-Keep flow; returning users land on Projects with the same photo entry above saved work). It is a route-free, full-bleed layer
 (`absolute inset-0 bg-app`, `id="project-hub"`) rendered as a **sibling** of the WebGL canvas inside the
 always-mounted `#canvas-workspace` section, gated by the `hubOpen` editor-store flag rather than by document presence.
 The canvas element stays a **direct** child of the section at all times (the Playwright `mainCanvas` helper selects
@@ -1875,6 +1895,7 @@ For rendering, filter, import/export, or UI work, also run npm run dev and smoke
 - Export PNG, save/reopen a `.gimpshop` project, and exercise affected OpenRaster/PSD paths.
 - Switch between two document tabs and confirm pixels, history, dirty state, and close confirmation remain tab-local.
 - Confirm the console is clean.
+- After production builds, `npx vite-node scripts/check-chunk-evaluation.ts` imports every application JavaScript chunk from `.vite/manifest.json` in a fresh Chromium page (both cold and after entry) with external requests blocked, catching module-evaluation or circular-dependency failures hidden by a warm module registry.
 
 ### Optional General Image Agent
 
@@ -1949,16 +1970,37 @@ history. The assignment surface and its ledger remain on demand in the agentic a
 
 
 The image task workspace takes over the Ask conversation and composer while preserving the
-mounted Ask session and manual-panel exits. Its header and actions frame an independently
-scrolling preview, requirement and activity body. `GeneralImageSendCard.tsx` presents the first
-connected-engine request with the photo, named recipient, spending limit and two explicit
-sharing choices; `GeneralImageTaskPanel.tsx` captures and launches on that send. More Options
-retains full setup, where `GeneralImageSetup.tsx` still requires explicit Use Current Photo
-capture before Start. `GeneralImageCanvasResult.tsx` positions worker-reported region outlines
-against the captured source while waiting through its `GeneralImageCanvasProgress` component,
-and owns the on-photo comparison and review actions. After Keep, comparison moves into Details and
-`useGeneralImageKeptUndo.ts` offers Undo only while that publication is newest in History.
-Setup, comparison, progress, actions and receipts stay under the same on-demand image-task boundary.
+mounted Ask session and manual-panel exits. Ask probes the fixed loopback worker and offers one-click
+**Connect** pairing (exchanging a 30-second random nonce for a 256-bit bearer), shows engine status and
+a pre-send time estimate from session history beside the composer ([ADR 0115](adr/0115-engine-discovery-and-send-estimates.md)),
+and lets the person request 1 or 3 human-selected options ([ADR 0117](adr/0117-human-engine-candidates.md)).
+`GeneralImageSendCard.tsx` presents the first connected-engine request with the photo, named recipient,
+spending limit and two explicit sharing choices; `GeneralImageTaskPanel.tsx` captures and launches on that send.
+More Options retains full setup, where `GeneralImageSetup.tsx` still requires explicit Use Current Photo
+capture before Start.
+
+While a request runs, `GeneralImageCanvasResult.tsx` shows an `--ask` sheen and plain-step pill on the photo,
+sharp partial previews that shimmer only on changed pixels inside the editable mask, and a ~450 ms wipe reveal
+([ADR 0118](adr/0118-engine-wait-and-reveal-on-photo.md), [ADR 0122](adr/0122-engine-result-chrome.md)).
+Results are keepable immediately on arrival while optional model review runs in the background as advice, and
+Keeping cancels in-flight review ([ADR 0107](adr/0107-engine-result-is-keepable-on-arrival.md)). A short,
+memory-only document-scoped chain supports follow-up refinements, `Try again`, local linear-light strength
+interpolation, and `Undo that` within the same allowance ([ADR 0116](adr/0116-engine-followup-chain.md)).
+Area edits marked from Ask (**Point at Object**, **Brush Area**, or any selection) use
+`src/lib/automation/generalImage/areaEdit.ts` to send a padded crop at the provider's best resolution and
+composite back at full document size through the feathered mask so outside pixels stay bit-identical (`maxDelta === 0`)
+([ADR 0119](adr/0119-engine-area-edits-preserve-outside.md)). Whole-photo requests on large photographs (12–50 MP
+up to WebGL/editor limits) use `wholePhotoScale.ts` and `wholePhotoScaleWorkerClient.ts` to scale a bounded
+working copy (`≤ 2.8 MP` single / `≤ 2.1 MP` 3-option) without raising what is shared or spent and composite
+changed areas back at full size via difference-feathered linear-light upsampling with structure-gated detail
+transfer ([ADR 0123](adr/0123-whole-photo-engine-scaling.md)). Full-size Keep (`prepareGeneralImageKeepAsync`,
+`installLayerPixelsCheckedAsync`) overlaps `256`-row `PIXEL_PACK_BUFFER` + `fenceSync` strip readbacks across
+a bounded worker pool (`≤ 6` workers), verifies installed `RGBA16F` layer residency on the GPU via `8×8`
+`texelFetch` pyramid reduction (`verifyTextureMatchesUploadRgba8Async`), and shows `"Applying full-size edit…"`
+when Keep exceeds 300 ms ([ADR 0127](adr/0127-non-blocking-full-size-engine-keep.md)).
+After Keep, comparison moves into Details and `useGeneralImageKeptUndo.ts` offers Undo only while that
+publication is newest in History. Setup, comparison, progress, actions and receipts stay under the same
+on-demand image-task boundary.
 
 The controller can hold only between operations before planning, candidate review or image-service
 reservation. Its deferred continuation belongs to one epoch; revocation releases it. Browser-only

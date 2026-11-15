@@ -16,7 +16,11 @@ test inventory.
 
 ## Ask Availability And Authority
 
-Ask provides on-device photo drafts and, where explicitly configured, an optional image-engine route. A draft enters the document only when the person chooses **Keep**; native Undo reverses the kept edit. The `agentic` artifact can offer a user-supplied provider key under [ADR 0046](adr/0046-byo-key-browser-provider-transport.md), with explicit recipient and sharing review. The default and hosted builds do not contain the direct browser-provider transports. Saving a key alone grants no request authority.
+Ask provides on-device photo drafts and, where explicitly configured, an optional image-engine route. A draft enters the document only when the person chooses **Keep**; native Undo reverses the kept edit. On-device drafts preview at display resolution and apply the same editable operations (and refined subject masks) at full photo size on **Keep** with no 3 MP policy limit, using GPU-reduced identity/complement proofs above 3 MP and per-version working cutout caching ([ADR 0106](adr/0106-drafts-preview-keep-applies.md), [ADR 0124](adr/0124-gpu-native-identity-for-large-local-drafts.md), [ADR 0129](adr/0129-working-cutout-cache-and-edge-upsampling.md)). Photo-specific starting points audition on hover/focus ([ADR 0121](adr/0121-ask-split-starting-points.md), [ADR 0126](adr/0126-photo-specific-starting-points.md)), already-satisfied single-clause requests reply in plain words without routing to the engine ([ADR 0125](adr/0125-on-device-already-satisfied-and-cast-diagnostics.md)), moods adapt to photo headroom ([ADR 0128](adr/0128-perceptual-clipping-diagnostics-and-mood-rolloff.md)), and kept whole-photo looks can be applied to other open photos ([ADR 0114](adr/0114-kept-ask-look-on-open-photos.md)).
+
+When a local image engine (`npm run engine`) is running, Ask pairs with one-click **Connect** (single-use nonce exchanged for a bearer), shows pre-send time estimates ([ADR 0115](adr/0115-engine-discovery-and-send-estimates.md)), and supports 1 or 3 human-selected options ([ADR 0117](adr/0117-human-engine-candidates.md)), memory-only follow-up refinements ([ADR 0116](adr/0116-engine-followup-chain.md)), **Point at Object** / **Brush Area** edits that preserve outside pixels bit-identically ([ADR 0119](adr/0119-engine-area-edits-preserve-outside.md)), and whole-photo scaling on 12–50 MP photographs ([ADR 0123](adr/0123-whole-photo-engine-scaling.md)). Engine results are keepable immediately on arrival while optional model review runs as non-blocking advice ([ADR 0107](adr/0107-engine-result-is-keepable-on-arrival.md)), with on-photo progress/wipe reveals ([ADR 0118](adr/0118-engine-wait-and-reveal-on-photo.md), [ADR 0122](adr/0122-engine-result-chrome.md)) and non-blocking GPU-verified full-size Keep ([ADR 0127](adr/0127-non-blocking-full-size-engine-keep.md)). The `agentic` artifact can offer a user-supplied provider key under [ADR 0046](adr/0046-byo-key-browser-provider-transport.md), with explicit recipient and sharing review. The default and hosted builds do not contain the direct browser-provider transports. Saving a key alone grants no request authority.
+
+Local Ask quality diagnostics run via `npm run photos:judge` (`scripts/photoJudge/cli.ts`), which never presses Keep and blocks external network requests ([ADR 0113](adr/0113-local-ask-photo-diagnostics.md), [ADR 0125](adr/0125-on-device-already-satisfied-and-cast-diagnostics.md), [ADR 0128](adr/0128-perceptual-clipping-diagnostics-and-mood-rolloff.md)). Production build chunk evaluation is guarded by `scripts/check-chunk-evaluation.ts`.
 
 The legacy reviewed Agent Run and Autopilot workspace is retired under [ADR 0101](adr/0101-ask-only-ai-surface.md). Earlier records and retained low-level contracts do not imply that its intake, Steps or recovery UI is available.
 
@@ -623,9 +627,7 @@ readable File-backed originals are portable but never uploaded. Limits are 512 M
 
 **Status:** shipped
 
-**What works:** Project Hub supports narrow widths, keyboard-reachable rail, and preserved editor
-tabs. Semantic editor commands expose enabled state, disabled reasons, confirmation/UI needs, and
-side-effect class.
+**What works:** Photo-first Project Hub ([ADR 0120](adr/0120-photo-first-project-hub.md)) leads with Open File, paste, blank canvas, and two locally authored illustrated samples for both new and returning users, supports narrow widths, keyboard-reachable rail, and preserved editor tabs, and shares the Graphite dark chrome ([ADR 0112](adr/0112-graphite-theme.md)) and Ask stage folding ([ADR 0111](adr/0111-ask-gives-the-photo-the-stage.md)). Semantic editor commands expose enabled state, disabled reasons, confirmation/UI needs, and side-effect class.
 
 **Boundary:** Agents preview commands and respect confirmation and `allowUi`; dialogs still require
 people. A disabled command is not deferred work.
@@ -1087,3 +1089,4 @@ and canary evidence remain the only execution authority.
   a step list · See [How To Read Agent Run Availability And Authority](#how-to-read-agent-run-availability-and-authority),
   [Reviewed Procedure](#reviewed-procedure), [Local Region Treatment](#local-region-treatment), and
   [ADR 0088](adr/0088-one-agent-surface.md).
+- 2026-11-15 · Updated Ask, image engine, photo-first hub, Graphite chrome, `photos:judge`, and `scripts/check-chunk-evaluation.ts` coverage to reflect ADRs 0106–0129.
