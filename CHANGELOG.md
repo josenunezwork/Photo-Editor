@@ -22,7 +22,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
-- Ask has a coral pink signature, a quieter top-bar pill and labelled photo drafts. Manual tools recede while reviewing a draft, returning on hover or keyboard focus; increased contrast keeps them fully visible. Workspace controls stay neutral and manual actions keep blue.
+- Ask has a warm coral signature, a quieter top-bar pill and labelled photo drafts. Manual tools recede while reviewing a draft, returning on hover or keyboard focus; increased contrast keeps them fully visible. Workspace controls stay neutral and manual actions keep blue.
 
 - Tooltip positioning wrappers let clicks reach nearby controls, including panel tabs and blend guidance.
 - Ask look tile labels wrap at phone widths so the complete look name stays readable.

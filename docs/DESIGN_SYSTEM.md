@@ -6,7 +6,7 @@ the app compiles; `npm run docs:check` fails when a token there is missing from 
 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Graphite is the default dark theme, in the spirit of Apple's pro apps (ADR 0112). Quiet grey chrome
-keeps attention on the photograph; blue marks manual selection and focus, and coral pink identifies Ask. Panels remain opaque. Variables
+keeps attention on the photograph; blue marks manual selection and focus, and coral identifies Ask. Panels remain opaque. Variables
 can be overridden independently for appearance themes; the existing light palette is unchanged.
 
 ```css
@@ -26,12 +26,12 @@ can be overridden independently for appearance themes; the existing light palett
 --accent:                #0a84ff;
 --accent-hover:          #54a7ff;
 --accent-muted:          #0d447c;
---ask:                   #ff8599;
---ask-hover:             #ff9eae;
---ask-muted:             #503039;
---ask-action:            #ff8599;
---ask-action-hover:      #ff9eae;
---on-ask-action:          #26171b;
+--ask:                   #ff7a50;
+--ask-hover:             #ff9674;
+--ask-muted:             #4d2e23;
+--ask-action:            #ff7a50;
+--ask-action-hover:      #ff9674;
+--on-ask-action:          #2a160e;
 --action:                #0071e3;
 --action-hover:          #0072e4;
 --action-border:         #54a7ff;
@@ -72,7 +72,7 @@ can be overridden independently for appearance themes; the existing light palett
 --checker-tint:          rgba(255, 255, 255, 0.045);
 ```
 
-Ask has a dedicated darkroom-inspired coral pink signature (ADR 0112 amendment), independent of
+Ask has a dedicated darkroom-inspired coral signature (ADR 0112 amendment), independent of
 personal accent settings. Use `--ask` for frames and progress, `--ask-hover` for focus, `--ask-muted`
 for quiet tinted surfaces, and the action/label pair for solid actions. The top-bar Ask pill rests on
 the tint with primary text. Composer focus, starting-point hover/focus, draft badge, Keep,
@@ -80,22 +80,12 @@ and the engine progress line share the signature. While a draft shows, Keep over
 one solid Ask action; the composer send and panel Keep stay quiet. Discard and Before stay neutral.
 Manual controls, ordinary focus, Export and dialog actions retain blue. The workspace pill is neutral.
 
-The orange trial `#ff7a45` (17.10° hue) moves to `#ff8599` (350.16°) to separate Ask from yellow
-warning `#ffd60a` (49.96°) and red danger `#ff453a` (3.35°). Full-severity Machado linear-light
-simulations produce the following sRGB swatches; this is a design check, not a guarantee for every
-person's colour vision. Labels and shapes still carry meaning.
-
-| View | Ask | Warning | Danger |
-| --- | --- | --- | --- |
-| Ordinary | `#ff8599` | `#ffd60a` | `#ff453a` |
-| Protanopia | `#9c9c99` | `#efd200` | `#7d7137` |
-| Deuteranopia | `#bbb396` | `#f9de27` | `#ab9a32` |
-
-The trial orange maps to `#9f8f3f` / `#bfac42`, close to danger's olive; the chosen pink keeps much
-less saturated simulated chroma. Dark action text measures 7.43:1 (hover 8.81:1), tinted primary
-prose 10.58:1, frame on raised panel 4.90:1, frame on tint 4.97:1, and focus on tint 5.90:1.
-Light mode uses `--ask: #a82a50`, `--ask-hover: #922044`, `--ask-muted: #f9e2e8`, retaining the same
-bright action/label pair. Its tinted prose measures 13.84:1 and its frame on tint 5.49:1.
+The signature is the warm coral `#ff7a50`, the owner's choice (ADR 0112 amendment). It reads apart from yellow
+warning `#ffd60a` and red danger `#ff453a` in ordinary vision; labels and shapes still carry meaning, never colour
+alone. Dark action text measures 6.68:1 (hover 8.09:1), tinted primary prose 11.14:1, frame on
+raised panel 4.41:1 and frame on tint 4.71:1.
+Light mode uses `--ask: #b23c12`, `--ask-hover: #96300c`, `--ask-muted: #fbe6dc`, retaining the same bright
+action/label pair.
 `scripts/check-ui-contract.ts` checks both themes' action labels at 4.5:1 and frames at 3:1.
 
 While a draft is visible, including a held Before or closed Ask, the tool rail, tool options and

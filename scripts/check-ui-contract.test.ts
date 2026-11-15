@@ -1192,7 +1192,7 @@ describe('Ask signature contrast', () => {
   });
 
   it('rejects a bright label on the coral action fill', () => {
-    expect(askContrasts(tokens.replace('--on-ask-action: #26171b', '--on-ask-action: #ffffff')).failures)
+    expect(askContrasts(tokens.replace('--on-ask-action: #2a160e', '--on-ask-action: #ffffff')).failures)
       .toContain('dark Ask action label is below 4.5:1');
   });
 });

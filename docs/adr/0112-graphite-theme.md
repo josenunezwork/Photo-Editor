@@ -67,12 +67,13 @@ fully operable. Ask, the draft bar and canvas never dim. Reduced motion removes 
 increased contrast disables the dimming. This is presentation derived from the existing visible
 draft bar: no new document state, History, provider authority or persisted format is introduced.
 
-### Amendment: the signature stays off the photo's edge (2026-11-14)
+### Amendment: coral, and the signature stays off the photo's edge (2026-11-14)
 
-The Ask signature is the coral pink `#ff8599`, chosen by the planning session under the owner's delegation: it is the
-one warm hue that stays apart from warning yellow, danger red, success green and selection blue, including under
-protanopia and deuteranopia simulation. One exception: the outline drawn around the photo while a draft shows is a
-neutral 1px hairline (`--graph-neutral`), not the signature. Colour touching the photo's edge skews how the photo's
-own colour is judged, which is the reason the chrome is neutral in the first place. The draft badge, the draft bar and
-Keep carry the signature instead.
-
+The owner chose the warm coral over the pink ("we dont have color blind users keep coral"). The Ask signature is
+`#ff7a50`. This supersedes the paragraph above that moved the hue to pink for separation under protanopia and
+deuteranopia simulation: that separation is no longer a requirement of this theme, and the simulated swatches are
+removed from the design system. Coral still reads apart from warning yellow and danger red in ordinary vision, and
+labels and shapes carry meaning, never colour alone. One exception to the signature: the outline drawn around the
+photo while a draft shows is a neutral 1px hairline (`--graph-neutral`). Colour touching the photo's edge skews how
+the photo's own colour is judged, which is the reason the chrome is neutral in the first place. The draft badge, the
+draft bar and Keep carry the signature instead.
