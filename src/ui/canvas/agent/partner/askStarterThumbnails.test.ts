@@ -1,0 +1,290 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { createAdjustmentNode } from '@/engine/ops/registry';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
+import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { createBlankDocument, createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { createHistoryState } from '@/state/history';
+import { ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
+
+import {
+  askStarterModelKey,
+  askStarterPhotoContentKey,
+  compileAskStarterDocumentV1,
+  computeAskStarterFallbackStatistics,
+  renderAskStarterThumbnailsBatchV1,
+  type CreativePartnerStarterThumbnailRenderer,
+} from './askStarterThumbnails';
+
+const CLICK_COMPILER = createCreativePartnerSelectionNeutralCompilerV1(CREATIVE_ASSIGNMENT_COMPILER_V1);
+
+function unbalancedPhotoStats(): PhotoStatistics {
+  const rgba = new Uint8Array(64 * 64 * 4);
+  for (let index = 0; index < 64 * 64; index += 1) {
+    const offset = index * 4;
+    // Slightly dark, cool-cast scene so Enhance proposes real exposure and warmth corrections.
+    rgba[offset] = 36;
+    rgba[offset + 1] = 44;
+    rgba[offset + 2] = 62;
+    rgba[offset + 3] = 255;
+  }
+  const stats = analysePhotoStatistics(rgba);
+  if (!stats) throw new Error('Expected photo statistics');
+  return stats;
+}
+
+describe('Ask starter thumbnail compiler and batch runner', () => {
+  it('compiles every starter and mood with the exact operation list and scaled parameters a click drafts', () => {
+    const baseLayer = createRasterLayer({ id: 'base-photo', name: 'Photo', width: 4000, height: 3000 });
+    const document = createDocument({ id: 'doc-12mp', name: 'Photo', width: 4000, height: 3000, layers: [baseLayer] });
+    const stats = unbalancedPhotoStats();
+    const allStarters = [...ASK_STARTERS, ...ASK_MORE_MOODS];
+
+    for (const starter of allStarters) {
+      const thumbDoc = compileAskStarterDocumentV1(document, starter.text, stats);
+      expect(thumbDoc, `starter "${starter.label}" should compile`).not.toBeNull();
+
+      const interpreted = interpretCreativeAssignmentLocallyV1({
+        attempt: {
+          sessionId: 'click-session',
+          assignmentId: 'click-assignment',
+          intentRevision: 1,
+          workEpoch: 1,
+          attemptId: 'click-attempt',
+          source: {
+            documentId: document.id,
+            revision: document.revision,
+            replacementEpoch: 0,
+            historyEpoch: 0,
+            resourceGeneration: 1,
+            rendererGeneration: 1,
+            width: document.width,
+            height: document.height,
+            sourceDigest: '0'.repeat(64),
+            sourceDigestAlgorithm: 'sha256-native-source-v1',
+            sourceTier: 'S1',
+          },
+          parentBranchId: null,
+          origin: 'local',
+        },
+        brief: {
+          version: 'creative-assignment-v1',
+          assignmentId: 'click-assignment',
+          originalText: starter.text,
+          intentRevision: 1,
+          involvement: 'collaborate',
+          context: null,
+          clauses: [],
+        },
+        graph: { version: 'creative-assignment-graph-v1', sourceDigest: '0'.repeat(64), operations: [], regions: [], protection: null },
+        currentDraft: null,
+        scope: { kind: 'whole-photo' },
+        text: starter.text,
+        photoStatistics: stats,
+      });
+      expect(interpreted.code).toBe('interpreted');
+      if (interpreted.code !== 'interpreted') continue;
+
+      const clickCompiled = CLICK_COMPILER.compile({
+        sourceDocument: document,
+        anchorDocument: document,
+        graph: interpreted.graph,
+        regions: [],
+        attemptOrigin: 'local',
+        documentUnitInstanceIds: interpreted.graph.operations.map(op => op.instanceId),
+        ownedIds: {
+          strategy: 'masked-adjustment-v1',
+          baseLayerId: baseLayer.id,
+          adjustmentLayerId: null,
+          protectionLayerId: null,
+          globalEffects: interpreted.graph.operations.map((op, index) => ({
+            instanceId: op.instanceId,
+            effectId: `click-effect-${index}`,
+          })),
+          regionAdjustments: [],
+        },
+      });
+      expect(clickCompiled.code).toBe('compiled');
+      if (clickCompiled.code !== 'compiled' || !thumbDoc) continue;
+
+      const stripIds = (effects: typeof baseLayer.effects) =>
+        effects.map(effect => ({ type: effect.type, enabled: effect.enabled, params: effect.params }));
+      expect(stripIds(thumbDoc.layers[0]!.effects)).toEqual(stripIds(clickCompiled.document.layers[0]!.effects));
+    }
+  });
+
+  it('preserves multi-layer S3 backdrop compilation and live selection clipping without mutating the document', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 2400, height: 1800 });
+    const top = createRasterLayer({ id: 'top', name: 'Overlay', width: 2400, height: 1800 });
+    const selectionData = new Float32Array(2400 * 1800);
+    selectionData.fill(1, 0, 2400 * 900);
+    const selection = { id: 'half-sel', width: 2400, height: 1800, data: selectionData, bounds: { x: 0, y: 0, w: 2400, h: 900 }, feather: 0 };
+    const document = { ...createDocument({ id: 'doc-s3', name: 'Layered', width: 2400, height: 1800, layers: [base, top] }), selection };
+
+    const compiled = compileAskStarterDocumentV1(document, 'cinematic', null);
+    expect(compiled).not.toBeNull();
+    expect(compiled!.layers).toHaveLength(3);
+    expect(compiled!.layers[2]!.type).toBe('adjustment');
+    expect(compiled!.selection).toBe(selection);
+    expect(document.layers).toHaveLength(2);
+    expect(document.layers[0]!.effects).toHaveLength(0);
+  });
+
+  it('downsamples 2x-DPR thumbnail readbacks before computing fallback photo statistics', () => {
+    const document = createBlankDocument(4000, 3000);
+    const width = 320;
+    const height = 240;
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      data[i * 4] = 40;
+      data[i * 4 + 1] = 48;
+      data[i * 4 + 2] = 68;
+      data[i * 4 + 3] = 255;
+    }
+    const stats = computeAskStarterFallbackStatistics(document, { width, height, data });
+    expect(stats).not.toBeNull();
+    expect(stats!.sampleCount).toBeGreaterThan(0);
+  });
+
+  it('yields off the critical path, shares one sampler, writes no History, and disposes GL resources on completion and abort', async () => {
+    const document = createBlankDocument(4000, 3000);
+    const history = createHistoryState();
+    useEditorStore.setState({ document, history });
+    const initialDocument = useEditorStore.getState().document;
+    const initialUndoLength = useEditorStore.getState().history.undoStack.length;
+
+    const sampleCalls: number[] = [];
+    const disposeCalls: number[] = [];
+    const createSampler = vi.fn(() => {
+      let disposed = false;
+      return {
+        scale: 320 / 4000,
+        width: 320,
+        height: 240,
+        sample: vi.fn((variant: typeof document) => {
+          expect(disposed).toBe(false);
+          sampleCalls.push(variant.layers[0]!.effects.length);
+          const data = new Uint8Array(4 * 4 * 4);
+          data.fill(variant === document ? 90 : 160);
+          for (let index = 3; index < data.length; index += 4) data[index] = 255;
+          return { width: 4, height: 4, data };
+        }),
+        dispose: vi.fn(() => {
+          disposed = true;
+          disposeCalls.push(1);
+        }),
+      };
+    });
+    const renderer: CreativePartnerStarterThumbnailRenderer = {
+      createDraftThumbnailSampler: createSampler,
+      getSourceRevision: () => 1,
+      resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+    };
+
+    const events: string[] = [];
+    const abort = new AbortController();
+    const promise = renderAskStarterThumbnailsBatchV1({
+      source: { document, renderer, contentKey: askStarterPhotoContentKey(document, renderer) },
+      starters: ASK_STARTERS.slice(0, 6),
+      dpr: 2,
+      sliceSize: 2,
+      signal: abort.signal,
+      encodePixels: pixels => `data:image/test;v=${pixels.data[0]}`,
+      onPlain: url => events.push(`plain:${url}`),
+      onLook: (text, url) => events.push(`look:${text}:${url}`),
+    });
+
+    // Nothing runs synchronously in the caller's turn, keeping Ask open and typable immediately.
+    expect(createSampler).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+
+    await promise;
+
+    expect(createSampler).toHaveBeenCalledTimes(1);
+    expect(createSampler).toHaveBeenCalledWith(document, 320);
+    expect(events[0]).toBe('plain:data:image/test;v=90');
+    expect(events.slice(1)).toHaveLength(6);
+    expect(disposeCalls).toHaveLength(1);
+    expect(useEditorStore.getState().document).toBe(initialDocument);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(initialUndoLength);
+
+    // Mid-batch abort also frees the sampler immediately.
+    const abortMid = new AbortController();
+    const midPromise = renderAskStarterThumbnailsBatchV1({
+      source: { document, renderer, contentKey: askStarterPhotoContentKey(document, renderer) },
+      starters: ASK_STARTERS,
+      dpr: 1,
+      sliceSize: 2,
+      signal: abortMid.signal,
+      encodePixels: pixels => `data:image/test;v=${pixels.data[0]}`,
+      onLook: text => {
+        if (text === ASK_STARTERS[1]!.text) abortMid.abort();
+      },
+    });
+    await midPromise;
+    expect(disposeCalls).toHaveLength(2);
+  });
+
+  it('changes content identity only when visual document content or GPU source revisions change', () => {
+    const base = createRasterLayer({ id: 'layer-1', name: 'Background', width: 1200, height: 800 });
+    const second = createRasterLayer({ id: 'layer-2', name: 'Detail', width: 1200, height: 800 });
+    const document = createDocument({
+      id: 'doc-key',
+      name: 'Original Name',
+      width: 1200,
+      height: 800,
+      layers: [base, second],
+      activeLayerId: base.id,
+    });
+    let sourceRevision = 3;
+    let maskGeneration = 0;
+    const renderer = {
+      getSourceRevision: (id: string) => (id === base.id ? sourceRevision : 1),
+      resources: {
+        getTexture: () => ({}),
+        getMaskGeneration: (id: string) => (id === base.id ? maskGeneration : 0),
+      },
+    };
+
+    const baselineKey = askStarterPhotoContentKey(document, renderer);
+
+    // Non-visual store/document changes keep the exact same content key.
+    const nonVisualEdited = {
+      ...document,
+      name: 'Renamed Photo',
+      activeLayerId: second.id,
+      dpi: 300,
+      revision: document.revision + 5,
+      guides: [{ id: 'g1', orientation: 'horizontal' as const, position: 120 }],
+      layers: [
+        { ...base, name: 'Renamed Base', locked: true },
+        { ...second, name: 'Renamed Detail' },
+      ],
+    };
+    expect(askStarterModelKey(nonVisualEdited)).toBe(askStarterModelKey(document));
+    expect(askStarterPhotoContentKey(nonVisualEdited, renderer)).toBe(baselineKey);
+
+    // Visual edits and GPU drawable revisions produce a new content key.
+    expect(askStarterPhotoContentKey({
+      ...document,
+      layers: [{ ...base, opacity: 0.75 }, second],
+    }, renderer)).not.toBe(baselineKey);
+
+    expect(askStarterPhotoContentKey({
+      ...document,
+      layers: [{ ...base, effects: [createAdjustmentNode('exposure')] }, second],
+    }, renderer)).not.toBe(baselineKey);
+
+    sourceRevision = 4;
+    expect(askStarterPhotoContentKey(document, renderer)).not.toBe(baselineKey);
+
+    maskGeneration = 2;
+    const afterSourceBump = askStarterPhotoContentKey(document, renderer);
+    maskGeneration = 3;
+    expect(askStarterPhotoContentKey(document, renderer)).not.toBe(afterSourceBump);
+  });
+});

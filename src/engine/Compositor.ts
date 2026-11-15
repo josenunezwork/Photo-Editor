@@ -74,7 +74,7 @@ import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import { type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
-import { askDraftPreviewScale, scaleAskDraftDocument } from './askDraftPreview';
+import { askDraftPreviewScale, askStarterThumbnailScale, scaleAskDraftDocument } from './askDraftPreview';
 import { OpExecutor, type SelectionClip } from './ops/executor';
 import { blendModeGLSL } from './shaders/blend';
 import {
@@ -96,6 +96,14 @@ import {
 // ── 1. Readback Exports and Shader Library ────────────────────────────────────
 
 export type { ReadbackPixels, ReadbackPixels16 } from './CompositorReadback';
+
+export interface DraftThumbnailSampler {
+  readonly scale: number;
+  readonly width: number;
+  readonly height: number;
+  sample(variant: Document): ReadbackPixels;
+  dispose(): void;
+}
 
 const convertFragmentShader = `#version 300 es
 precision highp float;
@@ -984,6 +992,126 @@ export class Compositor {
     } finally {
       source.setFilter(this.gl.NEAREST);
       framebuffer.destroy();
+    }
+  }
+
+  getSourceRevision(layerId: string): number {
+    return this.sourceRevisions.get(layerId) ?? 0;
+  }
+
+  /**
+   * Builds an isolated, downscaled compositor whose resident layer textures are
+   * shared across all Ask starter thumbnails for one photo, then freed together.
+   */
+  createDraftThumbnailSampler(document: Document, longEdge: number): DraftThumbnailSampler | null {
+    if (this.disposed || this.isContextLost() || document.width < 1 || document.height < 1 || document.layers.length === 0) {
+      return null;
+    }
+    for (const layer of document.layers) {
+      if (layer.type === 'raster' && layer.visible && !this.resources.getTexture(layer.id)) {
+        return null;
+      }
+    }
+    const scale = askStarterThumbnailScale(document, longEdge, this.caps.maxTextureSize);
+    const width = Math.max(1, Math.round(document.width * scale));
+    const height = Math.max(1, Math.round(document.height * scale));
+    const child = new Compositor(this.canvas);
+    child.setBackdrop(this.backdrop);
+    child.setChannelView(ALL_CHANNELS_VISIBLE);
+
+    try {
+      this.withGlState(() => {
+        this.gl.disable(this.gl.SCISSOR_TEST);
+        for (const layer of document.layers) {
+          const source = this.resources.getTexture(layer.id);
+          const mask = this.resources.getMask(layer.id);
+          if (!source && !mask) continue;
+          const layerWidth = Math.max(1, Math.round((source?.width ?? mask!.width) * scale));
+          const layerHeight = Math.max(1, Math.round((source?.height ?? mask!.height) * scale));
+          if (layerWidth > this.caps.maxTextureSize || layerHeight > this.caps.maxTextureSize) {
+            throw new Error('This photo is too large for this device to render.');
+          }
+          const target = child.resources.createLayerTexture(layer.id, layerWidth, layerHeight);
+          if (source) this.downscaleDraftTexture(source, target);
+          if (mask) {
+            const targetMask = child.resources.createMaskTexture(
+              layer.id,
+              Math.max(1, Math.round(mask.width * scale)),
+              Math.max(1, Math.round(mask.height * scale)),
+            );
+            this.downscaleDraftTexture(mask, targetMask);
+          }
+        }
+      });
+    } catch {
+      child.dispose();
+      return null;
+    }
+
+    let samplerDisposed = false;
+    return {
+      scale,
+      width,
+      height,
+      sample: (variant: Document): ReadbackPixels => {
+        if (samplerDisposed || this.disposed || this.isContextLost()) {
+          throw new Error('The starter thumbnail sampler is no longer available.');
+        }
+        const scaled = scaleAskDraftDocument(variant, scale);
+        return this.withGlState(() => {
+          this.gl.disable(this.gl.SCISSOR_TEST);
+          child.invalidate();
+          return child.captureCompositeSample(scaled, Math.max(scaled.width, scaled.height));
+        });
+      },
+      dispose: () => {
+        if (samplerDisposed) return;
+        samplerDisposed = true;
+        child.dispose();
+      },
+    };
+  }
+
+  /**
+   * Halves in linear-filtered steps before the final copy so a 12 MP source
+   * resamples into a 160 px tile without single-pass decimation aliasing.
+   */
+  private downscaleDraftTexture(source: Texture, target: Texture): void {
+    let previousStep: Framebuffer | null = null;
+    try {
+      let currentTexture: Texture = source;
+      let currentWidth = source.width;
+      let currentHeight = source.height;
+      source.setFilter(this.gl.LINEAR);
+
+      while (currentWidth > target.width * 2 || currentHeight > target.height * 2) {
+        const nextWidth = Math.max(target.width, Math.ceil(currentWidth * 0.5));
+        const nextHeight = Math.max(target.height, Math.ceil(currentHeight * 0.5));
+        const step = Framebuffer.create(this.gl, {
+          width: nextWidth,
+          height: nextHeight,
+          internalFormat: target.internalFormat,
+          format: target.format,
+          type: target.type,
+          filter: this.gl.LINEAR,
+          wrap: this.gl.CLAMP_TO_EDGE,
+        });
+        step.bind();
+        this.copyProgram.use();
+        currentTexture.bind(0);
+        this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.quad.drawFullscreen(this.copyProgram);
+        previousStep?.destroy();
+        previousStep = step;
+        currentTexture = step.texture;
+        currentWidth = nextWidth;
+        currentHeight = nextHeight;
+      }
+
+      this.copyDraftTexture(currentTexture, target);
+    } finally {
+      previousStep?.destroy();
+      source.setFilter(this.gl.NEAREST);
     }
   }
 

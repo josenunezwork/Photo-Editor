@@ -208,6 +208,14 @@ export type CreativePartnerSourceRefusalDetailV1 =
   | Readonly<{ source: 'layered'; layers: number; editableLayers: number;
     layerReason: 'layer-count' | 'layer-topology' | 'geometry' | 'base-coverage' | 'effect-count' | 'effect-type' | 'effect-parameters' }>;
 
+export interface CreativePartnerStarterThumbnailsJobV1 {
+  readonly starters: readonly Readonly<{ text: string }>[];
+  readonly dpr?: number;
+  readonly signal: AbortSignal;
+  readonly onPlain?: (plainUrl: string) => void;
+  readonly onLook: (starterText: string, url: string) => void;
+}
+
 /**
  * The Canvas owns admission, native frames and the one Keep closure. The Ask
  * host can request these specific actions but never receives a resource bridge,
@@ -248,6 +256,10 @@ export interface CreativePartnerCanvasSessionV1 {
   /** Cached current-photo estimates only; this read never samples or waits (ADR 0103). */
   peekPhotoStatistics?(): PhotoStatistics | null;
   subscribePhotoStatistics?(listener: () => void): () => void;
+  /** Content-addressed visual identity of the live photo for Ask starter thumbnails; null when unavailable or mid-edit. */
+  peekStarterThumbnailKey?(): string | null;
+  /** Renders small local look thumbnails from one downscaled source without mutating document, History, or source witnesses. */
+  renderStarterThumbnails?(job: CreativePartnerStarterThumbnailsJobV1): Promise<void>;
   /** MAGIC1 S3 — see `CreativePartnerBeforeImageV1`. */
   captureBeforeImage?(signal?: AbortSignal): Promise<CreativePartnerBeforeImageV1 | CreativeAssignmentRefusedV1>;
   /** Consumes only the exact live review prepared by the private native host. */

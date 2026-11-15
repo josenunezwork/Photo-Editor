@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createAdjustmentNode } from './ops/registry';
-import { askDraftPreviewScale, scaleAskDraftDocument } from './askDraftPreview';
+import { ASK_STARTER_THUMBNAIL_CSS_PX, askDraftPreviewScale, askStarterThumbnailScale, scaleAskDraftDocument } from './askDraftPreview';
 
 describe('Ask preview graph', () => {
   it('uses physical display resolution and grows with zoom without exceeding the device', () => {
@@ -36,5 +36,12 @@ describe('Ask preview graph', () => {
     expect([...preview.selection!.data]).toEqual([0, 1, 1, 0]);
     expect(preview.selection!.feather).toBe(1);
     expect(document.selection.data).toHaveLength(16);
+  });
+
+  it('caps starter thumbnail scale at the requested device long edge without upscaling small photos', () => {
+    expect(ASK_STARTER_THUMBNAIL_CSS_PX).toBe(160);
+    expect(askStarterThumbnailScale({ width: 4000, height: 3000 }, 320, 16384)).toBeCloseTo(320 / 4000, 8);
+    expect(askStarterThumbnailScale({ width: 120, height: 90 }, 320, 16384)).toBe(1);
+    expect(askStarterThumbnailScale({ width: 8000, height: 6000 }, 2048, 1024)).toBeCloseTo(1024 / 8000, 8);
   });
 });
