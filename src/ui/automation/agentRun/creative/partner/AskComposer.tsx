@@ -1,3 +1,4 @@
+import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
 import { ArrowUp, X } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref, type ReactNode } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -113,6 +114,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </button>
     </div>
     {estimate}
+    <GeneralImageCandidateOptions disabled={compositionActive} />
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     <div className="flex h-8 items-center gap-2">
       <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}

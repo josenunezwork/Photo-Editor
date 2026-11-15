@@ -2,7 +2,7 @@ import { parseGeneralImagePhotoWarmupRequest, parseGeneralImagePhotoWarmupResult
 import { createGeneralImageStatusRequest } from './statusRequest';
 import { GeneralImageWorkerHttpError } from './errors';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
-import { parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
+import { parseGeneralImageImageVariantOutcome, parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
 import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from './diagnosticCandidateTypes';
 import { createGeneralImageDiagnosticCandidateClient } from './diagnosticCandidateClient';
@@ -59,7 +59,7 @@ function createTransport(pairingUri: string) {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
-  async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS): Promise<unknown> {
+  async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS, onEvent?: (value: unknown) => Promise<void>): Promise<unknown> {
     const payload = body === null ? null : JSON.stringify(body);
     if (payload && new TextEncoder().encode(payload).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
@@ -76,16 +76,28 @@ function createTransport(pairingUri: string) {
       if (!reader) throw new Error('The image worker returned an empty response.');
       const decoder = new TextDecoder('utf-8', { fatal: true });
       let size = 0; let content = ''; let value: unknown;
+      const streaming = response.ok && response.headers.get('Content-Type')?.startsWith('application/x-ndjson');
       try {
         for (;;) {
           const part = await reader.read();
           if (part.done) break;
           size += part.value.byteLength;
-          if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
+          if (size > GENERAL_IMAGE_MAX_WIRE_BYTES * (streaming ? 2 : 1)) throw new Error('The image worker response exceeds the limit.');
           content += decoder.decode(part.value, { stream: true });
+          if (streaming) {
+            let newline: number;
+            while ((newline = content.indexOf('\n')) >= 0) {
+              const event: unknown = JSON.parse(content.slice(0, newline)); content = content.slice(newline + 1);
+              const completion = readExactDataRecord(event, { required: ['result'] });
+              if (completion) value = completion.result;
+              else if (onEvent) await onEvent(event);
+              else throw new Error('Unexpected candidate stream.');
+            }
+          }
         }
         content += decoder.decode();
-        value = JSON.parse(content) as unknown;
+        if (!streaming) value = JSON.parse(content) as unknown;
+        else if (content.trim() || value === undefined) throw new Error('Incomplete candidate stream.');
       } finally { await reader.cancel().catch(() => undefined); }
       if (response.ok) return value;
       if (response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
@@ -233,14 +245,21 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
       return result;
     },
     async experiment(input, signal) { if (input.localRepairInput !== undefined || input.currentRegionInput !== undefined) sendable(parseGeneralImageExperimentRequest(input)); const result = admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); if (result.kind === 'candidate' && result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
-    async imageVariants(input, signal) {
+    async imageVariants(input, signal, onOutcome) {
       const sent = sendable(parseGeneralImageImageVariantsRequest(input));
       const sourceDigest = await digestGeneralImagePixels(sent.source);
       const maskDigest = sent.mask ? await digestGeneralImagePixels(sent.mask) : null;
       signal.throwIfAborted();
-      const result = admitted(parseGeneralImageImageVariantsResult(await request('image-variants', sent, signal)));
+      const result = admitted(parseGeneralImageImageVariantsResult(await request('image-variants', sent, signal, LONG_REQUEST_TIMEOUT_MS, async value => {
+        const event = readExactDataRecord(value, { required: ['outcome'] });
+        const arm = admitted(parseGeneralImageImageVariantOutcome(event?.outcome));
+        if (!sent.humanSelection || arm.receipt.taskId !== sent.taskId || arm.receipt.intentEpoch !== sent.intentEpoch || arm.receipt.ordinal >= sent.variants.length || arm.receipt.reservedMicros !== sent.maxCostMicrosPerCall) throw new Error('Invalid candidate stream.');
+        if (arm.kind === 'candidate' && (arm.result.workingOutput?.sourceSha256 !== sourceDigest || arm.result.workingOutput.protectionMaskSha256 !== maskDigest || arm.result.workingOutput.effectiveMaskSha256 !== maskDigest || await digestGeneralImagePixels(arm.result.pixels) !== arm.result.workingOutput.candidatePixelDigest)) throw new Error('Invalid streamed pixels.');
+        signal.throwIfAborted();
+        await onOutcome?.(arm);
+      })));
       signal.throwIfAborted();
-      if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.requestId !== sent.requestId || result.outcomes.length !== sent.variants.length || result.selectorHoldMicros !== sent.selectorCeilingMicros
+      if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.requestId !== sent.requestId || result.outcomes.length !== sent.variants.length || result.humanSelection !== sent.humanSelection || result.selectorHoldMicros !== (sent.humanSelection ? 0 : sent.selectorCeilingMicros)
         || result.outcomes.some(outcome => outcome.receipt.reservedMicros !== sent.maxCostMicrosPerCall || outcome.kind === 'candidate' && (outcome.result.pixels.width !== sent.source.width || outcome.result.pixels.height !== sent.source.height || outcome.result.workingOutput?.sourceSha256 !== sourceDigest || outcome.result.workingOutput?.protectionMaskSha256 !== maskDigest || outcome.result.workingOutput?.effectiveMaskSha256 !== maskDigest))
         || result.reviewHolds.some(hold => hold.ceilingMicros !== sent.reviewCeilingMicros)) throw new Error('The image worker returned an invalid variant binding.');
       for (const outcome of result.outcomes) {

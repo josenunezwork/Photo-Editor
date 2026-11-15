@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { createRef, useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -266,7 +267,8 @@ describe('AskComposer compact presentation', () => {
     expect(send.getAttribute('title')).toBe(ASK_COPY.submit);
     expect(send.className).toContain('absolute');
     expect(send.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    const tools = field.parentElement!.nextElementSibling!;
+    expect(screen.getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel }).querySelectorAll('button')).toHaveLength(2);
+    const tools = field.closest('form')!.lastElementChild!;
     expect(tools.className).toContain('h-8');
     expect(tools.childElementCount).toBe(2);
     mounted.rerender(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);

@@ -36,8 +36,8 @@ function result(request: GeneralImageModelRequest): GeneralImageModelTurnResult 
   const proposal: GeneralImageProposal = request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'Tint checked', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } } : { kind: 'question', question: 'Which tint?', options: [] };
   return { proposal, receipt: receipt(request.routing, request.taskId, request.intentEpoch) };
 }
-async function fixture(duplicateOutputs = false, tight = false) {
-  const taskContext = tight ? { ...context, maxModelCostMicros: 70, maxModelCalls: 8 } : context;
+async function fixture(duplicateOutputs = false, tight = false, imageAllowance = 1000) {
+  const taskContext = { ...(tight ? { ...context, maxModelCostMicros: 70, maxModelCalls: 8 } : context), maxImageCostMicros: imageAllowance };
   const port = await new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(new Error('port-unavailable')); server.close(() => resolve(address.port)); }); });
   const backend: GeneralImageWorkerBackend = {
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: descriptor })),
@@ -172,5 +172,59 @@ describe('image variant attachment lifetime over authenticated loopback', () => 
     const cancel = f.call('cancel', { taskId: 'task' }); await stopped.promise; release.resolve();
     expect((await local).status).toBe(409); expect((await pending).status).toBe(409); expect((await cancel).status).toBe(502);
     expect((await f.call('image-variants/revoke', revokeRequest)).status).toBe(503); expect(f.backend.imageEdit).not.toHaveBeenCalled(); expect(f.runner.cancel).toHaveBeenCalled();
+  });
+});
+
+
+describe('human image choices over authenticated loopback', () => {
+  const human = () => ({ ...request, humanSelection: true as const, variants: Array.from({ length: 3 }, () => ({ prompt: 'Tint A', explanation: 'Same requested edit' })) });
+  it('refuses three image ceilings atomically and refuses a malformed two-option native batch', async () => {
+    const f = await fixture(false, false, 250);
+    expect((await f.call('image-variants', human())).status).toBe(409);
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
+    expect((await f.call('image-variants', { ...human(), requestId: 'other', variants: request.variants })).status).toBe(409);
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('streams the first completed candidate before the others settle with no review holds', async () => {
+    const f = await fixture(), delayed = gate();
+    let calls = 0;
+    vi.mocked(f.backend.imageEdit).mockImplementation(async () => {
+      const index = calls++;
+      if (index > 0) await delayed.promise;
+      return { pixels: px(100 + index * 10), summary: 'Tint', measurements: {}, chargedMicros: 100, costStatus: 'upper-bound' };
+    });
+    const batch = ImageVariantsBatch.prototype.generate;
+    const admitted: ImageVariantsBatch[] = [];
+    vi.spyOn(ImageVariantsBatch.prototype, 'generate').mockImplementation(function (this: ImageVariantsBatch, options) { admitted.push(this); return batch.call(this, options); });
+    const response = await f.call('image-variants', human());
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/x-ndjson');
+    const reader = response.body!.getReader(), decoder = new TextDecoder();
+    let text = '';
+    while (!text.includes('\n')) text += decoder.decode((await reader.read()).value);
+    expect(JSON.parse(text.split('\n')[0]!).outcome.kind).toBe('candidate');
+    expect(admitted[0]!.budget).toMatchObject({ cost: 300, heldModelCalls: 0, heldModelMicros: 0 });
+    expect(f.backend.selectImageVariant).not.toHaveBeenCalled();
+    delayed.resolve();
+    for (;;) { const part = await reader.read(); if (part.done) break; text += decoder.decode(part.value); }
+    const events = text.trim().split('\n').map(line => JSON.parse(line));
+    expect(events.filter(event => event.outcome)).toHaveLength(3);
+    const result = parseGeneralImageImageVariantsResult(events.at(-1)!.result);
+    expect(result).toMatchObject({ humanSelection: true, reviewHolds: [], selectorHoldMicros: 0 });
+    expect(result?.outcomes).toHaveLength(3);
+    expect((await f.call('image-variants/finish', { version, taskId: 'task', intentEpoch: 0, batchId: result!.batchId })).status).toBe(200);
+  });
+
+  it('uses one scheduler-owned native multi-image call when the selected backend supports it', async () => {
+    const f = await fixture();
+    f.backend.imageEditMany = vi.fn(async (_request, count) => Array.from({ length: count }, (_, ordinal) => ({ pixels: px(100 + ordinal), summary: 'Tint', measurements: {}, chargedMicros: 100, costStatus: 'upper-bound' as const })));
+    const response = await f.call('image-variants', human());
+    expect(response.status).toBe(200);
+    const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+    expect(events.filter(event => event.outcome)).toHaveLength(3);
+    expect(f.backend.imageEditMany).toHaveBeenCalledOnce();
+    expect(vi.mocked(f.backend.imageEditMany).mock.calls[0]![1]).toBe(3);
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
   });
 });

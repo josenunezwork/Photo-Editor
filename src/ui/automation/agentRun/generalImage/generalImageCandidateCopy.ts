@@ -1,0 +1,14 @@
+export const GENERAL_IMAGE_CANDIDATE_COPY = {
+  options: 'Options:',
+  optionsLabel: 'Number of image engine options',
+  unknownCost: 'Costs about three times as much; allow about three times the time.',
+  cost: (micros: number) => `Up to $${(Math.ceil(micros * 3 / 10_000) / 100).toFixed(2)} for three images; allow about three times the time.`,
+  filmstrip: 'Image options',
+  option: (number: number) => `Option ${String(number)}`,
+  keys: 'Hover to compare. Use ← / → or 1–3 to choose.',
+  tryMore: 'Try 3 more',
+  choose: 'Choose the option you like, then Keep.',
+  insufficient: 'Three options exceed the remaining image spending limit. Choose one option or change the limit.',
+  unavailable: 'Three options are unavailable with this worker or request. Choose one option to continue.',
+  moreDirection: 'Make three more alternatives for the same request. Keep the original source and task permissions.',
+} as const;

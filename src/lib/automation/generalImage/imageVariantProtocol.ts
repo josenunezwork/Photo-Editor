@@ -13,19 +13,19 @@ const count = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number =
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= 4000;
 const ceiling = (value: unknown): value is number => count(value, 100_000_000) && value > 0;
 const fitsWire = (value: unknown): boolean => new TextEncoder().encode(JSON.stringify(value)).byteLength <= GENERAL_IMAGE_MAX_WIRE_BYTES;
-function prompts(value: unknown): readonly GeneralImageImageVariantPrompt[] | null {
+function prompts(value: unknown, humanSelection = false): readonly GeneralImageImageVariantPrompt[] | null {
   const list = readDenseDataArray(value, 3);
   if (!list || list.length < 2) return null;
   const parsed = list.map(raw => {
     const v = readExactDataRecord(raw, { required: ['prompt', 'explanation'] });
     return v && text(v.prompt) && text(v.explanation) ? Object.freeze({ prompt: v.prompt, explanation: v.explanation }) : null;
   });
-  return parsed.every((v): v is GeneralImageImageVariantPrompt => v !== null) && new Set(parsed.map(v => v.prompt)).size === parsed.length ? Object.freeze(parsed) : null;
+  return parsed.every((v): v is GeneralImageImageVariantPrompt => v !== null) && (humanSelection || new Set(parsed.map(v => v.prompt)).size === parsed.length) ? Object.freeze(parsed) : null;
 }
 export function parseGeneralImageImageVariantsCapability(value: unknown): GeneralImageImageVariantsCapability | null {
-  const v = readExactDataRecord(value, { required: ['version', 'executionRevision', 'ready', 'maxVariants', 'selection', 'revocation'] });
-  return v?.version === SCHEMA && v.executionRevision === REVISION && typeof v.ready === 'boolean' && v.maxVariants === 3 && v.selection === SELECTION && v.revocation === REVOCATION
-    ? Object.freeze({ version: SCHEMA, executionRevision: REVISION, ready: v.ready, maxVariants: 3, selection: SELECTION, revocation: REVOCATION }) : null;
+  const v = readExactDataRecord(value, { required: ['version', 'executionRevision', 'ready', 'maxVariants', 'selection', 'revocation'], optional: ['humanSelection'] });
+  return (v?.humanSelection === undefined || v.humanSelection === true) && v?.version === SCHEMA && v.executionRevision === REVISION && typeof v.ready === 'boolean' && v.maxVariants === 3 && v.selection === SELECTION && v.revocation === REVOCATION
+    ? Object.freeze({ version: SCHEMA, executionRevision: REVISION, ready: v.ready, maxVariants: 3, selection: SELECTION, revocation: REVOCATION, ...(v.humanSelection === true ? { humanSelection: true as const } : {}) }) : null;
 }
 export function parseGeneralImageImageVariantsCapacity(value: unknown): GeneralImageImageVariantsCapacity | null {
   const v = readExactDataRecord(value, { required: ['version', 'maxVariantsNow', 'remainingImageCalls', 'imageCeilingMicros', 'remainingImageMicros', 'expertReviewCeilingMicros', 'remainingReviewCalls', 'remainingModelMicros', 'candidateSlots', 'selectorCalls', 'selectorCeilingMicros'] });
@@ -45,16 +45,16 @@ export function parseGeneralImageImageVariantsProposal(value: unknown): GeneralI
     ? Object.freeze({ kind: 'image-edit-variants', sourceAssetId: 'source', maskAssetId: v.maskAssetId, variants, explanation: v.explanation, requirementIds: Object.freeze(ids as string[]) }) : null;
 }
 export function parseGeneralImageImageVariantsRequest(value: unknown): GeneralImageImageVariantsRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'source', 'mask', 'variants', 'imageService', 'maxCostMicrosPerCall', 'reviewCeilingMicros', 'selectorCeilingMicros'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'source', 'mask', 'variants', 'imageService', 'maxCostMicrosPerCall', 'reviewCeilingMicros', 'selectorCeilingMicros'], optional: ['humanSelection'] });
   const source = v ? parseGeneralImageAsset(v.source) : null;
   const mask = v?.mask === null ? null : parseGeneralImageAsset(v?.mask);
-  const variants = v ? prompts(v.variants) : null;
+  const variants = v ? prompts(v.variants, v.humanSelection === true) : null;
   const imageService = v ? parseGeneralImageImageServiceDescriptor(v.imageService) : null;
-  if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || !id(v.taskId) || !count(v.intentEpoch) || !id(v.requestId) || !source || source.id !== 'source' || source.role !== 'source'
+  if (!v || v.humanSelection !== undefined && v.humanSelection !== true || v.version !== GENERAL_IMAGE_PROTOCOL || !id(v.taskId) || !count(v.intentEpoch) || !id(v.requestId) || !source || source.id !== 'source' || source.role !== 'source'
     || v.mask !== null && (!mask || mask.role !== 'mask' || mask.id === source.id || mask.width !== source.width || mask.height !== source.height)
-    || !variants || !imageService || !ceiling(v.maxCostMicrosPerCall) || v.maxCostMicrosPerCall !== imageService.maxCostMicrosPerCall || !ceiling(v.reviewCeilingMicros) || !ceiling(v.selectorCeilingMicros)
+    || !variants || v.humanSelection === true && variants.length !== 3 || !imageService || !ceiling(v.maxCostMicrosPerCall) || v.maxCostMicrosPerCall !== imageService.maxCostMicrosPerCall || !ceiling(v.reviewCeilingMicros) || !ceiling(v.selectorCeilingMicros)
     || !imageVariantsFitBounds({ width: source.width, height: source.height, hasMask: mask !== null, variants: variants.length as 2 | 3, availableCandidateSlots: GENERAL_IMAGE_LIMITS.maxCandidates })) return null;
-  const result = Object.freeze({ version: GENERAL_IMAGE_PROTOCOL, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId, source: Object.freeze(source), mask: mask ? Object.freeze(mask) : null, variants, imageService: Object.freeze(imageService), maxCostMicrosPerCall: v.maxCostMicrosPerCall, reviewCeilingMicros: v.reviewCeilingMicros, selectorCeilingMicros: v.selectorCeilingMicros });
+  const result = Object.freeze({ version: GENERAL_IMAGE_PROTOCOL, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId, ...(v.humanSelection === true ? { humanSelection: true as const } : {}), source: Object.freeze(source), mask: mask ? Object.freeze(mask) : null, variants, imageService: Object.freeze(imageService), maxCostMicrosPerCall: v.maxCostMicrosPerCall, reviewCeilingMicros: v.reviewCeilingMicros, selectorCeilingMicros: v.selectorCeilingMicros });
   return fitsWire(result) ? result : null;
 }
 function receipt(value: unknown): GeneralImageImageVariantReceipt | null {
@@ -66,7 +66,7 @@ function receipt(value: unknown): GeneralImageImageVariantReceipt | null {
     || v.dispatch !== 'notSent' && v.retainedMicros !== v.reservedMicros) return null;
   return Object.freeze({ taskId: v.taskId, intentEpoch: v.intentEpoch, batchId: v.batchId, variantId: v.variantId, ordinal: v.ordinal, reservedMicros: v.reservedMicros, retainedMicros: v.retainedMicros, dispatch: v.dispatch, dispatchedAt: v.dispatchedAt as number | null, settledAt: v.settledAt });
 }
-function outcome(value: unknown): GeneralImageImageVariantOutcome | null {
+export function parseGeneralImageImageVariantOutcome(value: unknown): GeneralImageImageVariantOutcome | null {
   const success = readExactDataRecord(value, { required: ['kind', 'receipt', 'result'] });
   if (success?.kind === 'candidate') {
     const paid = receipt(success.receipt); const result = parseGeneralImageServiceResult(success.result); const proof = result?.workingOutput;
@@ -78,24 +78,24 @@ function outcome(value: unknown): GeneralImageImageVariantOutcome | null {
   return failed?.kind === 'failed' && paid && failure && paid.dispatch === failure.dispatch ? Object.freeze({ kind: 'failed', receipt: paid, failure: Object.freeze(failure) }) : null;
 }
 export function parseGeneralImageImageVariantsResult(value: unknown): GeneralImageImageVariantsResult | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'batchId', 'selection', 'outcomes', 'reviewHolds', 'selectorHoldMicros'] });
-  const raw = v ? readDenseDataArray(v.outcomes, 3) : null; const outcomes = raw?.map(outcome);
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'requestId', 'batchId', 'selection', 'outcomes', 'reviewHolds', 'selectorHoldMicros'], optional: ['humanSelection'] });
+  const raw = v ? readDenseDataArray(v.outcomes, 3) : null; const outcomes = raw?.map(parseGeneralImageImageVariantOutcome);
   const rawHolds = v ? readDenseDataArray(v.reviewHolds, 3) : null;
   const holds = rawHolds?.map(raw => {
     const h = readExactDataRecord(raw, { required: ['variantId', 'outputId', 'candidatePixelDigest', 'ceilingMicros'] });
     return h && id(h.variantId) && id(h.outputId) && hash(h.candidatePixelDigest) && ceiling(h.ceilingMicros) ? Object.freeze({ variantId: h.variantId, outputId: h.outputId, candidatePixelDigest: h.candidatePixelDigest, ceilingMicros: h.ceilingMicros }) : null;
   });
   if (!v || v.version !== SCHEMA || !id(v.taskId) || !count(v.intentEpoch) || !id(v.requestId) || !id(v.batchId) || v.selection !== SELECTION || !outcomes || outcomes.length < 2
-    || !outcomes.every((entry): entry is GeneralImageImageVariantOutcome => entry !== null) || !holds || holds.some(h => !h) || !ceiling(v.selectorHoldMicros)) return null;
+    || !outcomes.every((entry): entry is GeneralImageImageVariantOutcome => entry !== null) || !holds || holds.some(h => !h) || !count(v.selectorHoldMicros) || (v.humanSelection === true ? v.selectorHoldMicros !== 0 || holds.length !== 0 : v.humanSelection !== undefined || !ceiling(v.selectorHoldMicros))) return null;
   if (new Set(outcomes.map(o => o.receipt.variantId)).size !== outcomes.length || new Set(outcomes.map(o => o.receipt.ordinal)).size !== outcomes.length
     || outcomes.some(o => o.receipt.taskId !== v.taskId || o.receipt.intentEpoch !== v.intentEpoch || o.receipt.batchId !== v.batchId || o.receipt.ordinal >= outcomes.length)) return null;
   const successes = outcomes.filter((o): o is Extract<GeneralImageImageVariantOutcome, { kind: 'candidate' }> => o.kind === 'candidate');
   const common = successes[0]?.result.workingOutput;
   if (common && !imageVariantsFitBounds({ width: common.width, height: common.height, hasMask: common.protectionMaskSha256 !== null, variants: outcomes.length as 2 | 3, availableCandidateSlots: GENERAL_IMAGE_LIMITS.maxCandidates })) return null;
   if (common && successes.some(o => { const proof = o.result.workingOutput; return !proof || proof.width !== common.width || proof.height !== common.height || proof.sourceSha256 !== common.sourceSha256 || proof.protectionMaskSha256 !== common.protectionMaskSha256 || proof.scopeDigest !== common.scopeDigest || proof.serviceContextDigest !== common.serviceContextDigest || proof.effectiveMaskSha256 !== common.effectiveMaskSha256; })) return null;
-  if (holds.length !== successes.length || new Set(holds.map(h => h?.variantId)).size !== holds.length || new Set(successes.map(o => o.result.workingOutput?.outputId)).size !== successes.length
+  if ((!v.humanSelection && holds.length !== successes.length) || new Set(holds.map(h => h?.variantId)).size !== holds.length || new Set(successes.map(o => o.result.workingOutput?.outputId)).size !== successes.length
     || holds.some(h => !h || !successes.some(o => o.receipt.variantId === h.variantId && o.result.workingOutput?.outputId === h.outputId && o.result.workingOutput?.candidatePixelDigest === h.candidatePixelDigest))) return null;
-  const result = Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId, batchId: v.batchId, selection: SELECTION, outcomes: Object.freeze(outcomes), reviewHolds: Object.freeze(holds as NonNullable<typeof holds[number]>[]), selectorHoldMicros: v.selectorHoldMicros });
+  const result = Object.freeze({ version: SCHEMA, taskId: v.taskId, intentEpoch: v.intentEpoch, requestId: v.requestId, batchId: v.batchId, ...(v.humanSelection === true ? { humanSelection: true as const } : {}), selection: SELECTION, outcomes: Object.freeze(outcomes), reviewHolds: Object.freeze(holds as NonNullable<typeof holds[number]>[]), selectorHoldMicros: v.selectorHoldMicros });
   return fitsWire(result) ? result : null;
 }
 export function parseGeneralImageImageVariantsSelectRequest(value: unknown): GeneralImageImageVariantsSelectRequest | null {

@@ -19,6 +19,7 @@ export interface GeneralImageImageVariantsCapability {
   readonly executionRevision: typeof GENERAL_IMAGE_IMAGE_VARIANTS_REVISION;
   readonly ready: boolean;
   readonly maxVariants: 3;
+  readonly humanSelection?: true;
   readonly selection: typeof GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION;
   readonly revocation: typeof GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION;
 }
@@ -53,6 +54,7 @@ export interface GeneralImageImageVariantsProposal {
 
 /** One common ORIGINAL+original-mask payload; prompts do not carry asset authority. */
 export interface GeneralImageImageVariantsRequest {
+  readonly humanSelection?: true;
   readonly version: typeof GENERAL_IMAGE_PROTOCOL;
   readonly taskId: string;
   readonly intentEpoch: number;
@@ -86,6 +88,7 @@ export type GeneralImageImageVariantOutcome =
       failure: GeneralImageImageServiceFailure }>;
 
 export interface GeneralImageImageVariantsResult {
+  readonly humanSelection?: true;
   readonly version: typeof GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA;
   readonly taskId: string;
   readonly intentEpoch: number;
@@ -158,7 +161,7 @@ export interface GeneralImageImageVariantsFinishResult extends GeneralImageImage
 }
 
 export interface GeneralImageImageVariantsWorkerPort {
-  imageVariants(request: GeneralImageImageVariantsRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsResult>;
+  imageVariants(request: GeneralImageImageVariantsRequest, signal: AbortSignal, onOutcome?: (outcome: GeneralImageImageVariantOutcome) => Promise<void>): Promise<GeneralImageImageVariantsResult>;
   selectImageVariants(request: GeneralImageImageVariantsSelectRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsSelectResult>;
   finishImageVariants(request: GeneralImageImageVariantsFinishRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsFinishResult>;
   revokeImageVariants(request: GeneralImageImageVariantsRevokeRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsRevokeResult>;

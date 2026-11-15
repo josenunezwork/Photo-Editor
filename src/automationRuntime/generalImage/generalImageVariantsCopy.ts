@@ -1,6 +1,8 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const GENERAL_IMAGE_VARIANTS_COPY = {
+  humanChoice: 'Choose the option you like, then Keep.',
+  multipliedLimit: 'Three options exceed the remaining image spending limit. No image request was sent.',
   unavailable: 'Image variants need available image, expert review, selection, pixel and candidate capacity. No image-service request was sent.',
   invalid: 'The image-variant response could not be bound to this task. Its full reservation remains held.',
   partial: 'No current accepted variant was selected. Any returned candidates remain available for review.',
