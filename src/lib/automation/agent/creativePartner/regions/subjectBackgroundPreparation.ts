@@ -20,6 +20,121 @@ export interface SubjectBackgroundPreparationPorts {
   cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal): Promise<Uint8Array | null>;
 }
 
+/**
+ * Measures whether blurring the background region would leave the photograph visually unchanged.
+ * Both seamless studio backdrops and smooth gradient sweeps produce near-zero local variation
+ * across background pixels once eroded away from the subject silhouette.
+ */
+export function isBackgroundFeaturelessV1(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array): boolean {
+  if (width < 1 || height < 1 || rgba.length !== width * height * 4 || subjectAlpha.length !== width * height) return false;
+  const scale = Math.min(1, 200 / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  const gridRgba = new Uint8Array(w * h * 4);
+  const gridAlpha = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(height - 1, Math.floor((y + 0.5) / scale));
+    for (let x = 0; x < w; x++) {
+      const sx = Math.min(width - 1, Math.floor((x + 0.5) / scale));
+      const si = sy * width + sx, di = y * w + x;
+      gridAlpha[di] = subjectAlpha[si]!;
+      gridRgba[di * 4] = rgba[si * 4]!;
+      gridRgba[di * 4 + 1] = rgba[si * 4 + 1]!;
+      gridRgba[di * 4 + 2] = rgba[si * 4 + 2]!;
+      gridRgba[di * 4 + 3] = 255;
+    }
+  }
+  const measureSmoothness = (bg: Uint8Array): boolean => {
+    const erode = w >= 12 && h >= 12 ? Math.max(1, Math.round(Math.max(w, h) * 0.015)) : 0;
+    const interior = new Uint8Array(w * h);
+    let interiorCount = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!bg[y * w + x]) continue;
+        let clear = true;
+        for (let dy = -erode; dy <= erode && clear; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -erode; dx <= erode; dx++) {
+            const nx = x + dx;
+            if (nx >= 0 && nx < w && !bg[ny * w + nx]) { clear = false; break; }
+          }
+        }
+        if (clear) { interior[y * w + x] = 1; interiorCount++; }
+      }
+    }
+    const domain = interiorCount >= Math.max(8, Math.floor(w * h * 0.04)) ? interior : bg;
+    const radius = Math.max(1, Math.round(Math.max(w, h) * 0.025));
+    const step = Math.max(1, Math.floor(radius / 2));
+    const diffs: number[] = [];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!domain[y * w + x]) continue;
+        let sr = 0, sg = 0, sb = 0, count = 0;
+        const y0 = Math.max(0, y - radius), y1 = Math.min(h - 1, y + radius);
+        const x0 = Math.max(0, x - radius), x1 = Math.min(w - 1, x + radius);
+        for (let ny = y0; ny <= y1; ny += step) {
+          for (let nx = x0; nx <= x1; nx += step) {
+            const ni = ny * w + nx;
+            if (!bg[ni]) continue;
+            sr += gridRgba[ni * 4]!;
+            sg += gridRgba[ni * 4 + 1]!;
+            sb += gridRgba[ni * 4 + 2]!;
+            count++;
+          }
+        }
+        if (count < 2) continue;
+        const o = (y * w + x) * 4;
+        diffs.push((Math.abs(gridRgba[o]! - sr / count) + Math.abs(gridRgba[o + 1]! - sg / count) + Math.abs(gridRgba[o + 2]! - sb / count)) / 3);
+      }
+    }
+    if (diffs.length < 4) return false;
+    diffs.sort((a, b) => a - b);
+    const median = diffs[Math.floor(diffs.length * 0.5)]!;
+    const p85 = diffs[Math.floor(diffs.length * 0.85)]!;
+    return median <= 1.2 && p85 <= 2.5;
+  };
+  if (w >= 8 && h >= 8) {
+    const edge: number[] = [];
+    for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
+    for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);
+    let mr = 0, mg = 0, mb = 0;
+    for (const i of edge) {
+      mr += gridRgba[i * 4]! / edge.length;
+      mg += gridRgba[i * 4 + 1]! / edge.length;
+      mb += gridRgba[i * 4 + 2]! / edge.length;
+    }
+    let vr = 0, vg = 0, vb = 0, maxDev = 0;
+    for (const i of edge) {
+      const dr = Math.abs(gridRgba[i * 4]! - mr), dg = Math.abs(gridRgba[i * 4 + 1]! - mg), db = Math.abs(gridRgba[i * 4 + 2]! - mb);
+      vr += (dr * dr) / edge.length; vg += (dg * dg) / edge.length; vb += (db * db) / edge.length;
+      maxDev = Math.max(maxDev, dr, dg, db);
+    }
+    const sigma = Math.sqrt(Math.max(vr, vg, vb));
+    if (sigma <= 8 && maxDev <= 24) {
+      const thr = Math.min(48, Math.max(12, 6 * sigma));
+      const flooded = new Uint8Array(w * h);
+      const queue = [...edge];
+      for (const i of edge) flooded[i] = 1;
+      for (let head = 0; head < queue.length; head++) {
+        const cur = queue[head]!;
+        const cx = cur % w, cy = Math.floor(cur / w);
+        for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]] as const) {
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          const ni = ny * w + nx;
+          if (flooded[ni]) continue;
+          if (Math.max(Math.abs(gridRgba[ni * 4]! - mr), Math.abs(gridRgba[ni * 4 + 1]! - mg), Math.abs(gridRgba[ni * 4 + 2]! - mb)) <= thr) {
+            flooded[ni] = 1; queue.push(ni);
+          }
+        }
+      }
+      const share = queue.length / (w * h);
+      if (share >= 0.2 && share <= 0.99 && measureSmoothness(flooded)) return true;
+    }
+  }
+  const maskBg = Uint8Array.from(gridAlpha, value => value <= 15 ? 1 : 0);
+  return measureSmoothness(maskBg);
+}
+
 /** Private source-bound masks. Scheduling, inference and cancellation never publish a region. */
 export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPreparationPorts) {
   let source: SubjectBackgroundSource | null = null;
@@ -30,12 +145,13 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let seedGrid: SubjectCutoutGrid | null = null;
   let fullMask: Uint8Array | null = null;
   let fullPending: Promise<void> | null = null;
+  let backgroundFeatureless = false;
   let status: SubjectBackgroundStatus = 'idle';
   let disposed = false;
   const matches = (a: SubjectBackgroundSource | null, b: SubjectBackgroundSource | null) => !!a && !!b
     && a.identity === b.identity && a.revision === b.revision && a.width === b.width && a.height === b.height && a.sourceTier === b.sourceTier;
   function invalidate() {
-    controller?.abort(); controller = null; source = null; mask = null; seed = null; seedGrid = null; fullMask = null; fullPending = null; pending = null; status = 'idle';
+    controller?.abort(); controller = null; source = null; mask = null; seed = null; seedGrid = null; fullMask = null; fullPending = null; pending = null; backgroundFeatureless = false; status = 'idle';
   }
   function prepare() {
     if (disposed) return;
@@ -69,6 +185,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             Float32Array.from(result, value => value / 255)), 2).data, value => Math.round(value * 255))
           : result.slice();
         if (!regionMaskIsAdmittedV1(alpha, working.width, working.height)) { status = 'no-subject'; return; }
+        backgroundFeatureless = isBackgroundFeaturelessV1(working.width, working.height, rgba, alpha);
         if (preview) {
           seedGrid = subjectCutoutGrid(working.width, working.height);
           seed = new Uint8Array(seedGrid.width * seedGrid.height);
@@ -92,6 +209,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     prepare,
     invalidate,
     getStatus(): SubjectBackgroundStatus { if (!matches(source, ports.read())) invalidate(); return status; },
+    isBackgroundFeatureless(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && backgroundFeatureless; },
     async get(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
       if (disposed || origin !== 'local' || signal.aborted || target !== 'subject' && target !== 'background') return null;
       prepare();

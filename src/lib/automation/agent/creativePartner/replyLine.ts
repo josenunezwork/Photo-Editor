@@ -1,5 +1,5 @@
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
-import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
@@ -32,6 +32,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   balancedPhoto: 'This photo already looks balanced.',
   balancedLight: 'The light already looks balanced.',
   balancedColour: 'The colours already look balanced.',
+  featurelessBackground: 'The background is already smooth — there is nothing to blur.',
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
@@ -322,4 +323,11 @@ export function describeCreativeAssignmentBackToPhotoReplyV1(): CreativeAssignme
 export function describeBalancedPhotoReplyV1(kind: 'all' | 'light' | 'colour' = 'all'): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   return hintOf('already-there', kind === 'light' ? copy.balancedLight : kind === 'colour' ? copy.balancedColour : copy.balancedPhoto);
+}
+
+export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmentReplyV1 | null {
+  const kind = autoCorrectionKind(text);
+  if (kind) return describeBalancedPhotoReplyV1(kind);
+  if (isBackgroundBlurOnlyRequestV1(text, 'local')) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.featurelessBackground);
+  return null;
 }

@@ -53,5 +53,5 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     if (!review.controller.stageLocalMask(mask)) { ports.cancelReview(review); return refused('stale-source'); }
     return { code: 'proposed', review };
   };
-  return { prepare, propose, resolve, forKeep: (target: 'subject' | 'background', signal: AbortSignal) => cache.forKeep(target, 'local', signal), clearFailure: () => { failure = null; }, getFailure: () => failure, invalidate() { failure = null; cache.invalidate(); }, dispose() { disposed = true; cache.dispose(); } };
+  return { prepare, propose, resolve, isBackgroundFeatureless: () => cache.isBackgroundFeatureless(), forKeep: (target: 'subject' | 'background', signal: AbortSignal) => cache.forKeep(target, 'local', signal), clearFailure: () => { failure = null; }, getFailure: () => failure, invalidate() { failure = null; cache.invalidate(); }, dispose() { disposed = true; cache.dispose(); } };
 }

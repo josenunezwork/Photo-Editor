@@ -57,6 +57,12 @@ export function readSubjectBackgroundRequest(
   return null;
 }
 
+export function isBackgroundBlurOnlyRequestV1(wording: string, origin: CreativeAssignmentAttemptV1['origin']): boolean {
+  const requests = readSubjectBackgroundRequest(wording, origin);
+  return !!requests && requests.length > 0 && requests.every(item =>
+    item.target === 'background' && item.operations.every(operation => operation.kind === 'gaussian-blur'));
+}
+
 /** Build a graph only from regions privately admitted for this source by the native host. */
 export function interpretSubjectBackgroundRequestV1(
   request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>,
