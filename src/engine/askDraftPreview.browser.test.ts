@@ -59,4 +59,129 @@ describe('Ask preview compositor', () => {
       expect(result.nativeMeanDifference).toBeLessThan(3);
     } finally { await page.close(); }
   }, 120_000);
+
+  it('samples multiple starter looks from one shared downscaled source and frees every GL resource on dispose', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('./Compositor');
+        const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+        const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+        const thumbs = await (0, eval)('import("/src/ui/canvas/agent/partner/askStarterThumbnails.ts")') as typeof import('@/ui/canvas/agent/partner/askStarterThumbnails');
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 300;
+        const renderer = new engine.Compositor(canvas);
+        const gl = canvas.getContext('webgl2')!;
+
+        const width = 4000;
+        const height = 3000;
+        const image = document.createElement('canvas');
+        image.width = width;
+        image.height = height;
+        const context = image.getContext('2d')!;
+        const gradient = context.createLinearGradient(0, 0, width, height);
+        gradient.addColorStop(0, '#1e3557');
+        gradient.addColorStop(0.55, '#8c6a52');
+        gradient.addColorStop(1, '#e9c78f');
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, width, height);
+        const source = layers.createRasterLayer({ id: 'photo-source', name: 'photo', width, height });
+        renderer.uploadImageToLayer(source.id, image);
+        const model = docs.createDocument({ name: 'starter-photo', width, height, layers: [source] });
+        const witness = renderer.captureDocumentResourceWitness(model);
+
+        const liveTextures = new Set<WebGLTexture>();
+        const liveFramebuffers = new Set<WebGLFramebuffer>();
+        const liveBuffers = new Set<WebGLBuffer>();
+        const livePrograms = new Set<WebGLProgram>();
+        const liveVaos = new Set<WebGLVertexArrayObject>();
+
+        const origCreateTexture = gl.createTexture.bind(gl);
+        const origDeleteTexture = gl.deleteTexture.bind(gl);
+        const origCreateFramebuffer = gl.createFramebuffer.bind(gl);
+        const origDeleteFramebuffer = gl.deleteFramebuffer.bind(gl);
+        const origCreateBuffer = gl.createBuffer.bind(gl);
+        const origDeleteBuffer = gl.deleteBuffer.bind(gl);
+        const origCreateProgram = gl.createProgram.bind(gl);
+        const origDeleteProgram = gl.deleteProgram.bind(gl);
+        const origCreateVertexArray = gl.createVertexArray.bind(gl);
+        const origDeleteVertexArray = gl.deleteVertexArray.bind(gl);
+
+        gl.createTexture = () => { const value = origCreateTexture(); if (value) liveTextures.add(value); return value; };
+        gl.deleteTexture = value => { if (value) liveTextures.delete(value); origDeleteTexture(value); };
+        gl.createFramebuffer = () => { const value = origCreateFramebuffer(); if (value) liveFramebuffers.add(value); return value; };
+        gl.deleteFramebuffer = value => { if (value) liveFramebuffers.delete(value); origDeleteFramebuffer(value); };
+        gl.createBuffer = () => { const value = origCreateBuffer(); if (value) liveBuffers.add(value); return value; };
+        gl.deleteBuffer = value => { if (value) liveBuffers.delete(value); origDeleteBuffer(value); };
+        gl.createProgram = () => { const value = origCreateProgram(); if (value) livePrograms.add(value); return value; };
+        gl.deleteProgram = value => { if (value) livePrograms.delete(value); origDeleteProgram(value); };
+        gl.createVertexArray = () => { const value = origCreateVertexArray(); if (value) liveVaos.add(value); return value; };
+        gl.deleteVertexArray = value => { if (value) liveVaos.delete(value); origDeleteVertexArray(value); };
+
+        try {
+          const sampler = renderer.createDraftThumbnailSampler(model, 320);
+          if (!sampler) throw new Error('Expected thumbnail sampler');
+          const plain = sampler.sample(model);
+          const differences: number[] = [];
+          let peakTextures = liveTextures.size;
+          for (const text of ['golden hour', 'noir', 'cinematic', 'vignette', 'grain', 'glow', 'sepia']) {
+            const compiled = thumbs.compileAskStarterDocumentV1(model, text, null);
+            if (!compiled) throw new Error(`Failed to compile ${text}`);
+            const sample = sampler.sample(compiled);
+            peakTextures = Math.max(peakTextures, liveTextures.size);
+            let total = 0;
+            for (let index = 0; index < plain.data.length; index += 4) {
+              total += Math.abs(sample.data[index]! - plain.data[index]!)
+                + Math.abs(sample.data[index + 1]! - plain.data[index + 1]!)
+                + Math.abs(sample.data[index + 2]! - plain.data[index + 2]!);
+            }
+            differences.push(total / ((plain.width * plain.height) * 3));
+          }
+          sampler.dispose();
+          return {
+            width: sampler.width,
+            height: sampler.height,
+            peakTextures,
+            differences,
+            witnessUnchanged: witness !== null && renderer.documentResourceWitnessMatches(witness),
+            leakedTextures: liveTextures.size,
+            leakedFramebuffers: liveFramebuffers.size,
+            leakedBuffers: liveBuffers.size,
+            leakedPrograms: livePrograms.size,
+            leakedVaos: liveVaos.size,
+            glError: gl.getError(),
+          };
+        } finally {
+          gl.createTexture = origCreateTexture;
+          gl.deleteTexture = origDeleteTexture;
+          gl.createFramebuffer = origCreateFramebuffer;
+          gl.deleteFramebuffer = origDeleteFramebuffer;
+          gl.createBuffer = origCreateBuffer;
+          gl.deleteBuffer = origDeleteBuffer;
+          gl.createProgram = origCreateProgram;
+          gl.deleteProgram = origDeleteProgram;
+          gl.createVertexArray = origCreateVertexArray;
+          gl.deleteVertexArray = origDeleteVertexArray;
+          renderer.dispose();
+        }
+      });
+      expect(result.width).toBe(320);
+      expect(result.height).toBe(240);
+      expect(result.peakTextures).toBeGreaterThan(0);
+      for (const diff of result.differences) {
+        expect(diff).toBeGreaterThan(1);
+      }
+      expect(result.witnessUnchanged).toBe(true);
+      expect(result.leakedTextures).toBe(0);
+      expect(result.leakedFramebuffers).toBe(0);
+      expect(result.leakedBuffers).toBe(0);
+      expect(result.leakedPrograms).toBe(0);
+      expect(result.leakedVaos).toBe(0);
+      expect(result.glError).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 });

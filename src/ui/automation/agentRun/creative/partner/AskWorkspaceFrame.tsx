@@ -46,6 +46,10 @@ export const ASK_SHORT_CHROME = {
   padTop: '[@media(max-height:820px)]:pt-2',
   padY: '[@media(max-height:820px)]:py-2',
   stackGap: '[@media(max-height:820px)]:gap-1',
+  starterGap: '[@media(max-height:820px)]:gap-1',
+  starterMoodThumb: '[@media(max-height:820px)]:h-9',
+  starterSummary: '[@media(max-height:820px)]:py-0',
+  starterThumb: '[@media(max-height:820px)]:h-6',
   truncateSource: '[@media(max-height:820px)]:truncate',
 } as const;
 

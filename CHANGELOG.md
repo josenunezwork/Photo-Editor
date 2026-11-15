@@ -22,6 +22,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Opening Ask folds the right dock to reachable panel icons, enlarges and refits the photo, and gives the canvas controls one quiet row. Panels you open stay open for that Ask session; closing Ask restores the dock.
 - **Graphite chrome.** Quiet dark surfaces, system typography with a 13px base, softer control and panel corners, and translucent floating chrome keep attention on the photo. Selection uses system blue; action labels and dense text retain measured contrast, with solid material when reduced transparency is requested.
+- **Ask starting points preview on your photo.** When a photo is open, Quick fixes, Moods, More Moods and Finishing touches show live thumbnails of your photo with that exact look, rendered locally from one shared preview source while keeping the composer immediately ready to type; image-engine and subject actions stay separate text choices, and Ask without a photo keeps its text pills.
 
 - **Pro gives layers room.** Compact blend-mode guidance keeps the full explanation on hover, focus or click. The default dock split shows several whole layer rows while keeping Inspector controls visible; dragged splits stay yours.
 

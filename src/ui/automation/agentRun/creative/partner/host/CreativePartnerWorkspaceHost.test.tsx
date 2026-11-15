@@ -1206,3 +1206,80 @@ it('opens a send card from a connected engine starter even with remembered shari
     expect(dispatch).not.toHaveBeenCalled();
   } finally { generalImageSessionSetup.clear(); }
 });
+
+it('fills live starter tiles lazily without blocking composer typing, expands More Moods on demand, and ignores non-visual store ticks', async () => {
+  const { session } = sessionFixture();
+  const renderJobs: Parameters<NonNullable<CreativePartnerCanvasSessionV1['renderStarterThumbnails']>>[0][] = [];
+  let contentKey = 'photo-content-v1';
+  session.peekStarterThumbnailKey = () => contentKey;
+  session.renderStarterThumbnails = vi.fn(async job => {
+    renderJobs.push(job);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    if (job.signal.aborted) return;
+    job.onPlain?.(`data:image/jpeg;base64,PLAIN-${contentKey}`);
+    for (const starter of job.starters) {
+      if (job.signal.aborted) return;
+      job.onLook(starter.text, `data:image/jpeg;base64,LOOK-${contentKey}-${starter.text}`);
+    }
+  });
+
+  const initialDoc = createBlankDocument(4000, 3000, 'Photo');
+  useEditorStore.setState({ document: initialDoc });
+
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+
+  // Composer accepts typing immediately before thumbnail batch resolves, and typing cancels the background batch.
+  expect(renderJobs).toHaveLength(1);
+  fireEvent.change(composer, { target: { value: 'a' } });
+  expect(composer.value).toBe('a');
+  expect(renderJobs[0]!.signal.aborted).toBe(true);
+
+  // Clearing composer resumes and settles the visible starter tiles.
+  fireEvent.change(composer, { target: { value: '' } });
+  await waitFor(() => {
+    const golden = screen.getByRole('button', { name: 'Golden hour' });
+    expect(golden.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,LOOK-photo-content-v1-golden hour');
+  });
+  const jobsAfterInitial = renderJobs.length;
+
+  // Non-visual store ticks (viewport pan/zoom, tool change, layer rename, document rename) do not re-render thumbnails.
+  act(() => {
+    useEditorStore.setState(state => ({
+      viewport: { ...state.viewport, zoom: 0.75, panX: 40, panY: 20 },
+      activeTool: 'move',
+      document: state.document ? {
+        ...state.document,
+        name: 'Renamed Photo',
+        revision: state.document.revision + 1,
+        layers: state.document.layers.map(layer => ({ ...layer, name: 'Renamed Layer' })),
+      } : null,
+    }));
+  });
+  expect(renderJobs).toHaveLength(jobsAfterInitial);
+
+  // Opening More Moods renders only the newly revealed extra moods.
+  const disclosure = screen.getByText(ASK_COPY.moreMoods).closest('details')!;
+  disclosure.open = true;
+  fireEvent(disclosure, new Event('toggle'));
+  await waitFor(() => {
+    const vintage = screen.getByRole('button', { name: 'Vintage' });
+    expect(vintage.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,LOOK-photo-content-v1-vintage');
+  });
+  expect(renderJobs.at(-1)!.starters).toHaveLength(8);
+
+  // A genuine visual content change re-renders thumbnails with the new content identity.
+  contentKey = 'photo-content-v2';
+  act(() => {
+    useEditorStore.setState(state => ({
+      document: state.document ? {
+        ...state.document,
+        layers: state.document.layers.map(layer => ({ ...layer, opacity: 0.8 })),
+      } : null,
+    }));
+  });
+  await waitFor(() => {
+    const golden = screen.getByRole('button', { name: 'Golden hour' });
+    expect(golden.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,LOOK-photo-content-v2-golden hour');
+  });
+});

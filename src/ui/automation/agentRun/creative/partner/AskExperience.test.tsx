@@ -1072,3 +1072,55 @@ it('keeps returning starting points below a balanced conversation without repeat
   expect(starters.closest('[data-ask-conversation-scroll]')).toBeNull();
   expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
 });
+
+it('shows decorative live look thumbnails on starting points when a photo is open, and today pills when no photo is open', () => {
+  const emptyWithPhoto = creativeAssignmentViewFixtureV1({ brief: null });
+  const onInput = vi.fn();
+  const mounted = render(
+    <AskExperience
+      {...props({
+        view: emptyWithPhoto,
+        onInput,
+        onSendToEngine: vi.fn(),
+        onOpenEngineStarter: vi.fn(),
+        photo: {
+          audition: vi.fn(),
+          endAudition: vi.fn(),
+          auditioning: false,
+          captureBefore: vi.fn(),
+          starterThumbnails: {
+            plainUrl: 'data:image/jpeg;base64,PLAIN',
+            looks: { 'golden hour': 'data:image/jpeg;base64,GOLDEN' },
+          },
+        },
+      })}
+    />,
+  );
+
+  const goldenHour = screen.getByRole('button', { name: 'Golden hour' });
+  expect(goldenHour.textContent).toBe('Golden hour');
+  expect(goldenHour.className).toContain('focus-ring');
+  expect(goldenHour.getAttribute('data-ask-starter-tile')).toBe('featured');
+  const goldenThumb = goldenHour.querySelector('[data-ask-starter-thumb="ready"]')!;
+  expect(goldenThumb.getAttribute('aria-hidden')).toBe('true');
+  expect(goldenThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,GOLDEN');
+  expect(goldenThumb.querySelector('img')?.getAttribute('alt')).toBe('');
+
+  // Pending looks show the quiet plain-photo placeholder first.
+  const cinematic = screen.getByRole('button', { name: 'Cinematic' });
+  const cinematicThumb = cinematic.querySelector('[data-ask-starter-thumb="placeholder"]')!;
+  expect(cinematicThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,PLAIN');
+
+  // Engine starters stay quiet text actions with no thumbnail.
+  const whiteBg = screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label });
+  expect(whiteBg.querySelector('[data-ask-starter-thumb]')).toBeNull();
+
+  // Clicking a tile still drafts that exact look.
+  fireEvent.click(goldenHour);
+  expect(onInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'submit', text: 'golden hour' }));
+
+  // With no photo open, Ask shows plain pills and zero thumbnail tiles.
+  mounted.rerender(<AskExperience {...props({ view: noSource(), canAdmitCurrentPhoto: false })} />);
+  expect(document.querySelector('[data-ask-starter-tile]')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Golden hour' }).querySelector('[data-ask-starter-thumb]')).toBeNull();
+});

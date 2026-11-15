@@ -37,9 +37,10 @@ import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/c
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
 import { reviewedAreasMatchV1, type ReviewedAreaInspectionResultV1, type ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
+import { askStarterPhotoContentKey, renderAskStarterThumbnailsBatchV1 } from './askStarterThumbnails';
 import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1,
   CreativePartnerRegionReviewV1, CreativePartnerSelectedAreaControlsV1, CreativePartnerSelectedAreaViewV1, CreativePartnerSourceRefusalDetailV1,
-  CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
+  CreativePartnerStarterThumbnailsJobV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
 
 /**
  * One settled progressive display: the actual full-resolution displayed pixels are
@@ -985,6 +986,31 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     peekPhotoStatistics() {
       const sample = photoStatistics.peek();
       return sample ? sample.source.document.selection ? sample.selected : sample.whole : null;
+    },
+    peekStarterThumbnailKey() {
+      if (disposed || recovering || publishing) return null;
+      const live = read();
+      return live ? askStarterPhotoContentKey(live.document, live.renderer) : null;
+    },
+    async renderStarterThumbnails(job: CreativePartnerStarterThumbnailsJobV1) {
+      if (disposed || recovering || publishing || job.signal.aborted) return;
+      const initial = read();
+      if (!initial) return;
+      const contentKey = askStarterPhotoContentKey(initial.document, initial.renderer);
+      await renderAskStarterThumbnailsBatchV1({
+        source: { document: initial.document, renderer: initial.renderer, contentKey },
+        starters: job.starters,
+        dpr: job.dpr,
+        signal: job.signal,
+        peekPhotoStatistics: () => session.peekPhotoStatistics?.() ?? null,
+        isCurrent: () => {
+          const now = read();
+          return !disposed && !recovering && !publishing && !!now && sameEnvironment(now, initial)
+            && askStarterPhotoContentKey(now.document, now.renderer) === contentKey;
+        },
+        onPlain: job.onPlain,
+        onLook: job.onLook,
+      });
     },
     async audition(graph, options) {
       releaseReviewedPreview();

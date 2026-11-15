@@ -25,10 +25,27 @@ const PIXEL_PARAMS: Partial<Record<AdjustmentNode['type'], readonly string[]>> =
   'tilt-shift': ['blur'],
 };
 
+export const ASK_STARTER_THUMBNAIL_CSS_PX = 160;
+
 /** The preview grid tracks physical display pixels, up to the original image and device limit. */
 export function askDraftPreviewScale(document: Pick<Document, 'width' | 'height'>, viewport: Viewport, canvas: CanvasSize, maxTextureSize: number): number {
   const requested = Math.max(0, viewport.zoom * canvas.dpr);
   return Math.min(1, Math.max(1 / Math.min(document.width, document.height), requested), maxTextureSize / Math.max(document.width, document.height));
+}
+
+/**
+ * Thumbnail scale for Ask starting points: fits the longest document edge into
+ * `longEdge` device pixels without upscaling small images or exceeding the GL limit.
+ */
+export function askStarterThumbnailScale(
+  document: Pick<Document, 'width' | 'height'>,
+  longEdge: number,
+  maxTextureSize: number,
+): number {
+  const longest = Math.max(1, document.width, document.height);
+  const shortest = Math.max(1, Math.min(document.width, document.height));
+  const safeEdge = Number.isFinite(longEdge) && longEdge > 0 ? longEdge : ASK_STARTER_THUMBNAIL_CSS_PX;
+  return Math.min(1, Math.max(1 / shortest, safeEdge / longest), maxTextureSize / longest);
 }
 
 export function scaleAskDraftDocument(document: Document, scale: number): Document {

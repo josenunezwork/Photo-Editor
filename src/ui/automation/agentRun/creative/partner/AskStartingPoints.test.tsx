@@ -3,8 +3,8 @@ import { askOnDeviceGraphV1 } from './askOnDevice';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AskStartingPoints, askStarterAvailableInArea, askSubjectStartersEligible } from './AskStartingPoints';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AskStartingPoints, askStarterAvailableInArea, askSubjectStartersEligible, type AskStarterTileRoom } from './AskStartingPoints';
 import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from './askCopy';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
@@ -82,4 +82,59 @@ it('omits the invitation when returning starting points after a request', () => 
   render(<AskStartingPoints area={false} introduced={false} engineStarters={[]} renderStarter={button} />);
   expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
   expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
+});
+
+it('renders four-column look tiles with featured room for moods when a photo is open, while keeping subject and engine actions as text', () => {
+  const rooms = new Map<string, AskStarterTileRoom>();
+  const tileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
+    rooms.set(starter.id, room);
+    return <button key={starter.id} type="button" data-tile-room={room}>{starter.label}</button>;
+  };
+  const onMoreMoodsOpenChange = vi.fn();
+
+  const mounted = render(
+    <AskStartingPoints
+      area={false}
+      hasPhoto
+      subjectBackground
+      engineStarters={ASK_ENGINE_STARTERS}
+      onMoreMoodsOpenChange={onMoreMoodsOpenChange}
+      renderStarter={button}
+      renderTileStarter={tileButton}
+    />,
+  );
+
+  for (const group of ['fixes', 'moods', 'finishing'] as const) {
+    const grid = document.querySelector(`[data-ask-starter-tiles="${group}"]`);
+    expect(grid?.className).toContain('grid-cols-4');
+  }
+  expect(rooms.get('golden-hour')).toBe('featured');
+  expect(rooms.get('cinematic')).toBe('featured');
+  expect(rooms.get('enhance')).toBe('compact');
+  expect(rooms.get('vignette')).toBe('compact');
+
+  const disclosure = screen.getByText(ASK_COPY.moreMoods).closest('details')!;
+  disclosure.open = true;
+  fireEvent(disclosure, new Event('toggle'));
+  expect(onMoreMoodsOpenChange).toHaveBeenLastCalledWith(true);
+  expect(document.querySelector('[data-ask-starter-tiles="more-moods"]')?.className).toContain('grid-cols-4');
+  for (const starter of ASK_MORE_MOODS) {
+    expect(rooms.get(starter.id)).toBe('featured');
+  }
+
+  for (const starter of [...ASK_SUBJECT_STARTERS, ...ASK_ENGINE_STARTERS]) {
+    expect(screen.getByRole('button', { name: starter.label }).getAttribute('data-tile-room')).toBeNull();
+  }
+  expect(screen.getByRole('group', { name: ASK_COPY.withEngine }).className).toContain('border-t');
+
+  mounted.rerender(
+    <AskStartingPoints
+      area={false}
+      hasPhoto={false}
+      engineStarters={ASK_ENGINE_STARTERS}
+      renderStarter={button}
+      renderTileStarter={tileButton}
+    />,
+  );
+  expect(document.querySelector('[data-ask-starter-tiles]')).toBeNull();
 });
