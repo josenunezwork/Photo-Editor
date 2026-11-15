@@ -2026,6 +2026,11 @@ export class Compositor {
     return this.resources.captureSnapshot(maxBytes);
   }
 
+  /** Context recovery pairs this resident checkpoint with the unchanged cold-page registry. */
+  captureResidentResourceSnapshot(maxBytes: number): ResourceManagerSnapshot {
+    return this.resources.captureSnapshot(maxBytes, { residentOnly: true });
+  }
+
   /** Restore a complete raw checkpoint after constructing a fresh context. */
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);
@@ -2056,6 +2061,11 @@ export class Compositor {
   restoreDrawableTilesChecked(layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]): void {
     this.resources.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent);
     this.bumpLayerSourceRevision(layerId);
+  }
+
+  invalidateLayerCache(layerId: string): void {
+    this.ops.invalidateLayer(layerId);
+    this.invalidate();
   }
 
   disposeLayerResource(layerId: string): void {

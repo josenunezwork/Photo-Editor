@@ -458,6 +458,47 @@ describe('useDocumentLifecycle close ordering', () => {
     resetTabAndEditorStores();
   });
 
+  it.each([false, true])('pages ordinary opens but retains a temporary lease source (retained busy: %s)', async retainBusyOnSuccess => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const pageLayerResource = vi.fn().mockResolvedValue(undefined);
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = {
+      resources: { pageLayerResource, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false },
+      invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
+    } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await result.current.prepareAskSetPaging();
+    await expect(result.current.runAsNewDocumentTab('Opened', async token => {
+      useEditorStore.getState().setDocument(opened, { transitionToken: token });
+    }, { retainBusyOnSuccess })).resolves.toBe(true);
+    expect(pageLayerResource).toHaveBeenCalledTimes(retainBusyOnSuccess ? 0 : source.layers.length);
+  });
+
+  it('refuses queued set preparation after a temporary open retains its transition fence', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Temporary');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const pageLayerResource = vi.fn().mockResolvedValue(undefined);
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = {
+      resources: { pageLayerResource, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false },
+      invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
+    } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await result.current.prepareAskSetPaging();
+    let queued: Promise<unknown> | undefined;
+    await expect(result.current.runAsNewDocumentTab('Temporary', async token => {
+      queued = result.current.prepareAskSetPaging().catch(error => error);
+      useEditorStore.getState().setDocument(opened, { transitionToken: token });
+    }, { retainBusyOnSuccess: true })).resolves.toBe(true);
+    await expect(queued).resolves.toEqual(expect.objectContaining({ message: 'Photo paging waits for the document change.' }));
+    expect(pageLayerResource).not.toHaveBeenCalled();
+  });
+
   it('restores the source after a failed open while token-authorized cleanup disposes only the detached session', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened then failed');

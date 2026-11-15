@@ -152,7 +152,13 @@ function fakeGlHarness(): FakeGlHarness {
         texturePixels.set(texture, data instanceof Uint8Array ? data.slice() : new Uint8Array(valueLength));
       }
     }),
-    texSubImage2D: vi.fn(),
+    texSubImage2D: vi.fn((_target: number, _level: number, x: number, y: number, width: number, height: number, _format: number, _type: number, data: Float32Array | Uint16Array | Uint8Array) => {
+      const texture = boundTextures.get(activeTexture)!;
+      const pixels = texturePixels.get(texture)!;
+      const stride = textureWidths.get(texture)!;
+      const channels = textureChannels.get(texture)!;
+      for (let row = 0; row < height; row++) pixels.set(data.subarray(row * width * channels, (row + 1) * width * channels), ((y + row) * stride + x) * channels);
+    }),
     texParameteri: vi.fn(),
     pixelStorei: vi.fn(),
     viewport: vi.fn((x: number, y: number, width: number, height: number) => {
@@ -747,5 +753,97 @@ describe('native resource allocation accounting', () => {
     const stats = manager.allocationStats();
     expect(stats).toEqual({ textures: 4, sourceBytes: 192, maskBytes: 48, selectionBytes: 8, estimatedTextureBytes: 248, unclassifiedTextures: 0 });
     expect(h.readPixels).not.toHaveBeenCalled(); manager.disposeAll(); expect(manager.allocationStats().estimatedTextureBytes).toBe(0);
+  });
+});
+
+describe('lossless local photo paging', () => {
+  async function localStorage() {
+    const { IDBFactory } = await import('fake-indexeddb');
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('window', { addEventListener: vi.fn() });
+  }
+
+  it('releases each completed source before loading the next and preserves exact pixels and masks', async () => {
+    await localStorage();
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    resources.createLayerTexture('visible', 2, 2);
+    const originals = new Map<string, NonNullable<ReturnType<ResourceManager['captureLayerResourceSnapshot']>>>();
+    for (let index = 0; index < 12; index++) {
+      const id = `photo-${index}`;
+      const texture = resources.createLayerTexture(id, 3, 2);
+      texture.uploadPixels(Float32Array.from({ length: 24 }, (_, value) => (value + index) / 32), gl.FLOAT);
+      resources.createMaskTexture(id, 3, 2);
+      originals.set(id, resources.captureLayerResourceSnapshot(id, 1024)!);
+      expect(resources.allocationStats().sourceBytes).toBe(2 * 2 * 8 + 3 * 2 * 8);
+      expect(await resources.pageLayerResource(id)).toBe(true);
+      expect(resources.allocationStats().sourceBytes).toBe(2 * 2 * 8);
+      expect(() => resources.getTexture(id)).toThrow(/local photo page/);
+    }
+    for (const [id, original] of originals) {
+      await Promise.all([resources.hydrateLayerResource(id), resources.hydrateLayerResource(id)]);
+      expect(resources.captureLayerResourceSnapshot(id, 1024)).toEqual(original);
+      expect(resources.allocationStats().sourceBytes).toBe(2 * 2 * 8 + 3 * 2 * 8);
+      await resources.pageLayerResource(id);
+      expect(resources.allocationStats().sourceBytes).toBe(2 * 2 * 8);
+    }
+    expect(() => resources.captureSnapshot(1024)).toThrow(/paged photos/);
+    resources.disposeAll();
+    expect(resources.isLayerResourcePaged('photo-0')).toBe(false);
+    expect(resources.allocationStats().estimatedTextureBytes).toBe(0);
+    vi.unstubAllGlobals();
+  });
+
+  it('retains the source when its owner becomes visible during a page write', async () => {
+    await localStorage();
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    const original = resources.createLayerTexture('photo', 3, 2);
+    expect(await resources.pageLayerResource('photo', () => false)).toBe(false);
+    expect(resources.getTexture('photo')).toBe(original);
+    expect(resources.isLayerResourcePaged('photo')).toBe(false);
+    resources.disposeAll();
+    vi.unstubAllGlobals();
+  });
+
+  it('transfers exact cold pages alongside a resident checkpoint to a replacement renderer', async () => {
+    await localStorage();
+    const first = fakeGlHarness();
+    const original = new ResourceManager(first.gl, floatFormats(first.gl));
+    original.createLayerTexture('visible', 2, 2);
+    original.createLayerTexture('cold', 3, 2).uploadPixels(Float32Array.from({ length: 24 }, (_, index) => index / 32), first.gl.FLOAT);
+    const pixels = original.captureLayerResourceSnapshot('cold', 1024);
+    await original.pageLayerResource('cold');
+    const signature = original.pagedResourceSignature();
+    const snapshot = original.captureSnapshot(1024, { residentOnly: true });
+    expect(snapshot.resources.map(resource => resource.id)).toEqual(['visible']);
+    original.suspendPaging();
+    await expect(original.hydrateLayerResource('cold')).rejects.toThrow(/renderer is being replaced/);
+    const second = fakeGlHarness();
+    const restored = new ResourceManager(second.gl, floatFormats(second.gl));
+    restored.restoreSnapshot(snapshot, 1024);
+    restored.createLayerTexture('cold', 1, 1);
+    expect(() => original.transferPagedResourcesTo(restored)).toThrow(/overlap/);
+    expect(original.isLayerResourcePaged('cold')).toBe(true);
+    restored.dispose('cold');
+    original.transferPagedResourcesTo(restored);
+    original.disposeAll();
+    expect(restored.pagedResourceSignature()).toBe(signature);
+    await restored.hydrateLayerResource('cold');
+    expect(restored.captureLayerResourceSnapshot('cold', 1024)).toEqual(pixels);
+    restored.disposeAll();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps a failed local-storage write fully resident and undoable', async () => {
+    const pages = await import('./documentResourcePage');
+    const write = vi.spyOn(pages, 'writeDocumentResourcePage').mockRejectedValueOnce(new Error('quota'));
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    const original = resources.createLayerTexture('photo', 3, 2);
+    await expect(resources.pageLayerResource('photo')).rejects.toThrow('quota');
+    expect(resources.getTexture('photo')).toBe(original);
+    expect(resources.isLayerResourcePaged('photo')).toBe(false);
+    write.mockRestore(); resources.disposeAll();
   });
 });
