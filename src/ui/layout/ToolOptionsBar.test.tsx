@@ -483,6 +483,32 @@ describe('ToolOptionsBar overflow into More', () => {
       rect.mockRestore();
     }
   });
+
+  it('keeps active symmetry controls on the bar when selecting Radial widens the row', () => {
+    let width = 950;
+    renderReadyBar('brush');
+    const rect = layOutRow(() => width);
+
+    try {
+      act(() => ResizeObserverMock.notify());
+      expect(barGroups()).toContain('paint-symmetry');
+
+      setOptions({ symmetryMode: 'radial' });
+      width = 600;
+      act(() => ResizeObserverMock.notify());
+
+      const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') });
+      expect(barGroups()).toContain('paint-symmetry');
+      expect(within(region).getByRole('spinbutton', { name: 'Radial symmetry segments' })).not.toBeNull();
+
+      setOptions({ symmetryMode: 'off' });
+      width = 500;
+      act(() => ResizeObserverMock.notify());
+      expect(barGroups()).toEqual(['paint-hardness']);
+    } finally {
+      rect.mockRestore();
+    }
+  });
 });
 
 describe('ToolOptionsBar identity block density', () => {

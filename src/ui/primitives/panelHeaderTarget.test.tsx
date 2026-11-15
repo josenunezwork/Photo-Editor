@@ -34,6 +34,7 @@ describe('Panel header target', () => {
 
     expect(header?.className).toContain('h-9');
     expect(header?.className).toContain('items-stretch');
+    expect(header?.className).toContain('px-2.5');
     expect(header?.className).not.toContain('items-center');
     // `flex-1` is the width half; `items-stretch` is the height half. Neither
     // alone clears the floor.

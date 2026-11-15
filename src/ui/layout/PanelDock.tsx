@@ -253,7 +253,12 @@ export function PanelDock({
         + viewport.scrollTop + footer.getBoundingClientRect().height
         + parseFloat(getComputedStyle(panel).rowGap) + 1;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
-      const height = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, row.getBoundingClientRect().height, layerCount);
+      const rowHeight = row.getBoundingClientRect().height;
+      const baseHeight = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount);
+      // Keep one whole layer row uncovered by the sticky footer when blend-mode guidance expands chrome.
+      const height = panel.querySelector('[role="note"]')
+        ? Math.max(baseHeight, Math.min(chrome + rowHeight, (dock.clientHeight - handle) * 0.55))
+        : baseHeight;
       setDefaultStackHeight(height);
       setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
     };
@@ -263,7 +268,7 @@ export function PanelDock({
     const panel = dock.querySelector<HTMLElement>('[data-layer-search-query]');
     if (panel) observer.observe(panel);
     return () => observer.disconnect();
-  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount]);
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId]);
   useLayoutEffect(() => {
     if (customProSplit || collapsedPanels.properties) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
@@ -631,42 +636,49 @@ export function PanelDock({
           <ColorPanel />
         </Panel>
       </ProDockGroup>
-      <Tooltip
-        content="Drag to resize the two Pro dock groups. Arrow keys adjust the split."
-        side="left"
-      >
+      <div className="relative h-full">
         <div
-          aria-label={`Resize Pro dock groups, ${effectiveSplitPercent}% stack and ${100 - effectiveSplitPercent}% Inspector`}
-          aria-orientation="horizontal"
-          aria-valuemax={PRO_PANEL_DOCK_MAX_SPLIT_PERCENT}
-          aria-valuemin={PRO_PANEL_DOCK_MIN_SPLIT_PERCENT}
-          aria-valuenow={effectiveSplitPercent}
-          aria-valuetext={`${effectiveSplitPercent}% stack and history, ${100 - effectiveSplitPercent}% Inspector and precision`}
-          className="group focus-ring relative z-10 grid touch-none cursor-row-resize place-items-center border-y border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
-          data-pro-dock-split-handle="true"
-          // The mirror of the dock width handle's gap (see AppShell.tsx). This
-          // one owns ArrowUp/ArrowDown/Home/End, so its *horizontal* arrows fell
-          // through to the canvas's window-level Move-tool nudge: focusing this
-          // separator and pressing ArrowLeft moved the active layer (measured:
-          // x 0 -> -1) while correctly leaving the split alone.
-          data-automation-workspace-host="true"
-          onDoubleClick={() =>
-            updateProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT)
-          }
-          onKeyDown={handleProSplitKeyDown}
-          onPointerCancel={endProSplitPointer}
-          onPointerDown={handleProSplitPointerDown}
-          onPointerMove={handleProSplitPointerMove}
-          onPointerUp={endProSplitPointer}
-          role="separator"
-          tabIndex={0}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 border-y border-strong bg-panel-raised"
+        />
+        <Tooltip
+          content="Drag to resize the two Pro dock groups. Arrow keys adjust the split."
+          side="left"
         >
-          <span
-            aria-hidden="true"
-            className="h-0.5 w-10 rounded-full bg-border transition-colors duration-150 ease-pro group-hover:bg-accent group-focus:bg-accent"
-          />
-        </div>
-      </Tooltip>
+          <div
+            aria-label={`Resize Pro dock groups, ${effectiveSplitPercent}% stack and ${100 - effectiveSplitPercent}% Inspector`}
+            aria-orientation="horizontal"
+            aria-valuemax={PRO_PANEL_DOCK_MAX_SPLIT_PERCENT}
+            aria-valuemin={PRO_PANEL_DOCK_MIN_SPLIT_PERCENT}
+            aria-valuenow={effectiveSplitPercent}
+            aria-valuetext={`${effectiveSplitPercent}% stack and history, ${100 - effectiveSplitPercent}% Inspector and precision`}
+            className="group focus-ring relative z-10 mx-3 grid h-full touch-none cursor-row-resize place-items-center transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
+            data-pro-dock-split-handle="true"
+            // The mirror of the dock width handle's gap (see AppShell.tsx). This
+            // one owns ArrowUp/ArrowDown/Home/End, so its *horizontal* arrows fell
+            // through to the canvas's window-level Move-tool nudge: focusing this
+            // separator and pressing ArrowLeft moved the active layer (measured:
+            // x 0 -> -1) while correctly leaving the split alone.
+            // Inset horizontally so its 24x24 target spacing clears the vertical dock resize handle.
+            data-automation-workspace-host="true"
+            onDoubleClick={() =>
+              updateProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT)
+            }
+            onKeyDown={handleProSplitKeyDown}
+            onPointerCancel={endProSplitPointer}
+            onPointerDown={handleProSplitPointerDown}
+            onPointerMove={handleProSplitPointerMove}
+            onPointerUp={endProSplitPointer}
+            role="separator"
+            tabIndex={0}
+          >
+            <span
+              aria-hidden="true"
+              className="h-0.5 w-10 rounded-full bg-border transition-colors duration-150 ease-pro group-hover:bg-accent group-focus:bg-accent"
+            />
+          </div>
+        </Tooltip>
+      </div>
       <ProDockGroup
         detail="Selected-layer controls first; specialist panels stay nearby"
         label="Inspector & precision"

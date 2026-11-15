@@ -1037,8 +1037,10 @@ export function LayersPanel() {
         : panel.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
       const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
         - tail - 2;
-      box.style.maxHeight = `${2 + wholeLayerListHeight(available, row.getBoundingClientRect().height)}px`;
-      box.style.height = `${2 + Math.min(list.getBoundingClientRect().height, wholeLayerListHeight(available, row.getBoundingClientRect().height))}px`;
+      const rowHeight = row.getBoundingClientRect().height;
+      const snappedHeight = Math.max(rowHeight, wholeLayerListHeight(available, rowHeight));
+      box.style.maxHeight = `${2 + snappedHeight}px`;
+      box.style.height = `${2 + Math.min(list.getBoundingClientRect().height, snappedHeight)}px`;
       box.style.flex = '0 0 auto';
       scroll.style.scrollSnapType = 'y mandatory';
       // The default split and this list settle in separate resize observations.
@@ -1067,7 +1069,7 @@ export function LayersPanel() {
     observer.observe(panel);
     observer.observe(list);
     return () => { observer.disconnect(); cancelAnimationFrame(revealFrame); };
-  }, [document?.id, layerFilterKey]);
+  }, [document?.id, layerFilterKey, activeLayerId]);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
   const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
   const clippingWorkflow = useLayerClippingWorkflow(panelRef);

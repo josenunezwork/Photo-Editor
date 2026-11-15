@@ -98,7 +98,9 @@ export function PanelHeader({ title, badge, collapsed, contentId, onToggle, head
     // even with the spacing exception, repeated six times down the Inspector
     // group. The button declares its own `items-center`, so its chevron, title
     // and badge stay centred while the control fills the strip.
-    <header className="sticky top-0 z-10 flex h-9 items-stretch justify-between border-b border-border bg-panel-raised px-2">
+    // `px-2.5` (10px) plus the dock's 1px left border keeps the toggle's left
+    // edge clear of the 4px vertical dock resize handle's 24px spacing box.
+    <header className="sticky top-0 z-10 flex h-9 items-stretch justify-between border-b border-border bg-panel-raised px-2.5">
       <Tooltip content={toggleMeta.tooltip} side="left">
         {button}
       </Tooltip>

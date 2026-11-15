@@ -1163,6 +1163,7 @@ export function ToolOptionsBar() {
         onOverflow={(groups) => setOverflow({ groups, tool: activeTool })}
         overflowKey={overflowStack.join(' ')}
         paused={moreOpen}
+        pinnedKey={showsSymmetry && options.symmetryMode !== 'off' ? 'paint-symmetry' : ''}
         viewportRef={optionsViewportRef}
         widths={groupWidthsRef.current}
       />
@@ -1245,6 +1246,7 @@ function OptionsOverflowMeter({
   onOverflow,
   overflowKey,
   paused,
+  pinnedKey,
   viewportRef,
   widths,
 }: {
@@ -1254,14 +1256,38 @@ function OptionsOverflowMeter({
   onOverflow: (groups: readonly ToolOptionsGroupId[]) => void;
   overflowKey: string;
   paused: boolean;
+  pinnedKey: string;
   viewportRef: RefObject<HTMLDivElement | null>;
   widths: Map<ToolOptionsGroupId, number>;
 }) {
   const onOverflowRef = useRef(onOverflow);
+  const portalGroupRef = useRef<ToolOptionsGroupId | null>(null);
 
   useLayoutEffect(() => {
     onOverflowRef.current = onOverflow;
   });
+
+  useEffect(() => {
+    const trackGroup = (event: Event) => {
+      const content = contentRef.current;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!content || !target) return;
+      const groupElement = target.closest<HTMLElement>('[data-options-group]');
+      if (groupElement && content.contains(groupElement)) {
+        portalGroupRef.current = groupElement.dataset.optionsGroup as ToolOptionsGroupId;
+        return;
+      }
+      if (!target.closest('[data-radix-popper-content-wrapper], [role="listbox"], [role="dialog"]')) {
+        portalGroupRef.current = null;
+      }
+    };
+    globalThis.document.addEventListener('pointerdown', trackGroup, true);
+    globalThis.document.addEventListener('focusin', trackGroup, true);
+    return () => {
+      globalThis.document.removeEventListener('pointerdown', trackGroup, true);
+      globalThis.document.removeEventListener('focusin', trackGroup, true);
+    };
+  }, [contentRef]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -1273,6 +1299,7 @@ function OptionsOverflowMeter({
 
     const movable = movableKey === '' ? [] : movableKey.split(' ') as ToolOptionsGroupId[];
     const overflowed = overflowKey === '' ? [] : overflowKey.split(' ') as ToolOptionsGroupId[];
+    const pinned = new Set(pinnedKey === '' ? [] : pinnedKey.split(' ') as ToolOptionsGroupId[]);
     const evaluate = () => {
       for (const element of content.querySelectorAll<HTMLElement>('[data-options-group]')) {
         widths.set(element.dataset.optionsGroup as ToolOptionsGroupId, element.getBoundingClientRect().width);
@@ -1282,7 +1309,14 @@ function OptionsOverflowMeter({
       const next = nextOverflow(movable, overflowed, {
         available: viewport.clientWidth,
         gap: Number.parseFloat(getComputedStyle(content).columnGap) || 0,
-        isPinned: (id) => Boolean(content.querySelector(`[data-options-group="${id}"]`)?.contains(globalThis.document.activeElement)),
+        isPinned: (id) => {
+          if (pinned.has(id) || portalGroupRef.current === id) return true;
+          const groupElement = content.querySelector(`[data-options-group="${id}"]`);
+          return Boolean(
+            groupElement?.contains(globalThis.document.activeElement)
+              || groupElement?.querySelector('[aria-expanded="true"], [data-state="open"]'),
+          );
+        },
         moreWidth: more ? more.getBoundingClientRect().width + (Number.parseFloat(getComputedStyle(more).marginLeft) || 0) : 0,
         needed: content.getBoundingClientRect().width,
         widthOf: (id) => widths.get(id),
@@ -1299,7 +1333,7 @@ function OptionsOverflowMeter({
     observer?.observe(content);
 
     return () => observer?.disconnect();
-  }, [contentRef, moreButtonRef, movableKey, overflowKey, paused, viewportRef, widths]);
+  }, [contentRef, moreButtonRef, movableKey, overflowKey, paused, pinnedKey, viewportRef, widths]);
 
   return null;
 }

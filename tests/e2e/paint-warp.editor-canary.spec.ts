@@ -722,6 +722,7 @@ test('lens correction resamples the layer from real menu and slider input, and r
   expect(changedPixels / totalPixels, 'lens correction must visibly move pixels at main = 100')
     .toBeGreaterThan(0.02);
 
+  await page.locator('[data-effect-management="true"] > summary').click();
   await page.getByRole('button', { name: 'Reset Lens Correction to defaults' }).click();
   await expect(main).toHaveAttribute('aria-valuenow', '0');
   await settleRender(page);

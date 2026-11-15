@@ -2352,7 +2352,7 @@ function TextEditorSection({
         </div>
       <textarea
         aria-label="Text layer content"
-        className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:h-14"
+        className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:h-14 [@media(max-height:600px)]:h-10"
         disabled={locked}
         readOnly={locked}
         onBlur={() => {
