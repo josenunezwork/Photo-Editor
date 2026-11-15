@@ -7,7 +7,7 @@ import { loadSavedColors, persistSavedColors, savedColorsWith, savedColorsWithMa
 import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type PanelDockPanelId } from '@/lib/shell/panelDock';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
-import { normalizeHexColor } from '@/lib/color/color';
+import { normalizeHexColor, hexToRgba, lumaSrgb } from '@/lib/color/color';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
@@ -208,8 +208,8 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setAppearanceAccent: (accent) => set((state) => { const normalized = normalizeHexColor(accent); if (!normalized || normalized === state.appearance.accent) return {}; const appearance = { ...state.appearance, accent: normalized }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     setExperienceMode: (experienceMode) => set((state) => { if (state.experienceMode === experienceMode) return {}; saveExperienceMode(experienceMode); applyExperienceMode(experienceMode); return { experienceMode }; }),
     toggleExperienceMode: () => set((state) => { const experienceMode = nextExperienceMode(state.experienceMode); saveExperienceMode(experienceMode); applyExperienceMode(experienceMode); return { experienceMode }; }),
-    setForegroundColor: (color, publishRecent = true) => { assertWorkspaceMutationAllowed(); set((state) => { const foregroundColor = normalizeHexColor(color); return foregroundColor ? { foregroundColor, ...(publishRecent ? { recentColors: recentColorsWith(state.recentColors, foregroundColor) } : {}) } : {}; }); },
-    setBackgroundColor: (color, publishRecent = true) => { assertWorkspaceMutationAllowed(); set((state) => { const backgroundColor = normalizeHexColor(color); return backgroundColor ? { backgroundColor, ...(publishRecent ? { recentColors: recentColorsWith(state.recentColors, backgroundColor) } : {}) } : {}; }); },
+    setForegroundColor: (color, publishRecent = true) => { assertWorkspaceMutationAllowed(); set((state) => { const foregroundColor = normalizeHexColor(color); return foregroundColor ? maskPaintActive(state) ? { maskForegroundWhite: lumaSrgb(hexToRgba(foregroundColor)) >= 0.5 } : { foregroundColor, ...(publishRecent ? { recentColors: recentColorsWith(state.recentColors, foregroundColor) } : {}) } : {}; }); },
+    setBackgroundColor: (color, publishRecent = true) => { assertWorkspaceMutationAllowed(); set((state) => { const backgroundColor = normalizeHexColor(color); return backgroundColor ? maskPaintActive(state) ? { maskForegroundWhite: lumaSrgb(hexToRgba(backgroundColor)) < 0.5 } : { backgroundColor, ...(publishRecent ? { recentColors: recentColorsWith(state.recentColors, backgroundColor) } : {}) } : {}; }); },
     publishRecentColor: (color) => { assertWorkspaceMutationAllowed(); set((state) => { const normalized = normalizeHexColor(color); return normalized ? { recentColors: recentColorsWith(state.recentColors, normalized) } : {}; }); },
     clearRecentColors: () => { assertWorkspaceMutationAllowed(); set((state) => state.recentColors.length ? { recentColors: [] } : {}); },
     addSavedColor: (color) => { const before = ports.get().savedColors; const next = savedColorsWith(before, color); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },

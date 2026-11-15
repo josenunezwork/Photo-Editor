@@ -15,6 +15,12 @@ describe('mask painting palette', () => {
     expect(colours()).toEqual(['#ffffff', '#000000']);
     expect(useEditorStore.getState().foregroundColor).toBe('#e34175');
     expect(useEditorStore.getState().backgroundColor).toBe('#126ac8');
+    useEditorStore.getState().setForegroundColor('#eeeeee');
+    expect(colours()).toEqual(['#ffffff', '#000000']);
+    useEditorStore.getState().setBackgroundColor('#ffffff');
+    expect(colours()).toEqual(['#000000', '#ffffff']);
+    expect(useEditorStore.getState().foregroundColor).toBe('#e34175');
+    expect(useEditorStore.getState().backgroundColor).toBe('#126ac8');
     useEditorStore.getState().resetColors();
     expect(colours()).toEqual(['#000000', '#ffffff']);
     useEditorStore.setState({ activeEditTarget: { kind: 'layer', layerId: document.activeLayerId! } });
