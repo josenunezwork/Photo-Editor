@@ -3,8 +3,10 @@ import { expect, test } from '@playwright/test';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { RECENTS_SECTION_COPY } from '@/ui/hub/recentsSectionCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { PROJECT_CONTEXT_RETURN_COPY } from '@/ui/projects/projectContextReturnCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { assertNoViewportOverflow, collectBrowserErrors, dropImagePngsOnto, getStatus, libraryApi, makeImagePngDataTransfer, openFreshEditor } from './helpers';
 
@@ -31,6 +33,24 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await expect(ask).toBeVisible();
     await ask.click();
     await expect(page.locator('[data-ask-composer="true"]')).toBeVisible();
+    await page.getByRole('button', { name: 'Close Ask', exact: true }).click();
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    const feather = page.getByRole('menuitem', { name: /^Feather/u });
+    await expect(feather).toHaveAttribute('aria-disabled', 'true');
+    await expect(feather).toContainText(FIRST_RUN_EMPTY_COPY.selectionHint);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
+    const canvas = page.locator('#canvas-workspace');
+    await canvas.focus();
+    await page.keyboard.press('m');
+    await expect(page.getByRole('button', { name: /^Marquee tool/u })).toHaveAttribute('aria-pressed', 'true');
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('Expected a visible canvas');
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.locator('[data-selection-hud="active"]')).toBeVisible();
     errors.assertClean();
   });
 }
@@ -104,6 +124,8 @@ test('an empty project offers the existing file picker where its photos will app
   await page.locator(`[data-project-card="${created.id}"]`).click();
   const empty = page.locator('[data-project-documents-empty="true"]');
   await expect(empty).toBeVisible();
+  const continueProject = page.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.title, exact: true });
+  await expect(continueProject).not.toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
   await page.evaluate(() => { Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: undefined }); });
   const picker = page.waitForEvent('filechooser');
   await empty.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos }).click();
@@ -113,4 +135,19 @@ test('an empty project offers the existing file picker where its photos will app
   await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG.sync.write(photo) });
   await expect(empty).toBeHidden();
   await expect(page.locator('[data-project-doc-grid="true"]')).toBeVisible();
+  await expect(continueProject).toHaveClass(/(?:^|\s)bg-action(?:\s|$)/u);
+});
+
+test('empty Recents opens the photo picker directly', async ({ page }) => {
+  await openFreshEditor(page);
+  await page.locator('[data-hub-nav="recents"]').click();
+  await page.evaluate(() => { Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: undefined }); });
+  const picker = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: RECENTS_SECTION_COPY.startAction, exact: true }).click();
+  const chooser = await picker;
+  const photo = new PNG({ width: 16, height: 16 });
+  photo.data.fill(255);
+  await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG.sync.write(photo) });
+  await expect(page.locator('#project-hub')).toBeHidden();
+  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
 });

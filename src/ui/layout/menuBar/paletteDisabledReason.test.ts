@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { describe, expect, it } from 'vitest';
 
 import { paletteDisabledReason, type PaletteDisabledReasonContext } from './paletteDisabledReason';
@@ -118,8 +119,8 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Layer', 'Copy Text CSS', LIVE)).toBe('Select an editable text layer first');
     expect(paletteDisabledReason('Layer', 'Copy Text CSS', onText)).toBe('Unavailable in the current document state');
     expect(paletteDisabledReason('Layer', 'Text to Selection', onText)).toBe('Unavailable in the current document state');
-    expect(paletteDisabledReason('Layer', 'Subtract Text from Selection', onText)).toBe('Make a selection first');
-    expect(paletteDisabledReason('Layer', 'Intersect Text with Selection', onText)).toBe('Make a selection first');
+    expect(paletteDisabledReason('Layer', 'Subtract Text from Selection', onText)).toBe(FIRST_RUN_EMPTY_COPY.selectionHint);
+    expect(paletteDisabledReason('Layer', 'Intersect Text with Selection', onText)).toBe(FIRST_RUN_EMPTY_COPY.selectionHint);
     expect(paletteDisabledReason('Layer', 'Intersect Text with Selection', { ...onText, hasSelection: true }))
       .toBe('Unavailable in the current document state');
   });
@@ -128,7 +129,7 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Layer', 'Fit Text to Selection', { ...LIVE, activeLayer: text({ locked: true }) }))
       .toBe('Unlock the active text layer first');
     expect(paletteDisabledReason('Layer', 'Fit Text to Selection', { ...LIVE, activeLayer: text() }))
-      .toBe('Make a selection first');
+      .toBe(FIRST_RUN_EMPTY_COPY.selectionHint);
     expect(paletteDisabledReason('Layer', 'Center Text in Canvas', { ...LIVE, activeLayer: text() }))
       .toBe('Unavailable in the current document state');
   });
@@ -142,13 +143,13 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Layer', 'Crop Layer to Canvas', onText)).toBe('Use pixel layers for crop commands');
     expect(paletteDisabledReason('Layer', 'Fit Layer to Canvas', { ...LIVE, activeLayer: raster({ locked: true }) }))
       .toBe('Unlock the active pixel layer first');
-    expect(paletteDisabledReason('Layer', 'Crop Layer to Selection', LIVE)).toBe('Make a selection first');
+    expect(paletteDisabledReason('Layer', 'Crop Layer to Selection', LIVE)).toBe(FIRST_RUN_EMPTY_COPY.selectionHint);
     expect(paletteDisabledReason('Layer', 'Crop Layer to Canvas', LIVE)).toBe('Unavailable in the current document state');
   });
 
   it('orders the mask ladder: layer, then selection, then add-vs-use, then type', () => {
     expect(paletteDisabledReason('Layer', 'Add Layer Mask', EMPTY)).toBe('Select a layer first');
-    expect(paletteDisabledReason('Layer', 'Add Mask from Selection', LIVE)).toBe('Make a selection first');
+    expect(paletteDisabledReason('Layer', 'Add Mask from Selection', LIVE)).toBe(FIRST_RUN_EMPTY_COPY.selectionHint);
     expect(paletteDisabledReason('Layer', 'Add Layer Mask', { ...LIVE, activeLayer: raster({ hasMask: true }) }))
       .toBe('Active layer already has a mask');
     expect(paletteDisabledReason('Layer', 'Delete Layer Mask', LIVE)).toBe('Add a layer mask first');
@@ -170,7 +171,7 @@ describe('paletteDisabledReason', () => {
       expect(paletteDisabledReason('Edit', title, { ...LIVE, activeLayer: group() })).toBe('Select a raster layer first');
       expect(paletteDisabledReason('Edit', title, { ...LIVE, activeLayer: raster({ locked: true }) }))
         .toBe('Unlock the active raster layer first');
-      expect(paletteDisabledReason('Edit', title, LIVE)).toBe('Make a selection first');
+      expect(paletteDisabledReason('Edit', title, LIVE)).toBe(FIRST_RUN_EMPTY_COPY.selectionHint);
     }
   });
 
@@ -186,7 +187,7 @@ describe('paletteDisabledReason', () => {
   it('splits the selection-required commands on whether a document exists at all', () => {
     for (const title of ['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border']) {
       expect(paletteDisabledReason('Select', title, EMPTY)).toBe('Open or create a document first');
-      expect(paletteDisabledReason('Select', title, LIVE)).toBe('Make a selection first');
+      expect(paletteDisabledReason('Select', title, LIVE)).toBe(FIRST_RUN_EMPTY_COPY.selectionHint);
     }
   });
 
@@ -214,6 +215,6 @@ describe('paletteDisabledReason', () => {
     // The Cut Pixels branch precedes the Edit-menu default.
     expect(paletteDisabledReason('Edit', 'Cut Pixels', EMPTY)).toBe('Select an unlocked raster layer first');
     // 'Crop to Selection' is selection-required, so it never reaches the Image fallback.
-    expect(paletteDisabledReason('Image', 'Crop to Selection', LIVE)).toBe('Make a selection first');
+    expect(paletteDisabledReason('Image', 'Crop to Selection', LIVE)).toBe(FIRST_RUN_EMPTY_COPY.selectionHint);
   });
 });

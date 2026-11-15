@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
@@ -9,6 +9,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 
 function props(): ProjectHubProps {
@@ -169,4 +170,14 @@ describe('Project Hub entry focus ownership', () => {
 
     expect(document.activeElement).toBe(input);
   });
+});
+
+it('opens the photo picker directly from empty Recents', () => {
+  useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'recents', hubAdaptiveLandingPending: false });
+  const input = props();
+  render(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
+  fireEvent.click(screen.getByRole('button', { name: RECENTS_SECTION_COPY.startAction }));
+  expect(input.onOpenFilePicker).toHaveBeenCalledOnce();
+  expect(useLibraryStore.getState().hubSection).toBe('recents');
+  expect(input.onCreateNewDocument).not.toHaveBeenCalled();
 });

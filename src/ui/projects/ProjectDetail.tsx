@@ -1410,7 +1410,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           </Tooltip>
         ) : null}
         <button type="button" aria-expanded={contextOpen} aria-controls="project-context-return"
-          className="focus-ring inline-flex h-8 shrink-0 items-center rounded border border-action-border bg-action px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+          className={`focus-ring inline-flex h-8 shrink-0 items-center rounded border px-3 text-[12px] font-semibold transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${project.documents.length > 0 ? 'border-action-border bg-action text-white hover:bg-action-hover' : 'border-border bg-panel-raised text-primary hover:bg-hover'}`}
           onClick={() => setContextOpen(open => !open)}>{PROJECT_CONTEXT_RETURN_COPY.title}</button>
         <ProjectOptionsMenu
           actions={projectOptionActions}
