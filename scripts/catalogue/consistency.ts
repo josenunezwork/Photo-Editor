@@ -123,7 +123,13 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
     let distance = 0;
     if (protectBackground) for (let c = 0; c < 3; c++) distance = Math.max(distance, Math.abs(source.rgba[i * 4 + c]! - measurement.background.rgb[c]!));
     const weight = protectBackground ? Math.max(0, Math.min(1, (distance - 12) / 36)) : 1;
-    const smoothWeight = weight * weight * (3 - 2 * weight);
+    let smoothWeight = weight * weight * (3 - 2 * weight);
+    if (!full) {
+      // Even a textured frame can contain a white sweep; preserve neutral highlights when no backdrop is admitted.
+      const minimum = Math.min(linear[source.rgba[i * 4]!]!, linear[source.rgba[i * 4 + 1]!]!, linear[source.rgba[i * 4 + 2]!]!);
+      const highlight = Math.max(0, Math.min(1, (minimum - 0.75) / 0.25));
+      smoothWeight *= 1 - highlight * highlight * (3 - 2 * highlight);
+    }
     const factor = 1 + (exposureFactor - 1) * smoothWeight;
     for (let c = 0; c < 3; c++) {
       const value = linear[foreground[i * 4 + c]!]! * gains[c]! * factor;
@@ -148,7 +154,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
     background: { confidence: full ? 'high' : 'unavailable', applied: full, reason: full ? 'Admitted source alpha or plain-background cutout with local detail recovery' : 'Original background retained: ' + (measurement.reasons.join('; ') || 'cutout not admitted') },
     framing: { confidence: full ? 'high' : measurement.subject ? 'medium' : 'unavailable', applied: cropped, reason: full ? 'Centred cutout at target margin' : cropped ? 'Subject bounds support a crop; original edges and background retained' : 'Full frame fitted without cropping; subject bounds or safe crop unavailable' },
     whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: balance ? 'Pale neutral reference matched to product-set median in linear light' : 'White balance unchanged: no neutral source or set reference' },
-    exposure: { confidence: exposureAvailable ? frame ? 'low' : full ? 'medium' : 'low' : 'unavailable', applied: exposureAvailable, reason: exposureAvailable ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : '')) : 'Exposure unchanged: fewer than two comparable measured images' },
+    exposure: { confidence: exposureAvailable ? frame ? 'low' : full ? 'medium' : 'low' : 'unavailable', applied: exposureAvailable, reason: exposureAvailable ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV with neutral highlights protected' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : '')) : 'Exposure unchanged: fewer than two comparable measured images' },
     size: { confidence: 'high', applied: true, reason: 'Exact target dimensions; aspect preserved with measured plain-background padding, otherwise white padding' },
   };
   const withheld = Object.values(grades).filter(grade => !grade.applied).map(grade => grade.reason);
@@ -167,7 +173,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
       for (let c = 0; c < 3; c++) image.rgba[i * 4 + c] = padding[c]!;
     }
   }
-  return { image, status, grades, operations: { background: full ? '#ffffff' : 'source-preserved', paddingRgb: padding, whiteBalanceLinearGains: gains, requestedExposureEv: requestedEv, exposureEv, exposureBackgroundProtection: protectBackground ? { unchangedDistance: 12, fullCorrectionDistance: 48, interpolation: 'smoothstep' } : null, clippedChannels, transform, sourceBox: box, separation: measurement.separation, mode: full ? 'cutout' : measurement.subject ? 'bounds-and-tone' : 'tone-and-size-only' }, withheld };
+  return { image, status, grades, operations: { background: full ? '#ffffff' : 'source-preserved', paddingRgb: padding, whiteBalanceLinearGains: gains, requestedExposureEv: requestedEv, exposureEv, exposureHighlightProtection: full ? null : { fromLinear: 0.75, toLinear: 1, criterion: 'minimum-channel', interpolation: 'smoothstep' }, exposureBackgroundProtection: protectBackground ? { unchangedDistance: 12, fullCorrectionDistance: 48, interpolation: 'smoothstep' } : null, clippedChannels, transform, sourceBox: box, separation: measurement.separation, mode: full ? 'cutout' : measurement.subject ? 'bounds-and-tone' : 'tone-and-size-only' }, withheld };
 }
 export function thumbnail(source: { width: number; height: number; rgba: Uint8Array }): Uint8Array {
   const scale = Math.min(240 / source.width, 180 / source.height, 1);

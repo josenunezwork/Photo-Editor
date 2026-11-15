@@ -99,7 +99,10 @@ subject exposure remains bounded to ±0.5 EV. On a partial plain-background corr
 leaves pixels within 12 sRGB channel values of the measured backdrop unchanged and smoothly
 reaches its full strength at distance 48. This avoids turning retained white backgrounds grey
 without trusting their exact edges; the thresholds and smoothstep interpolation are recorded.
-Without a neutral reference, white balance is
+Partial corrections also roll exposure strength off smoothly for neutral highlights between
+0.75 and 1 in the minimum linear RGB channel, including frames without a plain backdrop.
+Pure white stays white; saturated colours retain the requested exposure. The curve is recorded
+and numerical exposure matching can remain incomplete. Without a neutral reference, white balance is
 unchanged. An uncertain cutout alone never withholds all output. Empty source alpha and decode
 failures do skip output, with exact reasons.
 

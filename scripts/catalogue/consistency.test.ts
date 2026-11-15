@@ -126,4 +126,17 @@ describe('catalogue source consistency and correction', () => {
     expect(result.grades.framing.applied).toBe(false);
   });
 
+  it('preserves white highlights when a textured border cannot supply a plain reference', () => {
+    const source = photo();
+    for (let i = 0; i < source.width * source.height; i++) source.rgba.set(i % 2 ? [130, 100, 50, 255] : [40, 100, 150, 255], i * 4);
+    for (let y = 30; y < 50; y++) for (let x = 40; x < 60; x++) source.rgba.set([255, 255, 255, 255], (y * 100 + x) * 4);
+    const m = measure(source);
+    const result = correct(source, { ...setTarget([m, m]), frameExposure: m.exposure! - 0.25 }, policy);
+    expect(m.neutralReference).toBe(false);
+    expect(result.operations.mode).toBe('tone-and-size-only');
+    expect(result.operations.exposureEv).toBe(-0.25);
+    expect([...result.image!.rgba.slice((40 * 100 + 50) * 4, (40 * 100 + 50) * 4 + 4)]).toEqual([255, 255, 255, 255]);
+    expect(result.image!.rgba[0]).toBeLessThan(source.rgba[0]!);
+  });
+
 });
