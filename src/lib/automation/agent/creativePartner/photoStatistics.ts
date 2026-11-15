@@ -178,12 +178,13 @@ export function analysePhotoStatistics(
     if (min > 0) minNonClipped[min]!++;
     if (r < 255) redNonClipped[r]!++;
     if (b < 255) blueNonClipped[b]!++;
-    const mxLin = Math.max(rl, gl, bl), mnLin = Math.min(rl, gl, bl);
-    const linSat = mxLin > 0.001 ? (mxLin - mnLin) / mxLin : 0;
-    if (1 - linSat > 1e-6) {
+    const pr = r / 255, pg = g / 255, pb = b / 255;
+    const srgbLuma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+    const srgbSat = range / 255;
+    if (1 - srgbSat > 1e-6) {
       let maxVib = 10;
-      if (max < 255 && mxLin > light + 1e-5) maxVib = Math.min(maxVib, ((SAFE_CEIL_LIN - light) / (mxLin - light) - 1) / (1 - linSat));
-      if (min > 0 && mnLin < light - 1e-5) maxVib = Math.min(maxVib, ((light - SAFE_FLOOR_LIN) / (light - mnLin) - 1) / (1 - linSat));
+      if (max < 255 && max / 255 > srgbLuma + 1e-5) maxVib = Math.min(maxVib, ((254.2 / 255 - srgbLuma) / (max / 255 - srgbLuma) - 1) / (1 - srgbSat));
+      if (min > 0 && min / 255 < srgbLuma - 1e-5) maxVib = Math.min(maxVib, ((srgbLuma - 0.8 / 255) / (srgbLuma - min / 255) - 1) / (1 - srgbSat));
       if (maxVib < 5) vibranceCeilings.push(Math.max(0, maxVib));
     }
     if (sat > 0.6) colourful++;

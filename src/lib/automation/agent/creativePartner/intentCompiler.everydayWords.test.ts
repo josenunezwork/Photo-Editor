@@ -382,3 +382,142 @@ describe('everyday tone and colour phrasing sweep', () => {
     }
   });
 });
+
+describe('photo-aware complaint moderation and highlight/shadow roll-off', () => {
+  function makeSyntheticImage(width: number, height: number, pixelAt: (x: number, y: number) => readonly [number, number, number]): Uint8Array {
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const [r, g, b] = pixelAt(x, y);
+        const o = (y * width + x) * 4;
+        rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = 255;
+      }
+    }
+    return rgba;
+  }
+
+  it('moderates mirrored complaints on already-bright, dark, cool, warm and wide-range photos', () => {
+    // Bright studio image (80% white border/backdrop + 20% midtone subject)
+    const brightRgba = makeSyntheticImage(40, 40, (x, y) =>
+      x >= 14 && x < 26 && y >= 14 && y < 26 ? [70, 65, 60] : [252, 252, 252]);
+    const brightStats = analysePhotoStatistics(brightRgba, undefined, { width: 40, height: 40 })!;
+    const tooDarkOnBright = interpretCreativeAssignmentLocallyV1({ ...request('too dark'), photoStatistics: brightStats });
+    expect(tooDarkOnBright.code).toBe('interpreted');
+    if (tooDarkOnBright.code === 'interpreted') {
+      expect(tooDarkOnBright.graph.operations.some(op => op.kind === 'brightness-contrast' && op.brightnessPermille > 0)).toBe(true);
+      expect(tooDarkOnBright.graph.operations.some(op => op.kind === 'exposure' && op.exposureMilliEv >= 350)).toBe(false);
+    }
+
+    // Already dark image
+    const darkRgba = makeSyntheticImage(20, 20, (x, y) => (x + y) % 4 === 0 ? [95, 95, 95] : [14, 14, 16]);
+    const darkStats = analysePhotoStatistics(darkRgba, undefined, { width: 20, height: 20 })!;
+    const tooBrightOnDark = interpretCreativeAssignmentLocallyV1({ ...request('too bright'), photoStatistics: darkStats });
+    expect(tooBrightOnDark.code).toBe('interpreted');
+    if (tooBrightOnDark.code === 'interpreted') {
+      expect(tooBrightOnDark.graph.operations.some(op => op.kind === 'brightness-contrast' && op.brightnessPermille < 0)).toBe(true);
+      expect(tooBrightOnDark.graph.operations.some(op => op.kind === 'shadows-highlights' && op.highlightsPermille < 0)).toBe(true);
+    }
+
+    // Already cool image + "too warm", and already warm image + "too cold"
+    const coolStats = analysePhotoStatistics(makeSyntheticImage(20, 20, () => [150, 162, 178]), undefined, { width: 20, height: 20 })!;
+    const tooWarmOnCool = interpretCreativeAssignmentLocallyV1({ ...request('too warm'), photoStatistics: coolStats });
+    expect(tooWarmOnCool.code === 'interpreted' && tooWarmOnCool.graph.operations)
+      .toMatchObject([{ kind: 'temperature', temperaturePermille: -200 }]);
+
+    const warmStats = analysePhotoStatistics(makeSyntheticImage(20, 20, () => [178, 162, 145]), undefined, { width: 20, height: 20 })!;
+    const tooColdOnWarm = interpretCreativeAssignmentLocallyV1({ ...request('too cold'), photoStatistics: warmStats });
+    expect(tooColdOnWarm.code === 'interpreted' && tooColdOnWarm.graph.operations)
+      .toMatchObject([{ kind: 'temperature', temperaturePermille: 200 }]);
+
+    // Already wide-dynamic-range image + "too flat"
+    const wideRgba = makeSyntheticImage(20, 20, (x, y) => {
+      const idx = y * 20 + x;
+      if (idx < 120) return [5, 5, 6];
+      if (idx < 280) return [120, 118, 115];
+      return [250, 250, 249];
+    });
+    const wideStats = analysePhotoStatistics(wideRgba, undefined, { width: 20, height: 20 })!;
+    const tooFlatOnWide = interpretCreativeAssignmentLocallyV1({ ...request('too flat'), photoStatistics: wideStats });
+    expect(tooFlatOnWide.code).toBe('interpreted');
+    if (tooFlatOnWide.code === 'interpreted') {
+      expect(tooFlatOnWide.graph.operations.some(op => op.kind === 'clarity' && op.amountPermille > 0)).toBe(true);
+    }
+  });
+
+  it('keeps newly clipped pixels under 2% across Quick fixes, typed tone requests and Golden hour', () => {
+    // Synthetic wide-range image with near-white highlights (248..252), warm midtones, and deep shadows (4..8)
+    const width = 40, height = 40;
+    const rgba = makeSyntheticImage(width, height, (x, y) => {
+      if (x < 4 || x >= 36 || y < 4 || y >= 36) return [250, 248, 244];
+      if ((x + y) % 5 === 0) return [6, 6, 8];
+      if ((x + y) % 3 === 0) return [236, 190, 145];
+      return [148, 132, 118];
+    });
+    const stats = analysePhotoStatistics(rgba, undefined, { width, height })!;
+
+    const srgbToLin = (c: number) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    const linToSrgb = (c: number) => c <= 0.0031308 ? c * 12.92 : 1.055 * (c ** (1 / 2.4)) - 0.055;
+    const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+    function newlyClippedShare(ops: CreativeAssignmentGraphV1['operations']): number {
+      const n = width * height;
+      const buf = new Float64Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        buf[i * 3] = srgbToLin(rgba[i * 4]! / 255);
+        buf[i * 3 + 1] = srgbToLin(rgba[i * 4 + 1]! / 255);
+        buf[i * 3 + 2] = srgbToLin(rgba[i * 4 + 2]! / 255);
+      }
+      for (const op of ops) {
+        if (op.kind === 'exposure') {
+          const g = 2 ** (op.exposureMilliEv / 1000);
+          for (let j = 0; j < n * 3; j++) buf[j] = Math.max(0, buf[j]! * g);
+        } else if (op.kind === 'brightness-contrast') {
+          const b = (op.brightnessPermille / 1000) * 0.5;
+          const slant = Math.tan(((op.contrastPermille / 1000) + 1) * Math.PI / 4);
+          for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) {
+            let v = linToSrgb(clamp01(buf[i * 3 + c]!));
+            v = b < 0 ? v * (1 + b) : v + (1 - v) * b;
+            buf[i * 3 + c] = srgbToLin(clamp01((v - 0.5) * slant + 0.5));
+          }
+        } else if (op.kind === 'temperature') {
+          const t = op.temperaturePermille / 1000, ti = op.tintPermille / 1000;
+          const gr = 1 + 0.3 * t + 0.06 * ti, gg = 1 - 0.12 * ti, gb = 1 - 0.3 * t + 0.06 * ti;
+          for (let i = 0; i < n; i++) {
+            buf[i * 3] = srgbToLin(clamp01(linToSrgb(clamp01(buf[i * 3]!)) * gr));
+            buf[i * 3 + 1] = srgbToLin(clamp01(linToSrgb(clamp01(buf[i * 3 + 1]!)) * gg));
+            buf[i * 3 + 2] = srgbToLin(clamp01(linToSrgb(clamp01(buf[i * 3 + 2]!)) * gb));
+          }
+        } else if (op.kind === 'vibrance') {
+          const vib = op.vibrancePermille / 1000, sat = op.saturationPermille / 1000;
+          for (let i = 0; i < n; i++) {
+            const pr = linToSrgb(clamp01(buf[i * 3]!)), pg = linToSrgb(clamp01(buf[i * 3 + 1]!)), pb = linToSrgb(clamp01(buf[i * 3 + 2]!));
+            const luma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+            const s = Math.max(pr, pg, pb) - Math.min(pr, pg, pb);
+            const k = Math.max(0, 1 + sat + vib * (1 - clamp01(s)));
+            buf[i * 3] = srgbToLin(clamp01(luma + (pr - luma) * k));
+            buf[i * 3 + 1] = srgbToLin(clamp01(luma + (pg - luma) * k));
+            buf[i * 3 + 2] = srgbToLin(clamp01(luma + (pb - luma) * k));
+          }
+        }
+      }
+      let newly = 0;
+      for (let i = 0; i < n; i++) {
+        const sr = rgba[i * 4]!, sg = rgba[i * 4 + 1]!, sb = rgba[i * 4 + 2]!;
+        const dr = Math.round(linToSrgb(clamp01(buf[i * 3]!)) * 255);
+        const dg = Math.round(linToSrgb(clamp01(buf[i * 3 + 1]!)) * 255);
+        const db = Math.round(linToSrgb(clamp01(buf[i * 3 + 2]!)) * 255);
+        const sClip = sr === 0 || sg === 0 || sb === 0 || sr === 255 || sg === 255 || sb === 255;
+        const dClip = dr === 0 || dg === 0 || db === 0 || dr === 255 || dg === 255 || db === 255;
+        if (!sClip && dClip) newly++;
+      }
+      return newly / n;
+    }
+
+    for (const phrase of ['enhance', 'Make it brighter', 'Make it warmer', 'Increase contrast', 'too dark', 'make the colours pop', 'warmer', 'golden hour', 'autumn']) {
+      const result = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: stats });
+      expect(result.code).toBe('interpreted');
+      if (result.code !== 'interpreted') continue;
+      expect(newlyClippedShare(result.graph.operations)).toBeLessThan(0.02);
+    }
+  });
+});

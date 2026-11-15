@@ -21,7 +21,7 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
   const invalidate = () => { generation++; completedSource = null; snapshot = null; pending = null; pendingSource = null; notify(); };
   function prepare() {
     const source = read();
-    if (!source) { invalidate(); return; }
+    if (!source || typeof source.renderer?.captureCompositeSample !== 'function') { invalidate(); return; }
     if (matches(source, completedSource) || matches(source, pendingSource)) return;
     const token = ++generation;
     snapshot = null; pendingSource = source; notify();
@@ -77,6 +77,7 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
     async get(signal: AbortSignal): Promise<Snapshot | null> {
       if (signal.aborted) return null;
       prepare();
+      if (!snapshot && !pending) return null;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let cleanup: () => void = () => undefined;
       const abort = new Promise<null>(resolve => {

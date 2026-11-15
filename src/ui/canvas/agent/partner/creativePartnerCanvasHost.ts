@@ -7,7 +7,6 @@ import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/crea
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
@@ -430,7 +429,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async interpret(request, signal) {
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
-      const sample = autoCorrectionKind(request.text) ? await photoStatistics.get(signal) : null;
+      const sample = request.attempt.origin === 'local' ? await photoStatistics.get(signal) : null;
       if (signal.aborted) return refused('cancelled');
       let regionStatistics = null;
       if (sample && request.scope.kind === 'region' && native) {
