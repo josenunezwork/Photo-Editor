@@ -1,11 +1,11 @@
 {
   "version": 2,
-  "qualifiedBase": "a07b11601eea3333fe706dcd8ee94b2ac52fb98c",
-  "editorRevision": "a07b11601eea3333fe706dcd8ee94b2ac52fb98c",
+  "qualifiedBase": "97dac47e493e7f46983c71693e33260648d74918",
+  "editorRevision": "97dac47e493e7f46983c71693e33260648d74918",
   "files": [
     {
       "path": "index.html",
-      "sha256": "9e4aad3cecd7d073b010d0ee8cddca3ab9efd30e92d20f70154cab84a2994451",
+      "sha256": "636448c4d5500630de3cc5a568a1062e4d72e9ba465d8015ea96d4d93d609ddc",
       "bytes": 2346
     },
     {
@@ -76,7 +76,7 @@
     },
     {
       "path": "public/manifest.webmanifest",
-      "sha256": "c357a575981e9dd248fb4cb347439c95e7a74239012e300b04d1f9f25b1b7b00",
+      "sha256": "7611a6f5ae8f938a6a917e8555fc303902945893e4efd6baed90d98bb2ca4285",
       "bytes": 992
     },
     {
@@ -741,8 +741,8 @@
     },
     {
       "path": "scripts/check-ui-contract.ts",
-      "sha256": "8e5e942f32c6aa0971ea7fadf2d30a93c4fd22fa16388382cec6ae3a893c5961",
-      "bytes": 83046
+      "sha256": "8abff5a7e9c8febbad5069533b775a987425647ec604d583258ff1ad856fad2a",
+      "bytes": 78792
     },
     {
       "path": "scripts/check-vendor-bundle-digest.ts",
@@ -3281,8 +3281,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "a185d54ba113c47f4fd0d1f64f563049c7aea300e20faca76aef35a1d1fdd209",
-      "bytes": 7595
+      "sha256": "de39324a3c2d8ff27a801e5152a40df02d2886dbdb3cd14fdc83e722a2ff72f4",
+      "bytes": 8824
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -7411,7 +7411,7 @@
     },
     {
       "path": "src/lib/platform/appearance.ts",
-      "sha256": "1442493b252cb06b4639e62db9f2f5be9e6741df7104add58d60515ca66a1db4",
+      "sha256": "7bddd99a88a756023a25bda5869d0e53fdb7dd2fec820651e44fd0d8e40a7ad3",
       "bytes": 10158
     },
     {
@@ -8411,13 +8411,13 @@
     },
     {
       "path": "src/theme/proseAdmission.ts",
-      "sha256": "9d4c707a24a406253a16218384ee2c9e96c07ca376d8b16337638dfc17b073d8",
-      "bytes": 3158
+      "sha256": "e7d9608e69d0d7bef14ecd02fa8cf578fae177c112684b98e8965e088c85f300",
+      "bytes": 2242
     },
     {
       "path": "src/theme/tokens.css",
-      "sha256": "ecaf91f950119154ca075f57569cbe57d1565dd2cfd30528a2ee38d4e66bfb37",
-      "bytes": 9472
+      "sha256": "17e1a12381ab521bcd7e26d3357e0b332ee770a0dfeeb55249a1bfbf0462e7bc",
+      "bytes": 3079
     },
     {
       "path": "src/tools/cropPresets.ts",
@@ -13121,8 +13121,8 @@
     },
     {
       "path": "src/ui/primitives/Dropdown.tsx",
-      "sha256": "0188dc4f783d273cd19b81f14b776d5489022375dff999d0e169c7b9f18c466b",
-      "bytes": 15068
+      "sha256": "c8dcf357e679bacb5f568ff9de0a18dfc378ab25cb3919c79582107a543d7018",
+      "bytes": 15095
     },
     {
       "path": "src/ui/primitives/IconButton.tsx",
@@ -13136,8 +13136,8 @@
     },
     {
       "path": "src/ui/primitives/Panel.tsx",
-      "sha256": "c2a110eaaeaf50001ab58ee98b7012d47cf90c9c89e7ebf140da264f1efcd359",
-      "bytes": 5105
+      "sha256": "28de530a493c64e2dbb7fa36cabf76afe062dcbb411e42b9fd0556756a9b52b4",
+      "bytes": 5135
     },
     {
       "path": "src/ui/primitives/ScrubValue.tsx",
@@ -13151,8 +13151,8 @@
     },
     {
       "path": "src/ui/primitives/Select.tsx",
-      "sha256": "d647715a95815c464e5325f02762e0f094d6ba30d6bc2460b110c74409a43053",
-      "bytes": 13063
+      "sha256": "c3fced0a0faf910ec36f335e5dd4d7a2a3042ea92047e985b7a8237268cfea67",
+      "bytes": 13090
     },
     {
       "path": "src/ui/primitives/Separator.tsx",
@@ -13171,8 +13171,8 @@
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
-      "sha256": "60ea124b984d3abd6af097013080de840129b7a4145699fb2cdbfff46f099450",
-      "bytes": 2668
+      "sha256": "27e4754cffba2702736ba677ff9f673c1d63d1b4b69e3dd3fde4038af20c9ade",
+      "bytes": 2695
     },
     {
       "path": "src/ui/primitives/TooltipIconButton.tsx",
@@ -13181,8 +13181,8 @@
     },
     {
       "path": "src/ui/primitives/dialogLayout.tsx",
-      "sha256": "d09a30390c57742dba832d5aec9b596fd16f711f04e383a30251da377c66293d",
-      "bytes": 4720
+      "sha256": "27864de2a24ec0d7f27e9f50585e7d541621071c3b0761787f3f1f325c2863c8",
+      "bytes": 4730
     },
     {
       "path": "src/ui/primitives/draftInput.ts",
@@ -13836,8 +13836,8 @@
     },
     {
       "path": "tailwind.config.js",
-      "sha256": "7771707bc66872d5a5f5bf9c7edbab51406fc9b480479feede6f2a3866d97dbb",
-      "bytes": 5058
+      "sha256": "d5a7d3b1d18a64d17b9113551a252769d358aa7e6ab945e4cf02676eeedd08f5",
+      "bytes": 5126
     },
     {
       "path": "tsconfig.json",
