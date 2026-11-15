@@ -9,6 +9,7 @@ export interface HubOpenTransitionFrame {
 
 const warmupCallbacks = new Set<() => void>();
 const listeners = new Set<() => void>();
+const pendingFullResolutionUpgrades = new Map<string, Promise<void>>();
 let currentFrame: HubOpenTransitionFrame | null = null;
 
 function revokeFrameUrl(frame: HubOpenTransitionFrame | null): void {
@@ -69,4 +70,21 @@ export function useHubOpenTransitionFrame(): HubOpenTransitionFrame | null {
     getHubOpenTransitionFrame,
     getHubOpenTransitionFrame,
   );
+}
+
+/** Tracks an in-flight full-resolution layer swap so immediate exports wait for full pixels. */
+export function registerPendingFullResolutionUpgrade(documentId: string, pending: Promise<void>): void {
+  const tracked = pending.finally(() => {
+    if (pendingFullResolutionUpgrades.get(documentId) === tracked) {
+      pendingFullResolutionUpgrades.delete(documentId);
+    }
+  });
+  pendingFullResolutionUpgrades.set(documentId, tracked);
+}
+
+export async function awaitPendingFullResolutionUpgrade(documentId: string): Promise<void> {
+  const pending = pendingFullResolutionUpgrades.get(documentId);
+  if (pending) {
+    await pending;
+  }
 }

@@ -2,9 +2,11 @@
 import { render, screen, act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  awaitPendingFullResolutionUpgrade,
   clearHubOpenTransitionFrame,
   getHubOpenTransitionFrame,
   registerEditorEntryWarmup,
+  registerPendingFullResolutionUpgrade,
   setHubOpenTransitionFrame,
   useHubOpenTransitionFrame,
   warmEditorEntry,
@@ -62,5 +64,26 @@ describe('hubOpenTransition', () => {
     });
     expect(revokeSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('probe').textContent).toBe('empty');
+  });
+
+  it('awaits an in-flight full-resolution upgrade and forgets it once settled', async () => {
+    let resolveUpgrade!: () => void;
+    let settled = false;
+    const pending = new Promise<void>((resolve) => {
+      resolveUpgrade = () => {
+        settled = true;
+        resolve();
+      };
+    });
+    registerPendingFullResolutionUpgrade('doc-progressive', pending);
+
+    const waiter = awaitPendingFullResolutionUpgrade('doc-progressive');
+    expect(settled).toBe(false);
+    resolveUpgrade();
+    await waiter;
+    expect(settled).toBe(true);
+
+    // Subsequent awaits resolve immediately after cleanup.
+    await expect(awaitPendingFullResolutionUpgrade('doc-progressive')).resolves.toBeUndefined();
   });
 });

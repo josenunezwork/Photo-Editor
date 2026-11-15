@@ -114,7 +114,7 @@ export function isSupportedImageFile(file: File): boolean {
 
 /** Starts decoding a hub sample or hovered file once so clicking consumes the ready bitmap. */
 export function warmImageOpen(file: File): void {
-  if (warmedOpens.has(file)) return;
+  if (typeof createImageBitmap !== 'function' || warmedOpens.has(file)) return;
   const pending = openImageFileInternal(file, {}, 'open');
   warmedOpens.set(file, pending);
   void pending.catch(() => {

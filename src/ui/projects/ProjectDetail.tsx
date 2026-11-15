@@ -44,6 +44,7 @@ import type {
   LibraryProject,
 } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
+import { setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -792,7 +793,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     }
     const attempt = documentOpenWorkflow.begin(requestedProject, ref);
     if (!attempt) return;
+    warmEditorEntry();
+    const hadTransitionFrame = Boolean(ref.thumbnail);
+    if (ref.thumbnail) {
+      setHubOpenTransitionFrame({ src: ref.thumbnail, width: 0, height: 0 });
+    }
     setWorking(true);
+    let didOpen = false;
     try {
       if (!actions.canAddDocumentTab) {
         if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
@@ -821,18 +828,22 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           }
           return;
         }
-        const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true });
+        const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true });
         if (!opened.opened) {
           documentOpenWorkflow.report(attempt, 'not-opened');
           return;
         }
       }
+      didOpen = true;
       void touchProjectOpened(requestedProject.id, ref.id);
       documentOpenWorkflow.opened(attempt);
     } catch (error) {
       const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
+      if (!didOpen && hadTransitionFrame) {
+        setHubOpenTransitionFrame(null);
+      }
       if (documentOpenWorkflow.finish(attempt)) setWorking(false);
     }
   };

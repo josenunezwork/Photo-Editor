@@ -7,6 +7,7 @@ import {
 } from '@/lib/library/recentAssetView';
 import type { RecentAsset } from '@/lib/library/types';
 import type { RecentFileEntry } from '@/lib/recent/recent';
+import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { Tooltip } from '@/ui/primitives';
 
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
@@ -90,6 +91,9 @@ export function RecentsSection({
                 aria-label={hasHandle ? `Reopen ${entry.name}` : `Pick ${entry.name} again`}
                 className="group focus-ring overflow-hidden rounded border border-border bg-input text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
                 onClick={() => onOpenRecent(entry)}
+                onFocus={warmEditorEntry}
+                onPointerDown={warmEditorEntry}
+                onPointerEnter={warmEditorEntry}
                 type="button"
               >
                 <span className="block aspect-[4/3] w-full overflow-hidden border-b border-border bg-canvas">
