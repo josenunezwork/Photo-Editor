@@ -6,6 +6,49 @@ describe('Ask preview compositor', () => {
   beforeAll(async () => { host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); }, 60_000);
   afterAll(async () => { await host?.close(); }, 60_000);
 
+  it('maps cold and changed gradient ramps from the photo in native and display previews', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const differences = await page.evaluate(async () => {
+        const { Compositor } = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('./Compositor');
+        const { createDocument } = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+        const { createRasterLayer } = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+        const { createAdjustmentNode, defaultGradientRamp } = await (0, eval)('import("/src/engine/ops/registry.ts")') as typeof import('./ops/registry');
+        const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 32;
+        const renderer = new Compositor(canvas);
+        const gl = canvas.getContext('webgl2')!;
+        const image = document.createElement('canvas'); image.width = 32; image.height = 32;
+        const context = image.getContext('2d')!;
+        context.fillStyle = '#151515'; context.fillRect(0, 0, 32, 16);
+        context.fillStyle = '#eeeeee'; context.fillRect(0, 16, 32, 16);
+        const source = createRasterLayer({ name: 'Photo', width: 32, height: 32 });
+        renderer.uploadImageToLayer(source.id, image);
+        const node = createAdjustmentNode('gradient-map');
+        const base = createDocument({ name: 'Gradient source binding', width: 32, height: 32, layers: [source] });
+        const results: number[] = [];
+        try {
+          for (const mode of ['native', 'display'] as const) {
+            for (const offset of [0, 0.01]) {
+              const ramp = defaultGradientRamp();
+              const adjusted = { ...node, params: { ...node.params, gradient: { stops: ramp.stops.map((stop, index) => index === 0 ? { ...stop, offset } : stop) } } };
+              const model = { ...base, layers: [{ ...base.layers[0]!, effects: [adjusted] }], revision: results.length + 2 };
+              if (mode === 'native') renderer.render(model, { zoom: 1, panX: 0, panY: 0 }, { width: 32, height: 32, dpr: 1 });
+              else renderer.renderDraftPreview(model, { zoom: 1, panX: 0, panY: 0 }, { width: 32, height: 32, dpr: 1 });
+              const low = new Uint8Array(4), high = new Uint8Array(4);
+              gl.readPixels(16, 8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, low);
+              gl.readPixels(16, 24, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, high);
+              results.push(Math.abs(high[0]! - low[0]!));
+            }
+          }
+          return results;
+        } finally { renderer.dispose(); }
+      });
+      expect(differences).toHaveLength(4);
+      differences.forEach(difference => expect(difference).toBeGreaterThan(30));
+    } finally { await page.close(); }
+  }, 120_000);
+
   it.each(['film-grain', 'gaussian-blur', 'glow'] as const)('renders equivalent document-relative %s at fit without mutating the source', async type => {
     const page = await host.browser.newPage();
     try {

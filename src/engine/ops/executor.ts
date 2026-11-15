@@ -1368,13 +1368,14 @@ export class OpExecutor {
   }
 
   private applyGradientMap(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    // LUT uploads bind unit zero, so finish them before assigning the photo sampler.
+    const ramp = this.gradientRampLut(node);
     const target = this.pool.acquire(width, height);
     const program = this.program('gradient-map', gradientMapFragmentShader);
     target.bind();
     program.use();
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    const ramp = this.gradientRampLut(node);
     ramp.bind(1);
     program.setUniform('uGradientRamp', { kind: 'sampler2D', value: 1 });
     this.quad.drawFullscreen(program);

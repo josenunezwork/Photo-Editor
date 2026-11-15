@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { ADJUSTMENT_CONTROL_COPY } from '@/ui/panels/properties/adjustmentControlCopy';
+import { ADJUSTMENT_BEFORE_COPY } from '@/ui/canvas/adjustmentBeforeCopy';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 
 import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
@@ -233,7 +235,7 @@ test.describe('Effect slider browser lifecycle', () => {
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: true, history: 0 });
     await expect(page.getByRole('heading', { name: EFFECT_DRAFT_COPY.activeTitle })).toBeVisible();
     const afterKeyboard = await levelsProbe(page);
-    // The draft recovery card moves the Inspector controls; measure the active gesture's track.
+    // Measure the track after the held keyboard gesture has opened its draft.
     await track.hover();
     const box = await track.boundingBox();
     if (!box) throw new Error('The Input black track has no bounding box.');
@@ -294,4 +296,65 @@ test.describe('Effect slider browser lifecycle', () => {
     expect(afterSliderUndo.history).toBe(0);
     errors.assertClean();
   });
+});
+
+
+test('adjustment drag uses the display renderer, settles once, resets by label and scrubs the number field', async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await installExposureFixture(page);
+  await page.evaluate(async () => {
+    const { Compositor } = await import('/src/engine/Compositor.ts');
+    const probe = { draft: 0, settled: 0 };
+    (window as Window & { adjustmentRenderProbe?: typeof probe }).adjustmentRenderProbe = probe;
+    const owners = new WeakSet<InstanceType<typeof Compositor>>();
+    const draft = Compositor.prototype.renderDraftPreview;
+    const native = Compositor.prototype.render;
+    Compositor.prototype.renderDraftPreview = function (...args) { owners.add(this); probe.draft++; return draft.apply(this, args); };
+    Compositor.prototype.render = function (...args) { if (owners.has(this)) probe.settled++; return native.apply(this, args); };
+  });
+  const track = await sliderTrack(page.getByRole('slider', { name: 'Exposure', exact: true }));
+  await track.hover();
+  const box = (await track.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+  await expect.poll(() => exposureProbe(page)).toMatchObject({ draft: true, history: 0 });
+  expect((await track.boundingBox())!.y).toBe(box.y);
+  await expect.poll(() => page.evaluate(() => (window as Window & { adjustmentRenderProbe?: { draft: number } }).adjustmentRenderProbe!.draft)).toBeGreaterThan(0);
+  await page.mouse.up();
+  await expect.poll(() => exposureProbe(page)).toMatchObject({ draft: false, history: 1 });
+  await expect.poll(() => page.evaluate(() => (window as Window & { adjustmentRenderProbe?: { settled: number } }).adjustmentRenderProbe!.settled)).toBeGreaterThan(0);
+  const afterDrag = (await exposureProbe(page)).exposure;
+  await page.getByRole('button', { name: ADJUSTMENT_CONTROL_COPY.resetLabel('Exposure'), exact: true }).dblclick();
+  await expect.poll(() => exposureProbe(page)).toMatchObject({ exposure: 0, history: 2 });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => exposureProbe(page)).toMatchObject({ exposure: afterDrag, history: 1 });
+  const number = page.getByRole('spinbutton', { name: 'Exposure value', exact: true });
+  await number.hover();
+  const field = (await number.boundingBox())!;
+  await page.mouse.move(field.x + 8, field.y + field.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(field.x + 28, field.y + field.height / 2);
+  await expect.poll(() => exposureProbe(page)).toMatchObject({ draft: true, history: 1 });
+  await page.mouse.up();
+  await expect.poll(() => exposureProbe(page)).toMatchObject({ draft: false, history: 2 });
+  errors.assertClean();
+});
+
+test('Backslash compares all effects and Shift+Backslash compares the selected adjustment without History', async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await installExposureFixture(page);
+  await page.getByRole('slider', { name: 'Exposure', exact: true }).focus();
+  await page.keyboard.down('Backslash');
+  await expect(page.locator('[data-effect-comparison-label="before"]')).toHaveText(ADJUSTMENT_BEFORE_COPY.all);
+  await page.keyboard.up('Backslash');
+  await expect(page.locator('[data-effect-comparison-label="before"]')).toHaveCount(0);
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('Backslash');
+  await expect(page.locator('[data-effect-comparison-label="before"]')).toHaveText(ADJUSTMENT_BEFORE_COPY.selected('Exposure'));
+  await page.keyboard.up('Backslash');
+  await page.keyboard.up('Shift');
+  await expect(page.locator('[data-effect-comparison-label="before"]')).toHaveCount(0);
+  await expect.poll(() => exposureProbe(page)).toMatchObject({ draft: false, exposure: 8, history: 0 });
+  errors.assertClean();
 });

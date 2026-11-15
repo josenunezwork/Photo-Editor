@@ -2,6 +2,9 @@ import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
+import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
+import { useAdjustmentBeforePeek, type AdjustmentBeforePeek } from './useAdjustmentBeforePeek';
+import { usesAdjustmentDragPreview } from './adjustmentDragPreview';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
@@ -1667,6 +1670,8 @@ export function CanvasView() {
   } | null>(null);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
+    effectDraft: useEditorStore.getState().effectDraft,
+    adjustmentBefore: null as AdjustmentBeforePeek | null,
     viewport: useEditorStore.getState().viewport,
     canvasSize: useEditorStore.getState().canvasSize,
     compareEffectsEnabled: useEditorStore.getState().compareEffectsEnabled,
@@ -1678,6 +1683,7 @@ export function CanvasView() {
   const setCanvasActions = useCanvasActionsRegistry().setActions;
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
+  const effectDraft = useEditorStore((state) => state.effectDraft);
   const dirty = useEditorStore((state) => state.dirty);
   const activeAtSavepoint = useDocumentTabsStore((state) => activeTabSavepointMatches({
     activeTabId: state.activeTabId ?? initialDocumentTabRef.current!.id,
@@ -1710,6 +1716,7 @@ export function CanvasView() {
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const effectSoloTarget = useEditorStore((state) => state.effectSoloTarget);
   const selectedEffectId = useEditorStore((state) => state.selectedEffectId);
+  const adjustmentBefore = useAdjustmentBeforePeek(document, selectedEffectId, compareEffectsPeek);
   const setCompareEffectsEnabled = useEditorStore((state) => state.setCompareEffectsEnabled);
   const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
   const setCompareEffectsSplit = useEditorStore((state) => state.setCompareEffectsSplit);
@@ -2000,6 +2007,8 @@ export function CanvasView() {
   useLayoutEffect(() => {
     latestRef.current = {
       document,
+      effectDraft,
+      adjustmentBefore,
       viewport,
       canvasSize,
       compareEffectsEnabled,
@@ -2011,7 +2020,7 @@ export function CanvasView() {
     dirtyRef.current = true;
     // The rAF loop only redraws when `dirtyRef` is set, so a channel toggle that reached the store
     // but not this effect would appear to do nothing until some unrelated edit dirtied the canvas.
-  }, [canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, viewport]);
+  }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, viewport]);
 
   useEffect(() => {
     if (hubOpen || !document) {
@@ -3467,7 +3476,9 @@ export function CanvasView() {
               ? transientComparisonCheckpointRef.current
               : null;
 
-            if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
+            if (latest.compareEffectsPeek && latest.adjustmentBefore?.source === renderDocument) {
+              compositor.renderDraftPreview(latest.adjustmentBefore.before, latest.viewport, latest.canvasSize);
+            } else if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
               compositor.renderComparison(
                 renderDocument,
                 latest.viewport,
@@ -3499,7 +3510,10 @@ export function CanvasView() {
                 && renderDocumentWithPreviews === presentedPreview.previewDocument
                 ? presentedPreview
                 : null;
-              if (presenting?.presentation.previewAtViewport) compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
+              // Adjustment gestures share the isolated display-pixel renderer. Their
+              // native document and source textures remain full size for release and Undo.
+              const adjustmentPreview = !presenting && usesAdjustmentDragPreview(latest.effectDraft, latest.document, renderDocument);
+              if (presenting?.presentation.previewAtViewport || adjustmentPreview) compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
               else compositor.render(renderDocument, latest.viewport, latest.canvasSize);
               // …and act on it immediately after `render` returns, before this
               // callback yields: the accumulator that was just presented is
@@ -9732,7 +9746,8 @@ export function CanvasView() {
       <div aria-live="polite" className="sr-only">
         {comparisonActive
           ? compareEffectsPeek
-            ? 'Showing Before effects. Release Backslash to return to After. ' + comparisonSummary.scope
+            ? adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selectedStatus(adjustmentBefore.label)
+              : 'Showing Before effects. Release Backslash to return to After. ' + comparisonSummary.scope
             : 'Before effects and After comparison active. ' + comparisonSummary.scope
           : transientComparisonCheckpointShowing
             // CR4 shares this channel rather than adding a sixth region: only
@@ -10001,7 +10016,7 @@ export function CanvasView() {
             top: comparisonGeometry.visibleDocumentRect.top + 8,
           }}
         >
-          Before effects · release \ to return
+          {adjustmentBefore ? ADJUSTMENT_BEFORE_COPY.selected(adjustmentBefore.label) : ADJUSTMENT_BEFORE_COPY.all}
         </div>
       ) : null}
       {compareEffectsEnabled && !compareEffectsPeek && comparisonGeometry ? (

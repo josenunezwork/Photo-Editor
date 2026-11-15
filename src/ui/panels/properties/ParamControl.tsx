@@ -14,10 +14,10 @@ import {
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { DraftNumberInput, ScrubValue, Select } from '@/ui/primitives';
+import { ScrubValue, Select } from '@/ui/primitives';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { GradientRampWidget } from './GradientRampWidget';
-import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
@@ -107,7 +107,7 @@ export function ParamControl({ createGesture, histogram, node, setParam, spec, o
   }
 
   if (spec.kind === 'gradient') {
-    return <GradientRampWidget ramp={isGradientRamp(value) ? value : defaultGradientRamp()} onSet={(ramp) => setParam(spec.name, ramp)} />;
+    return <GradientRampWidget createGesture={createGesture(spec.name)} ramp={isGradientRamp(value) ? value : defaultGradientRamp()} onSet={(ramp) => setParam(spec.name, ramp)} />;
   }
 
   if (Array.isArray(value)) {
@@ -176,7 +176,7 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, index, la
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-[10px] text-muted">
-        <span>{displayLabel ?? label}</span>
+        <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label} value={entry} />
         <ScrubValue
           createGesture={entryGesture}
           defaultValue={entryDefault}
@@ -195,15 +195,8 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, index, la
           <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
           {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
         </div>
-        <DraftNumberInput
-          aria-label={spec.label + ' ' + label + ' value'}
-          label=""
-          max={spec.max}
-          min={spec.min}
-          onCommit={update}
-          step={spec.step}
-          value={Number(entry.toFixed(3))}
-        />
+        <EffectNumberInput createGesture={entryGesture} label={spec.label + ' ' + label + ' value'}
+          max={spec.max} min={spec.min} onSet={update} step={spec.step} value={entry} />
       </div>
     </div>
   );

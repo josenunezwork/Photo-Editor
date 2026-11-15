@@ -30,6 +30,11 @@ beforeEach(() => {
     readonly pointerId: number;
     constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
   });
+  Object.defineProperties(HTMLElement.prototype, {
+    setPointerCapture: { configurable: true, value: vi.fn() },
+    hasPointerCapture: { configurable: true, value: vi.fn(() => false) },
+    releasePointerCapture: { configurable: true, value: vi.fn() },
+  });
   persistInspectorDisclosurePrefs(DEFAULT_INSPECTOR_DISCLOSURE_PREFS);
   useEditorStore.getState().setDocument(null);
 });

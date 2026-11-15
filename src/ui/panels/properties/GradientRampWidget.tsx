@@ -1,14 +1,16 @@
 import { normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientRamp } from '@/model/AdjustmentNode';
-import { DraftNumberInput } from '@/ui/primitives';
+import { EffectNumberInput } from './ParameterSliderControls';
+import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { gradientStopRemoveLabel } from './gradientRampWidgetCopy';
 
 interface GradientRampWidgetProps {
+  createGesture: EffectGestureFactory<GradientRamp>;
   ramp: GradientRamp;
   onSet: (ramp: GradientRamp) => void;
 }
 
-export function GradientRampWidget({ ramp, onSet }: GradientRampWidgetProps) {
+export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampWidgetProps) {
   const stops = normalizeGradientStops(ramp.stops);
   const setStop = (id: string, patch: Partial<GradientRamp['stops'][number]>) => {
     onSet({ stops: normalizeGradientStops(stops.map((stop) => stop.id === id ? { ...stop, ...patch } : stop)) });
@@ -33,8 +35,10 @@ export function GradientRampWidget({ ramp, onSet }: GradientRampWidgetProps) {
       {stops.map((stop, index) => (
         <div className="grid grid-cols-[30px_1fr_54px_44px] items-center gap-2" key={stop.id}>
           <input aria-label={`Gradient stop ${index + 1} color`} className="h-6 w-7 rounded border border-border bg-transparent p-0" onChange={(event) => setStop(stop.id, { color: event.currentTarget.value })} type="color" value={stop.color} />
-          <DraftNumberInput aria-label={`Gradient stop ${index + 1} position`} label="" max={1} min={0} onCommit={(offset) => setStop(stop.id, { offset })} step={0.001} value={Number(stop.offset.toFixed(3))} />
-          <DraftNumberInput aria-label={`Gradient stop ${index + 1} opacity`} label="" max={1} min={0} onCommit={(opacity) => setStop(stop.id, { opacity })} step={0.01} value={Number(stop.opacity.toFixed(2))} />
+          <EffectNumberInput createGesture={mapEffectGesture(createGesture, (offset: number) => ({ stops: normalizeGradientStops(stops.map(entry => entry.id === stop.id ? { ...entry, offset } : entry)) }))}
+            label={`Gradient stop ${index + 1} position`} max={1} min={0} onSet={(offset) => setStop(stop.id, { offset })} step={0.001} value={Number(stop.offset.toFixed(3))} />
+          <EffectNumberInput createGesture={mapEffectGesture(createGesture, (opacity: number) => ({ stops: stops.map(entry => entry.id === stop.id ? { ...entry, opacity } : entry) }))}
+            label={`Gradient stop ${index + 1} opacity`} max={1} min={0} onSet={(opacity) => setStop(stop.id, { opacity })} step={0.01} value={Number(stop.opacity.toFixed(2))} />
           <button aria-label={gradientStopRemoveLabel(index + 1)} className="focus-ring h-7 rounded border border-border bg-input text-[11px] text-secondary disabled:opacity-50 hover:bg-hover hover:text-primary" disabled={stops.length <= 2} onClick={() => onSet({ stops: stops.filter((entry) => entry.id !== stop.id) })} type="button">Remove</button>
         </div>
       ))}

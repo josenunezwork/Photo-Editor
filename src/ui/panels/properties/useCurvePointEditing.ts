@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type FocusEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { normalizedPoints } from '@/engine/ops/curveMath';
 import { clampFinite } from '@/lib/mathUtils';
+import { isScrubGesture, scrubValue } from '@/lib/shell/scrub';
 import type { CurveChannel, CurveControlPoint, CurveMap } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import type { EffectDraftToken } from '@/state/effectDraft';
@@ -40,6 +41,7 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
   const [numeric, setNumeric] = useState<NumericEdit | null>(null);
   const session = useRef<PointEdit | null>(null);
   const compositionOwner = useRef<PointEdit | null>(null);
+  const numericDrag = useRef<{ pointerId: number; x: number; axis: CurveCoordinate; point: CurveControlPoint; active: boolean } | null>(null);
   const current = useRef(curves);
   const finishRef = useRef<(() => boolean) | null>(null);
   current.current = curves;
@@ -272,7 +274,35 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     }
     // Text Undo remains the browser's input edit; its input event previews the result.
   };
+  const finishNumericPointer = (event: PointerEvent<HTMLInputElement>) => {
+    const drag = numericDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    numericDrag.current = null;
+    if (drag.active) finishPointer(event.pointerId);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
   const numericProps = (axis: CurveCoordinate, point: CurveControlPoint) => ({
+    onPointerDown: (event: PointerEvent<HTMLInputElement>) => {
+      if (event.button !== 0 || compositionOwner.current || numericDrag.current) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      numericDrag.current = { pointerId: event.pointerId, x: event.clientX, axis, point: { ...point }, active: false };
+    },
+    onPointerMove: (event: PointerEvent<HTMLInputElement>) => {
+      const drag = numericDrag.current;
+      if (!drag || drag.pointerId !== event.pointerId || !(event.buttons & 1) || compositionOwner.current) return;
+      const dx = event.clientX - drag.x;
+      if (!drag.active) {
+        if (!isScrubGesture(dx, 0)) return;
+        if (!drag.point.id || !startPointer(drag.point.id, drag.pointerId)) { numericDrag.current = null; return; }
+        drag.active = true;
+      }
+      event.preventDefault();
+      movePointer(drag.pointerId, { ...drag.point,
+        [axis]: scrubValue(drag.point[axis], dx, { min: 0, max: 1, step: 0.001 }, { shift: event.shiftKey, alt: event.altKey }) });
+    },
+    onPointerUp: finishNumericPointer,
+    onPointerCancel: finishNumericPointer,
+    onLostPointerCapture: finishNumericPointer,
     value: numeric?.axis === axis ? numeric.text : point[axis].toFixed(3),
     'data-draft-active': numeric?.axis === axis ? 'true' : undefined,
     onFocus: (event: FocusEvent<HTMLInputElement>) => { beginNumeric(event.currentTarget, axis); },
@@ -296,6 +326,9 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
       if (complete && session.current === edit) finish();
     },
     onBlur: (event: FocusEvent<HTMLInputElement>) => {
+      const drag = numericDrag.current;
+      numericDrag.current = null;
+      if (drag?.active) finishPointer(drag.pointerId);
       const edit = numericOwner(event.currentTarget, axis);
       if (!edit?.numeric) return;
       if (edit.numeric.composing) edit.numeric.finishOnCompositionEnd = true;
