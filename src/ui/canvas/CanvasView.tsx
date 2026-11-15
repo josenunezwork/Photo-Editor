@@ -1519,6 +1519,7 @@ export function CanvasView() {
   const canvasInteractionState = useCanvasInteractionState();
   const {
     brushCursorRef,
+    healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
     cloneSourceRef,
@@ -1958,6 +1959,7 @@ export function CanvasView() {
   }, [interactionRef, moveRef]);
   const sourceDocumentEditIsActive = useCallback((): boolean => (
     sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
+    || healStrokeRef.current !== null
     || convolveRef.current !== null
     || smudgeRef.current !== null
     || quickMaskStrokeRef.current !== null
@@ -1969,7 +1971,7 @@ export function CanvasView() {
     || interactionRef.current !== null
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
-  ), [cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
+  ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
 
   const guideWorkflowEditIsActive = useCallback((): boolean => (
     sourceDocumentEditIsActive()
@@ -3061,6 +3063,7 @@ export function CanvasView() {
   // source toggled). Without this the snapshot copyLayer() made never reaches the
   // history command that would free it, so it would leak VRAM until tab close.
   const disposeCloneBackup = () => {
+    healStrokeRef.current?.cancel();
     const backupId = cloneRef.current?.backupId;
 
     if (backupId) {
@@ -3172,6 +3175,7 @@ export function CanvasView() {
       clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
       strokeRef.current = null;
+      healStrokeRef.current = null;
       cloneRef.current = null;
       liquifyRef.current = null;
       moveRef.current = null;
@@ -3313,7 +3317,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [canvasGeneration, clearActiveTransientDocumentPreview, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
+  }, [canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -6802,7 +6806,8 @@ export function CanvasView() {
        * Content-Aware Fill / Regional Blur paths above.
        */
       const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId
-        || cloneRef.current?.layerId === layerId
+        || healStrokeRef.current?.layerId === layerId
+      || cloneRef.current?.layerId === layerId
         || liquifyRef.current?.layerId === layerId;
 
       if (hasActiveRasterEditSession(layer.id)) {
@@ -6900,7 +6905,7 @@ export function CanvasView() {
         ? canvasActionNoOp(noOpReason, revisionBefore)
         : canvasActionApplied(label, revisionBefore);
     },
-    [cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, planLayerTileHistory, showToast, strokeRef],
+    [healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, planLayerTileHistory, showToast, strokeRef],
   );
 
   const contentAwareFill = useCallback((options?: CanvasMutationOptions) => {
@@ -6956,6 +6961,7 @@ export function CanvasView() {
     const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
     const hasActiveRasterEditSession = (layerId: string) => (
       strokeRef.current?.layerId === layerId
+      || healStrokeRef.current?.layerId === layerId
       || cloneRef.current?.layerId === layerId
       || liquifyRef.current?.layerId === layerId
     );
@@ -7070,7 +7076,7 @@ export function CanvasView() {
       return canvasActionNoOp('Could not confirm the Content-Aware Fill revision.', revisionBefore);
     }
     return canvasActionAppliedAtRevision('Content-aware fill', revisionBefore, commitWitness.revision);
-  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
+  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const opaqueCoverReviewedMask = useCallback(async (
     request: SpatialOpaqueCoverRequest,
@@ -7109,6 +7115,7 @@ export function CanvasView() {
     const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
     const hasActiveRasterEditSession = (layerId: string) => (
       strokeRef.current?.layerId === layerId
+      || healStrokeRef.current?.layerId === layerId
       || cloneRef.current?.layerId === layerId
       || liquifyRef.current?.layerId === layerId
     );
@@ -7214,7 +7221,7 @@ export function CanvasView() {
       return canvasActionNoOp('Could not confirm the Opaque Cover revision.', revisionBefore);
     }
     return canvasActionAppliedAtRevision('Opaque cover', revisionBefore, commitWitness.revision);
-  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
+  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const regionalGaussianBlurReviewedMask = useCallback(async (
     request: SpatialRegionalGaussianBlurRequest,
@@ -7249,6 +7256,7 @@ export function CanvasView() {
     const copyLayerChecked = resourceBridge?.copyLayerChecked;
     const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
     const hasActiveRasterEditSession = (layerId: string) => strokeRef.current?.layerId === layerId
+      || healStrokeRef.current?.layerId === layerId
       || cloneRef.current?.layerId === layerId || liquifyRef.current?.layerId === layerId;
     if (!compositor || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer
       || layer.id !== snapshot.activeRasterLayerId || hasActiveRasterEditSession(layer.id)) {
@@ -7352,7 +7360,7 @@ export function CanvasView() {
       return canvasActionNoOp('Could not confirm the Regional Blur revision.', revisionBefore);
     }
     return canvasActionAppliedAtRevision('Regional Blur', revisionBefore, commitWitness.revision);
-  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
+  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const regionalGaussianBlurApprovedMask = useCallback(async (
     request: import('./pixelOps/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedRequest,
@@ -7544,7 +7552,8 @@ export function CanvasView() {
        * not. Follows the reviewed Regional Blur precedent exactly.
        */
       const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId
-        || cloneRef.current?.layerId === layerId
+        || healStrokeRef.current?.layerId === layerId
+      || cloneRef.current?.layerId === layerId
         || liquifyRef.current?.layerId === layerId;
 
       let noOpReason: string | null = null;
@@ -7749,7 +7758,7 @@ export function CanvasView() {
         setCancellableBusyWork((current) => current?.owner === busyEntry ? null : current);
       }
     },
-    [cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, showToast, strokeRef],
+    [healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, showToast, strokeRef],
   );
 
   const wholeLayerFilterActions = useMemo(

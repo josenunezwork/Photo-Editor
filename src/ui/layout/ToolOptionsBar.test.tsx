@@ -963,6 +963,29 @@ describe('selection and fill controls', () => {
 });
 
 describe('paint controls', () => {
+  it('offers automatic Spot Healing and a manually sampled Healing Brush', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('heal');
+    expect(screen.getByRole('radio', { name: toolOptionsBarCopy.healAutomaticLabel }).getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('radio', { name: toolOptionsBarCopy.healSampledLabel }));
+    expect(useEditorStore.getState().toolOptions.healAutomatic).toBe(false);
+    expect(screen.getByRole('radio', { name: toolOptionsBarCopy.healSampledLabel }).getAttribute('data-state')).toBe('on');
+    await user.click(screen.getByRole('radio', { name: toolOptionsBarCopy.healAutomaticLabel }));
+    expect(useEditorStore.getState().toolOptions.healAutomatic).toBe(true);
+    expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuemax')).toBe('32');
+  });
+
+  it('shows and adjusts the actual healing diameter even after selecting a larger brush', () => {
+    renderReadyBar('heal');
+    setOptions({ brushSize: 512, healAutomatic: false });
+    const slider = screen.getByRole('slider', { name: 'Brush size' });
+    expect(slider.getAttribute('aria-valuenow')).toBe('192');
+    expect(slider.getAttribute('aria-valuemax')).toBe('192');
+    expect(document.querySelector('[data-scrub-readout="Brush size"]')?.textContent).toBe('192');
+    fireEvent.keyDown(slider, { key: 'ArrowDown' });
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(191);
+  });
+
   it('updates brush size from the keyboard, clamps at both ends, and resets through the scrub readout', () => {
     renderReadyBar('brush');
 
