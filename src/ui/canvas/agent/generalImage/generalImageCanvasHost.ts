@@ -5,9 +5,28 @@ import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import {
+  compositeAreaEditPatch,
+  downsampleAreaSourceRgba,
+  encodeAreaRequestMaskRgba,
+  ensureFeatheredAreaMask,
+  measureOutsideFeatherMaxDelta,
+  planAreaEditCrop,
+  sliceAreaMaskRect,
+  sliceRgbaRect,
+  type AreaEditCropPlan,
+} from '@/lib/automation/generalImage/areaEdit';
 import type { GeneralImageCompositionPlan, GeneralImageCompositionRefusal, GeneralImageStagedComposition } from '@/lib/automation/generalImage/compositionTypes';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
-import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
+import type {
+  GeneralImageAsset,
+  GeneralImageCanvasPort,
+  GeneralImageCaptureOptions,
+  GeneralImagePixels,
+  GeneralImagePublication,
+  GeneralImagePublicationForm,
+  GeneralImageSourceBinding,
+} from '@/lib/automation/generalImage/types';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
@@ -38,6 +57,71 @@ type SourceRecord = Readonly<{
   resources: WeakRef<NonNullable<ReturnType<Compositor['captureDocumentResourceWitness']>>>;
   sourceKey: string;
 }>;
+
+type AreaCaptureRecord = Readonly<{
+  plan: AreaEditCropPlan;
+  cropOriginalRgba: Uint8Array;
+  cropFeatherMask: Float32Array;
+  requestSourceRgba: Uint8Array;
+  selectionName: string;
+}>;
+
+const areaCaptures = new WeakMap<GeneralImageSourceBinding, AreaCaptureRecord>();
+
+function sourceDimensionsAreValidForAreaCrop(width: number, height: number): boolean {
+  return Number.isSafeInteger(width)
+    && Number.isSafeInteger(height)
+    && width >= 1
+    && height >= 1
+    && width <= 16384
+    && height <= 16384
+    && Number.isSafeInteger(width * height);
+}
+
+function denseAreaCandidateBytes(
+  decoded: Uint8Array,
+  requestSourceRgba: Uint8Array,
+  form: GeneralImagePublicationForm,
+): Uint8Array {
+  if (form !== 'overlay') return decoded;
+  const dense = new Uint8Array(requestSourceRgba);
+  for (let offset = 0; offset < decoded.length; offset += 4) {
+    if (decoded[offset + 3] === 0) continue;
+    dense[offset] = decoded[offset]!;
+    dense[offset + 1] = decoded[offset + 1]!;
+    dense[offset + 2] = decoded[offset + 2]!;
+    dense[offset + 3] = decoded[offset + 3]!;
+  }
+  return dense;
+}
+
+/**
+ * Composites a candidate through the captured full-resolution feathered area mask for live canvas preview before Keep.
+ * Uses the exact same linear-light composite and outside-feather preservation check that `publish` commits on Keep.
+ */
+export function renderGeneralImageAreaPreviewPatch(
+  binding: GeneralImageSourceBinding | null | undefined,
+  pixels: GeneralImagePixels,
+  form: GeneralImagePublicationForm = 'replacement',
+): Readonly<{ plan: AreaEditCropPlan; compositedCropRgba: Uint8Array }> | null {
+  if (!binding || !generalImagePixelsAreAdmissible(pixels)) return null;
+  const area = areaCaptures.get(binding) ?? null;
+  if (!area || pixels.width !== area.plan.requestWidth || pixels.height !== area.plan.requestHeight) return null;
+  const decoded = decodeGeneralImagePixels(pixels);
+  if (!decoded) return null;
+  const dense = denseAreaCandidateBytes(decoded, area.requestSourceRgba, form);
+  const composite = compositeAreaEditPatch(
+    area.cropOriginalRgba,
+    area.cropFeatherMask,
+    dense,
+    area.plan.cropRect.width,
+    area.plan.cropRect.height,
+    pixels.width,
+    pixels.height,
+  );
+  if (composite.outsideFeatherMaxDelta !== 0) return null;
+  return Object.freeze({ plan: area.plan, compositedCropRgba: composite.compositedCropRgba });
+}
 
 type CompositionLayer = GeneralImageNativeAdjustmentLayer;
 
@@ -400,19 +484,164 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       if (!releaseStagedInsideGate(stagedId)) throw new Error('Native composition resources could not be released.');
     });
   };
+  const publishedAreaContinuity = new Map<string, Readonly<{
+    plan: AreaEditCropPlan;
+    cropFeatherMask: Float32Array;
+    selectionName: string;
+  }>>();
+  const rememberPublishedAreaContinuity = (
+    key: string,
+    entry: Readonly<{ plan: AreaEditCropPlan; cropFeatherMask: Float32Array; selectionName: string }>,
+  ) => {
+    publishedAreaContinuity.set(key, entry);
+    while (publishedAreaContinuity.size > 4) {
+      const oldest = publishedAreaContinuity.keys().next().value;
+      if (oldest === undefined) break;
+      publishedAreaContinuity.delete(oldest);
+    }
+  };
   return Object.freeze({
-    capture: async (signal: AbortSignal, options?: Readonly<{ selection: 'ignore' | 'editable' | 'protected' }>) => {
+    capture: async (signal: AbortSignal, options?: GeneralImageCaptureOptions) => {
       if (!generalImageSignalIsLive(signal)) return null;
       const before = useEditorStore.getState();
       const source = before.document;
       const selectionMode = options?.selection ?? 'ignore';
-      const selection = selectionMode === 'ignore' ? null : source?.selection ?? null;
+      const explicitMask = options?.areaMask ?? null;
+      const selection = selectionMode === 'ignore' || explicitMask !== null ? null : source?.selection ?? null;
       const compositor = environment.compositor();
       const generation = environment.generation();
-      if (!source || !compositor || !before.resourceBridge || !generalImageDimensionsAreAdmissible(source.width, source.height)) return null;
+      if (!source || !compositor || !before.resourceBridge) return null;
+      if (explicitMask !== null && explicitMask.length !== source.width * source.height) return null;
       if (selection && (selection.width !== source.width || selection.height !== source.height || selection.data.length !== source.width * source.height)) return null;
+
       const sourceKey = sourceKeyFor(before, compositor, generation);
-      if (!sourceKey) return null;
+      if (!sourceKey || currentSource === null) return null;
+      const inheritedArea = options === undefined ? publishedAreaContinuity.get(sourceKey) ?? null : null;
+      const wantsAreaCrop = inheritedArea !== null
+        || explicitMask !== null
+        || (selection !== null && (
+          options?.areaEdit === true
+          || Math.min(source.width, source.height) >= 16
+          || !generalImageDimensionsAreAdmissible(source.width, source.height)
+        ));
+
+      if (wantsAreaCrop) {
+        if (!sourceDimensionsAreValidForAreaCrop(source.width, source.height)) return null;
+        let plan: AreaEditCropPlan | null = null;
+        let cropFeatherMask: Float32Array | null = null;
+        let selectionName = selectionMode === 'protected' ? 'Protected selection complement' : 'Marked area';
+
+        if (inheritedArea !== null) {
+          if (inheritedArea.plan.documentWidth !== source.width || inheritedArea.plan.documentHeight !== source.height) return null;
+          plan = inheritedArea.plan;
+          cropFeatherMask = inheritedArea.cropFeatherMask;
+          selectionName = inheritedArea.selectionName;
+        } else {
+          const totalPixels = source.width * source.height;
+          const rawEditable = new Float32Array(totalPixels);
+          const inputWeights = explicitMask ?? selection!.data;
+          for (let index = 0; index < totalPixels; index += 1) {
+            const rawWeight = Math.min(1, Math.max(0, inputWeights[index] ?? 0));
+            rawEditable[index] = selectionMode === 'protected' ? 1 - rawWeight : rawWeight;
+          }
+          const feathered = ensureFeatheredAreaMask(rawEditable, source.width, source.height, {
+            alreadyFeathered: explicitMask !== null || (selection?.feather ?? 0) > 0,
+          });
+          plan = planAreaEditCrop(feathered, source.width, source.height, options?.providerTarget);
+          if (plan !== null) {
+            cropFeatherMask = sliceAreaMaskRect(feathered, source.width, plan.cropRect);
+          }
+        }
+
+        if (plan !== null && cropFeatherMask !== null) {
+          if (!generalImageDimensionsAreAdmissible(plan.requestWidth, plan.requestHeight)) return null;
+          let cropRaw: { width: number; height: number; data: Uint8Array };
+          try {
+            cropRaw = readPixelOnlyDocumentOutput('general-image-capture', source, (target) => {
+              const regionReader = (compositor as Compositor & {
+                readCompositeRegionPixelsSrgb?: (doc: Document, rect: { x: number; y: number; w: number; h: number }) => { width: number; height: number; data: Uint8Array } | null;
+              }).readCompositeRegionPixelsSrgb;
+              if (typeof regionReader === 'function') {
+                const region = regionReader.call(compositor, target, {
+                  x: plan.cropRect.x,
+                  y: plan.cropRect.y,
+                  w: plan.cropRect.width,
+                  h: plan.cropRect.height,
+                });
+                if (region) return region;
+              }
+              const full = compositor.readCompositePixelsSrgb(target);
+              if (full.width !== target.width || full.height !== target.height) {
+                throw new Error('Composite dimensions did not match document.');
+              }
+              return {
+                width: plan.cropRect.width,
+                height: plan.cropRect.height,
+                data: sliceRgbaRect(full.data, target.width, plan.cropRect),
+              };
+            });
+            checkedRgba8BufferByteLength(cropRaw.width, cropRaw.height, 'General image area source');
+          } catch { return null; }
+
+          const binding = Object.freeze({ documentId: source.id, revision: source.revision, generation });
+          const capture = currentSource;
+          if (cropRaw.width !== plan.cropRect.width || cropRaw.height !== plan.cropRect.height
+            || cropRaw.data.byteLength !== plan.cropRect.width * plan.cropRect.height * 4
+            || !generalImageSignalIsLive(signal)
+            || environment.compositor() !== compositor
+            || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
+            || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())
+            || (selection !== null && useEditorStore.getState().document?.selection !== selection)) return null;
+
+          const cropOriginalRgba = cropRaw.data.slice();
+          const requestSourceRgba = downsampleAreaSourceRgba(
+            cropOriginalRgba,
+            plan.cropRect.width,
+            plan.cropRect.height,
+            plan.requestWidth,
+            plan.requestHeight,
+          );
+          const requestMaskRgba = encodeAreaRequestMaskRgba(
+            cropFeatherMask,
+            plan.cropRect.width,
+            plan.cropRect.height,
+            plan.requestWidth,
+            plan.requestHeight,
+          );
+          const pixels = encodeGeneralImagePixels(plan.requestWidth, plan.requestHeight, requestSourceRgba);
+          const selectionMask = encodeGeneralImagePixels(plan.requestWidth, plan.requestHeight, requestMaskRgba);
+          if (!pixels || !selectionMask || !generalImageSignalIsLive(signal)
+            || environment.compositor() !== compositor
+            || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
+            || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())
+            || (selection !== null && useEditorStore.getState().document?.selection !== selection)) return null;
+
+          const frozenPlan = Object.freeze({
+            ...plan,
+            maskBounds: Object.freeze({ ...plan.maskBounds }),
+            cropRect: Object.freeze({ ...plan.cropRect }),
+          });
+          captures.set(binding, capture);
+          areaCaptures.set(binding, Object.freeze({
+            plan: frozenPlan,
+            cropOriginalRgba,
+            cropFeatherMask,
+            requestSourceRgba,
+            selectionName,
+          }));
+          return Object.freeze({
+            binding,
+            sourceKey,
+            asset: Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels }),
+            selectionMask: Object.freeze({ id: 'selection', name: selectionName, role: 'mask' as const, ...selectionMask }),
+            areaEdit: frozenPlan,
+          });
+        }
+        // An explicit empty/full area mask or oversized uncroppable document fails closed rather than widening permission.
+        if (explicitMask !== null || !generalImageDimensionsAreAdmissible(source.width, source.height)) return null;
+      }
+
+      if (!generalImageDimensionsAreAdmissible(source.width, source.height)) return null;
       let raw;
       try {
         raw = readPixelOnlyDocumentOutput('general-image-capture', source, (target) => compositor.readCompositePixelsSrgb(target));
@@ -462,20 +691,97 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const initialBridge = initial.resourceBridge;
         const historyBefore = initial.history;
         const capture = captures.get(binding);
+        const area = areaCaptures.get(binding) ?? null;
         const compositor = environment.compositor();
         if (!target || !initialBridge || !capture || !compositor || !sourceIsCurrent(capture, initial, compositor, environment.generation())
           || !generalImageBindingMatches(binding, target, environment.generation())) return Object.freeze({ status: 'stale' as const });
-        if (pixels.width !== target.width || pixels.height !== target.height) return Object.freeze({ status: 'invalid' as const });
+
         const decoded = decodeGeneralImagePixels(pixels);
         if (!decoded) return Object.freeze({ status: 'invalid' as const });
         if (form === 'overlay' && !generalImageOverlayPixelsAreSparse(decoded)) return Object.freeze({ status: 'invalid' as const });
-        const candidate = decoded.slice();
+
+        let candidate: Uint8Array;
+        let layerWidth: number;
+        let layerHeight: number;
+        let layerOffset: { x: number; y: number } = { x: 0, y: 0 };
+        let publishedForm: GeneralImagePublicationForm = form;
+
+        if (area !== null) {
+          if (target.width !== area.plan.documentWidth || target.height !== area.plan.documentHeight
+            || pixels.width !== area.plan.requestWidth || pixels.height !== area.plan.requestHeight) {
+            return Object.freeze({ status: 'invalid' as const });
+          }
+          const denseCandidate = denseAreaCandidateBytes(decoded, area.requestSourceRgba, form);
+          const composite = compositeAreaEditPatch(
+            area.cropOriginalRgba,
+            area.cropFeatherMask,
+            denseCandidate,
+            area.plan.cropRect.width,
+            area.plan.cropRect.height,
+            pixels.width,
+            pixels.height,
+          );
+          if (composite.outsideFeatherMaxDelta !== 0
+            || measureOutsideFeatherMaxDelta(area.cropOriginalRgba, composite.compositedCropRgba, area.cropFeatherMask) !== 0) {
+            return Object.freeze({ status: 'invalid' as const });
+          }
+          if (composite.overlayLayerRgba !== null) {
+            if (!generalImageOverlayPixelsAreSparse(composite.overlayLayerRgba)) {
+              return Object.freeze({ status: 'invalid' as const });
+            }
+            candidate = composite.overlayLayerRgba;
+            layerWidth = area.plan.cropRect.width;
+            layerHeight = area.plan.cropRect.height;
+            layerOffset = { x: area.plan.cropRect.x, y: area.plan.cropRect.y };
+            publishedForm = 'overlay';
+          } else {
+            let fullBefore: { width: number; height: number; data: Uint8Array };
+            try {
+              fullBefore = readPixelOnlyDocumentOutput('general-image-capture', target, (doc) => compositor.readCompositePixelsSrgb(doc));
+              checkedRgba8BufferByteLength(fullBefore.width, fullBefore.height, 'General image full replacement');
+            } catch {
+              return Object.freeze({ status: 'failed' as const });
+            }
+            if (fullBefore.width !== target.width || fullBefore.height !== target.height) {
+              return Object.freeze({ status: 'failed' as const });
+            }
+            const fullCandidate = fullBefore.data.slice();
+            const { cropRect } = area.plan;
+            for (let row = 0; row < cropRect.height; row += 1) {
+              const maskRow = row * cropRect.width;
+              const dstRow = (cropRect.y + row) * target.width + cropRect.x;
+              for (let col = 0; col < cropRect.width; col += 1) {
+                if (area.cropFeatherMask[maskRow + col]! <= 0) continue;
+                const srcIdx = (maskRow + col) * 4;
+                const dstIdx = (dstRow + col) * 4;
+                fullCandidate[dstIdx] = composite.compositedCropRgba[srcIdx]!;
+                fullCandidate[dstIdx + 1] = composite.compositedCropRgba[srcIdx + 1]!;
+                fullCandidate[dstIdx + 2] = composite.compositedCropRgba[srcIdx + 2]!;
+                fullCandidate[dstIdx + 3] = composite.compositedCropRgba[srcIdx + 3]!;
+              }
+            }
+            candidate = fullCandidate;
+            layerWidth = target.width;
+            layerHeight = target.height;
+            publishedForm = 'replacement';
+          }
+        } else {
+          if (pixels.width !== target.width || pixels.height !== target.height) return Object.freeze({ status: 'invalid' as const });
+          candidate = decoded.slice();
+          layerWidth = pixels.width;
+          layerHeight = pixels.height;
+        }
+
         if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
         if (!generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return Object.freeze({ status: 'stale' as const });
-        const layer = createRasterLayer({ name: sanitizeFileName(name.trim() || 'General image candidate'), width: pixels.width, height: pixels.height });
-        // A candidate is a complete composite; visible source roots would refill
-        // transparent output pixels. History retains their original visibility.
-        const hiddenSource = form === 'replacement' ? { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) } : target;
+        const layer = createRasterLayer({
+          name: sanitizeFileName(name.trim() || 'General image candidate'),
+          width: layerWidth,
+          height: layerHeight,
+          offset: layerOffset,
+        });
+        // A full replacement hides source roots so transparent output pixels are not refilled; an area overlay keeps roots visible.
+        const hiddenSource = publishedForm === 'replacement' ? { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) } : target;
         const draft = { ...addLayer(hiddenSource, layer), revision: target.revision };
         const admission = admitPredictedDocumentByteGrowth({
           beforeDocument: target,
@@ -495,7 +801,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           if (!generalImageSignalIsLive(signal) || bridge !== initialBridge || !installPixels
             || !sourceIsCurrent(capture, live, compositor, environment.generation())
             || !generalImageBindingMatches(binding, live.document, environment.generation())
-            || installPixels.call(bridge, layer, pixels.width, pixels.height, candidate) !== true) {
+            || installPixels.call(bridge, layer, layerWidth, layerHeight, candidate) !== true) {
             throw new Error('General image candidate lost its checked publication boundary.');
           }
           installedBridgeRef.current = bridge;
@@ -503,7 +809,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const redo = () => {
           const bridge = useEditorStore.getState().resourceBridge;
           const installPixels = bridge?.installLayerPixelsChecked;
-          if (!installPixels || installPixels.call(bridge, layer, pixels.width, pixels.height, candidate) !== true) {
+          if (!installPixels || installPixels.call(bridge, layer, layerWidth, layerHeight, candidate) !== true) {
             throw new Error('General image candidate could not restore its checked resource.');
           }
           installedBridgeRef.current = bridge;
@@ -513,7 +819,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           dispose();
           return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const });
         }
-        const installedResources = compositor.captureLayerResourceWitness(layer.id, pixels.width, pixels.height);
+        const installedResources = compositor.captureLayerResourceWitness(layer.id, layerWidth, layerHeight);
         if (!installedResources) { dispose(); return Object.freeze({ status: 'failed' as const }); }
         const beforeCommit = useEditorStore.getState();
         if (!generalImageSignalIsLive(signal)) { dispose(); return Object.freeze({ status: 'cancelled' as const }); }
@@ -541,7 +847,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             && sourceResourcesMatch(capture, target) && compositor.layerResourceWitnessMatches(installedResources)) {
             const sourceKey = sourceKeyFor(published, compositor, environment.generation());
             if (!sourceKey) return Object.freeze({ status: 'uncertain' as const });
-            return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-${layer.id}`, layerId: layer.id, form, binding, sourceKey });
+            if (area !== null) {
+              rememberPublishedAreaContinuity(sourceKey, {
+                plan: area.plan,
+                cropFeatherMask: area.cropFeatherMask,
+                selectionName: area.selectionName,
+              });
+            }
+            return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-${layer.id}`, layerId: layer.id, form: publishedForm, binding, sourceKey });
           }
           if (published.document?.layers.some((candidateLayer) => candidateLayer.id === layer.id)
             || (command !== null && published.history.undoStack.includes(command))) return Object.freeze({ status: 'uncertain' as const });
