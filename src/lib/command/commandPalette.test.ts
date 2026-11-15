@@ -5,7 +5,7 @@ import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCat
 import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY } from './commandPaletteCopy';
 
 import { commandAliasKeywords } from './commandAliases';
-import { uniquePaletteActions, joinCommandKeywords } from './commandPaletteCore';
+import { resolvePaletteActionIds, uniquePaletteActions, joinCommandKeywords } from './commandPaletteCore';
 import {
   COMMAND_PALETTE_AGENT_OFFER_GROUP,
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
@@ -1164,6 +1164,8 @@ describe('unique command destinations', () => {
     expect(results).toHaveLength(2);
     expect(results[0]).toMatchObject({ id: edit.id, run: edit.run, menuLocation: 'Edit · Tools' });
     expect(results[0]!.keywords).toContain('Tools');
+    expect(resolvePaletteActionIds(results, [tool.id, edit.id])).toEqual([edit.id]);
+    expect(commandPaletteRecentCommandItems(results, resolvePaletteActionIds(results, [tool.id]))[0]?.command.id).toBe(edit.id);
     expect(source).toHaveLength(3);
   });
   it('does not combine unrelated actions that happen to have the same title', () => {

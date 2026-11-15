@@ -1,3 +1,4 @@
+import { resolvePaletteActionIds } from '@/lib/command/commandPaletteCore';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
@@ -159,8 +160,10 @@ export function CommandPalette({
   const [askDraftFailure, setAskDraftFailure] = useState<string | null>(null);
   const [requestProbe, setRequestProbe] = useState<CommandPaletteRequestProbe | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const [recentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
-  const [favoriteCommandIds, setFavoriteCommandIds] = useState<string[]>(() => loadFavoriteCommands());
+  const [storedRecentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
+  const [storedFavoriteCommandIds, setFavoriteCommandIds] = useState<string[]>(() => loadFavoriteCommands());
+  const recentCommandIds = useMemo(() => resolvePaletteActionIds(commands, storedRecentCommandIds), [commands, storedRecentCommandIds]);
+  const favoriteCommandIds = useMemo(() => resolvePaletteActionIds(commands, storedFavoriteCommandIds), [commands, storedFavoriteCommandIds]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const composingRef = useRef(false);
@@ -416,7 +419,7 @@ export function CommandPalette({
 
   const toggleFavorite = (commandId: string) => {
     setFavoriteCommandIds((currentIds) => {
-      const nextIds = toggleFavoriteCommand(currentIds, commandId);
+      const nextIds = toggleFavoriteCommand(resolvePaletteActionIds(commands, currentIds), commandId);
       persistFavoriteCommands(nextIds);
       return nextIds;
     });
