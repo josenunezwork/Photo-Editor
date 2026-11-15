@@ -133,15 +133,11 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
             const sampleAlpha = coarse[sample]!;
             total += weight; weighted += weight * sampleAlpha;
             const lr = coarseLinear[color]!, lg = coarseLinear[color + 1]!, lb = coarseLinear[color + 2]!;
-            if (sampleAlpha >= 224) {
-              const foreground = weight * (sampleAlpha / 255);
-              fw += foreground;
-              fr += foreground * lr; fg += foreground * lg; fb += foreground * lb;
-            } else if (sampleAlpha <= 31) {
-              const background = weight * ((255 - sampleAlpha) / 255);
-              bw += background;
-              br += background * lr; bg += background * lg; bb += background * lb;
-            }
+            const fraction = sampleAlpha / 255;
+            const foreground = weight * fraction, background = weight * (1 - fraction);
+            fw += foreground; bw += background;
+            fr += foreground * lr; fg += foreground * lg; fb += foreground * lb;
+            br += background * lr; bg += background * lg; bb += background * lb;
           }
         }
         let value = total > 0.00001 ? weighted / total : smooth;

@@ -551,13 +551,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async verifyKept(p, built) {
       const c = claimCandidates.get(p);
       if (!c || c.attempt.origin !== 'local' || c.protection) return !!c;
+      let provenNativeDigest: string | null = null;
       if (!await proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
-        isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal })) return false;
-      const kept = await digestCreativePartnerNativeFrameV1({ renderer, document: built.document,
+        isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
+        onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
+      const keptDigest = provenNativeDigest ?? (await digestCreativePartnerNativeFrameV1({ renderer, document: built.document,
         width: sourceDocument.width, height: sourceDocument.height, storage, localPreview: true,
-        isCurrent: () => current(c) && c.releasedForKeep && absent(c) });
-      if (!kept || !c.proof) return false;
-      c.proof = { ...c.proof, nativeDigest: kept.nativeDigest };
+        isCurrent: () => current(c) && c.releasedForKeep && absent(c) }))?.nativeDigest ?? null;
+      if (!keptDigest || !c.proof) return false;
+      c.proof = { ...c.proof, nativeDigest: keptDigest };
       return true;
     },
     onPublication(p, publication) {

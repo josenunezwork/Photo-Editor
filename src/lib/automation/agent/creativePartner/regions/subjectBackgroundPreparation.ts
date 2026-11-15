@@ -18,12 +18,14 @@ export interface SubjectBackgroundSource {
 export interface SubjectBackgroundCutoutResult {
   readonly alpha: Uint8Array;
   readonly method?: 'portrait' | 'plain-background';
+  readonly seedAlpha?: Uint8Array;
 }
 export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
   capture(source: SubjectBackgroundSource): Uint8Array | null;
   capturePreview?(source: SubjectBackgroundSource): { width: number; height: number; data: Uint8Array } | null;
   refineFull?(width: number, height: number, rgba: Uint8Array, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
+  refineFullFromSource?(source: SubjectBackgroundSource, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal): Promise<Uint8Array | SubjectBackgroundCutoutResult | null>;
 }
 
@@ -320,6 +322,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (!isCurrent()) return;
         const result = rawOutcome instanceof Uint8Array ? rawOutcome : rawOutcome?.alpha ?? null;
         const cutoutMethod = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.method;
+        const rawSeed = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.seedAlpha;
         if (!result || !regionMaskIsAdmittedV1(result, working.width, working.height)) { status = 'no-subject'; return; }
         let alpha: Uint8Array;
         if (working.width <= 256 && working.height <= 256) {
@@ -336,7 +339,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (preview) {
           if (cutoutMethod === 'plain-background') {
             seedGrid = { width: working.width, height: working.height };
-            seed = alpha;
+            seed = rawSeed && rawSeed.length === working.width * working.height ? rawSeed.slice() : alpha;
           } else {
             seedGrid = subjectCutoutGrid(working.width, working.height);
             seed = new Uint8Array(seedGrid.width * seedGrid.height);
@@ -397,11 +400,18 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         fullPending = new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
           if (abort.signal.aborted || !matches(expected, ports.read())) return;
           const live = ports.read() ?? expected;
-          const rgba = ports.capture(live);
-          if (!rgba || rgba.length !== expected.width * expected.height * 4) return;
-          for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return;
-          const refine = ports.refineFull ?? (await import('./subjectCutoutFull')).refineFullSubjectCutout;
-          const result = await refine(expected.width, expected.height, rgba, heldSeed, grid, abort.signal);
+          let result: Uint8Array | null = null;
+          if (ports.refineFullFromSource) {
+            result = await ports.refineFullFromSource(live, heldSeed, grid, abort.signal);
+            if (abort.signal.aborted || !matches(expected, ports.read())) return;
+          }
+          if (!result) {
+            const rgba = ports.capture(live);
+            if (!rgba || rgba.length !== expected.width * expected.height * 4) return;
+            for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return;
+            const refine = ports.refineFull ?? (await import('./subjectCutoutFull')).refineFullSubjectCutout;
+            result = await refine(expected.width, expected.height, rgba, heldSeed, grid, abort.signal);
+          }
           if (abort.signal.aborted || !matches(expected, ports.read()) || !result || result.length !== expected.width * expected.height) return;
           let hasInside = false, hasOutside = false;
           for (let i = 0; i < result.length; i += 1) {

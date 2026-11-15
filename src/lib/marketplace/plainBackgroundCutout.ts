@@ -37,7 +37,7 @@ export function assessCutout(alpha: Uint8Array, width: number, height: number): 
   return { valid: mainBodyShare >= 0.9 && perimeter / Math.sqrt(main.pixels) <= 12, coverage, mainBodyShare };
 }
 
-export function plainBackgroundCutout(source: PixelBuffer): Uint8Array | null {
+function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Array; unfeathered: Uint8Array } | null {
   const { width, height, data } = source;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 3 || height < 3 || data.length !== width * height * 4) return null;
   const edge: number[] = [];
@@ -70,14 +70,26 @@ export function plainBackgroundCutout(source: PixelBuffer): Uint8Array | null {
   for (let i = 0; i < background.length; i += 1) inverted[i] = 1 - background[i]!;
   const subject = createSelectionFromNormalizedMask(width, height, inverted);
   const closed = shrinkSelection(growSelection(subject, 1), 1);
+  const closedData = closed.data;
+  const unfeathered = new Uint8Array(closedData.length);
+  for (let i = 0; i < closedData.length; i += 1) unfeathered[i] = Math.round(closedData[i]! * 255);
   const feathered = featherSelection(closed, 1).data;
   const alpha = new Uint8Array(feathered.length);
   for (let i = 0; i < feathered.length; i += 1) alpha[i] = Math.round(feathered[i]! * 255);
-  return assessCutout(alpha, width, height).valid ? alpha : null;
+  return assessCutout(alpha, width, height).valid ? { alpha, unfeathered } : null;
 }
 
-export function chooseMarketplaceCutout(source: PixelBuffer, portraitAlpha: Uint8Array | null): { alpha: Uint8Array; method: 'portrait' | 'plain-background' } | null {
-  if (portraitAlpha && assessCutout(portraitAlpha, source.width, source.height).valid) return { alpha: portraitAlpha, method: 'portrait' };
-  const alpha = plainBackgroundCutout(source);
-  return alpha ? { alpha, method: 'plain-background' } : null;
+export function plainBackgroundCutout(source: PixelBuffer): Uint8Array | null {
+  return computePlainBackgroundCutoutPair(source)?.alpha ?? null;
+}
+
+export function chooseMarketplaceCutout(
+  source: PixelBuffer,
+  portraitAlpha: Uint8Array | null,
+): { alpha: Uint8Array; method: 'portrait' | 'plain-background'; seedAlpha?: Uint8Array } | null {
+  if (portraitAlpha && assessCutout(portraitAlpha, source.width, source.height).valid) {
+    return { alpha: portraitAlpha, method: 'portrait' };
+  }
+  const plain = computePlainBackgroundCutoutPair(source);
+  return plain ? { alpha: plain.alpha, method: 'plain-background', seedAlpha: plain.unfeathered } : null;
 }

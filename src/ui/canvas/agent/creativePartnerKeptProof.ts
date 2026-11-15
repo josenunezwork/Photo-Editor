@@ -10,6 +10,7 @@ import { createCreativePartnerTileCoverageV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V
 export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
   renderer: Compositor; compiled: CreativeAssignmentCompiledV1; masks: readonly CreativePartnerAcceptedMaskV1[];
   baselineDocument?: Document; isCurrent: () => boolean; signal: AbortSignal;
+  onFinalNativeDigest?: (digest: string) => void;
 }>): Promise<boolean> {
   const { renderer, compiled, masks, signal } = input;
   const { document } = compiled;
@@ -28,6 +29,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
   const abort = () => controller.abort();
   signal.addEventListener('abort', abort, { once: true });
   let previousIndex = -1;
+  let promotedFinalComposite = false;
   try {
     const first = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
     const second = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
@@ -81,6 +83,29 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
             isCurrent: valid,
           });
           if (!verified || !valid()) return false;
+          if (
+            input.onFinalNativeDigest
+            && stageIndex === stageCount - 1
+            && afterDocument.layers.length === document.layers.length
+            && afterDocument.selection === document.selection
+            && typeof renderer.reduceCreativeNativeCapture === 'function'
+          ) {
+            const reduced = await renderer.reduceCreativeNativeCapture(after, {
+              signal: controller.signal,
+              isCurrent: valid,
+            });
+            if (!reduced || !valid()) return false;
+            input.onFinalNativeDigest(reduced.nativeDigest);
+            if (typeof renderer.promoteCreativeNativeCaptureToComposite === 'function') {
+              if (before) {
+                renderer.releaseCreativeNativeCapture(before);
+                before = null;
+              }
+              renderer.promoteCreativeNativeCaptureToComposite(after, document, document.revision + 1);
+              promotedFinalComposite = true;
+              after = null;
+            }
+          }
           continue;
         }
         let deadline = performance.now() + 8;
@@ -116,7 +141,9 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
         if (before) renderer.releaseCreativeNativeCapture(before);
       }
     }
-    return current();
-  } catch { return false; }
-  finally { signal.removeEventListener('abort', abort); controller.abort(); pool.release(lease); pool.dispose(); renderer.invalidate(); }
+    const ok = current();
+    if (!ok) promotedFinalComposite = false;
+    return ok;
+  } catch { promotedFinalComposite = false; return false; }
+  finally { signal.removeEventListener('abort', abort); controller.abort(); pool.release(lease); pool.dispose(); if (!promotedFinalComposite) renderer.invalidate(); }
 }

@@ -87,7 +87,7 @@ describe('kept regional complement proof', () => {
       proofRequirements: [],
     } as CreativeAssignmentCompiledV1;
 
-    let cpuTileReads = 0, gpuChecks = 0, released = 0, gpuAccept = true;
+    let cpuTileReads = 0, gpuChecks = 0, gpuReductions = 0, released = 0, gpuAccept = true, reduceAccept = true;
     const live = new Set<object>();
     const renderer = {
       resources: { getMask: () => ({ width, height }) },
@@ -103,22 +103,45 @@ describe('kept regional complement proof', () => {
         gpuChecks += 1;
         return gpuAccept && live.has(before) && live.has(after) && cov === alpha8;
       },
+      reduceCreativeNativeCapture: async (ticket: object) => {
+        gpuReductions += 1;
+        return reduceAccept && live.has(ticket)
+          ? { nativeDigest: 'a'.repeat(64), examinedBytes: width * height * 8, examinedChannels: width * height * 4, tileCount: 1, reservedWorkingBytes: 1024 }
+          : null;
+      },
       readCreativeNativeCaptureTileInto: async () => { cpuTileReads += 1; return false; },
       releaseCreativeNativeCapture: (ticket: object) => { if (live.delete(ticket)) released += 1; },
     } as unknown as Compositor;
 
     const controller = new AbortController();
+    const digests: string[] = [];
     expect(await proveCreativePartnerKeptComplementV1({
       renderer,
       compiled,
       masks,
       signal: controller.signal,
       isCurrent: () => true,
+      onFinalNativeDigest: digest => digests.push(digest),
     })).toBe(true);
     expect(gpuChecks).toBe(1);
+    expect(gpuReductions).toBe(1);
+    expect(digests).toEqual(['a'.repeat(64)]);
     expect(cpuTileReads).toBe(0);
     expect(released).toBe(2);
 
+    reduceAccept = false;
+    expect(await proveCreativePartnerKeptComplementV1({
+      renderer,
+      compiled,
+      masks,
+      signal: controller.signal,
+      isCurrent: () => true,
+      onFinalNativeDigest: digest => digests.push(digest),
+    })).toBe(false);
+    expect(digests).toHaveLength(1);
+    expect(released).toBe(4);
+
+    reduceAccept = true;
     gpuAccept = false;
     expect(await proveCreativePartnerKeptComplementV1({
       renderer,
@@ -126,9 +149,12 @@ describe('kept regional complement proof', () => {
       masks,
       signal: controller.signal,
       isCurrent: () => true,
+      onFinalNativeDigest: digest => digests.push(digest),
     })).toBe(false);
-    expect(gpuChecks).toBe(2);
+    expect(gpuChecks).toBe(3);
+    expect(gpuReductions).toBe(2);
+    expect(digests).toHaveLength(1);
     expect(cpuTileReads).toBe(0);
-    expect(released).toBe(4);
+    expect(released).toBe(6);
   });
 });

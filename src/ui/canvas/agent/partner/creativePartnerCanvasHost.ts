@@ -922,8 +922,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       capturePreview: source => {
         if (!bound || !environmentCurrent() || bound.document !== source.identity) return null;
         const sample = bound.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(bound.document), 1500);
+        bound.renderer.warmSubjectCutoutGpuRefiner?.();
         ports.markDirty();
         return sample;
+      },
+      refineFullFromSource: async (source, seed, grid, signal) => {
+        if (signal.aborted || !bound || !environmentCurrent() || bound.document !== source.identity) return null;
+        if (typeof bound.renderer.refineSubjectCutoutGpu !== 'function') return null;
+        const refined = await bound.renderer.refineSubjectCutoutGpu(creativePartnerDocumentWithoutSelectionV1(bound.document), seed, grid);
+        ports.markDirty();
+        return refined;
       },
       cutout: async (source, rgba, signal) => {
         const documentId = bound?.document.id ?? '';

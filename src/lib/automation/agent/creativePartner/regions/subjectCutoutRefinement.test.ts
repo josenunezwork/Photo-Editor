@@ -136,22 +136,21 @@ describe('portrait grid refinement', () => {
     const workW = 80, workH = 40;
     const rgba = new Uint8Array(fullW * fullH * 4);
     for (let y = 0; y < fullH; y += 1) for (let x = 0; x < fullW; x += 1) {
-      const isProduct = x >= 80 && x < 240 && y >= 40 && y < 120;
+      const isProduct = x >= 82 && x < 238 && y >= 42 && y < 118;
       const c = isProduct ? 30 : 252;
       rgba.set([c, c, c, 255], (y * fullW + x) * 4);
     }
-    // Simulate a working-size plain-background cutout with a 1-working-pixel feather at the product edge.
+    // Unfeathered working-size plain-background seed whose 4-px cell boundary overhangs the true product edge by 2 px.
     const workingSeed = new Uint8Array(workW * workH);
     for (let y = 0; y < workH; y += 1) for (let x = 0; x < workW; x += 1) {
-      const inside = x >= 20 && x < 60 && y >= 10 && y < 30;
-      const border = x >= 19 && x <= 60 && y >= 9 && y <= 30;
-      workingSeed[y * workW + x] = inside ? 255 : border ? 96 : 0;
+      workingSeed[y * workW + x] = x >= 20 && x < 60 && y >= 10 && y < 30 ? 255 : 0;
     }
     const upsampled = refineSubjectCutout({ width: fullW, height: fullH, rgba }, workingSeed, { width: workW, height: workH });
-    // White pixels 6 px outside the product box must be 0 (pure background, no white halo).
-    expect(upsampled[80 * fullW + 74]).toBe(0);
-    expect(upsampled[34 * fullW + 160]).toBe(0);
+    // White pixels 6 px outside and 2 px overhanging the working cell snap to 0 (pure background, no white halo).
+    expect(upsampled[80 * fullW + 76]).toBe(0);
+    expect(upsampled[80 * fullW + 80]).toBe(0);
+    expect(upsampled[36 * fullW + 160]).toBe(0);
     // Product pixels inside the box remain solid 255.
-    expect(upsampled[80 * fullW + 84]).toBe(255);
+    expect(upsampled[80 * fullW + 86]).toBe(255);
   });
 });
