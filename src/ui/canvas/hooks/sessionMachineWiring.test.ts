@@ -306,7 +306,7 @@ describe('raster session-machine behavior wiring', () => {
   });
 
   it.each([
-    ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, showToast, toolOptions]'],
+    ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, showToast, toolOptions]'],
     ['Clone', 'continue', '[applyImage, applyImageRegion, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions]'],
     ['Clone', 'finish', '[applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions]'],
     ['Convolve', 'begin', '[applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],

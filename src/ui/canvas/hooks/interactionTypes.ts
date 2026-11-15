@@ -1,3 +1,7 @@
+import type { LayerResourceBridge } from '@/state/editorStore';
+import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import type { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -47,6 +51,20 @@ export interface StrokeSession {
   mirrorStrokes: BrushStroke[];
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+}
+
+export interface HealSession {
+  pointerId: number;
+  layerId: string;
+  document: EditorDocument;
+  target: DrawableTarget;
+  bridge: LayerResourceBridge;
+  spacing: HealStrokeSpacing;
+  tiles: HealStrokeTiles;
+  origin: LocalPoint;
+  source: LocalPoint | null;
+  options: ToolOptionsState;
+  cancel: () => void;
 }
 
 export interface CloneSession {

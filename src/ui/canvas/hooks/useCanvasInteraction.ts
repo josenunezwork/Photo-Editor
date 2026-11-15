@@ -1258,6 +1258,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, []);
   const {
     brushCursorRef,
+    healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
     convolveRef,
@@ -2207,18 +2208,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [quickMaskPaintOptions, quickMaskStrokeRef],
   );
 
-  const healStrokeRef = useRef<{
-    pointerId: number;
-    document: EditorDocument;
-    target: DrawableTarget;
-    bridge: LayerResourceBridge;
-    spacing: HealStrokeSpacing;
-    tiles: HealStrokeTiles;
-    origin: LocalPoint;
-    source: LocalPoint | null;
-    options: EditorState['toolOptions'];
-  } | null>(null);
-
   const cancelHealStroke = useCallback(() => {
     const session = healStrokeRef.current;
     if (!session) return;
@@ -2226,7 +2215,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const diff = session.tiles.diff();
     if (diff.before.length) session.bridge.restoreDrawableTilesChecked!(session.target.layer.id, 'layer', diff.before, diff.after);
     dirtyRef.current = true;
-  }, [dirtyRef]);
+  }, [dirtyRef, healStrokeRef]);
 
   useLayoutEffect(() => {
     const unsubscribe = useEditorStore.subscribe((current) => {
@@ -2234,7 +2223,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (session && (current.document !== session.document || current.resourceBridge !== session.bridge || current.activeTool !== 'heal')) cancelHealStroke();
     });
     return () => { unsubscribe(); cancelHealStroke(); };
-  }, [cancelHealStroke]);
+  }, [cancelHealStroke, healStrokeRef]);
 
   /** Each dab has a checked regional upload; only pointer-up publishes the accumulated tile pair. */
   const applyBoundedSpotHeal = useCallback((docPoint: LocalPoint): boolean => {
@@ -2375,7 +2364,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       showToast('Could not apply Healing without changing the layer.', 'error');
       return false;
     }
-  }, [cancelHealStroke, cloneAlignedOffsetRef, compositorRef, dirtyRef, getDrawableTarget, showToast]);
+  }, [cancelHealStroke, cloneAlignedOffsetRef, compositorRef, dirtyRef, getDrawableTarget, healStrokeRef, showToast]);
 
   const beginClone = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => {
@@ -2384,7 +2373,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const target = getDrawableTarget();
         if (!current.document || !current.resourceBridge || !target) return false;
         healStrokeRef.current = {
-          pointerId: event.pointerId, document: current.document, target, bridge: current.resourceBridge,
+          pointerId: event.pointerId, layerId: target.layer.id, document: current.document, target, bridge: current.resourceBridge,
+          cancel: cancelHealStroke,
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
           tiles: new HealStrokeTiles(), origin: docPoint, source: toolOptions.healAutomatic !== false ? null : cloneSourceRef.current,
           options: { ...toolOptions },
@@ -2405,7 +2395,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event, docPoint, mode,
       );
     },
-    [applyBoundedSpotHeal, applyImage, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, showToast, toolOptions],
+    [applyBoundedSpotHeal, applyImage, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, showToast, toolOptions],
   );
 
   const continueClone = useCallback(

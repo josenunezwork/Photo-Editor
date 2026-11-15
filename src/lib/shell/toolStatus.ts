@@ -1124,7 +1124,7 @@ export function cloneToolGuideText(options: PaintToolOptions): string {
 /** Healing shares bounded source geometry across overlapping dabs, with automatic source selection at small sizes. */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    options.healAutomatic === true || options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER ? 'Finds its own source' : CLONE_SOURCE_ROUTES_BRIEF,
+    options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : CLONE_SOURCE_ROUTES_BRIEF,
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
     roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
