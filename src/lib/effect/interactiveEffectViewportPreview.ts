@@ -1,0 +1,159 @@
+import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
+
+/** Coalescing quiet window after the last parameter change before full-resolution settle runs. */
+export const INTERACTIVE_EFFECT_SETTLE_DELAY_MS = 80;
+
+export interface InteractiveEffectPreviewTracker {
+  lastDocument: Document | null;
+  lastSourceRevisions: Map<string, number>;
+  unsettled: boolean;
+  settleDue: boolean;
+}
+
+export function createInteractiveEffectPreviewTracker(): InteractiveEffectPreviewTracker {
+  return {
+    lastDocument: null,
+    lastSourceRevisions: new Map<string, number>(),
+    unsettled: false,
+    settleDue: false,
+  };
+}
+
+function sameNonEffectLayerProps(a: Layer, b: Layer): boolean {
+  if (
+    a.id !== b.id
+    || a.type !== b.type
+    || a.parentId !== b.parentId
+    || a.clipToBelow !== b.clipToBelow
+    || a.hasMask !== b.hasMask
+    || a.maskEnabled !== b.maskEnabled
+    || a.offset.x !== b.offset.x
+    || a.offset.y !== b.offset.y
+    || a.size.w !== b.size.w
+    || a.size.h !== b.size.h
+    || a.rotation !== b.rotation
+    || a.quad !== b.quad
+    || a.styles !== b.styles
+    || a.blendIf !== b.blendIf
+    || a.adjustmentScope !== b.adjustmentScope
+    || a.adjustmentSelection !== b.adjustmentSelection
+  ) {
+    return false;
+  }
+
+  if (a.type === 'adjustment') {
+    return a.blendMode === b.blendMode;
+  }
+
+  return a.visible === b.visible && a.opacity === b.opacity && a.blendMode === b.blendMode;
+}
+
+/**
+ * True when `next` is the same underlying raster/selection document as `prev` and differs
+ * only in layer effect stacks or adjustment-layer parameters/visibility/opacity/addition.
+ */
+export function isInteractiveEffectOnlyChange(
+  prev: Document | null,
+  prevRevisions: ReadonlyMap<string, number>,
+  next: Document,
+  getSourceRevision: (layerId: string) => number,
+): { sameBase: boolean; effectChanged: boolean } {
+  if (
+    prev === null
+    || prev.id !== next.id
+    || prev.width !== next.width
+    || prev.height !== next.height
+    || prev.selection !== next.selection
+    || prev.lutAssets !== next.lutAssets
+  ) {
+    return { sameBase: false, effectChanged: false };
+  }
+
+  for (const layer of next.layers) {
+    if (layer.type === 'raster' || layer.hasMask) {
+      const priorRev = prevRevisions.get(layer.id);
+      if (priorRev !== undefined && priorRev !== getSourceRevision(layer.id)) {
+        return { sameBase: false, effectChanged: false };
+      }
+    }
+  }
+
+  if (prev === next) {
+    return { sameBase: true, effectChanged: false };
+  }
+
+  if (prev.layers.length === next.layers.length) {
+    let effectChanged = false;
+    for (let i = 0; i < next.layers.length; i += 1) {
+      const a = prev.layers[i]!;
+      const b = next.layers[i]!;
+      if (!sameNonEffectLayerProps(a, b)) {
+        return { sameBase: false, effectChanged: false };
+      }
+      if (
+        a.effects !== b.effects
+        || (b.type === 'adjustment' && (a.visible !== b.visible || a.opacity !== b.opacity))
+      ) {
+        effectChanged = true;
+      }
+    }
+    return { sameBase: true, effectChanged };
+  }
+
+  // Allow adding or removing a single adjustment layer without changing any non-adjustment layer.
+  const prevNonAdj = prev.layers.filter((layer) => layer.type !== 'adjustment');
+  const nextNonAdj = next.layers.filter((layer) => layer.type !== 'adjustment');
+  if (
+    Math.abs(next.layers.length - prev.layers.length) === 1
+    && prevNonAdj.length === nextNonAdj.length
+    && prevNonAdj.every((a, idx) => {
+      const b = nextNonAdj[idx]!;
+      return sameNonEffectLayerProps(a, b) && a.effects === b.effects;
+    })
+  ) {
+    return { sameBase: true, effectChanged: true };
+  }
+
+  return { sameBase: false, effectChanged: false };
+}
+
+export function stepInteractiveEffectPreview(
+  tracker: InteractiveEffectPreviewTracker,
+  next: Document,
+  canPreviewAtViewport: boolean,
+  getSourceRevision: (layerId: string) => number,
+): 'draft-preview' | 'full-render' {
+  const { sameBase, effectChanged } = isInteractiveEffectOnlyChange(
+    tracker.lastDocument,
+    tracker.lastSourceRevisions,
+    next,
+    getSourceRevision,
+  );
+
+  tracker.lastDocument = next;
+  tracker.lastSourceRevisions.clear();
+  for (const layer of next.layers) {
+    tracker.lastSourceRevisions.set(layer.id, getSourceRevision(layer.id));
+  }
+
+  if (!canPreviewAtViewport || !sameBase) {
+    tracker.unsettled = false;
+    tracker.settleDue = false;
+    return 'full-render';
+  }
+
+  if (effectChanged) {
+    tracker.unsettled = true;
+    tracker.settleDue = false;
+    return 'draft-preview';
+  }
+
+  if (tracker.unsettled && !tracker.settleDue) {
+    return 'draft-preview';
+  }
+
+  tracker.unsettled = false;
+  tracker.settleDue = false;
+  return 'full-render';
+}
