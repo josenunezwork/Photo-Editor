@@ -10218,7 +10218,7 @@ export function CanvasView() {
             if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
           }}
           rect={cropPreview.rect}
-          ref={cropPreviewCompletionRef}
+          completionRef={cropPreviewCompletionRef}
           viewport={viewport}
         /></Suspense>
       ) : null}
