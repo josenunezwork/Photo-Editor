@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "51ce77891aa10a11d11305603b7ecac976840f15",
-  "editorRevision": "51ce77891aa10a11d11305603b7ecac976840f15",
+  "qualifiedBase": "00efc3e088c2b9519c8caf3486ba854129e5aee0",
+  "editorRevision": "00efc3e088c2b9519c8caf3486ba854129e5aee0",
   "files": [
     {
       "path": "index.html",
@@ -2666,8 +2666,8 @@
     },
     {
       "path": "src/automationRuntime/creativePartner/assignmentCoordinator.ts",
-      "sha256": "17b476c963e8f217019809552dfd3ce9ef7c8c90b51e790029af0bb985b50219",
-      "bytes": 125338
+      "sha256": "8b49661306f26adf5439a947cb7908acf5aba305d93a2376353decb64ac3a18f",
+      "bytes": 125400
     },
     {
       "path": "src/automationRuntime/creativePartner/assignmentInterruption.ts",
@@ -3776,8 +3776,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "71b51fddf7355e9eb33f579b55446f293bae575960fe0873eae99d8999ea1157",
-      "bytes": 71077
+      "sha256": "c342a665547aa66904aa9166bc43cde47abe131cb1eb93d8490017a829d5b306",
+      "bytes": 86308
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
@@ -3791,8 +3791,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/photoStatistics.ts",
-      "sha256": "ed8b2d2bc691ba68255f4298af0cd6806dc88f57722aaefd8f2a9035a7fd90e3",
-      "bytes": 8896
+      "sha256": "ba9c9c8e97419796d88f929001a7aa74d4825df6795b39b12769b4c8e16a5ba4",
+      "bytes": 20504
     },
     {
       "path": "src/lib/automation/agent/creativePartner/providerAdapter.ts",
@@ -3871,13 +3871,13 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts",
-      "sha256": "d41b57b318cd8a8002a0b2b20fb2d0ac7f1f150926b7fd5ad0bb5b6ede02db45",
-      "bytes": 9479
+      "sha256": "afa84a4a04a552f55b93401e0369cc27e59ef4a989277e59551d64ab55997b4d",
+      "bytes": 15022
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest.ts",
-      "sha256": "430ff1731045deddf577dcb2c8f3b3ba973c18a14069b15321a60e91f7d673e7",
-      "bytes": 6859
+      "sha256": "e8bfe4e681fc0fcb9c4d65c871564005eca1cdda614d1846acfcbd2535d9bf9a",
+      "bytes": 7843
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts",
@@ -3896,8 +3896,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "1245beb25c1f028b217b7577c9e3075c36198957a8200a065a8b4776d15adfb5",
-      "bytes": 24305
+      "sha256": "ffdc4709eebc5e0bf2119f7a5bd3bda6cf7096c4b873831202ce6d3a81ee6a07",
+      "bytes": 25821
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -10531,13 +10531,13 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/askStarterThumbnails.ts",
-      "sha256": "a1337a54bacd74d8e9fea890f7f34b0825bcd745ae7f42df932a38e32422291a",
-      "bytes": 14235
+      "sha256": "aadc3532fcda700c58c1c3e93bc8cb225042fbee68d245c1a541c9924dc0a437",
+      "bytes": 14220
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "d1c7c08ea64cfebed024359a89a71bd7092491412a31fd4bbd3eef9e43a200c9",
-      "bytes": 79320
+      "sha256": "d1698b0976f85b8aae0c49f138be2258187e5b0cd44245d9c14eaac92e372fcf",
+      "bytes": 81479
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
@@ -10556,8 +10556,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerPhotoStatistics.ts",
-      "sha256": "824df47f071bea4c420de13b2f66767a497ed85ffe8b705113da8f0a02661b27",
-      "bytes": 5296
+      "sha256": "b6918cc7365e55cade6240de552f18e596f84a9494d002c2ef3fda8ef250e28b",
+      "bytes": 5466
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerProviderHost.ts",
@@ -10566,8 +10566,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts",
-      "sha256": "3bafc473bf965d226973b756b4514abf3bd5fb0837b04e84201acacafcfabac1",
-      "bytes": 3545
+      "sha256": "8a3f537676927bf771e9579ce0c285de26fc69550a192cc1d946eff66340f078",
+      "bytes": 3609
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts",
