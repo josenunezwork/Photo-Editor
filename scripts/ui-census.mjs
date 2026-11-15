@@ -50,6 +50,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { censusCoverageFailures } from './ui-census-coverage.mjs';
 import { openSampleAndWaitForEditor } from './ui-census-open-sample.mjs';
+import { activateCensusPanel } from './ui-census-panel-activation.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -634,7 +635,7 @@ async function tourDockPanels(page, probe, prefix, scope = '') {
     const name = (await tab.getAttribute('aria-label')) || (await tab.textContent()) || '';
     const short = name.split(/ panel|\./)[0].trim().toLowerCase().replace(/\s+/g, '-');
     try {
-      await tab.click({ timeout: 2_000 });
+      await activateCensusPanel(tab);
       await settle(page);
       panels[short] = await probe(`${prefix}-${short}`);
     } catch {
