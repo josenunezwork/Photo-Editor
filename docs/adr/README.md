@@ -136,3 +136,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0127 | [Non-Blocking Full-Size Publication and GPU Residency Proof for Engine Keep](0127-non-blocking-full-size-engine-keep.md) — amends 0123 § 3 for parallel strip composition, async PBO readback, GPU residency proof and delayed photo progress |
 | 0128 | [Perceptual Clipping Diagnostics and Mood Tonal Roll-Off](0128-perceptual-clipping-diagnostics-and-mood-rolloff.md) — amends 0103, 0113 and 0125 |
 | 0129 | [Per-Version Working Subject Cutouts and Edge-Aware Full-Size Keep](0129-working-cutout-cache-and-edge-upsampling.md) — amends 0106 and extends 0124 for cached subject/background cutouts and halo-free full-size Keep |
+| 0130 | [Background Starting Points Preview as Tiles on Any Size of Photo](0130-background-starter-tiles-at-any-photo-size.md) — amends 0121 and 0126; retires 0104's residual 3 MP UI starter cap |

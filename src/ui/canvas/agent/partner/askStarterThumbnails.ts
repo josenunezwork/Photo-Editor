@@ -186,22 +186,29 @@ export function compileAskStarterDocumentV1(
   return compileAskStarterGraphDocumentV1(document, graph);
 }
 
-/** Compiles only mask-free local graphs; this render shape carries no publication authority. */
-export function compileAskStarterGraphDocumentV1(document: Document, graph: CreativeAssignmentGraphV1): Document | null {
-  if (graph.regions.length || graph.protection || graph.operations.some(operation => operation.scope.kind !== 'whole-photo')) return null;
-  if (document.layers.length === 0 || document.width < 1 || document.height < 1) {
-    return null;
-  }
+function resolveStarterPlainTier(document: Document, allowS4: boolean) {
+  if (document.layers.length === 0 || document.width < 1 || document.height < 1) return null;
   const plain = creativePartnerDocumentWithoutSelectionV1(document);
   const pristine = creativeStreamedSourceShapeIsEligibleV1(plain, Number.MAX_SAFE_INTEGER);
   const topology = pristine ? null : classifyCreativePartnerExistingGraphV1(plain);
-  if (!pristine && (topology?.code !== 'topology-supported' || (topology.tier === 'S2' && plain.layers[0]!.locked))) {
+  if (
+    !pristine
+    && (topology?.code !== 'topology-supported' || (!allowS4 && topology.tier === 'S4') || (topology.tier === 'S2' && plain.layers[0]!.locked))
+  ) {
     return null;
   }
   const tier = pristine ? 'S0' : topology?.code === 'topology-supported' ? topology.tier : null;
   if (!tier) return null;
-
   const existingIds = new Set(plain.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
+  return { plain, tier, existingIds } as const;
+}
+
+/** Compiles only mask-free local graphs; this render shape carries no publication authority. */
+export function compileAskStarterGraphDocumentV1(document: Document, graph: CreativeAssignmentGraphV1): Document | null {
+  if (graph.regions.length || graph.protection || graph.operations.some(operation => operation.scope.kind !== 'whole-photo')) return null;
+  const resolved = resolveStarterPlainTier(document, true);
+  if (!resolved) return null;
+  const { plain, tier, existingIds } = resolved;
   const globals = graph.operations.filter(operation => operation.scope.kind === 'whole-photo');
   const compiled = SELECTION_NEUTRAL_COMPILER.compile({
     sourceDocument: document,
@@ -237,37 +244,18 @@ export function compileAskBackgroundStarterDocumentV1(
   document: Document,
   starterText: string,
 ): Readonly<{ document: Document; maskLayerId: string }> | null {
-  if (
-    document.layers.length === 0
-    || document.width < 1
-    || document.height < 1
-    || document.width > 65536
-    || document.height > 65536
-    || !THUMB_SAFE_ID.test(document.id)
-  ) {
-    return null;
-  }
-  const plain = creativePartnerDocumentWithoutSelectionV1(document);
-  const pristine = creativeStreamedSourceShapeIsEligibleV1(plain, Number.MAX_SAFE_INTEGER);
-  const topology = pristine ? null : classifyCreativePartnerExistingGraphV1(plain);
-  if (
-    !pristine
-    && (topology?.code !== 'topology-supported' || topology.tier === 'S4' || (topology.tier === 'S2' && plain.layers[0]!.locked))
-  ) {
-    return null;
-  }
-  const tier = pristine ? 'S0' : topology?.code === 'topology-supported' ? topology.tier : null;
-  if (!tier) return null;
+  if (document.width > 65536 || document.height > 65536 || !THUMB_SAFE_ID.test(document.id)) return null;
+  const resolved = resolveStarterPlainTier(document, false);
+  if (!resolved) return null;
+  const { plain, tier, existingIds } = resolved;
 
   const requests = readSubjectBackgroundRequest(starterText, 'local', { width: document.width, height: document.height });
-  if (!requests || requests.length !== 1 || requests[0]!.target !== 'background') return null;
+  if (!requests || requests.length !== 1 || requests[0]!.target !== 'background' || !requests[0]!.operations.length) return null;
   const operations = requests[0]!.operations;
-  if (operations.length === 0) return null;
 
-  const revision = Math.max(0, Math.trunc(plain.revision));
   const source: CreativeAssignmentSourceV1 = {
     documentId: plain.id,
-    revision,
+    revision: Math.max(0, Math.trunc(plain.revision)),
     replacementEpoch: 0,
     historyEpoch: 0,
     resourceGeneration: 0,
@@ -279,22 +267,22 @@ export function compileAskBackgroundStarterDocumentV1(
     sourceTier: tier,
   };
   const attempt: CreativeAssignmentAttemptV1 = {
-    sessionId: 'ask-starter-thumb-session',
-    assignmentId: 'ask-starter-thumb-assignment',
+    sessionId: 'ask-thumb-s',
+    assignmentId: 'ask-thumb-a',
     intentRevision: 1,
     workEpoch: 0,
-    attemptId: 'ask-starter-thumb-attempt',
+    attemptId: 'ask-thumb-t',
     source,
     parentBranchId: null,
     origin: 'local',
   };
-  const regionId = 'ask-starter-thumb-bg-region';
+  const regionId = 'ask-thumb-bg-r';
   const region: CreativeAssignmentRegionV1 = {
     regionId,
-    acceptanceId: 'ask-starter-thumb-bg-acceptance',
+    acceptanceId: 'ask-thumb-bg-k',
     source,
-    referenceBranchId: 'ask-starter-thumb-branch',
-    referenceFrameId: 'ask-starter-thumb-frame',
+    referenceBranchId: 'ask-thumb-b',
+    referenceFrameId: 'ask-thumb-f',
     width: plain.width,
     height: plain.height,
     mapping: 'identity-v1',
@@ -306,26 +294,23 @@ export function compileAskBackgroundStarterDocumentV1(
   const capability = issueSubjectBackgroundCapabilityV1(attempt, [region]);
   if (!capability) return null;
 
-  const existingIds = new Set(plain.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
   const maskLayerId = uniqueThumbId(existingIds, 'ask-starter-thumb-bg-layer');
   existingIds.add(maskLayerId);
   const graphOperations = operations.map((operation, index) => ({
     ...operation,
-    instanceId: `ask-starter-thumb-bg-op-${index}`,
+    instanceId: `ask-thumb-op-${index}`,
     scope: { kind: 'region' as const, regionId },
   }));
-  const graph: CreativeAssignmentGraphV1 = {
-    version: 'creative-assignment-graph-v1',
-    sourceDigest: THUMB_SOURCE_DIGEST,
-    operations: graphOperations,
-    regions: [region],
-    protection: null,
-  };
-
   const compiled = SELECTION_NEUTRAL_COMPILER.compile({
     sourceDocument: document,
     anchorDocument: document,
-    graph,
+    graph: {
+      version: 'creative-assignment-graph-v1',
+      sourceDigest: THUMB_SOURCE_DIGEST,
+      operations: graphOperations,
+      regions: [region],
+      protection: null,
+    },
     regions: [region],
     subjectBackgroundCapability: capability,
     attemptOrigin: 'local',
@@ -510,9 +495,7 @@ export function measureAskStarterDifference(
   const beforeSq = new Float64Array(cellCount * 3);
   const afterSum = new Float64Array(cellCount * 3);
   const afterSq = new Float64Array(cellCount * 3);
-  const beforeLumaSum = new Float64Array(cellCount);
   const beforeLumaSq = new Float64Array(cellCount);
-  const afterLumaSum = new Float64Array(cellCount);
   const afterLumaSq = new Float64Array(cellCount);
   for (let y = 0; y < before.height; y += 1) {
     for (let x = 0; x < before.width; x += 1) {
@@ -552,9 +535,7 @@ export function measureAskStarterDifference(
       afterSq[base + 2]! += aB * aB;
       const lumaB = 0.2126 * bR + 0.7152 * bG + 0.0722 * bB;
       const lumaA = 0.2126 * aR + 0.7152 * aG + 0.0722 * aB;
-      beforeLumaSum[cell]! += lumaB;
       beforeLumaSq[cell]! += lumaB * lumaB;
-      afterLumaSum[cell]! += lumaA;
       afterLumaSq[cell]! += lumaA * lumaA;
     }
   }
@@ -562,12 +543,15 @@ export function measureAskStarterDifference(
   let cells = 0;
   let maskedTotal = 0;
   let maskedWeight = 0;
+  const lumaWeights = [0.2126, 0.7152, 0.0722] as const;
   for (let cell = 0; cell < counts.length; cell += 1) {
     const n = counts[cell]!;
     if (!n) continue;
     let directional = 0;
     let totalVarB = 0;
     let totalVarA = 0;
+    let meanLumaB = 0;
+    let meanLumaA = 0;
     for (let channel = 0; channel < 3; channel += 1) {
       signature[cell * SIGNATURE_STRIDE + channel]! /= n;
       const absSigned = Math.abs(signature[cell * SIGNATURE_STRIDE + channel]!);
@@ -575,11 +559,11 @@ export function measureAskStarterDifference(
       const idx = cell * 3 + channel;
       const meanB = beforeSum[idx]! / n;
       const meanA = afterSum[idx]! / n;
+      meanLumaB += meanB * lumaWeights[channel]!;
+      meanLumaA += meanA * lumaWeights[channel]!;
       totalVarB += Math.max(0, beforeSq[idx]! / n - meanB * meanB);
       totalVarA += Math.max(0, afterSq[idx]! / n - meanA * meanA);
     }
-    const meanLumaB = beforeLumaSum[cell]! / n;
-    const meanLumaA = afterLumaSum[cell]! / n;
     const lumaVarB = Math.max(0, beforeLumaSq[cell]! / n - meanLumaB * meanLumaB);
     const lumaVarA = Math.max(0, afterLumaSq[cell]! / n - meanLumaA * meanLumaA);
     const smoothing = totalVarA + 1e-4 < totalVarB && lumaVarA + 1e-4 < lumaVarB
@@ -859,27 +843,29 @@ export async function renderAskStarterThumbnailsBatchV1(
   let plainPixels: ReadbackPixels | null = null;
   const looks: SampledLook[] = [];
   let cachedCutoutHandled = false;
+  const onNullLook = (text: string) => input.onLook(text, null);
+  const publishRanked = (items: readonly SampledLook[]) => {
+    const ranked = rankAskStarterLooks(items);
+    input.onRanked?.(ranked.map(item => item.text));
+    for (const look of items) {
+      if (!stillCurrent()) return;
+      input.onLook(look.text, ranked.includes(look) ? look.url : null);
+    }
+  };
 
   try {
     plainPixels = sampler.sample(input.source.document);
     const plainUrl = encode(plainPixels);
-    if (!plainUrl || !stillCurrent()) {
-      return;
-    }
+    if (!plainUrl || !stillCurrent()) return;
     input.onPlain?.(plainUrl);
-
-    if (!(await yieldToMain(input.signal)) || !stillCurrent()) {
-      return;
-    }
+    if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
 
     let statistics = input.peekPhotoStatistics?.() ?? null;
     let statisticsComputed = statistics !== null;
     let renderedInSlice = 0;
 
     for (let index = 0; index < input.starters.length; index += 1) {
-      if (!stillCurrent()) {
-        return;
-      }
+      if (!stillCurrent()) return;
       const starter = input.starters[index]!;
       if (!statisticsComputed) {
         statistics = computeAskStarterFallbackStatistics(input.source.document, plainPixels);
@@ -887,23 +873,19 @@ export async function renderAskStarterThumbnailsBatchV1(
       }
       const compiled = compileAskStarterDocumentV1(input.source.document, starter.text, statistics);
       if (!compiled || compiled === input.source.document) {
-        input.onLook(starter.text, null);
+        onNullLook(starter.text);
         continue;
       }
       const lookPixels = sampler.sample(compiled);
       const crop = chooseAskStarterCrop(plainPixels, lookPixels);
       const lookUrl = crop ? encode(splitAskStarterPixels(plainPixels, lookPixels, crop)) : null;
-      if (!stillCurrent()) {
-        return;
-      }
+      if (!stillCurrent()) return;
       if (lookUrl) looks.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels), url: lookUrl });
-      else input.onLook(starter.text, null);
+      else onNullLook(starter.text);
       renderedInSlice += 1;
       if (renderedInSlice >= sliceSize && index + 1 < input.starters.length) {
         renderedInSlice = 0;
-        if (!(await yieldToMain(input.signal))) {
-          return;
-        }
+        if (!(await yieldToMain(input.signal))) return;
       }
     }
     if (!stillCurrent()) return;
@@ -912,25 +894,13 @@ export async function renderAskStarterThumbnailsBatchV1(
     if (cachedCutout) {
       cachedCutoutHandled = true;
       const subjectLooks = sampleBackgroundStarterLooks(
-        input.source.document,
-        sampler,
-        subjectStarters,
-        cachedCutout,
-        plainPixels,
-        encode,
-        stillCurrent,
-        text => input.onLook(text, null),
+        input.source.document, sampler, subjectStarters, cachedCutout, plainPixels, encode, stillCurrent, onNullLook,
       );
       if (!stillCurrent()) return;
       looks.push(...subjectLooks);
     }
 
-    const ranked = rankAskStarterLooks(looks);
-    input.onRanked?.(ranked.map(item => item.text));
-    for (const look of looks) {
-      if (!stillCurrent()) return;
-      input.onLook(look.text, ranked.includes(look) ? look.url : null);
-    }
+    publishRanked(looks);
   } finally {
     sampler.dispose();
   }
@@ -938,44 +908,22 @@ export async function renderAskStarterThumbnailsBatchV1(
   if (cachedCutoutHandled || subjectStarters.length === 0 || !input.prepareSubjectCutout || !plainPixels || !stillCurrent()) {
     return;
   }
-  if (!(await yieldAfterFirstTilesPaint(input.signal)) || !stillCurrent()) {
-    return;
-  }
+  if (!(await yieldAfterFirstTilesPaint(input.signal)) || !stillCurrent()) return;
   const cutout = await input.prepareSubjectCutout(input.signal);
-  if (!stillCurrent()) {
-    return;
-  }
+  if (!stillCurrent()) return;
   if (!cutout) {
-    for (const starter of subjectStarters) {
-      input.onLook(starter.text, null);
-    }
+    for (const starter of subjectStarters) onNullLook(starter.text);
     return;
   }
 
   const bgSampler = input.source.renderer.createDraftThumbnailSampler(input.source.document, longEdge);
-  if (!bgSampler) {
-    return;
-  }
+  if (!bgSampler) return;
   try {
     const subjectLooks = sampleBackgroundStarterLooks(
-      input.source.document,
-      bgSampler,
-      subjectStarters,
-      cutout,
-      plainPixels,
-      encode,
-      stillCurrent,
-      text => input.onLook(text, null),
+      input.source.document, bgSampler, subjectStarters, cutout, plainPixels, encode, stillCurrent, onNullLook,
     );
-    if (!stillCurrent()) return;
-    if (subjectLooks.length === 0) return;
-    const allLooks = [...looks, ...subjectLooks];
-    const ranked = rankAskStarterLooks(allLooks);
-    input.onRanked?.(ranked.map(item => item.text));
-    for (const look of allLooks) {
-      if (!stillCurrent()) return;
-      input.onLook(look.text, ranked.includes(look) ? look.url : null);
-    }
+    if (!stillCurrent() || subjectLooks.length === 0) return;
+    publishRanked([...looks, ...subjectLooks]);
   } finally {
     bgSampler.dispose();
   }
