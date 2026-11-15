@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { getStatus, openFreshEditor } from './helpers';
 
 function productPhoto() {
@@ -62,6 +63,15 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await subjectButton.click();
     await expect.poll(() => coverage(page)).toEqual({ corner: 0, center: 1 });
     if (width === 1440) {
+      await page.getByRole('button', { name: 'Select', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Feather…', exact: true }).click();
+      const refinement = page.locator('[data-selection-refinement]');
+      await refinement.getByLabel(SELECTION_REFINEMENT_COPY.radius, { exact: true }).fill('2');
+      await refinement.getByRole('button', { name: SELECTION_REFINEMENT_COPY.apply, exact: true }).click();
+      await expect.poll(async () => (await getStatus(page)).selection?.feather).toBe(2);
+      await refinement.getByRole('button', { name: SELECTION_REFINEMENT_COPY.done, exact: true }).click();
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect.poll(async () => (await getStatus(page)).selection?.feather).toBe(0);
       const selected = await getStatus(page);
       await page.evaluate(() => window.gimpshopAutomation!.runEditorCommand({ id: 'editor.layer.add-mask-from-selection' }));
       await expect.poll(async () => (await getStatus(page)).activeLayer?.hasMask).toBe(true);

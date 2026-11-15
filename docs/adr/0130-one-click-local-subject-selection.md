@@ -31,3 +31,8 @@ The ordinary selection coordinator stays in the existing segmentation first-use 
 cache stays with the existing marketplace cutout chunk, outside the Agent aggregate, and retains a single module
 instance for Ask and the editor. These explicit source assignments prevent Rollup from promoting the shared
 coordinator into install-precached assets through its cross-workspace imports. No bundle limit increases.
+
+Repeated selections also reuse immutable normalized coverage while History retains it (weak references, the current
+visual version only). Marching ants retain at most four recent mask/view boundary results, keyed by coverage plane,
+dimensions, bounds, viewport, overlay size and appearance; mask references are weak. Selecting again still creates
+one independent History command, while these caches avoid converting and rescanning the same full-size plane.
