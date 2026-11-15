@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
-  "editorRevision": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
+  "qualifiedBase": "d9e3f0de4ac54c771f256d9232a9d58203738b0a",
+  "editorRevision": "d9e3f0de4ac54c771f256d9232a9d58203738b0a",
   "files": [
     {
       "path": "index.html",
@@ -3026,8 +3026,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "a700bd7605618883a4bbb98aab9ac8db739d655a168de94f8afa803f790d38b0",
-      "bytes": 183145
+      "sha256": "ee8955e6b42105bd998186b48ec9b4c04cff315ff6fe31c8d35b73c967a5fde1",
+      "bytes": 183517
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3041,8 +3041,8 @@
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "b0fdbb019ebb62c2e3798ab94a00eeaaa457e24edb97f57c824500ae733e5784",
-      "bytes": 43400
+      "sha256": "a8d4753f9d572bade0c69b1cdf4896c6f5677be898f32317985b24212008f1be",
+      "bytes": 48259
     },
     {
       "path": "src/engine/agentDocumentGeometryResourceCodec.ts",
@@ -3083,6 +3083,11 @@
       "path": "src/engine/documentGeometryResources.ts",
       "sha256": "95a415ce3f24dce7de0dcd84cafb27c200b0bdd684498aaedfb8155a8745f4f3",
       "bytes": 18491
+    },
+    {
+      "path": "src/engine/documentResourcePage.ts",
+      "sha256": "1c9d55083f923900a83aa9798d0ae78075b07589d154de86f2654bae96ec5654",
+      "bytes": 5544
     },
     {
       "path": "src/engine/gl/context.ts",
@@ -3436,8 +3441,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentToolSurface.ts",
-      "sha256": "3cbbde987c23f60823d01e555b37acd235cbd719d16079dff3a7d61684d499b0",
-      "bytes": 22243
+      "sha256": "ad08b84c0ea65858c09f44e2f29f180e41c29c12befea70b38161c8d8fffe583",
+      "bytes": 22353
     },
     {
       "path": "src/lib/automation/agent/brief/agentBrief.ts",
@@ -8751,8 +8756,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
-      "sha256": "b25111144ca431698d9abe4ae71dbe3751657c743b64e847f1b0edcdd558611f",
-      "bytes": 10306
+      "sha256": "6a2fcccd8698eef3260fe58041b111448e23f02876f242aec3bbddd715b7a4fc",
+      "bytes": 10763
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStartingPoints.tsx",
@@ -8871,13 +8876,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetCopy.ts",
-      "sha256": "507cd3247ea189ff1d2986d3025a5a811f2a8a0a96a05782f3688a1a3d3bf018",
-      "bytes": 2028
+      "sha256": "cb7abaef95755b6f1ab9503cc81b996a0b2641c4a67d1e7b213bc082c13e841d",
+      "bytes": 2092
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetLook.ts",
-      "sha256": "5727dfcfbe6a0edc5b5c3b23bb017cc530c1c9ef097a8d1b0de4fdc7da0a95f2",
-      "bytes": 7425
+      "sha256": "42261ac018abfae590a5d28262ead228dac6fc0877fe78b1806d228e28cb659f",
+      "bytes": 7667
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetRecipe.ts",
@@ -10456,13 +10461,13 @@
     },
     {
       "path": "src/ui/canvas/CanvasActionsContext.tsx",
-      "sha256": "ed124ea515d037787dcced0f190bb9c072caf6fe32f13c546ee6b50b267cca46",
-      "bytes": 43389
+      "sha256": "6dee2ea33b359b9ba460ccfa8fc97411b09fba831ff7dacd207387d177ee4d7a",
+      "bytes": 43434
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "2410fc90d7d21435569697226bbadacd487ff1cc425bd40af0feeaa00950730a",
-      "bytes": 512389
+      "sha256": "70fa7cd2b244b799dd9d3981fb7606d74c4fed26f5f47f4b364fd639a6fcc499",
+      "bytes": 515684
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -10810,6 +10815,11 @@
       "bytes": 655
     },
     {
+      "path": "src/ui/canvas/hooks/documentTabPaging.ts",
+      "sha256": "43fc12d74f891954a17130a8b277091b732997d30e742a457d4afa1ace90357c",
+      "bytes": 2920
+    },
+    {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
       "sha256": "8d68e8a6e141aa3430f746097928847727946f06a2e73c0aa50ab764ed5628c0",
       "bytes": 7594
@@ -10896,8 +10906,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "fc8dd8a4ff90432b4f0943617dd34b5b32c36c700b3b509380af9dc8b7514ae6",
-      "bytes": 186334
+      "sha256": "d2cf3cc7ada66a97c40ff30097b88c8419cd1da50bd14e3d6b3507bc721c04d5",
+      "bytes": 189676
     },
     {
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
@@ -11211,8 +11221,8 @@
     },
     {
       "path": "src/ui/canvas/recoveryCheckpointWriter.ts",
-      "sha256": "3364224856071ad83c9ee67b6425d96ba3d6512c1f8e5ca26c7d33070992e762",
-      "bytes": 2385
+      "sha256": "cb3d14300683746d66375554fa71e39a37c58d33f5826af150cd6760f18b7dd9",
+      "bytes": 2792
     },
     {
       "path": "src/ui/canvas/recoveryRestoreBatch.ts",
