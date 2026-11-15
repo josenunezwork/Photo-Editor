@@ -16,7 +16,7 @@ export function LayerBlendModeExplanation({ layer }: { readonly layer: Layer | n
     <Tooltip content={<p className="max-w-[240px] leading-4">{explanation}</p>} side="left"
       open={open} onOpenChange={setOpen}>
       <button aria-label={explanation} className="focus-ring flex h-6 w-full items-center gap-1 rounded text-left hover:text-primary [@media(pointer:coarse)]:h-11"
-        onClick={() => setOpen(!open)} type="button">
+        onClick={(event) => { event.preventDefault(); setOpen(true); }} type="button">
         <span aria-hidden="true">ⓘ</span>
         {removesBackdrop ? COPY.removesBackdropSummary : COPY.backdropSummary}
       </button>

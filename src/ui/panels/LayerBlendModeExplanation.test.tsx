@@ -51,6 +51,8 @@ it('opens the full guidance from its compact button without expanding the panel'
   const layer = createRasterLayer({ name: 'Photo', width: 10, height: 10, blendMode: 'soft-light' });
   render(<TooltipProvider><LayerBlendModeExplanation layer={layer} /></TooltipProvider>);
   const button = screen.getByRole('button', { name: COPY.backdrop('Soft Light') });
+  fireEvent.focus(button);
+  expect(screen.getByRole('tooltip').textContent).toBe(COPY.backdrop('Soft Light'));
   fireEvent.click(button);
   expect(screen.getByRole('tooltip').textContent).toBe(COPY.backdrop('Soft Light'));
   expect(screen.getByRole('note').textContent).not.toContain(COPY.backdrop('Soft Light'));

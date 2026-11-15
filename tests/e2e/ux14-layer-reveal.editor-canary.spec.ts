@@ -140,6 +140,12 @@ for (const { width, height, minimumRows } of [
     await expect(page.getByRole('tooltip')).toHaveCount(0);
 
     const divider = page.getByRole('separator', { name: /Resize Pro dock groups/ });
+    const actualSplit = await page.locator('[data-pro-panel-dock]').evaluate((dock) => {
+      const stack = dock.querySelector('[data-pro-dock-group="stack"]')!.getBoundingClientRect().height;
+      const handle = dock.querySelector('[data-pro-dock-split-handle]')!.getBoundingClientRect().height;
+      return Math.round(stack / (dock.getBoundingClientRect().height - handle) * 100);
+    });
+    await expect(divider).toHaveAttribute('aria-valuenow', String(actualSplit));
     const handle = await divider.boundingBox();
     if (!handle) throw new Error('The dock divider is missing.');
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);

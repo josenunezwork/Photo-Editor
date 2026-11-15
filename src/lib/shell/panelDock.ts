@@ -15,7 +15,7 @@ export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 // Whole-row rounding returns unused default stack space to the Inspector.
 export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 45;
 export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
-export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 72;
+export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 80;
 export const PRO_PANEL_DOCK_KEYBOARD_STEP = 4;
 export const PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP = 12;
 
