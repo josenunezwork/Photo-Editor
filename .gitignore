@@ -41,3 +41,4 @@ tests/fixtures/photos/*
 
 # Local photograph review output, never uploaded or committed.
 /.artifacts/photo-judge/
+/.artifacts/light/

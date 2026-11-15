@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
+import { APPEARANCE_CHOICES, APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 
 import { collectBrowserErrors, mainCanvas, openFreshEditor, openLayeredSample, openStartMoreOptions, settleRender } from './helpers';
+
+test.use({ colorScheme: 'dark' });
 
 type Rgb = readonly [number, number, number];
 
@@ -182,7 +185,7 @@ test('mounted canvas keeps checker inside the document, composites in linear lig
   const light = await stableCanvasRaster(page);
 
   // Outside the document is the theme's solid compositor backdrop, never checkerboard.
-  expectRgb(rgbAt(light, points.outside.x, points.outside.y), [0xae, 0xb2, 0xb9]);
+  expectRgb(rgbAt(light, points.outside.x, points.outside.y), [0x40, 0x40, 0x40]);
   const lightChecker = [
     rgbAt(light, points.transparentA.x, points.transparentA.y),
     rgbAt(light, points.transparentB.x, points.transparentB.y),
@@ -345,3 +348,31 @@ test('nested inset fields and composed semantic actions keep their visual roles'
   await page.emulateMedia({ contrast: 'more' });
   await expect(host.getByRole('textbox', { name: 'Invalid channel' })).toHaveCSS('border-color', 'rgb(255, 69, 58)');
 });
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+  test(`system appearance and remembered View choices at ${viewport.width}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    await expect(page.locator('#project-hub')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'system');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.getByRole('button', { name: 'Start', exact: true }).first().click();
+    await openStartMoreOptions(page);
+    await openLayeredSample(page);
+    const before = await page.evaluate(() => window.gimpshopAutomation!.getStatus());
+    await page.getByRole('button', { name: 'View', exact: true }).first().click();
+    await page.getByRole('menuitem', { name: APPEARANCE_COPY.menu, exact: true }).hover();
+    await page.getByRole('menuitemradio', { name: APPEARANCE_CHOICES[2]!.label, exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    expect(await page.evaluate(() => window.gimpshopAutomation!.getStatus())).toEqual(before);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  });
+}

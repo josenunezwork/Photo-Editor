@@ -7,7 +7,7 @@ the app compiles; `npm run docs:check` fails when a token there is missing from 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Graphite is the default dark theme, in the spirit of Apple's pro apps (ADR 0112). Quiet grey chrome
 keeps attention on the photograph; blue marks manual selection and focus, and coral identifies Ask. Panels remain opaque. Variables
-can be overridden independently for appearance themes; the existing light palette is unchanged.
+follow the system by default. View → Appearance offers System, Light and Dark, remembered on this device (ADR 0130). Existing explicit choices are preserved.
 
 ```css
 --bg-canvas:             #121212;
@@ -72,6 +72,66 @@ can be overridden independently for appearance themes; the existing light palett
 --checker-tint:          rgba(255, 255, 255, 0.045);
 ```
 
+Light overrides every colour role; dimensions and radii are shared. Its opaque floating material
+prevents a dark photo from changing text contrast. The neutral `#404040` canvas surround is
+intentionally darker than the chrome, keeping photographs off white while avoiding a tinted surround.
+
+```css
+:root[data-theme='light'] {
+  --bg-canvas: #404040;
+  --bg-app: #e6e6e6;
+  --bg-panel: #f2f2f2;
+  --bg-panel-raised: #fafafa;
+  --bg-input: #ffffff;
+  --bg-hover: #e4e4e4;
+  --bg-active: #d8d8d8;
+  --border: #cccccc;
+  --border-strong: #adadad;
+  --border-control: #707070;
+  --text-primary: #1c1c1c;
+  --text-secondary: #505050;
+  --text-muted: #5e5e5e;
+  --accent: #086acb;
+  --accent-hover: #0759aa;
+  --accent-muted: #d2e4f6;
+  --ask: #a63811;
+  --ask-hover: #8f2e0b;
+  --ask-muted: #fbe6dc;
+  --ask-action: #ff7a50;
+  --ask-action-hover: #ff9674;
+  --on-ask-action: #2a160e;
+  --action: #316ccc;
+  --action-hover: #295bab;
+  --action-border: #1d4ed8;
+  --danger: #b91c1c;
+  --danger-action: #b91c1c;
+  --danger-action-hover: #c62828;
+  --graph-guide: #808080;
+  --graph-neutral: #505050;
+  --graph-red: #b91c1c;
+  --graph-green: #065f46;
+  --graph-blue: #1d4ed8;
+  --accent-surface: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
+  --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+  --accent-veil: color-mix(in srgb, var(--accent) 18%, transparent);
+  --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
+  --danger-surface-strong: color-mix(in srgb, var(--danger) 24%, var(--bg-panel));
+  --success: #065f46;
+  --success-surface: #e2f2ec;
+  --success-border: #3a8a6f;
+  --warn: #854d0e;
+  --warn-surface: #fbf3dc;
+  --warn-border: #a87f28;
+  --control-fill: var(--bg-input);
+  --control-track-fill: #e4e4e4;
+  --control-hover: #e4e4e4;
+  --control-hairline: #707070;
+  --ruler-ink: #5e5e5e;
+  --bg-floating: var(--bg-panel-raised);
+  --checker-tint: rgba(0, 0, 0, 0.06);
+}
+```
+
 Ask has a dedicated darkroom-inspired coral signature (ADR 0112 amendment), independent of
 personal accent settings. Use `--ask` for frames and progress, `--ask-hover` for focus, `--ask-muted`
 for quiet tinted surfaces, and the action/label pair for solid actions. The top-bar Ask pill rests on
@@ -84,7 +144,7 @@ The signature is the warm coral `#ff7a50`, the owner's choice (ADR 0112 amendmen
 warning `#ffd60a` and red danger `#ff453a` in ordinary vision; labels and shapes still carry meaning, never colour
 alone. Dark action text measures 6.68:1 (hover 8.09:1), tinted primary prose 11.14:1, frame on
 raised panel 4.41:1 and frame on tint 4.71:1.
-Light mode uses `--ask: #b23c12`, `--ask-hover: #96300c`, `--ask-muted: #fbe6dc`, retaining the same bright
+Light mode uses `--ask: #a63811`, `--ask-hover: #8f2e0b`, `--ask-muted: #fbe6dc`, retaining the same bright
 action/label pair.
 `scripts/check-ui-contract.ts` checks both themes' action labels at 4.5:1 and frames at 3:1.
 

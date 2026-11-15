@@ -89,6 +89,7 @@ import {
   loadAutomationPanelCollapsed,
   visiblePanelDockPanelIds,
 } from '@/lib/shell/panelDock';
+import { APPEARANCE_CHOICES, APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import {
   EXPERIENCE_MODE_PARITY_NOTE,
@@ -3337,6 +3338,15 @@ export function MenuBar() {
           },
           { label: '-' },
           {
+            label: APPEARANCE_COPY.menu,
+            children: APPEARANCE_CHOICES.map(({ value, label }) => ({
+              humanOnly: true,
+              label,
+              checked: appearance.theme === value,
+              onSelect: () => setAppearanceTheme(value),
+            })),
+          },
+          {
             commandId: 'editor.view.toggle-theme',
             label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
             onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
@@ -3450,7 +3460,7 @@ export function MenuBar() {
   }, [
     actions, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
-    allPanelsExpanded, appearance, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
+    allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
     canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCutPixels,

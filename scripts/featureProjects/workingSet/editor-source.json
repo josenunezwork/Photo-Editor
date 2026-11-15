@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
-  "editorRevision": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
+  "qualifiedBase": "6e4cf755c94a3b1ab483ea09f0e3aca0478a767d",
+  "editorRevision": "6e4cf755c94a3b1ab483ea09f0e3aca0478a767d",
   "files": [
     {
       "path": "index.html",
@@ -7466,8 +7466,13 @@
     },
     {
       "path": "src/lib/platform/appearance.ts",
-      "sha256": "7bddd99a88a756023a25bda5869d0e53fdb7dd2fec820651e44fd0d8e40a7ad3",
-      "bytes": 10158
+      "sha256": "17a61d85e939c55585b93e3ed245ad3ad7f3f37b8e7f89c949071277e62ba776",
+      "bytes": 10160
+    },
+    {
+      "path": "src/lib/platform/appearanceCopy.ts",
+      "sha256": "8e21f8c72c680e4f9631c3cb3f73559a75a176047dda499c497de53bea024323",
+      "bytes": 313
     },
     {
       "path": "src/lib/platform/archiveLimits.ts",
@@ -8466,13 +8471,13 @@
     },
     {
       "path": "src/theme/proseAdmission.ts",
-      "sha256": "0799d878abc609eb982483378b0abae67baab0bc2bb7e55ff3095f72f9005de5",
-      "bytes": 2242
+      "sha256": "61b25d98a886542c39e07c08a4846bec69df6b414cac77e7da3257ea0bc6bff1",
+      "bytes": 2160
     },
     {
       "path": "src/theme/tokens.css",
-      "sha256": "85f5388b448611f57f688420a58d569911b303d5923f9920744870fb70e5b715",
-      "bytes": 3502
+      "sha256": "9c31ac274a873ce13c013d949183bdb92d73b16c154ae8409028592005645834",
+      "bytes": 4166
     },
     {
       "path": "src/tools/cropPresets.ts",
@@ -12066,13 +12071,13 @@
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
-      "sha256": "cdf071a70786bf9d21ccab42db3dbc455ca9e612df22fa1c3357c8454f535982",
-      "bytes": 238261
+      "sha256": "9f9642a3c1907f4efe12b6ec8f30489e435c5078397c521344ff98229464e96d",
+      "bytes": 239770
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "e26afac51830cc72af1b68af668344ec1b37620f18f302c315eabb236033a1e9",
-      "bytes": 217641
+      "sha256": "37391a953199558739f7b8e5dc8df0e2d36d043c524d360e93672a71a76e3dd9",
+      "bytes": 218059
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",

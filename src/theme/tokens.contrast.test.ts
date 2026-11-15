@@ -278,3 +278,45 @@ describe('Graphite shared chrome', () => {
     expect(hex).toBe(tokenValue(':root', 'bg-canvas'));
   });
 });
+
+
+describe('complete light appearance', () => {
+  it('overrides every colour role rather than inheriting dark fills', () => {
+    const colourNames = [...tokenBlock(':root').matchAll(/--([\w-]+):\s*(?:#|rgba?\(|color-mix|var\(--bg)/g)].map(match => match[1]);
+    for (const name of colourNames) {
+      expect(tokenBlock(SELECTOR.light), name).toContain('--' + name + ':');
+    }
+  });
+
+  it('keeps light chrome neutrally grey and the photo surround darker than chrome', async () => {
+    for (const role of ['bg-canvas', 'bg-app', 'bg-panel', 'bg-panel-raised', 'bg-input', 'bg-hover', 'bg-active', 'border', 'border-strong', 'border-control', 'text-primary', 'text-secondary', 'text-muted', 'ruler-ink']) {
+      const hex = tokenValue(SELECTOR.light, role);
+      expect(hex.slice(1, 3), role).toBe(hex.slice(3, 5));
+      expect(hex.slice(3, 5), role).toBe(hex.slice(5, 7));
+    }
+    const { canvasBackdropRgb, relativeLuminance } = await import('@/lib/platform/appearance');
+    expect(relativeLuminance(tokenValue(SELECTOR.light, 'bg-canvas'))).toBeLessThan(0.1);
+    expect('#' + canvasBackdropRgb('light').map(c => Math.round(c * 255).toString(16).padStart(2, '0')).join(''))
+      .toBe(tokenValue(SELECTOR.light, 'bg-canvas'));
+  });
+
+  for (const theme of THEMES) {
+    it('keeps Ask labels and light/dark chrome text at AA in ' + theme, () => {
+      const selector = SELECTOR[theme];
+      for (const action of ['ask-action', 'ask-action-hover']) {
+        expect(contrastRatio(tokenValue(selector, 'on-ask-action'), tokenValue(selector, action)))
+          .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+      }
+      for (const host of ['bg-app', 'bg-panel', 'bg-panel-raised', 'bg-input', 'bg-hover']) {
+        for (const text of ['text-primary', 'text-secondary', 'text-muted']) {
+          expect(contrastRatio(tokenValue(selector, text), tokenValue(selector, host)), text + ' on ' + host)
+            .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+        }
+      }
+      for (const host of ['bg-app', 'bg-panel', 'bg-panel-raised', 'bg-input', 'bg-hover', 'bg-active']) {
+        expect(contrastRatio(tokenValue(selector, 'border-control'), tokenValue(selector, host)))
+          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+      }
+    });
+  }
+});
