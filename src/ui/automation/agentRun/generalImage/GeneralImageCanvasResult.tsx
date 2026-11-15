@@ -15,12 +15,14 @@ import {
   generalImageResultMatchesScaledDocument,
   generalImageScaledRegionFrame,
   useGeneralImageAreaPreview,
+  useGeneralImageKeepProgress,
   useGeneralImageScaledPreview,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
+const KEEP_PROGRESS_DELAY_MS = 300;
 // Read at render, not at module load: Ask's copy module sits in another chunk that may not have initialised yet.
 const compactResultClass = (base: string) => base.replace('min-h-11', 'min-h-8').replace('px-3 py-2', 'px-2 py-1') + ' h-8 whitespace-nowrap';
 
@@ -64,6 +66,8 @@ export interface GeneralImageCanvasResultProps {
   readonly keepLabel: string | null;
   readonly keepDescriptionId?: string;
   readonly busy: boolean;
+  /** True while Keep is applying full-size pixels to the document; shows progress on the photo if it exceeds 300 ms. */
+  readonly keeping?: boolean;
   readonly advice?: string;
   readonly keepBlockedReason?: string | null;
   /** Holds the left-to-right arrival wipe while the person is away so returning plays the reveal. */
@@ -263,7 +267,7 @@ function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, candidateId, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, advice, keepBlockedReason, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, candidateId, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, keepBlockedReason, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const barRef = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState({ width: 0, height: 0, barWidth: 0, barHeight: 42 });
@@ -271,6 +275,8 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   const openDocument = useEditorStore(state => state.document);
   const reducedMotion = useReducedMotion();
   const [host, setHost] = useState<HTMLElement | null>(null);
+  const [showKeepProgress, setShowKeepProgress] = useState(false);
+  const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
   const areaPreview = useGeneralImageAreaPreview(sourceCapture, pixels);
   const scaledPreview = useGeneralImageScaledPreview(sourceCapture, areaPreview.areaEdit ? null : pixels);
   const fullUrl = useResultUrl(areaPreview.areaEdit || scaledPreview.previewUrl ? null : pixels);
@@ -291,6 +297,14 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
     return () => media.removeEventListener('change', changed);
   }, []);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
+  useEffect(() => {
+    if (!keeping) {
+      setShowKeepProgress(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setShowKeepProgress(true), KEEP_PROGRESS_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [keeping]);
   useEffect(() => {
     setSplit(0);
     setComparing(false);
@@ -357,11 +371,21 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={activeReveal} className={activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
       <img alt={COPY.resultAlt} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : 'absolute inset-0 h-full w-full select-none checkerboard'} style={{ ...(areaPreview.areaEdit ? areaPreview.frameStyle : {}), clipPath: imageClipPath }} />
+      {showKeepProgress && !reducedMotion ? <div aria-hidden="true" data-general-image-keep-sheen="true" className={areaPreview.areaEdit && areaPreview.frameStyle ? 'engine-photo-sheen pointer-events-none absolute overflow-hidden' : 'engine-photo-sheen pointer-events-none absolute inset-0 overflow-hidden'} style={areaPreview.areaEdit && areaPreview.frameStyle ? areaPreview.frameStyle : undefined}><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
       {comparing && controlsOnPhoto ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
       <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => setSplit(Number(event.target.value))} /></> : null}
     </div>
+    {showKeepProgress ? <div data-general-image-keep-progress="true" className="pointer-events-none absolute z-[11] flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{
+      left: host.clientWidth > 0 ? Math.min(Math.max(frame.left + frame.width / 2, 120), Math.max(120, host.clientWidth - 120)) : frame.left + frame.width / 2,
+      top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
+      transform: 'translateX(-50%)',
+    }}>
+      <span aria-hidden="true" data-general-image-keep-progress-dot={reducedMotion ? 'static' : 'pulse'} className={reducedMotion ? 'h-2 w-2 shrink-0 rounded-full' : 'h-2 w-2 shrink-0 rounded-full animate-pulse'} style={{ backgroundColor: 'var(--ask)' }} />
+      <span className="font-medium">{COPY.keepingOnPhoto}</span>
+      {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
+    </div> : null}
     {controlsOnPhoto ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
       <div className="flex items-center gap-1">
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); setRevealState('settled'); setBefore(true); }}

@@ -133,3 +133,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0124 | [GPU-Reduced Native Identity and Complement Proof for Large Local Drafts](0124-gpu-native-identity-for-large-local-drafts.md) — amends 0106's large-photo native proof streaming and refines zoomed draft windows |
 | 0125 | [On-Device Already-Satisfied Replies, Category Roll-Off and Cast Diagnostics](0125-on-device-already-satisfied-and-cast-diagnostics.md) — amends 0103 and 0113 |
 | 0126 | [Choose Distinct Starting Points for the Photo](0126-photo-specific-starting-points.md) |
+| 0127 | [Non-Blocking Full-Size Publication and GPU Residency Proof for Engine Keep](0127-non-blocking-full-size-engine-keep.md) — amends 0123 § 3 for parallel strip composition, async PBO readback, GPU residency proof and delayed photo progress |

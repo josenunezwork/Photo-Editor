@@ -3,8 +3,30 @@ import {
   buildWholePhotoChangePlan,
   createWholePhotoStripCompositor,
   createWholePhotoStripDownsampler,
+  projectWorkingSupportToDocumentBounds,
   type CompositeWholePhotoResult,
+  type WholePhotoChangePlan,
 } from './wholePhotoScale';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Worker Protocol Contracts              — Message shapes and precomputed plan inputs shared across host and worker.
+//   2. Self-Contained Worker Scope            — Standalone lexical worker kernel for downsampling, plans, and strip evaluation.
+//   3. Inline Worker Pool and Strip Downsampling — Reusable blob-worker pool and non-blocking strip capture downsampler.
+//   4. Parallel Strip Composition Coordinator — Overlapped PBO strip readbacks, pooled workers, and main-thread fallback.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Worker Protocol Contracts ──────────────────────────────────────────────
+
+export interface PrecomputedWorkingChangePlan {
+  readonly changeWeights: Float32Array;
+  readonly detailWeights: Float32Array;
+  readonly activeWorkingBounds: AreaEditRect | null;
+}
+
+export interface CompositeWholePhotoAsyncResult extends CompositeWholePhotoResult {
+  readonly sparseOverlayVerified?: boolean;
+}
 
 export interface WorkerPortScope {
   onmessage: ((event: { readonly data: unknown }) => void) | null;
@@ -50,6 +72,34 @@ type WorkerRequestMessage =
     }
   | {
       readonly kind: 'finishComposite';
+    }
+  | {
+      readonly kind: 'computeChangePlan';
+      readonly documentWidth: number;
+      readonly documentHeight: number;
+      readonly requestWidth: number;
+      readonly requestHeight: number;
+      readonly sourceBuffer: ArrayBuffer;
+      readonly candidateBuffer: ArrayBuffer;
+    }
+  | {
+      readonly kind: 'initStripWorker';
+      readonly documentWidth: number;
+      readonly documentHeight: number;
+      readonly requestWidth: number;
+      readonly requestHeight: number;
+      readonly bounds: AreaEditRect;
+      readonly fullDocument: boolean;
+      readonly sourceBuffer: ArrayBuffer;
+      readonly candidateBuffer: ArrayBuffer;
+      readonly changeWeightsBuffer: ArrayBuffer;
+      readonly detailWeightsBuffer: ArrayBuffer;
+    }
+  | {
+      readonly kind: 'processCompositeStrip';
+      readonly localStripY: number;
+      readonly stripHeight: number;
+      readonly buffer: ArrayBuffer;
     };
 
 type WorkerResponseMessage =
@@ -66,7 +116,28 @@ type WorkerResponseMessage =
       readonly outsideFeatherMaxDelta: number;
       readonly changedPixels: number;
     }
+  | {
+      readonly kind: 'changePlanReady';
+      readonly changeWeightsBuffer: ArrayBuffer;
+      readonly detailWeightsBuffer: ArrayBuffer;
+      readonly activeBounds: AreaEditRect | null;
+    }
+  | { readonly kind: 'stripWorkerReady' }
+  | {
+      readonly kind: 'stripProcessed';
+      readonly localStripY: number;
+      readonly stripHeight: number;
+      readonly overlayBuffer: ArrayBuffer;
+      readonly compositedBuffer: ArrayBuffer | null;
+      readonly opaqueOverlayEligible: boolean;
+      readonly outsideFeatherMaxDelta: number;
+      readonly changedPixels: number;
+      readonly hasTransparentOverlayPixel: boolean;
+      readonly sparseOverlayValid: boolean;
+    }
   | { readonly kind: 'error'; readonly message: string };
+
+// ── 2. Self-Contained Worker Scope ────────────────────────────────────────────
 
 /**
  * Self-contained Web Worker scope for large-photo downsampling and full-resolution strip composition.
@@ -543,6 +614,269 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
     return raw < lo ? lo : raw > hi ? hi : raw;
   };
 
+  const createStripEvaluator = (
+    srcRgba: Uint8Array,
+    candRgba: Uint8Array,
+    changeWeights: Float32Array,
+    detailWeights: Float32Array,
+    reqW: number,
+    reqH: number,
+    docW: number,
+    docH: number,
+    bounds: AreaEditRect,
+  ) => {
+    const count = reqW * reqH;
+    const candPremulR = new Float32Array(count);
+    const candPremulG = new Float32Array(count);
+    const candPremulB = new Float32Array(count);
+    const candAlpha = new Float32Array(count);
+    const srcPercepY = new Float32Array(count);
+
+    for (let i = 0; i < count; i += 1) {
+      const idx = i * 4;
+      const ca = candRgba[idx + 3]! / 255;
+      candPremulR[i] = SRGB8_TO_LIN[candRgba[idx]!]! * ca;
+      candPremulG[i] = SRGB8_TO_LIN[candRgba[idx + 1]!]! * ca;
+      candPremulB[i] = SRGB8_TO_LIN[candRgba[idx + 2]!]! * ca;
+      candAlpha[i] = ca;
+      srcPercepY[i] = Math.sqrt(Math.max(
+        0,
+        0.2126 * SRGB8_TO_LIN[srcRgba[idx]!]! + 0.7152 * SRGB8_TO_LIN[srcRgba[idx + 1]!]! + 0.0722 * SRGB8_TO_LIN[srcRgba[idx + 2]!]!,
+      ));
+    }
+
+    const outW = bounds.width;
+    const bx0Arr = new Int32Array(outW);
+    const bx1Arr = new Int32Array(outW);
+    const btxArr = new Float32Array(outW);
+    const cxIdx = new Int32Array(outW * 4);
+    const cxW = new Float32Array(outW * 4);
+    const invDocScaleX = reqW / docW;
+    const invDocScaleY = reqH / docH;
+
+    for (let col = 0; col < outW; col += 1) {
+      const docX = bounds.x + col;
+      const u = (docX + 0.5) * invDocScaleX - 0.5;
+      const cu = Math.max(0, Math.min(reqW - 1, u));
+      const bx0 = Math.floor(cu);
+      bx0Arr[col] = bx0;
+      bx1Arr[col] = Math.min(reqW - 1, bx0 + 1);
+      btxArr[col] = cu - bx0;
+
+      const ix = Math.floor(u);
+      const [w0, w1, w2, w3] = cubicWeights(u - ix);
+      const base = col * 4;
+      cxIdx[base] = Math.max(0, Math.min(reqW - 1, ix - 1));
+      cxIdx[base + 1] = Math.max(0, Math.min(reqW - 1, ix));
+      cxIdx[base + 2] = Math.max(0, Math.min(reqW - 1, ix + 1));
+      cxIdx[base + 3] = Math.max(0, Math.min(reqW - 1, ix + 2));
+      cxW[base] = w0;
+      cxW[base + 1] = w1;
+      cxW[base + 2] = w2;
+      cxW[base + 3] = w3;
+    }
+
+    const vertR = new Float32Array(reqW);
+    const vertG = new Float32Array(reqW);
+    const vertB = new Float32Array(reqW);
+    const vertA = new Float32Array(reqW);
+    const vertSrcY = new Float32Array(reqW);
+    const vertMask = new Float32Array(reqW);
+    const vertDetail = new Float32Array(reqW);
+
+    return (
+      origStrip: Uint8Array,
+      localStripY: number,
+      stripHeight: number,
+      overlayTarget: Uint8Array,
+      compositedTarget: Uint8Array | null,
+      dstRowStart: number,
+    ) => {
+      let opaqueOverlayEligible = true;
+      let outsideFeatherMaxDelta = 0;
+      let changedPixels = 0;
+      let hasTransparentOverlayPixel = false;
+
+      for (let row = 0; row < stripHeight; row += 1) {
+        const docY = bounds.y + localStripY + row;
+        const v = (docY + 0.5) * invDocScaleY - 0.5;
+        const cv = Math.max(0, Math.min(reqH - 1, v));
+        const by0 = Math.floor(cv);
+        const by1 = Math.min(reqH - 1, by0 + 1);
+        const bty = cv - by0;
+        const bRow0 = by0 * reqW;
+        const bRow1 = by1 * reqW;
+
+        let rowHasActive = false;
+        for (let wx = 0; wx < reqW; wx += 1) {
+          const mw = changeWeights[bRow0 + wx]! * (1 - bty) + changeWeights[bRow1 + wx]! * bty;
+          vertMask[wx] = mw;
+          if (mw > MASK_EPS) rowHasActive = true;
+          vertDetail[wx] = detailWeights[bRow0 + wx]! * (1 - bty) + detailWeights[bRow1 + wx]! * bty;
+        }
+
+        const stripRowBase = row * outW * 4;
+        const dstRowBase = (dstRowStart + row) * outW * 4;
+        if (!rowHasActive) {
+          if (outW > 0) hasTransparentOverlayPixel = true;
+          if (compositedTarget) {
+            compositedTarget.set(origStrip.subarray(stripRowBase, stripRowBase + outW * 4), dstRowBase);
+          }
+          continue;
+        }
+
+        const iy = Math.floor(v);
+        const [wy0, wy1, wy2, wy3] = cubicWeights(v - iy);
+        const r0 = Math.max(0, Math.min(reqH - 1, iy - 1)) * reqW;
+        const r1 = Math.max(0, Math.min(reqH - 1, iy)) * reqW;
+        const r2 = Math.max(0, Math.min(reqH - 1, iy + 1)) * reqW;
+        const r3 = Math.max(0, Math.min(reqH - 1, iy + 2)) * reqW;
+
+        for (let wx = 0; wx < reqW; wx += 1) {
+          vertR[wx] = clampCubic(candPremulR, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          vertG[wx] = clampCubic(candPremulG, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          vertB[wx] = clampCubic(candPremulB, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          vertA[wx] = clampCubic(candAlpha, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          vertSrcY[wx] = clampCubic(srcPercepY, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+        }
+
+        for (let col = 0; col < outW; col += 1) {
+          const sIdx = stripRowBase + col * 4;
+          const dIdx = dstRowBase + col * 4;
+          const origR = origStrip[sIdx]!;
+          const origG = origStrip[sIdx + 1]!;
+          const origB = origStrip[sIdx + 2]!;
+          const origA = origStrip[sIdx + 3]!;
+
+          const bx0 = bx0Arr[col]!;
+          const bx1 = bx1Arr[col]!;
+          const btx = btxArr[col]!;
+          const rawW = vertMask[bx0]! * (1 - btx) + vertMask[bx1]! * btx;
+
+          if (rawW <= MASK_EPS) {
+            hasTransparentOverlayPixel = true;
+            if (compositedTarget) {
+              compositedTarget[dIdx] = origR;
+              compositedTarget[dIdx + 1] = origG;
+              compositedTarget[dIdx + 2] = origB;
+              compositedTarget[dIdx + 3] = origA;
+            }
+            continue;
+          }
+
+          const weight = rawW >= 1 - MASK_EPS ? 1 : rawW;
+          const base = col * 4;
+          const c0 = cxIdx[base]!;
+          const c1 = cxIdx[base + 1]!;
+          const c2 = cxIdx[base + 2]!;
+          const c3 = cxIdx[base + 3]!;
+          const cw0 = cxW[base]!;
+          const cw1 = cxW[base + 1]!;
+          const cw2 = cxW[base + 2]!;
+          const cw3 = cxW[base + 3]!;
+
+          let cPremulR = clampCubic(vertR, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+          let cPremulG = clampCubic(vertG, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+          let cPremulB = clampCubic(vertB, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+          const cAlpha = Math.min(1, Math.max(0, clampCubic(vertA, c0, c1, c2, c3, cw0, cw1, cw2, cw3)));
+
+          const detailTau = vertDetail[bx0]! * (1 - btx) + vertDetail[bx1]! * btx;
+          if (detailTau > 0.01 && cAlpha > 1e-5 && origA > 0) {
+            const invCA = 1 / cAlpha;
+            let cLinR = cPremulR * invCA;
+            let cLinG = cPremulG * invCA;
+            let cLinB = cPremulB * invCA;
+            const origPercepY = Math.sqrt(Math.max(
+              0,
+              0.2126 * SRGB8_TO_LIN[origR]! + 0.7152 * SRGB8_TO_LIN[origG]! + 0.0722 * SRGB8_TO_LIN[origB]!,
+            ));
+            const lowSrcPercepY = clampCubic(vertSrcY, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
+            const deltaPercepY = Math.max(-0.18, Math.min(0.18, origPercepY - lowSrcPercepY)) * detailTau;
+            if (Math.abs(deltaPercepY) > 1e-5) {
+              const candPercepYVal = Math.sqrt(Math.max(0, 0.2126 * cLinR + 0.7152 * cLinG + 0.0722 * cLinB));
+              const nextPercepY = Math.min(1, Math.max(0, candPercepYVal + deltaPercepY));
+              const deltaLin = nextPercepY * nextPercepY - candPercepYVal * candPercepYVal;
+              cLinR = Math.min(1, Math.max(0, cLinR + deltaLin));
+              cLinG = Math.min(1, Math.max(0, cLinG + deltaLin));
+              cLinB = Math.min(1, Math.max(0, cLinB + deltaLin));
+              cPremulR = cLinR * cAlpha;
+              cPremulG = cLinG * cAlpha;
+              cPremulB = cLinB * cAlpha;
+            }
+          }
+
+          let outR = 0;
+          let outG = 0;
+          let outB = 0;
+          let outA = 0;
+          if (weight >= 1) {
+            outA = Math.round(cAlpha * 255);
+            if (outA > 0 && cAlpha > 1e-6) {
+              const invA = 1 / cAlpha;
+              outR = linToSrgb8(cPremulR * invA);
+              outG = linToSrgb8(cPremulG * invA);
+              outB = linToSrgb8(cPremulB * invA);
+            }
+          } else {
+            const invW = 1 - weight;
+            const oAlpha = origA / 255;
+            const blendA = invW * oAlpha + weight * cAlpha;
+            outA = Math.round(Math.min(1, Math.max(0, blendA)) * 255);
+            if (outA > 0 && blendA > 1e-6) {
+              const invBlendA = 1 / blendA;
+              outR = linToSrgb8((invW * SRGB8_TO_LIN[origR]! * oAlpha + weight * cPremulR) * invBlendA);
+              outG = linToSrgb8((invW * SRGB8_TO_LIN[origG]! * oAlpha + weight * cPremulG) * invBlendA);
+              outB = linToSrgb8((invW * SRGB8_TO_LIN[origB]! * oAlpha + weight * cPremulB) * invBlendA);
+            }
+          }
+
+          if (compositedTarget) {
+            compositedTarget[dIdx] = outR;
+            compositedTarget[dIdx + 1] = outG;
+            compositedTarget[dIdx + 2] = outB;
+            compositedTarget[dIdx + 3] = outA;
+          }
+          if (origA !== 255 || outA !== 255) {
+            opaqueOverlayEligible = false;
+            hasTransparentOverlayPixel = true;
+          } else {
+            overlayTarget[dIdx] = outR;
+            overlayTarget[dIdx + 1] = outG;
+            overlayTarget[dIdx + 2] = outB;
+            overlayTarget[dIdx + 3] = 255;
+          }
+          if (outR !== origR || outG !== origG || outB !== origB || outA !== origA) {
+            changedPixels += 1;
+          }
+        }
+
+        for (let col = 0; col < outW; col += 1) {
+          const bx0 = bx0Arr[col]!;
+          const bx1 = bx1Arr[col]!;
+          const btx = btxArr[col]!;
+          if (vertMask[bx0]! * (1 - btx) + vertMask[bx1]! * btx > MASK_EPS) continue;
+          const sIdx = stripRowBase + col * 4;
+          const dIdx = dstRowBase + col * 4;
+          if (compositedTarget) {
+            for (let c = 0; c < 4; c += 1) {
+              const delta = Math.abs(compositedTarget[dIdx + c]! - origStrip[sIdx + c]!);
+              if (delta > outsideFeatherMaxDelta) outsideFeatherMaxDelta = delta;
+            }
+          } else if (overlayTarget[dIdx + 3] !== 0) {
+            outsideFeatherMaxDelta = Math.max(outsideFeatherMaxDelta, overlayTarget[dIdx + 3]!);
+          }
+        }
+      }
+
+      return {
+        opaqueOverlayEligible,
+        outsideFeatherMaxDelta,
+        changedPixels,
+        hasTransparentOverlayPixel,
+      };
+    };
+  };
+
   let downsamplers: ReturnType<typeof createDownsampler>[] = [];
   let compositeSession: {
     readonly docW: number;
@@ -555,6 +889,11 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
     outsideFeatherMaxDelta: number;
     changedPixels: number;
     readonly runStrip: (origStrip: Uint8Array, localStripY: number, stripHeight: number) => void;
+  } | null = null;
+  let stripWorkerSession: {
+    readonly outW: number;
+    readonly fullDocument: boolean;
+    readonly evaluate: ReturnType<typeof createStripEvaluator>;
   } | null = null;
 
   scope.onmessage = (event) => {
@@ -580,6 +919,89 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
         scope.postMessage(res, buffers);
         return;
       }
+      if (msg.kind === 'computeChangePlan') {
+        const srcRgba = new Uint8Array(msg.sourceBuffer);
+        const candRgba = new Uint8Array(msg.candidateBuffer);
+        const plan = buildChangePlan(srcRgba, candRgba, msg.requestWidth, msg.requestHeight, msg.documentWidth, msg.documentHeight, false);
+        const cwBuf = plan.changeWeights.buffer as ArrayBuffer;
+        const dwBuf = plan.detailWeights.buffer as ArrayBuffer;
+        const res: WorkerResponseMessage = {
+          kind: 'changePlanReady',
+          changeWeightsBuffer: cwBuf,
+          detailWeightsBuffer: dwBuf,
+          activeBounds: plan.activeBounds,
+        };
+        scope.postMessage(res, [cwBuf, dwBuf]);
+        return;
+      }
+      if (msg.kind === 'initStripWorker') {
+        const evaluate = createStripEvaluator(
+          new Uint8Array(msg.sourceBuffer),
+          new Uint8Array(msg.candidateBuffer),
+          new Float32Array(msg.changeWeightsBuffer),
+          new Float32Array(msg.detailWeightsBuffer),
+          msg.requestWidth,
+          msg.requestHeight,
+          msg.documentWidth,
+          msg.documentHeight,
+          msg.bounds,
+        );
+        stripWorkerSession = {
+          outW: msg.bounds.width,
+          fullDocument: msg.fullDocument,
+          evaluate,
+        };
+        const res: WorkerResponseMessage = { kind: 'stripWorkerReady' };
+        scope.postMessage(res);
+        return;
+      }
+      if (msg.kind === 'processCompositeStrip') {
+        if (!stripWorkerSession) throw new Error('Strip worker session is not initialized.');
+        const stripBytes = stripWorkerSession.outW * msg.stripHeight * 4;
+        const overlayStrip = new Uint8Array(stripBytes);
+        const compositedStrip = stripWorkerSession.fullDocument ? new Uint8Array(stripBytes) : null;
+        const stats = stripWorkerSession.evaluate(
+          new Uint8Array(msg.buffer),
+          msg.localStripY,
+          msg.stripHeight,
+          overlayStrip,
+          compositedStrip,
+          0,
+        );
+        let sparseOverlayValid = true;
+        if (stats.opaqueOverlayEligible) {
+          for (let offset = 0; offset < overlayStrip.length; offset += 4) {
+            const alpha = overlayStrip[offset + 3];
+            if (alpha !== 0 && alpha !== 255) {
+              sparseOverlayValid = false;
+              break;
+            }
+            if (alpha === 0 && (overlayStrip[offset] !== 0 || overlayStrip[offset + 1] !== 0 || overlayStrip[offset + 2] !== 0)) {
+              sparseOverlayValid = false;
+              break;
+            }
+          }
+        } else {
+          sparseOverlayValid = false;
+        }
+        const transfer: Transferable[] = compositedStrip
+          ? [overlayStrip.buffer, compositedStrip.buffer]
+          : [overlayStrip.buffer];
+        const res: WorkerResponseMessage = {
+          kind: 'stripProcessed',
+          localStripY: msg.localStripY,
+          stripHeight: msg.stripHeight,
+          overlayBuffer: overlayStrip.buffer,
+          compositedBuffer: compositedStrip ? compositedStrip.buffer : null,
+          opaqueOverlayEligible: stats.opaqueOverlayEligible,
+          outsideFeatherMaxDelta: stats.outsideFeatherMaxDelta,
+          changedPixels: stats.changedPixels,
+          hasTransparentOverlayPixel: stats.hasTransparentOverlayPixel,
+          sparseOverlayValid,
+        };
+        scope.postMessage(res, transfer);
+        return;
+      }
       if (msg.kind === 'initComposite') {
         const srcRgba = new Uint8Array(msg.sourceBuffer);
         const candRgba = new Uint8Array(msg.candidateBuffer);
@@ -596,67 +1018,17 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
           ? { x: 0, y: 0, width: msg.documentWidth, height: msg.documentHeight }
           : plan.activeBounds;
 
-        const reqW = msg.requestWidth;
-        const reqH = msg.requestHeight;
-        const count = reqW * reqH;
-        const candPremulR = new Float32Array(count);
-        const candPremulG = new Float32Array(count);
-        const candPremulB = new Float32Array(count);
-        const candAlpha = new Float32Array(count);
-        const srcPercepY = new Float32Array(count);
-
-        for (let i = 0; i < count; i += 1) {
-          const idx = i * 4;
-          const ca = candRgba[idx + 3]! / 255;
-          candPremulR[i] = SRGB8_TO_LIN[candRgba[idx]!]! * ca;
-          candPremulG[i] = SRGB8_TO_LIN[candRgba[idx + 1]!]! * ca;
-          candPremulB[i] = SRGB8_TO_LIN[candRgba[idx + 2]!]! * ca;
-          candAlpha[i] = ca;
-          srcPercepY[i] = Math.sqrt(Math.max(
-            0,
-            0.2126 * SRGB8_TO_LIN[srcRgba[idx]!]! + 0.7152 * SRGB8_TO_LIN[srcRgba[idx + 1]!]! + 0.0722 * SRGB8_TO_LIN[srcRgba[idx + 2]!]!,
-          ));
-        }
-
-        const outW = bounds.width;
-        const bx0Arr = new Int32Array(outW);
-        const bx1Arr = new Int32Array(outW);
-        const btxArr = new Float32Array(outW);
-        const cxIdx = new Int32Array(outW * 4);
-        const cxW = new Float32Array(outW * 4);
-        const invDocScaleX = reqW / msg.documentWidth;
-        const invDocScaleY = reqH / msg.documentHeight;
-
-        for (let col = 0; col < outW; col += 1) {
-          const docX = bounds.x + col;
-          const u = (docX + 0.5) * invDocScaleX - 0.5;
-          const cu = Math.max(0, Math.min(reqW - 1, u));
-          const bx0 = Math.floor(cu);
-          bx0Arr[col] = bx0;
-          bx1Arr[col] = Math.min(reqW - 1, bx0 + 1);
-          btxArr[col] = cu - bx0;
-
-          const ix = Math.floor(u);
-          const [w0, w1, w2, w3] = cubicWeights(u - ix);
-          const base = col * 4;
-          cxIdx[base] = Math.max(0, Math.min(reqW - 1, ix - 1));
-          cxIdx[base + 1] = Math.max(0, Math.min(reqW - 1, ix));
-          cxIdx[base + 2] = Math.max(0, Math.min(reqW - 1, ix + 1));
-          cxIdx[base + 3] = Math.max(0, Math.min(reqW - 1, ix + 2));
-          cxW[base] = w0;
-          cxW[base + 1] = w1;
-          cxW[base + 2] = w2;
-          cxW[base + 3] = w3;
-        }
-
-        const vertR = new Float32Array(reqW);
-        const vertG = new Float32Array(reqW);
-        const vertB = new Float32Array(reqW);
-        const vertA = new Float32Array(reqW);
-        const vertSrcY = new Float32Array(reqW);
-        const vertMask = new Float32Array(reqW);
-        const vertDetail = new Float32Array(reqW);
-
+        const evaluate = createStripEvaluator(
+          srcRgba,
+          candRgba,
+          plan.changeWeights,
+          plan.detailWeights,
+          msg.requestWidth,
+          msg.requestHeight,
+          msg.documentWidth,
+          msg.documentHeight,
+          bounds,
+        );
         const totalOutBytes = bounds.width * bounds.height * 4;
         const overlayOut = new Uint8Array(totalOutBytes);
         const compositedFull = fullDocument ? new Uint8Array(totalOutBytes) : null;
@@ -672,173 +1044,12 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
           outsideFeatherMaxDelta: 0,
           changedPixels: 0,
           runStrip(origStrip: Uint8Array, localStripY: number, stripHeight: number) {
-            for (let row = 0; row < stripHeight; row += 1) {
-              const docY = bounds.y + localStripY + row;
-              const v = (docY + 0.5) * invDocScaleY - 0.5;
-              const cv = Math.max(0, Math.min(reqH - 1, v));
-              const by0 = Math.floor(cv);
-              const by1 = Math.min(reqH - 1, by0 + 1);
-              const bty = cv - by0;
-              const bRow0 = by0 * reqW;
-              const bRow1 = by1 * reqW;
-
-              let rowHasActive = false;
-              for (let wx = 0; wx < reqW; wx += 1) {
-                const mw = plan.changeWeights[bRow0 + wx]! * (1 - bty) + plan.changeWeights[bRow1 + wx]! * bty;
-                vertMask[wx] = mw;
-                if (mw > MASK_EPS) rowHasActive = true;
-                vertDetail[wx] = plan.detailWeights[bRow0 + wx]! * (1 - bty) + plan.detailWeights[bRow1 + wx]! * bty;
-              }
-
-              const stripRowBase = row * outW * 4;
-              const dstRowBase = (localStripY + row) * outW * 4;
-              if (!rowHasActive) {
-                if (compositedFull) {
-                  compositedFull.set(origStrip.subarray(stripRowBase, stripRowBase + outW * 4), dstRowBase);
-                }
-                continue;
-              }
-
-              const iy = Math.floor(v);
-              const [wy0, wy1, wy2, wy3] = cubicWeights(v - iy);
-              const r0 = Math.max(0, Math.min(reqH - 1, iy - 1)) * reqW;
-              const r1 = Math.max(0, Math.min(reqH - 1, iy)) * reqW;
-              const r2 = Math.max(0, Math.min(reqH - 1, iy + 1)) * reqW;
-              const r3 = Math.max(0, Math.min(reqH - 1, iy + 2)) * reqW;
-
-              for (let wx = 0; wx < reqW; wx += 1) {
-                vertR[wx] = clampCubic(candPremulR, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-                vertG[wx] = clampCubic(candPremulG, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-                vertB[wx] = clampCubic(candPremulB, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-                vertA[wx] = clampCubic(candAlpha, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-                vertSrcY[wx] = clampCubic(srcPercepY, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-              }
-
-              for (let col = 0; col < outW; col += 1) {
-                const sIdx = stripRowBase + col * 4;
-                const dIdx = dstRowBase + col * 4;
-                const origR = origStrip[sIdx]!;
-                const origG = origStrip[sIdx + 1]!;
-                const origB = origStrip[sIdx + 2]!;
-                const origA = origStrip[sIdx + 3]!;
-
-                const bx0 = bx0Arr[col]!;
-                const bx1 = bx1Arr[col]!;
-                const btx = btxArr[col]!;
-                const rawW = vertMask[bx0]! * (1 - btx) + vertMask[bx1]! * btx;
-
-                if (rawW <= MASK_EPS) {
-                  if (compositedFull) {
-                    compositedFull[dIdx] = origR;
-                    compositedFull[dIdx + 1] = origG;
-                    compositedFull[dIdx + 2] = origB;
-                    compositedFull[dIdx + 3] = origA;
-                  }
-                  continue;
-                }
-
-                const weight = rawW >= 1 - MASK_EPS ? 1 : rawW;
-                const base = col * 4;
-                const c0 = cxIdx[base]!;
-                const c1 = cxIdx[base + 1]!;
-                const c2 = cxIdx[base + 2]!;
-                const c3 = cxIdx[base + 3]!;
-                const cw0 = cxW[base]!;
-                const cw1 = cxW[base + 1]!;
-                const cw2 = cxW[base + 2]!;
-                const cw3 = cxW[base + 3]!;
-
-                let cPremulR = clampCubic(vertR, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-                let cPremulG = clampCubic(vertG, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-                let cPremulB = clampCubic(vertB, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-                const cAlpha = Math.min(1, Math.max(0, clampCubic(vertA, c0, c1, c2, c3, cw0, cw1, cw2, cw3)));
-
-                const detailTau = vertDetail[bx0]! * (1 - btx) + vertDetail[bx1]! * btx;
-                if (detailTau > 0.01 && cAlpha > 1e-5 && origA > 0) {
-                  const invCA = 1 / cAlpha;
-                  let cLinR = cPremulR * invCA;
-                  let cLinG = cPremulG * invCA;
-                  let cLinB = cPremulB * invCA;
-                  const origPercepY = Math.sqrt(Math.max(
-                    0,
-                    0.2126 * SRGB8_TO_LIN[origR]! + 0.7152 * SRGB8_TO_LIN[origG]! + 0.0722 * SRGB8_TO_LIN[origB]!,
-                  ));
-                  const lowSrcPercepY = clampCubic(vertSrcY, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-                  const deltaPercepY = Math.max(-0.18, Math.min(0.18, origPercepY - lowSrcPercepY)) * detailTau;
-                  if (Math.abs(deltaPercepY) > 1e-5) {
-                    const candPercepYVal = Math.sqrt(Math.max(0, 0.2126 * cLinR + 0.7152 * cLinG + 0.0722 * cLinB));
-                    const nextPercepY = Math.min(1, Math.max(0, candPercepYVal + deltaPercepY));
-                    const deltaLin = nextPercepY * nextPercepY - candPercepYVal * candPercepYVal;
-                    cLinR = Math.min(1, Math.max(0, cLinR + deltaLin));
-                    cLinG = Math.min(1, Math.max(0, cLinG + deltaLin));
-                    cLinB = Math.min(1, Math.max(0, cLinB + deltaLin));
-                    cPremulR = cLinR * cAlpha;
-                    cPremulG = cLinG * cAlpha;
-                    cPremulB = cLinB * cAlpha;
-                  }
-                }
-
-                let outR = 0;
-                let outG = 0;
-                let outB = 0;
-                let outA = 0;
-                if (weight >= 1) {
-                  outA = Math.round(cAlpha * 255);
-                  if (outA > 0 && cAlpha > 1e-6) {
-                    const invA = 1 / cAlpha;
-                    outR = linToSrgb8(cPremulR * invA);
-                    outG = linToSrgb8(cPremulG * invA);
-                    outB = linToSrgb8(cPremulB * invA);
-                  }
-                } else {
-                  const invW = 1 - weight;
-                  const oAlpha = origA / 255;
-                  const blendA = invW * oAlpha + weight * cAlpha;
-                  outA = Math.round(Math.min(1, Math.max(0, blendA)) * 255);
-                  if (outA > 0 && blendA > 1e-6) {
-                    const invBlendA = 1 / blendA;
-                    outR = linToSrgb8((invW * SRGB8_TO_LIN[origR]! * oAlpha + weight * cPremulR) * invBlendA);
-                    outG = linToSrgb8((invW * SRGB8_TO_LIN[origG]! * oAlpha + weight * cPremulG) * invBlendA);
-                    outB = linToSrgb8((invW * SRGB8_TO_LIN[origB]! * oAlpha + weight * cPremulB) * invBlendA);
-                  }
-                }
-
-                if (compositedFull) {
-                  compositedFull[dIdx] = outR;
-                  compositedFull[dIdx + 1] = outG;
-                  compositedFull[dIdx + 2] = outB;
-                  compositedFull[dIdx + 3] = outA;
-                }
-                if (origA !== 255 || outA !== 255) {
-                  session.opaqueOverlayEligible = false;
-                } else {
-                  overlayOut[dIdx] = outR;
-                  overlayOut[dIdx + 1] = outG;
-                  overlayOut[dIdx + 2] = outB;
-                  overlayOut[dIdx + 3] = 255;
-                }
-                if (outR !== origR || outG !== origG || outB !== origB || outA !== origA) {
-                  session.changedPixels += 1;
-                }
-              }
-
-              for (let col = 0; col < outW; col += 1) {
-                const bx0 = bx0Arr[col]!;
-                const bx1 = bx1Arr[col]!;
-                const btx = btxArr[col]!;
-                if (vertMask[bx0]! * (1 - btx) + vertMask[bx1]! * btx > MASK_EPS) continue;
-                const sIdx = stripRowBase + col * 4;
-                const dIdx = dstRowBase + col * 4;
-                if (compositedFull) {
-                  for (let c = 0; c < 4; c += 1) {
-                    const delta = Math.abs(compositedFull[dIdx + c]! - origStrip[sIdx + c]!);
-                    if (delta > session.outsideFeatherMaxDelta) session.outsideFeatherMaxDelta = delta;
-                  }
-                } else if (overlayOut[dIdx + 3] !== 0) {
-                  session.outsideFeatherMaxDelta = Math.max(session.outsideFeatherMaxDelta, overlayOut[dIdx + 3]!);
-                }
-              }
+            const stats = evaluate(origStrip, localStripY, stripHeight, overlayOut, compositedFull, localStripY);
+            if (!stats.opaqueOverlayEligible) session.opaqueOverlayEligible = false;
+            if (stats.outsideFeatherMaxDelta > session.outsideFeatherMaxDelta) {
+              session.outsideFeatherMaxDelta = stats.outsideFeatherMaxDelta;
             }
+            session.changedPixels += stats.changedPixels;
           },
         };
         compositeSession = session;
@@ -910,7 +1121,11 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
   };
 }
 
+// ── 3. Inline Worker Pool and Strip Downsampling ──────────────────────────────
+
 const DEFAULT_STRIP_ROWS = 512;
+const DEFAULT_COMPOSITE_STRIP_ROWS = 256;
+const MAX_COMPOSITE_WORKERS = 6;
 
 function yieldToEventLoop(): Promise<void> {
   if (typeof MessageChannel !== 'undefined') {
@@ -933,7 +1148,12 @@ interface InlineWorkerHandle {
   dispose(): void;
 }
 
-function tryCreateInlineWorker(signal: AbortSignal): InlineWorkerHandle | null {
+interface InlineWorkerPool {
+  spawn(): InlineWorkerHandle | null;
+  disposeAll(): void;
+}
+
+function tryCreateInlineWorkerPool(signal: AbortSignal): InlineWorkerPool | null {
   if (
     typeof Worker === 'undefined'
     || typeof Blob === 'undefined'
@@ -944,7 +1164,6 @@ function tryCreateInlineWorker(signal: AbortSignal): InlineWorkerHandle | null {
   }
   // jsdom stubs `URL.createObjectURL` in unit tests without implementing `Worker`.
   let blobUrl: string | null = null;
-  let worker: Worker | null = null;
   try {
     const script = `(${wholePhotoScaleWorkerScope.toString()})(self);`;
     blobUrl = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }));
@@ -952,7 +1171,6 @@ function tryCreateInlineWorker(signal: AbortSignal): InlineWorkerHandle | null {
       URL.revokeObjectURL(blobUrl);
       return null;
     }
-    worker = new Worker(blobUrl);
   } catch {
     if (blobUrl) {
       try { URL.revokeObjectURL(blobUrl); } catch { /* Ignore cleanup failure on unsupported Worker stub. */ }
@@ -960,46 +1178,84 @@ function tryCreateInlineWorker(signal: AbortSignal): InlineWorkerHandle | null {
     return null;
   }
 
-  let disposed = false;
-  let pendingReject: ((reason: Error) => void) | null = null;
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
+  let poolDisposed = false;
+  const handles: InlineWorkerHandle[] = [];
+
+  const disposeAll = () => {
+    if (poolDisposed) return;
+    poolDisposed = true;
     signal.removeEventListener('abort', onAbort);
-    try { worker?.terminate(); } catch { /* Terminate is idempotent. */ }
+    for (const handle of handles) handle.dispose();
+    handles.length = 0;
     if (blobUrl) {
       try { URL.revokeObjectURL(blobUrl); } catch { /* Revoke is idempotent. */ }
-    }
-    if (pendingReject) {
-      const reject = pendingReject;
-      pendingReject = null;
-      reject(new Error('Aborted.'));
+      blobUrl = null;
     }
   };
-  const onAbort = () => dispose();
+  const onAbort = () => disposeAll();
   signal.addEventListener('abort', onAbort, { once: true });
 
   return {
-    request(message, transfer = []) {
-      if (disposed || signal.aborted) return Promise.reject(new Error('Aborted.'));
-      return new Promise<WorkerResponseMessage>((resolve, reject) => {
-        pendingReject = reject;
-        worker!.onmessage = (event: MessageEvent<WorkerResponseMessage>) => {
+    spawn() {
+      if (poolDisposed || signal.aborted || !blobUrl) return null;
+      let worker: Worker;
+      try {
+        worker = new Worker(blobUrl);
+      } catch {
+        return null;
+      }
+      let disposed = false;
+      let pendingReject: ((reason: Error) => void) | null = null;
+      const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        try { worker.terminate(); } catch { /* Terminate is idempotent. */ }
+        if (pendingReject) {
+          const reject = pendingReject;
           pendingReject = null;
-          if (event.data.kind === 'error') {
-            reject(new Error(event.data.message));
-          } else {
-            resolve(event.data);
-          }
-        };
-        worker!.onerror = () => {
-          pendingReject = null;
-          reject(new Error('Inline worker execution error.'));
-        };
-        worker!.postMessage(message, transfer);
-      });
+          reject(new Error('Aborted.'));
+        }
+      };
+      const handle: InlineWorkerHandle = {
+        request(message, transfer = []) {
+          if (disposed || poolDisposed || signal.aborted) return Promise.reject(new Error('Aborted.'));
+          return new Promise<WorkerResponseMessage>((resolve, reject) => {
+            pendingReject = reject;
+            worker.onmessage = (event: MessageEvent<WorkerResponseMessage>) => {
+              pendingReject = null;
+              if (event.data.kind === 'error') {
+                reject(new Error(event.data.message));
+              } else {
+                resolve(event.data);
+              }
+            };
+            worker.onerror = () => {
+              pendingReject = null;
+              reject(new Error('Inline worker execution error.'));
+            };
+            worker.postMessage(message, transfer);
+          });
+        },
+        dispose,
+      };
+      handles.push(handle);
+      return handle;
     },
-    dispose,
+    disposeAll,
+  };
+}
+
+function tryCreateInlineWorker(signal: AbortSignal): InlineWorkerHandle | null {
+  const pool = tryCreateInlineWorkerPool(signal);
+  if (!pool) return null;
+  const worker = pool.spawn();
+  if (!worker) {
+    pool.disposeAll();
+    return null;
+  }
+  return {
+    request: (message, transfer) => worker.request(message, transfer),
+    dispose: () => pool.disposeAll(),
   };
 }
 
@@ -1007,6 +1263,13 @@ function toTransferableArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return copy.buffer;
+}
+
+function toStripTransferableBuffer(bytes: Uint8Array, allowOwnedTransfer: boolean): ArrayBuffer {
+  if (allowOwnedTransfer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer) {
+    return bytes.buffer;
+  }
+  return toTransferableArrayBuffer(bytes);
 }
 
 /**
@@ -1062,9 +1325,11 @@ export async function downsampleWholePhotoStripsAsync(options: {
   return downsamplers.map(ds => ds.finish());
 }
 
+// ── 4. Parallel Strip Composition Coordinator ─────────────────────────────────
+
 /**
- * Composites a working-resolution engine candidate back onto full-resolution document strips off the main thread.
- * Reads only `activeDocumentBounds` when opaque, falling back to full-document strips only when alpha changes.
+ * Composites a working-resolution engine candidate back onto full-resolution document strips across a parallel
+ * worker pool, overlapping async GPU PBO strip readbacks with worker Catmull-Rom + detail composition.
  */
 export async function compositeWholePhotoStripsAsync(options: {
   readonly documentWidth: number;
@@ -1073,10 +1338,13 @@ export async function compositeWholePhotoStripsAsync(options: {
   readonly requestHeight: number;
   readonly workingSourceRgba: Uint8Array;
   readonly workingCandidateRgba: Uint8Array;
-  readonly readBoundsStrip: (bounds: AreaEditRect, localStripY: number, stripHeight: number) => Uint8Array;
+  readonly readBoundsStrip: (bounds: AreaEditRect, localStripY: number, stripHeight: number) => Uint8Array | Promise<Uint8Array>;
   readonly signal: AbortSignal;
   readonly stripRows?: number;
-}): Promise<CompositeWholePhotoResult | null> {
+  readonly precomputedPlan?: PrecomputedWorkingChangePlan;
+  readonly transferStripBuffers?: boolean;
+  readonly onProgress?: (completedStrips: number, totalStrips: number) => void;
+}): Promise<CompositeWholePhotoAsyncResult | null> {
   const {
     documentWidth,
     documentHeight,
@@ -1086,63 +1354,260 @@ export async function compositeWholePhotoStripsAsync(options: {
     workingCandidateRgba,
     readBoundsStrip,
     signal,
-    stripRows = DEFAULT_STRIP_ROWS,
+    stripRows = DEFAULT_COMPOSITE_STRIP_ROWS,
+    precomputedPlan,
+    transferStripBuffers = false,
+    onProgress,
   } = options;
   if (signal.aborted) return null;
 
-  const runWorkerPass = async (forceFullDocument: boolean): Promise<CompositeWholePhotoResult | 'need-full' | 'fallback' | null> => {
-    const worker = tryCreateInlineWorker(signal);
-    if (!worker) return 'fallback';
-    try {
-      const srcCopy = toTransferableArrayBuffer(workingSourceRgba);
-      const candCopy = toTransferableArrayBuffer(workingCandidateRgba);
-      const ready = await worker.request(
-        {
-          kind: 'initComposite',
-          documentWidth,
-          documentHeight,
+  let resolvedPlan: {
+    readonly changeWeights: Float32Array;
+    readonly detailWeights: Float32Array;
+    readonly activeBounds: AreaEditRect | null;
+  } | null = precomputedPlan
+    ? {
+        changeWeights: precomputedPlan.changeWeights,
+        detailWeights: precomputedPlan.detailWeights,
+        activeBounds: projectWorkingSupportToDocumentBounds(
+          precomputedPlan.activeWorkingBounds,
           requestWidth,
           requestHeight,
-          sourceBuffer: srcCopy,
-          candidateBuffer: candCopy,
-          forceFullDocument,
-        },
-        [srcCopy, candCopy],
+          documentWidth,
+          documentHeight,
+        ),
+      }
+    : null;
+
+  if (resolvedPlan && !resolvedPlan.activeBounds) {
+    return null;
+  }
+
+  const runWorkerPoolPass = async (forceFullDocument: boolean): Promise<CompositeWholePhotoAsyncResult | 'need-full' | 'fallback' | null> => {
+    const pool = tryCreateInlineWorkerPool(signal);
+    if (!pool) return 'fallback';
+    try {
+      const workers: InlineWorkerHandle[] = [];
+      const firstWorker = pool.spawn();
+      if (!firstWorker) return 'fallback';
+      workers.push(firstWorker);
+
+      if (!resolvedPlan) {
+        const srcCopy = toTransferableArrayBuffer(workingSourceRgba);
+        const candCopy = toTransferableArrayBuffer(workingCandidateRgba);
+        const planRes = await firstWorker.request(
+          {
+            kind: 'computeChangePlan',
+            documentWidth,
+            documentHeight,
+            requestWidth,
+            requestHeight,
+            sourceBuffer: srcCopy,
+            candidateBuffer: candCopy,
+          },
+          [srcCopy, candCopy],
+        );
+        if (planRes.kind !== 'changePlanReady') return 'fallback';
+        resolvedPlan = {
+          changeWeights: new Float32Array(planRes.changeWeightsBuffer),
+          detailWeights: new Float32Array(planRes.detailWeightsBuffer),
+          activeBounds: planRes.activeBounds,
+        };
+      }
+
+      if (!resolvedPlan.activeBounds) return null;
+      const fullDocument = forceFullDocument
+        || (resolvedPlan.activeBounds.width === documentWidth && resolvedPlan.activeBounds.height === documentHeight);
+      const bounds: AreaEditRect = fullDocument
+        ? { x: 0, y: 0, width: documentWidth, height: documentHeight }
+        : resolvedPlan.activeBounds;
+
+      const totalStrips = Math.max(1, Math.ceil(bounds.height / stripRows));
+      const hardwareThreads = typeof navigator !== 'undefined' && navigator.hardwareConcurrency > 0
+        ? navigator.hardwareConcurrency
+        : 4;
+      const desiredWorkers = Math.min(MAX_COMPOSITE_WORKERS, Math.max(2, hardwareThreads - 1), totalStrips);
+      while (workers.length < desiredWorkers) {
+        const extra = pool.spawn();
+        if (!extra) break;
+        workers.push(extra);
+      }
+
+      const cwBytes = new Uint8Array(
+        resolvedPlan.changeWeights.buffer,
+        resolvedPlan.changeWeights.byteOffset,
+        resolvedPlan.changeWeights.byteLength,
       );
-      if (ready.kind !== 'compositeReady' || !ready.bounds) return null;
-      const bounds = ready.bounds;
+      const dwBytes = new Uint8Array(
+        resolvedPlan.detailWeights.buffer,
+        resolvedPlan.detailWeights.byteOffset,
+        resolvedPlan.detailWeights.byteLength,
+      );
+
+      await Promise.all(
+        workers.map(worker => {
+          const srcCopy = toTransferableArrayBuffer(workingSourceRgba);
+          const candCopy = toTransferableArrayBuffer(workingCandidateRgba);
+          const cwCopy = toTransferableArrayBuffer(cwBytes);
+          const dwCopy = toTransferableArrayBuffer(dwBytes);
+          return worker.request(
+            {
+              kind: 'initStripWorker',
+              documentWidth,
+              documentHeight,
+              requestWidth,
+              requestHeight,
+              bounds,
+              fullDocument,
+              sourceBuffer: srcCopy,
+              candidateBuffer: candCopy,
+              changeWeightsBuffer: cwCopy,
+              detailWeightsBuffer: dwCopy,
+            },
+            [srcCopy, candCopy, cwCopy, dwCopy],
+          );
+        }),
+      );
+
+      const totalBytes = bounds.width * bounds.height * 4;
+      const overlayOut = new Uint8Array(totalBytes);
+      const compositedFull = fullDocument ? new Uint8Array(totalBytes) : null;
+
+      let opaqueOverlayEligible = !forceFullDocument;
+      let outsideFeatherMaxDelta = 0;
+      let changedPixels = 0;
+      let hasTransparentOverlayPixel = false;
+      let sparseOverlayValid = true;
+      let needFull = false;
+      let completedStrips = 0;
+
+      const idleWorkers: InlineWorkerHandle[] = [...workers];
+      const waiters: ((worker: InlineWorkerHandle | null) => void)[] = [];
+      const acquireWorker = (): Promise<InlineWorkerHandle | null> => {
+        if (needFull || signal.aborted) return Promise.resolve(null);
+        const ready = idleWorkers.pop();
+        if (ready) return Promise.resolve(ready);
+        return new Promise(resolve => {
+          waiters.push(resolve);
+        });
+      };
+      const releaseWorker = (worker: InlineWorkerHandle | null) => {
+        const next = waiters.shift();
+        if (next) {
+          next(needFull || signal.aborted ? null : worker);
+        } else if (worker && !needFull && !signal.aborted) {
+          idleWorkers.push(worker);
+        }
+      };
+      const abortWaiters = () => {
+        while (waiters.length > 0) {
+          waiters.shift()!(null);
+        }
+      };
+
+      const inFlight: Promise<void>[] = [];
+      let stripReadError: unknown = null;
 
       for (let localY = 0; localY < bounds.height; localY += stripRows) {
-        if (signal.aborted) return null;
+        if (signal.aborted || needFull || stripReadError !== null) break;
         const stripHeight = Math.min(stripRows, bounds.height - localY);
-        const strip = readBoundsStrip(bounds, localY, stripHeight);
-        const owned = toTransferableArrayBuffer(strip);
-        const ack = await worker.request({ kind: 'pushCompositeStrip', localStripY: localY, stripHeight, buffer: owned }, [owned]);
-        if (ack.kind === 'compositeStripAck' && !ack.opaqueOverlayEligible && !ready.fullDocument) {
-          return 'need-full';
+
+        let strip: Uint8Array;
+        let worker: InlineWorkerHandle | null;
+        try {
+          // Overlap GPU PBO strip readback with busy workers so the strip is ready when the next worker frees.
+          const stripPromise = Promise.resolve(readBoundsStrip(bounds, localY, stripHeight));
+          [strip, worker] = await Promise.all([stripPromise, acquireWorker()]);
+        } catch (err) {
+          stripReadError = err;
+          abortWaiters();
+          break;
+        }
+        if (!worker || signal.aborted || needFull) break;
+
+        const stripBuffer = toStripTransferableBuffer(strip, transferStripBuffers);
+        const task = worker
+          .request(
+            { kind: 'processCompositeStrip', localStripY: localY, stripHeight, buffer: stripBuffer },
+            [stripBuffer],
+          )
+          .then(res => {
+            if (res.kind !== 'stripProcessed') {
+              throw new Error('Unexpected strip worker response.');
+            }
+            if (!res.opaqueOverlayEligible) {
+              opaqueOverlayEligible = false;
+              if (!fullDocument) {
+                needFull = true;
+                abortWaiters();
+                return;
+              }
+            }
+            if (res.outsideFeatherMaxDelta > outsideFeatherMaxDelta) {
+              outsideFeatherMaxDelta = res.outsideFeatherMaxDelta;
+            }
+            changedPixels += res.changedPixels;
+            if (res.hasTransparentOverlayPixel) hasTransparentOverlayPixel = true;
+            if (!res.sparseOverlayValid) sparseOverlayValid = false;
+
+            const byteOffset = res.localStripY * bounds.width * 4;
+            overlayOut.set(new Uint8Array(res.overlayBuffer), byteOffset);
+            if (compositedFull && res.compositedBuffer) {
+              compositedFull.set(new Uint8Array(res.compositedBuffer), byteOffset);
+            }
+            completedStrips += 1;
+            onProgress?.(completedStrips, totalStrips);
+            releaseWorker(worker);
+          });
+        inFlight.push(task);
+      }
+
+      if (stripReadError !== null) {
+        await Promise.allSettled(inFlight);
+        throw stripReadError;
+      }
+
+      await Promise.all(inFlight);
+      if (signal.aborted) return null;
+      if (needFull) return 'need-full';
+
+      if (opaqueOverlayEligible && changedPixels > 0) {
+        const isSubDoc = bounds.width < documentWidth || bounds.height < documentHeight;
+        if (isSubDoc || hasTransparentOverlayPixel) {
+          return Object.freeze({
+            bounds,
+            rgba: overlayOut,
+            form: 'overlay',
+            outsideFeatherMaxDelta,
+            changedPixels,
+            sparseOverlayVerified: sparseOverlayValid,
+          });
         }
       }
 
-      const done = await worker.request({ kind: 'finishComposite' });
-      if (done.kind !== 'compositeDone') return null;
+      if (!compositedFull) return 'need-full';
       return Object.freeze({
-        bounds: done.bounds,
-        rgba: new Uint8Array(done.buffer),
-        form: done.form,
-        outsideFeatherMaxDelta: done.outsideFeatherMaxDelta,
-        changedPixels: done.changedPixels,
+        bounds,
+        rgba: compositedFull,
+        form: 'replacement',
+        outsideFeatherMaxDelta,
+        changedPixels,
       });
-    } catch {
+    } catch (err) {
       if (signal.aborted) return null;
+      // Propagate stale/host errors thrown by `readBoundsStrip`; fall back only on inline worker execution failures.
+      if (err instanceof Error && err.message !== 'Inline worker execution error.' && err.message !== 'Aborted.' && err.message !== 'Unexpected strip worker response.') {
+        throw err;
+      }
       return 'fallback';
     } finally {
-      worker.dispose();
+      pool.disposeAll();
     }
   };
 
-  const firstWorkerAttempt = await runWorkerPass(false);
+  const firstWorkerAttempt = await runWorkerPoolPass(false);
   if (firstWorkerAttempt === 'need-full') {
-    const secondWorkerAttempt = await runWorkerPass(true);
+    const secondWorkerAttempt = await runWorkerPoolPass(true);
     if (secondWorkerAttempt !== 'fallback' && secondWorkerAttempt !== 'need-full') {
       return secondWorkerAttempt;
     }
@@ -1151,31 +1616,44 @@ export async function compositeWholePhotoStripsAsync(options: {
   }
 
   // Chunked main-thread fallback (Node/Vitest or environments without Blob Workers).
-  const changePlan = buildWholePhotoChangePlan(
-    workingSourceRgba,
-    workingCandidateRgba,
-    requestWidth,
-    requestHeight,
-    documentWidth,
-    documentHeight,
-  );
+  const changePlan: WholePhotoChangePlan = resolvedPlan
+    ? Object.freeze({
+        requestWidth,
+        requestHeight,
+        documentWidth,
+        documentHeight,
+        changeWeights: resolvedPlan.changeWeights,
+        detailWeights: resolvedPlan.detailWeights,
+        activeDocumentBounds: resolvedPlan.activeBounds,
+        activeWorkingBounds: precomputedPlan?.activeWorkingBounds ?? null,
+      })
+    : buildWholePhotoChangePlan(
+        workingSourceRgba,
+        workingCandidateRgba,
+        requestWidth,
+        requestHeight,
+        documentWidth,
+        documentHeight,
+      );
   if (!changePlan.activeDocumentBounds || signal.aborted) return null;
 
-  const runChunkedPass = async (bounds: AreaEditRect, forceReplacement: boolean): Promise<CompositeWholePhotoResult | 'need-full' | null> => {
+  const runChunkedPass = async (bounds: AreaEditRect, forceReplacement: boolean): Promise<CompositeWholePhotoAsyncResult | 'need-full' | null> => {
     const isFull = bounds.width === documentWidth && bounds.height === documentHeight;
     const compositor = createWholePhotoStripCompositor(changePlan, workingSourceRgba, workingCandidateRgba, bounds);
     const totalBytes = bounds.width * bounds.height * 4;
     const overlayOut = new Uint8Array(totalBytes);
     const compositedFull = isFull || forceReplacement ? new Uint8Array(totalBytes) : null;
+    const totalStrips = Math.max(1, Math.ceil(bounds.height / stripRows));
     let opaqueOverlayEligible = !forceReplacement;
     let outsideFeatherMaxDelta = 0;
     let changedPixels = 0;
+    let completedStrips = 0;
     let sliceStart = performance.now();
 
     for (let localY = 0; localY < bounds.height; localY += stripRows) {
       if (signal.aborted) return null;
       const stripHeight = Math.min(stripRows, bounds.height - localY);
-      const origStrip = readBoundsStrip(bounds, localY, stripHeight);
+      const origStrip = await readBoundsStrip(bounds, localY, stripHeight);
       const piece = compositor.compositeStrip(origStrip, localY, stripHeight);
       if (piece.outsideFeatherMaxDelta > outsideFeatherMaxDelta) {
         outsideFeatherMaxDelta = piece.outsideFeatherMaxDelta;
@@ -1190,6 +1668,8 @@ export async function compositeWholePhotoStripsAsync(options: {
       if (compositedFull) {
         compositedFull.set(piece.compositedStripRgba, byteOffset);
       }
+      completedStrips += 1;
+      onProgress?.(completedStrips, totalStrips);
       if (performance.now() - sliceStart >= 8 && localY + stripHeight < bounds.height) {
         await yieldToEventLoop();
         sliceStart = performance.now();

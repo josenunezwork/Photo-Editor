@@ -2538,6 +2538,125 @@ export class Compositor {
     }
   }
 
+  /**
+   * Non-blocking sibling of {@link installLayerPixelsChecked} for large raster
+   * publications. Uploads source pixels in row bands with event-loop yields and
+   * verifies exact texel-by-texel RGBA8 residency on the GPU via fenceSync so a
+   * 12–48 MP Keep never stalls the main thread on a document-sized readback.
+   */
+  async installLayerPixelsCheckedAsync(
+    layer: Layer,
+    width: number,
+    height: number,
+    pixels: Uint8Array,
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly stripRows?: number;
+      readonly onProgress?: (fraction: number) => void;
+    },
+  ): Promise<boolean> {
+    const signal = options?.signal;
+    const expected = layerSourceSize(layer);
+    const expectedBytes = Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
+      ? width * height * 4
+      : -1;
+    if (signal?.aborted || this.disposed || this.gl.isContextLost() || layer.type !== 'raster'
+      || expected.w !== width || expected.h !== height
+      || expectedBytes < 0 || !Number.isSafeInteger(expectedBytes) || pixels.byteLength !== expectedBytes
+      || this.resources.getTexture(layer.id) !== null || this.gl.getError() !== this.gl.NO_ERROR) {
+      return false;
+    }
+
+    const stripRows = Math.max(64, Math.floor(options?.stripRows ?? 1024));
+    try {
+      const destination = this.resources.createLayerSourceTexture(layer);
+      if (destination.width !== width || destination.height !== height || this.gl.getError() !== this.gl.NO_ERROR) {
+        throw new Error('allocation-failed');
+      }
+
+      const upload = new Texture(this.gl, {
+        width,
+        height,
+        internalFormat: this.gl.RGBA8,
+        format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE,
+        filter: this.gl.NEAREST,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      try {
+        if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('upload-alloc-failed');
+        const rowBytes = width * 4;
+        let sliceStart = performance.now();
+        for (let y = 0; y < height; y += stripRows) {
+          if (signal?.aborted || this.disposed || this.gl.isContextLost()
+            || this.resources.getTexture(layer.id) !== destination) {
+            throw new Error('upload-aborted');
+          }
+          const bandH = Math.min(stripRows, height - y);
+          const band = pixels.subarray(y * rowBytes, (y + bandH) * rowBytes);
+          this.withGlState(() => {
+            upload.uploadSubPixels(0, y, width, bandH, band, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+          });
+          if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('upload-failed');
+          options?.onProgress?.(((y + bandH) / height) * 0.6);
+          if (y + bandH < height && performance.now() - sliceStart >= 8) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            sliceStart = performance.now();
+          }
+        }
+
+        if (signal?.aborted || this.disposed || this.gl.isContextLost()
+          || this.resources.getTexture(layer.id) !== destination) {
+          throw new Error('conversion-aborted');
+        }
+
+        this.withGlState(() => {
+          this.gl.disable(this.gl.SCISSOR_TEST);
+          const target = new Framebuffer(this.gl, destination, false);
+          try {
+            target.bind();
+            this.gl.clearColor(0, 0, 0, 0);
+            this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+            this.convertProgram.use();
+            upload.bind(0);
+            this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+            this.quad.drawFullscreen(this.convertProgram);
+            if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('conversion-failed');
+          } finally {
+            target.destroy();
+          }
+        });
+        options?.onProgress?.(0.8);
+
+        const installed = this.resources.getTexture(layer.id);
+        if (signal?.aborted || this.disposed || this.gl.isContextLost()
+          || !installed || installed !== destination || installed.width !== width || installed.height !== height) {
+          throw new Error('residency-failed');
+        }
+        const verified = typeof this.gl.fenceSync === 'function' && typeof this.gl.getBufferSubData === 'function'
+          ? await this.readback.verifyTextureMatchesUploadRgba8Async(installed, upload, width, height, signal)
+          : this.textureMatchesRgba8(installed, width, height, pixels);
+        if (!verified) throw new Error('residency-failed');
+      } finally {
+        upload.destroy();
+      }
+
+      const finalInstalled = this.resources.getTexture(layer.id);
+      if (signal?.aborted || this.disposed || this.gl.isContextLost()
+        || !finalInstalled || finalInstalled !== destination
+        || finalInstalled.width !== width || finalInstalled.height !== height
+        || this.gl.getError() !== this.gl.NO_ERROR) {
+        throw new Error('residency-failed');
+      }
+      this.bumpLayerSourceRevision(layer.id);
+      options?.onProgress?.(1);
+      return true;
+    } catch {
+      this.disposeLayerResource(layer.id);
+      return false;
+    }
+  }
+
   createMask(layer: Layer, fill: number): void {
     const resourceLayer = this.resources.ensureLayerSourceTexture(layer);
     const mask = this.resources.createMaskTexture(layer.id, resourceLayer.width, resourceLayer.height);
@@ -3128,6 +3247,27 @@ export class Compositor {
   ): ReadbackPixels | null {
     const composite = this.composite(document);
     return this.readback.readTextureRegionSrgb(composite.texture, document.width, document.height, rect, false);
+  }
+
+  /**
+   * Asynchronous PBO + fenceSync sibling of {@link readCompositeRegionPixelsSrgb}
+   * so strip-by-strip full-resolution Keep reads never stall the main thread.
+   */
+  async readCompositeRegionPixelsSrgbAsync(
+    document: Document,
+    rect: { x: number; y: number; w: number; h: number },
+    signal?: AbortSignal,
+  ): Promise<ReadbackPixels | null> {
+    if (signal?.aborted || this.disposed || this.isContextLost()) return null;
+    const composite = this.composite(document);
+    return this.readback.readTextureRegionSrgbAsync(
+      composite.texture,
+      document.width,
+      document.height,
+      rect,
+      false,
+      signal,
+    );
   }
 
   /**
@@ -3947,8 +4087,15 @@ export class Compositor {
 
   private textureMatchesRgba8(texture: Texture, width: number, height: number, expected: Uint8Array): boolean {
     const readback = this.readTextureSrgb(texture, width, height, false);
-    return readback.width === width && readback.height === height && readback.data.length === expected.length
-      && readback.data.every((value, index) => value === expected[index]);
+    if (readback.width !== width || readback.height !== height || readback.data.length !== expected.length) {
+      return false;
+    }
+    const actual = readback.data;
+    const length = expected.length;
+    for (let index = 0; index < length; index += 1) {
+      if (actual[index] !== expected[index]) return false;
+    }
+    return true;
   }
 
   /**
@@ -3966,7 +4113,11 @@ export class Compositor {
 
     const sourceBytes = new Uint8Array(sourceSnapshot.data.buffer, sourceSnapshot.data.byteOffset, sourceSnapshot.data.byteLength);
     const destinationBytes = new Uint8Array(destinationSnapshot.data.buffer, destinationSnapshot.data.byteOffset, destinationSnapshot.data.byteLength);
-    return sourceBytes.every((value, index) => value === destinationBytes[index]);
+    const length = sourceBytes.length;
+    for (let index = 0; index < length; index += 1) {
+      if (sourceBytes[index] !== destinationBytes[index]) return false;
+    }
+    return true;
   }
 
   private assertNoGlError(stage: string): void {

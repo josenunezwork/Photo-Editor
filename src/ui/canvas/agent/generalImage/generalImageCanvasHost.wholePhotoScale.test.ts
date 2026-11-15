@@ -5,12 +5,14 @@ import {
   encodeGeneralImagePixels,
 } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
+import { compositeWholePhotoFullBuffer } from '@/lib/automation/generalImage/wholePhotoScale';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import {
   createGeneralImageCanvasPort,
   renderGeneralImageScaledPreview,
+  subscribeGeneralImageKeepProgress,
 } from './generalImageCanvasHost';
 import { generalImagePixelsAreAdmissible } from './generalImageCanvasSafety';
 
@@ -267,5 +269,168 @@ describe('generalImageCanvasHost whole-photo scaling on 24 MP and 48 MP photos',
       signal,
     });
     expect(rejected).toEqual({ status: 'invalid' });
+  });
+
+  it('keeps non-blockingly via async strip readbacks and async checked layer install, emits progress, and matches synchronous reference pixels byte-for-byte', async () => {
+    const docWidth = 1800;
+    const docHeight = 1200; // 2.16 MP (> 1.57 MP single-candidate working budget -> downscaled whole-photo path)
+    const doc = createDocument({
+      id: 'photo-async-guard',
+      name: 'Async Guard Photo',
+      width: docWidth,
+      height: docHeight,
+      layers: [createRasterLayer({ id: 'base', name: 'Background', width: docWidth, height: docHeight })],
+      activeLayerId: 'base',
+    });
+    const host = createProceduralLargePhotoHost(docWidth, docHeight);
+    let forbidSyncCalls = false;
+    const asyncReadRegion = vi.fn(async (
+      targetDoc: { width: number; height: number; layers: readonly Layer[] },
+      rect: { x: number; y: number; w: number; h: number },
+    ) => {
+      expect(rect.h).toBeLessThanOrEqual(256);
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      return {
+        width: rect.w,
+        height: rect.h,
+        data: host.renderRect(targetDoc, rect),
+      };
+    });
+    const syncReadRegion = vi.fn((
+      targetDoc: { width: number; height: number; layers: readonly Layer[] },
+      rect: { x: number; y: number; w: number; h: number },
+    ) => {
+      if (forbidSyncCalls) {
+        throw new Error('Keep regressed to blocking synchronous readCompositeRegionPixelsSrgb.');
+      }
+      return host.readRegion(targetDoc, rect);
+    });
+    const syncInstall = vi.fn((layer: Layer, w: number, h: number, data: Uint8Array) => {
+      if (forbidSyncCalls) {
+        throw new Error('Keep regressed to blocking synchronous installLayerPixelsChecked.');
+      }
+      host.layerBuffers.set(layer.id, { width: w, height: h, offset: { ...layer.offset }, data: data.slice() });
+      return true;
+    });
+    const asyncInstall = vi.fn(async (
+      layer: Layer,
+      w: number,
+      h: number,
+      data: Uint8Array,
+      options?: Readonly<{ signal?: AbortSignal; onProgress?: (fraction: number) => void }>,
+    ) => {
+      options?.onProgress?.(0.5);
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      host.layerBuffers.set(layer.id, { width: w, height: h, offset: { ...layer.offset }, data: data.slice() });
+      options?.onProgress?.(1);
+      return true;
+    });
+
+    const asyncCompositor = {
+      ...host.compositor,
+      readCompositeRegionPixelsSrgb: syncReadRegion,
+      readCompositeRegionPixelsSrgbAsync: asyncReadRegion,
+    };
+    const asyncBridge = {
+      ...host.bridge,
+      installLayerPixelsChecked: syncInstall,
+      installLayerPixelsCheckedAsync: asyncInstall,
+    } as unknown as LayerResourceBridge;
+
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ resourceBridge: asyncBridge });
+
+    const port = createGeneralImageCanvasPort({
+      compositor: () => asyncCompositor as never,
+      generation: () => 3,
+    });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal, {
+      selection: 'ignore',
+      providerTarget: { provider: 'openai', candidateCount: 3 },
+      areaEdit: false,
+    });
+    expect(capture).not.toBeNull();
+    expect(capture!.scaledPhoto?.downscaled).toBe(true);
+
+    const reqW = capture!.asset.width;
+    const reqH = capture!.asset.height;
+    const workingSourceBytes = decodeGeneralImagePixels(capture!.asset)!;
+    const workingEditedBytes = workingSourceBytes.slice();
+    for (let wy = Math.floor(reqH * 0.2); wy < Math.floor(reqH * 0.78); wy += 1) {
+      for (let wx = Math.floor(reqW * 0.18); wx < Math.floor(reqW * 0.82); wx += 1) {
+        const idx = (wy * reqW + wx) * 4;
+        workingEditedBytes[idx] = Math.min(255, workingSourceBytes[idx]! + 42);
+        workingEditedBytes[idx + 1] = Math.max(0, workingSourceBytes[idx + 1]! - 18);
+        workingEditedBytes[idx + 2] = Math.min(255, workingSourceBytes[idx + 2]! + 27);
+        workingEditedBytes[idx + 3] = 255;
+      }
+    }
+    const candidateFull = encodeGeneralImagePixels(reqW, reqH, workingEditedBytes)!;
+    const sparseOverlay = deriveGeneralImageOverlay(capture!.asset, candidateFull)!;
+    // Populate the live screen-stage preview plan cache just as viewing the draft on canvas does.
+    expect(renderGeneralImageScaledPreview(capture!.binding, candidateFull, 'replacement')).not.toBeNull();
+
+    forbidSyncCalls = true;
+    const progressEvents: Array<number | null> = [];
+    const unsubscribe = subscribeGeneralImageKeepProgress(value => {
+      progressEvents.push(value);
+    });
+    let interleavedTicks = 0;
+    let publishing = true;
+    const tick = () => {
+      if (!publishing) return;
+      interleavedTicks += 1;
+      setTimeout(tick, 0);
+    };
+    setTimeout(tick, 0);
+
+    const published = await port.publish({
+      binding: capture!.binding,
+      pixels: sparseOverlay,
+      name: 'General image async step',
+      form: 'overlay',
+      signal,
+    });
+    publishing = false;
+    unsubscribe();
+
+    expect(published).toMatchObject({ status: 'published', form: 'overlay' });
+    expect(asyncReadRegion).toHaveBeenCalled();
+    expect(asyncInstall).toHaveBeenCalledTimes(1);
+    expect(interleavedTicks).toBeGreaterThanOrEqual(2);
+    const numericProgress = progressEvents.filter((value): value is number => value !== null);
+    expect(numericProgress.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < numericProgress.length; i += 1) {
+      expect(numericProgress[i]!).toBeGreaterThanOrEqual(numericProgress[i - 1]!);
+    }
+    expect(progressEvents[progressEvents.length - 1]).toBeNull();
+
+    // Compare the full-resolution kept layer and document byte-for-byte against the synchronous reference compositor.
+    const fullOriginal = host.renderRect(doc, { x: 0, y: 0, w: docWidth, h: docHeight });
+    const expectedComposite = compositeWholePhotoFullBuffer(
+      fullOriginal,
+      workingSourceBytes,
+      workingEditedBytes,
+      docWidth,
+      docHeight,
+      reqW,
+      reqH,
+    );
+    expect(expectedComposite).not.toBeNull();
+    if (published.status !== 'published') throw new Error('Expected published status');
+    const installedLayer = host.layerBuffers.get(published.layerId);
+    expect(installedLayer).toBeDefined();
+    expect(installedLayer!.width).toBe(expectedComposite!.bounds.width);
+    expect(installedLayer!.height).toBe(expectedComposite!.bounds.height);
+    expect(installedLayer!.offset).toEqual({ x: expectedComposite!.bounds.x, y: expectedComposite!.bounds.y });
+    expect(installedLayer!.data).toEqual(expectedComposite!.rgba);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+    // Undo restores every pixel of the original document with zero byte delta.
+    forbidSyncCalls = false;
+    useEditorStore.getState().undo();
+    const afterUndo = host.renderRect(useEditorStore.getState().document!, { x: 0, y: 0, w: docWidth, h: docHeight });
+    expect(afterUndo).toEqual(fullOriginal);
   });
 });

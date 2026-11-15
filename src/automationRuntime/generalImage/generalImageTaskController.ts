@@ -101,13 +101,15 @@ import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type Gener
 import {
   createGeneralImagePreviewCrop,
   createGeneralImagePreview,
-  countGeneralImageChangedPixels,
   decodeGeneralImageBytes, decodeGeneralImagePixels,
-  deriveGeneralImageOverlay,
   encodeGeneralImagePixels,
   formatGeneralImageVerifiedFactsFeedback,
+   generalImageByteLength,
   measureGeneralImageCandidate,
   measureGeneralImageVerifiedFacts,
+  prepareGeneralImageKeep,
+  prepareGeneralImageKeepAsync,
+  type PreparedGeneralImageKeep,
 } from '@/lib/automation/generalImage/pixels';
 import { clampServiceCandidateOutsideMask } from '@/lib/automation/generalImage/areaEdit';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
@@ -3200,11 +3202,30 @@ export function createGeneralImageTaskController(
       const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && !acceptedByModel;
       if (candidate === undefined || candidate.hardChecks !== 'passed' || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
       if ((candidate.composition !== undefined || candidate.nativeAdjustmentStep !== undefined) && !candidateCompositions.has(candidate.id)) return { status: 'invalid' };
-      const changedPixels = countGeneralImageChangedPixels(input.assets.find(asset => asset.role === 'source')!, candidate.pixels);
+      const sourceAsset = input.assets.find(asset => asset.role === 'source');
       const structuralCutout = candidate.composition?.kind === 'source-cutout';
-      if (changedPixels === null || (changedPixels === 0 && !structuralCutout)) { set({ summary: 'This candidate has no changes to keep.' }); return { status: 'invalid' }; }
+      const sourceByteLength = sourceAsset ? generalImageByteLength(sourceAsset.width, sourceAsset.height) : null;
+      if (
+        !sourceAsset
+        || sourceByteLength === null
+        || sourceAsset.width !== candidate.pixels.width
+        || sourceAsset.height !== candidate.pixels.height
+        || (!structuralCutout && sourceAsset.rgbaBase64 === candidate.pixels.rgbaBase64)
+      ) {
+        set({ summary: 'This candidate has no changes to keep.' });
+        return { status: 'invalid' };
+      }
+      let prepared: PreparedGeneralImageKeep | null = null;
+      if (sourceByteLength <= 262_144) {
+        prepared = prepareGeneralImageKeep(sourceAsset, candidate.pixels, !structuralCutout);
+        if (prepared === null || (prepared.changedPixels === 0 && !structuralCutout)) {
+          set({ summary: 'This candidate has no changes to keep.' });
+          return { status: 'invalid' };
+        }
+      }
       // Keep freezes the shown result before cancelling its review; late model replies cannot change publication.
       const stopReview = running;
+      const previousPhase = view.phase;
       if (view.humanCandidates) { variantReviews.clear(); variantBatch.pins.clear(); }
       if (stopReview) {
         epoch += 1;
@@ -3213,13 +3234,25 @@ export function createGeneralImageTaskController(
         running = false;
         releaseHeld();
       }
-      const preview = Promise.resolve().then(() => makePreview(candidate.pixels, candidate.id, 'candidate')).then(result => result.dataUrl, () => null);
       if (delivered && abort.signal.aborted) abort = new AbortController();
       keeping = true; const keepEpoch = epoch; const signal = abort.signal; const publicationTaskId = view.taskId!; const publicationStep = view.step; transition = { epoch: keepEpoch, abort, kind: 'publish' }; set({ phase: 'publishing', transitionPending: true, imageVariantsPending: false, holdRequested: false, activeRequest: null });
       if (stopReview) abortWorker();
+      if (prepared === null) {
+        prepared = await prepareGeneralImageKeepAsync(sourceAsset, candidate.pixels, signal, !structuralCutout);
+        if (disposed || keepEpoch !== epoch || signal.aborted || (!delivered && now() >= deadline)) {
+          keeping = false; transition = null; set({ transitionPending: false });
+          return { status: 'cancelled' };
+        }
+        if (prepared === null || (prepared.changedPixels === 0 && !structuralCutout)) {
+          keeping = false; transition = null;
+          set({ phase: stopReview ? 'ready' : previousPhase, summary: 'This candidate has no changes to keep.', transitionPending: false });
+          return { status: 'invalid' };
+        }
+      }
+      const changedPixels = prepared.changedPixels;
       let digest: string; let humanScope: string | undefined;
       try {
-        digest = await sha256Bytes(decodeGeneralImagePixels(candidate.pixels)!);
+        digest = await sha256Bytes(prepared.candidateBytes);
         if (acceptedByHuman && methods.hasCandidate(publicationTaskId, candidate.id, view.intentRevision) && !disposed && keepEpoch === epoch && !signal.aborted) {
           const boundIds = methods.qualificationRequirements(publicationTaskId, candidate.id, view.intentRevision);
           const visualRequirements = view.requirements.filter(requirement => (!requirement.proof || requirement.proof.kind === 'visual') && boundIds?.includes(requirement.id)).map(({ id, text }) => ({ id, text }));
@@ -3232,9 +3265,9 @@ export function createGeneralImageTaskController(
         epoch += 1; releaseHeld(); set({ phase: 'failed', terminalReason: 'internal', error: 'The candidate could not be hashed before publication.', transitionPending: false }); return { status: 'failed' };
       }
       if (disposed || keepEpoch !== epoch || signal.aborted || !delivered && now() >= deadline) { keeping = false; transition = null; set({ transitionPending: false }); return { status: 'cancelled' }; }
-      const previewDataUrl = await preview;
+      const previewDataUrl = await Promise.resolve().then(() => makePreview(candidate.pixels, candidate.id, 'candidate')).then(result => result.dataUrl, () => null);
       if (disposed || keepEpoch !== epoch || signal.aborted || !delivered && now() >= deadline) { keeping = false; transition = null; set({ transitionPending: false }); return { status: 'cancelled' }; }
-      const overlay = deriveGeneralImageOverlay(input.assets.find(asset => asset.role === 'source')!, candidate.pixels);
+      const overlay = prepared.overlay;
       const form: GeneralImagePublicationForm = overlay === null ? 'replacement' : 'overlay';
       try {
         const active = beginRequest('publish', { candidateId: candidate.id });

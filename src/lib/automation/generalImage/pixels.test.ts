@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
-import { countGeneralImageChangedPixels, createGeneralImageOverlayPreview, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImageBytes, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageOverlay, deriveGeneralImageProtectedOverlay, encodeGeneralImagePixels, formatGeneralImageVerifiedFactsFeedback, measureGeneralImageCandidate, measureGeneralImageVerifiedFacts } from './pixels';
+import { countGeneralImageChangedPixels, createGeneralImageOverlayPreview, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImageBytes, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageOverlay, deriveGeneralImageProtectedOverlay, encodeGeneralImagePixels, formatGeneralImageVerifiedFactsFeedback, measureGeneralImageCandidate, measureGeneralImageVerifiedFacts, prepareGeneralImageKeep, prepareGeneralImageKeepAsync } from './pixels';
 
 describe('general image pixels', () => {
   it('round trips every alpha value and rejects dimensions and noncanonical wire bytes', () => {
@@ -123,5 +123,45 @@ describe('general image pixels', () => {
     expect(facts).toMatchObject({ detailTilesMeasured: 1, detailLossTiles: 1 });
     expect(facts.detailRetainedPercent).toBeLessThan(20);
     expect(formatGeneralImageVerifiedFactsFeedback(facts)).toMatch(/detailRetainedPercent=\d+ across 1 changed textured tiles \(1 below 60% of source fine detail\)\.$/);
+  });
+  it('yields across chunks during prepareGeneralImageKeepAsync on large frames and matches synchronous overlay derivation', async () => {
+    const width = 512;
+    const height = 512;
+    const sourceBytes = new Uint8Array(width * height * 4);
+    const candidateBytes = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      const base = i * 4;
+      const r = (i * 17) & 255;
+      const g = (i * 31) & 255;
+      const b = (i * 47) & 255;
+      sourceBytes[base] = r;
+      sourceBytes[base + 1] = g;
+      sourceBytes[base + 2] = b;
+      sourceBytes[base + 3] = 255;
+      candidateBytes[base] = i % 7 === 0 ? (r ^ 64) : r;
+      candidateBytes[base + 1] = g;
+      candidateBytes[base + 2] = b;
+      candidateBytes[base + 3] = 255;
+    }
+    const source = encodeGeneralImagePixels(width, height, sourceBytes)!;
+    const candidate = encodeGeneralImagePixels(width, height, candidateBytes)!;
+    let interleavedTurns = 0;
+    let running = true;
+    const pump = () => {
+      if (!running) return;
+      interleavedTurns += 1;
+      setTimeout(pump, 0);
+    };
+    setTimeout(pump, 0);
+    const asyncPrepared = await prepareGeneralImageKeepAsync(source, candidate);
+    running = false;
+    const syncPrepared = prepareGeneralImageKeep(source, candidate);
+    const legacyOverlay = deriveGeneralImageOverlay(source, candidate);
+    expect(interleavedTurns).toBeGreaterThanOrEqual(2);
+    expect(asyncPrepared).not.toBeNull();
+    expect(asyncPrepared!.changedPixels).toBe(syncPrepared!.changedPixels);
+    expect(asyncPrepared!.candidateBytes).toEqual(candidateBytes);
+    expect(asyncPrepared!.overlay).toEqual(syncPrepared!.overlay);
+    expect(asyncPrepared!.overlay).toEqual(legacyOverlay);
   });
 });

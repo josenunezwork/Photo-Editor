@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { createGeneralImageOverlayPreview, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageProtectedOverlay } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImageOverlayPreview, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageProtectedOverlay, generalImageByteLength } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { Select } from '@/ui/primitives/Select';
 
@@ -51,14 +51,24 @@ export function GeneralImageCompareView({ source, candidate, candidateId, mask, 
   const [mode, setMode] = useState<CompareMode>('swipe');
   const [swipe, setSwipe] = useState(50);
   const [showCandidate, setShowCandidate] = useState(true);
-  const changes = useMemo(() => deriveGeneralImageChangeOverlay(source, candidate, [245, 158, 11, 220]), [candidate, source]);
-  const protectedPixels = useMemo(() => mask ? deriveGeneralImageProtectedOverlay(mask, [59, 130, 246, 190]) : null, [mask]);
   const native = size === 'native';
+  const changes = useMemo(
+    () => (native || mode === 'changes' ? deriveGeneralImageChangeOverlay(source, candidate, [245, 158, 11, 220]) : null),
+    [candidate, mode, native, source],
+  );
+  const protectedPixels = useMemo(
+    () => (mask && (native || mode === 'protected') ? deriveGeneralImageProtectedOverlay(mask, [59, 130, 246, 190]) : null),
+    [mask, mode, native],
+  );
+  const maskAvailable = useMemo(
+    () => (native ? protectedPixels !== null : mask !== null && generalImageByteLength(mask.width, mask.height) !== null),
+    [mask, native, protectedPixels],
+  );
   const urls = useNativeUrls(source, candidate, changes, protectedPixels, native);
   const modes: readonly Readonly<{ id: CompareMode; label: string; disabled?: boolean }>[] = [
     { id: 'side-by-side', label: GENERAL_IMAGE_COPY.compareSideBySide }, { id: 'swipe', label: GENERAL_IMAGE_COPY.compareSwipe },
     { id: 'toggle', label: GENERAL_IMAGE_COPY.compareToggle }, { id: 'changes', label: GENERAL_IMAGE_COPY.compareChanges },
-    { id: 'protected', label: GENERAL_IMAGE_COPY.compareProtectedArea, disabled: protectedPixels === null },
+    { id: 'protected', label: GENERAL_IMAGE_COPY.compareProtectedArea, disabled: !maskAvailable },
   ];
   const sourceImage = <FrameImage pixels={source} assetId={`${candidateId}-source`} role="source" alt={COPY.source} native={native} url={urls?.source ?? null} />;
   const candidateImage = <FrameImage pixels={candidate} assetId={candidateId} role="candidate" alt={COPY.candidate} native={native} url={urls?.candidate ?? null} />;

@@ -4,6 +4,24 @@ import { measureGeneralImageDetailRetention } from './detailRetention';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const ASYNC_PIXEL_YIELD_BYTES = 262_144;
+const ASYNC_SLICE_BUDGET_MS = 6;
+
+function yieldPixelSlice(): Promise<void> {
+  if (typeof MessageChannel !== 'undefined') {
+    return new Promise<void>(resolve => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel.port1.onmessage = null;
+        resolve();
+      };
+      channel.port2.postMessage(null);
+    });
+  }
+  return new Promise<void>(resolve => {
+    setTimeout(resolve, 0);
+  });
+}
 
 export function generalImageByteLength(width: number, height: number): number | null {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > GENERAL_IMAGE_LIMITS.maxPixels) return null;
@@ -105,6 +123,120 @@ export function countGeneralImageChangedPixels(source: GeneralImagePixels, candi
   return changed;
 }
 
+export interface PreparedGeneralImageKeep {
+  readonly changedPixels: number;
+  readonly candidateBytes: Uint8Array;
+  readonly overlay: GeneralImagePixels | null;
+}
+
+/** Single-pass decode, change count, and sparse overlay builder for small frames. */
+export function prepareGeneralImageKeep(
+  source: GeneralImagePixels,
+  candidate: GeneralImagePixels,
+  skipOverlayWhenUnchanged = true,
+): PreparedGeneralImageKeep | null {
+  if (source.width !== candidate.width || source.height !== candidate.height) return null;
+  const before = decodeGeneralImagePixels(source);
+  const after = decodeGeneralImagePixels(candidate);
+  if (!before || !after) return null;
+  const overlayBytes = new Uint8Array(before.length);
+  let changedPixels = 0;
+  let allChangedOpaque = true;
+  for (let offset = 0; offset < before.length; offset += 4) {
+    const changed = before[offset] !== after[offset]
+      || before[offset + 1] !== after[offset + 1]
+      || before[offset + 2] !== after[offset + 2]
+      || before[offset + 3] !== after[offset + 3];
+    if (!changed) continue;
+    changedPixels += 1;
+    if (!allChangedOpaque) continue;
+    if (after[offset + 3] !== 255) {
+      allChangedOpaque = false;
+      continue;
+    }
+    overlayBytes[offset] = after[offset]!;
+    overlayBytes[offset + 1] = after[offset + 1]!;
+    overlayBytes[offset + 2] = after[offset + 2]!;
+    overlayBytes[offset + 3] = 255;
+  }
+  const overlay = allChangedOpaque && (changedPixels > 0 || !skipOverlayWhenUnchanged)
+    ? encodeGeneralImagePixels(source.width, source.height, overlayBytes)
+    : null;
+  return Object.freeze({ changedPixels, candidateBytes: after, overlay });
+}
+
+/**
+ * Decodes source and candidate once in yielded slices so multi-megapixel Keep preflight
+ * never stacks base64 decoding, change counting, hashing, and overlay generation into one long task.
+ */
+export async function prepareGeneralImageKeepAsync(
+  source: GeneralImagePixels,
+  candidate: GeneralImagePixels,
+  signal?: AbortSignal,
+  skipOverlayWhenUnchanged = true,
+): Promise<PreparedGeneralImageKeep | null> {
+  if (signal?.aborted || source.width !== candidate.width || source.height !== candidate.height) return null;
+  const byteLength = generalImageByteLength(source.width, source.height);
+  if (byteLength === null) return null;
+  if (byteLength <= ASYNC_PIXEL_YIELD_BYTES) {
+    return prepareGeneralImageKeep(source, candidate, skipOverlayWhenUnchanged);
+  }
+  const forceStageYield = byteLength >= 1_048_576;
+  let sliceStart = performance.now();
+  const before = decodeGeneralImageBytes(source.rgbaBase64, byteLength);
+  if (!before || signal?.aborted) return null;
+  if (forceStageYield || performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+    await yieldPixelSlice();
+    if (signal?.aborted) return null;
+    sliceStart = performance.now();
+  }
+  const after = decodeGeneralImageBytes(candidate.rgbaBase64, byteLength);
+  if (!after || signal?.aborted) return null;
+  if (forceStageYield || performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+    await yieldPixelSlice();
+    if (signal?.aborted) return null;
+    sliceStart = performance.now();
+  }
+  const overlayBytes = new Uint8Array(byteLength);
+  let changedPixels = 0;
+  let allChangedOpaque = true;
+  const chunkBytes = 1_048_576;
+  for (let start = 0; start < byteLength; start += chunkBytes) {
+    const end = Math.min(byteLength, start + chunkBytes);
+    for (let offset = start; offset < end; offset += 4) {
+      const changed = before[offset] !== after[offset]
+        || before[offset + 1] !== after[offset + 1]
+        || before[offset + 2] !== after[offset + 2]
+        || before[offset + 3] !== after[offset + 3];
+      if (!changed) continue;
+      changedPixels += 1;
+      if (!allChangedOpaque) continue;
+      if (after[offset + 3] !== 255) {
+        allChangedOpaque = false;
+        continue;
+      }
+      overlayBytes[offset] = after[offset]!;
+      overlayBytes[offset + 1] = after[offset + 1]!;
+      overlayBytes[offset + 2] = after[offset + 2]!;
+      overlayBytes[offset + 3] = 255;
+    }
+    if (end < byteLength && performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+      await yieldPixelSlice();
+      if (signal?.aborted) return null;
+      sliceStart = performance.now();
+    }
+  }
+  if (!allChangedOpaque || (changedPixels === 0 && skipOverlayWhenUnchanged)) {
+    return Object.freeze({ changedPixels, candidateBytes: after, overlay: null });
+  }
+  if (forceStageYield || performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+    await yieldPixelSlice();
+    if (signal?.aborted) return null;
+  }
+  const overlay = encodeGeneralImagePixels(source.width, source.height, overlayBytes);
+  return Object.freeze({ changedPixels, candidateBytes: after, overlay });
+}
+
 /** One preview per live pixel object; exact source fields prevent reuse after caller mutation. */
 const previewMemo = new WeakMap<GeneralImagePixels, Readonly<{
   sourceWidth: number; sourceHeight: number; rgbaBase64: string;
@@ -117,18 +249,39 @@ export async function createGeneralImagePreview(pixels: GeneralImagePixels, asse
   if (cached && cached.sourceWidth === pixels.width && cached.sourceHeight === pixels.height && cached.rgbaBase64 === pixels.rgbaBase64) {
     return { assetId, role, width: cached.width, height: cached.height, dataUrl: cached.dataUrl };
   }
+  const shouldYield = (generalImageByteLength(pixels.width, pixels.height) ?? 0) > ASYNC_PIXEL_YIELD_BYTES;
+  let sliceStart = shouldYield ? performance.now() : 0;
   const bytes = decodeGeneralImagePixels(pixels);
   if (!bytes) throw new Error('Invalid image pixels.');
+  if (shouldYield && performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+    await yieldPixelSlice();
+    sliceStart = performance.now();
+  }
   const scale = Math.min(1, 512 / Math.max(pixels.width, pixels.height));
   const width = Math.max(1, Math.round(pixels.width * scale));
   const height = Math.max(1, Math.round(pixels.height * scale));
   let data = bytes;
   if (width !== pixels.width || height !== pixels.height) {
     data = new Uint8Array(width * height * 4);
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-      const source = (Math.min(pixels.height - 1, Math.floor(y / scale)) * pixels.width + Math.min(pixels.width - 1, Math.floor(x / scale))) * 4;
-      data.set(bytes.subarray(source, source + 4), (y * width + x) * 4);
+    for (let y = 0; y < height; y += 1) {
+      const srcY = Math.min(pixels.height - 1, Math.floor(y / scale)) * pixels.width;
+      const dstRow = y * width;
+      for (let x = 0; x < width; x += 1) {
+        const source = (srcY + Math.min(pixels.width - 1, Math.floor(x / scale))) * 4;
+        const dst = (dstRow + x) * 4;
+        data[dst] = bytes[source]!;
+        data[dst + 1] = bytes[source + 1]!;
+        data[dst + 2] = bytes[source + 2]!;
+        data[dst + 3] = bytes[source + 3]!;
+      }
+      if (shouldYield && y + 1 < height && performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+        await yieldPixelSlice();
+        sliceStart = performance.now();
+      }
     }
+  }
+  if (shouldYield && performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+    await yieldPixelSlice();
   }
   const png = encodeRgba8Png({ width, height, data });
   const dataUrl = `data:image/png;base64,${bytesToBase64(png)}`;

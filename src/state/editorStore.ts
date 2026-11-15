@@ -326,6 +326,18 @@ export interface LayerResourceBridge {
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
   /** Atomically allocate, upload, and attest pixels for a source that is not live yet. */
   installLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
+  /** Non-blocking sibling of {@link installLayerPixelsChecked} for large raster publications. */
+  installLayerPixelsCheckedAsync?: (
+    layer: Layer,
+    width: number,
+    height: number,
+    pixels: Uint8Array,
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly stripRows?: number;
+      readonly onProgress?: (fraction: number) => void;
+    },
+  ) => Promise<boolean>;
   /** Atomically stage, install, and attest replacement pixels without disturbing a live source on failure. */
   replaceLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
   /** Exact native snapshot and checked restoration for source-size changes. */

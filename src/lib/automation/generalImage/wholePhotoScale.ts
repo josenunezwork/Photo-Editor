@@ -45,7 +45,7 @@ export interface CompositeWholePhotoResult {
   readonly changedPixels: number;
 }
 
-const SRGB8_TO_LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
 const LINEAR_BUCKETS = 4096;
 const LINEAR_TO_SRGB8 = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, index) =>
   Math.round(Math.min(1, Math.max(0, linearToSrgbChannel(index / LINEAR_BUCKETS))) * 255),
@@ -679,24 +679,13 @@ export function buildWholePhotoChangePlan(
   }
   const detailWeights = boxMean3x3(rawDetail, requestWidth, requestHeight);
 
-  let activeDocumentBounds: AreaEditRect | null = null;
-  if (support) {
-    // Bilinear upsampling `u = (x + 0.5) * (reqW / docW) - 0.5` is strictly `0` wherever `u <= support.minX - 1` or `u >= support.maxX + 1`.
-    const docScaleX = documentWidth / requestWidth;
-    const docScaleY = documentHeight / requestHeight;
-    const docX0 = Math.max(0, Math.floor((support.bounds.x - 1 + 0.5) * docScaleX - 0.5));
-    const docY0 = Math.max(0, Math.floor((support.bounds.y - 1 + 0.5) * docScaleY - 0.5));
-    const docX1 = Math.min(documentWidth - 1, Math.ceil((support.bounds.x + support.bounds.width + 0.5) * docScaleX - 0.5));
-    const docY1 = Math.min(documentHeight - 1, Math.ceil((support.bounds.y + support.bounds.height + 0.5) * docScaleY - 0.5));
-    if (docX1 >= docX0 && docY1 >= docY0) {
-      activeDocumentBounds = Object.freeze({
-        x: docX0,
-        y: docY0,
-        width: docX1 - docX0 + 1,
-        height: docY1 - docY0 + 1,
-      });
-    }
-  }
+  const activeDocumentBounds = projectWorkingSupportToDocumentBounds(
+    support?.bounds ?? null,
+    requestWidth,
+    requestHeight,
+    documentWidth,
+    documentHeight,
+  );
 
   return Object.freeze({
     requestWidth,
@@ -707,6 +696,30 @@ export function buildWholePhotoChangePlan(
     detailWeights,
     activeDocumentBounds,
     activeWorkingBounds: support?.bounds ?? null,
+  });
+}
+
+/** Projects working-grid nonzero mask support onto tight full-document integer bounds under bilinear centre mapping. */
+export function projectWorkingSupportToDocumentBounds(
+  workingBounds: AreaEditRect | null,
+  requestWidth: number,
+  requestHeight: number,
+  documentWidth: number,
+  documentHeight: number,
+): AreaEditRect | null {
+  if (!workingBounds) return null;
+  const docScaleX = documentWidth / requestWidth;
+  const docScaleY = documentHeight / requestHeight;
+  const docX0 = Math.max(0, Math.floor((workingBounds.x - 1 + 0.5) * docScaleX - 0.5));
+  const docY0 = Math.max(0, Math.floor((workingBounds.y - 1 + 0.5) * docScaleY - 0.5));
+  const docX1 = Math.min(documentWidth - 1, Math.ceil((workingBounds.x + workingBounds.width + 0.5) * docScaleX - 0.5));
+  const docY1 = Math.min(documentHeight - 1, Math.ceil((workingBounds.y + workingBounds.height + 0.5) * docScaleY - 0.5));
+  if (docX1 < docX0 || docY1 < docY0) return null;
+  return Object.freeze({
+    x: docX0,
+    y: docY0,
+    width: docX1 - docX0 + 1,
+    height: docY1 - docY0 + 1,
   });
 }
 
@@ -1110,8 +1123,8 @@ export function compositeWholePhotoFullBuffer(
   });
 }
 
-/** Composites onto a screen-stage (`<= 1600px`) preview buffer so the live canvas draft matches full-res Keep semantics. */
-export function renderScaledPreviewRgba(
+/** Composites onto a screen-stage (`<= 1600px`) preview buffer and returns the reusable working-grid change plan. */
+export function renderScaledPreviewWithPlan(
   previewBaseRgba: Uint8Array,
   previewWidth: number,
   previewHeight: number,
@@ -1119,7 +1132,7 @@ export function renderScaledPreviewRgba(
   workingCandidateRgba: Uint8Array,
   requestWidth: number,
   requestHeight: number,
-): Uint8Array | null {
+): Readonly<{ previewRgba: Uint8Array; changePlan: WholePhotoChangePlan }> | null {
   if (
     previewBaseRgba.byteLength !== previewWidth * previewHeight * 4
     || workingSourceRgba.byteLength !== requestWidth * requestHeight * 4
@@ -1136,7 +1149,7 @@ export function renderScaledPreviewRgba(
     previewHeight,
   );
   if (!changePlan.activeDocumentBounds) {
-    return previewBaseRgba.slice();
+    return Object.freeze({ previewRgba: previewBaseRgba.slice(), changePlan });
   }
   const fullPreviewBounds: AreaEditRect = { x: 0, y: 0, width: previewWidth, height: previewHeight };
   const compositor = createWholePhotoStripCompositor(
@@ -1145,5 +1158,27 @@ export function renderScaledPreviewRgba(
     workingCandidateRgba,
     fullPreviewBounds,
   );
-  return compositor.compositeStrip(previewBaseRgba, 0, previewHeight).compositedStripRgba;
+  const previewRgba = compositor.compositeStrip(previewBaseRgba, 0, previewHeight).compositedStripRgba;
+  return Object.freeze({ previewRgba, changePlan });
+}
+
+/** Composites onto a screen-stage (`<= 1600px`) preview buffer so the live canvas draft matches full-res Keep semantics. */
+export function renderScaledPreviewRgba(
+  previewBaseRgba: Uint8Array,
+  previewWidth: number,
+  previewHeight: number,
+  workingSourceRgba: Uint8Array,
+  workingCandidateRgba: Uint8Array,
+  requestWidth: number,
+  requestHeight: number,
+): Uint8Array | null {
+  return renderScaledPreviewWithPlan(
+    previewBaseRgba,
+    previewWidth,
+    previewHeight,
+    workingSourceRgba,
+    workingCandidateRgba,
+    requestWidth,
+    requestHeight,
+  )?.previewRgba ?? null;
 }
