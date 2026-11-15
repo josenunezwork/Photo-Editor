@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
-import { GENERAL_IMAGE_FAILURE_HELP_COPY, generalImageFailureHelp } from './generalImageFailureHelp';
-import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN } from './generalImageRecoveryCopy';
+import { GENERAL_IMAGE_FAILURE_HELP_COPY, generalImageAttentionSentence, generalImageFailureHelp } from './generalImageFailureHelp';
+import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 
 function makeView(overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTaskView {
   return {
@@ -133,5 +133,20 @@ describe('generalImageFailureHelp', () => {
       canRetryExpired: false,
       canTryOnDevice: true,
     })).toBeNull();
+  });
+
+  it('maps closed task notices to closed recovery sentences without reading notice text', () => {
+    expect(generalImageAttentionSentence(
+      makeView({ phase: 'stopped', notice: { kind: 'continuation-refused', text: 'RAW_NOTICE_TEXT' } }),
+      null,
+    )).toBe(RECOVERY_COPY.guidance.continuationRefused);
+    expect(generalImageAttentionSentence(
+      makeView({ phase: 'ready', notice: { kind: 'continuation-refused', text: 'RAW_NOTICE_TEXT' } }),
+      null,
+    )).toBe(RECOVERY_COPY.guidance.freshTask);
+    expect(generalImageAttentionSentence(
+      makeView({ phase: 'stopped', notice: { kind: 'retirement-failed', text: 'RAW_NOTICE_TEXT' } }),
+      null,
+    )).toBe(RECOVERY_COPY.guidance.retirementFailed);
   });
 });

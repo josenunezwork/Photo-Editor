@@ -97,7 +97,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       source: original?.assets.find(asset => asset.role === 'source') ?? view.source,
       pendingDirection: activeOwnsCandidates ? view.pendingDirection : null,
     } : {}),
-      ...(kept ? { phase: 'published' as const } : publishing ? { phase: 'publishing' as const } : settled ? { phase: 'ready' as const } : {}),
+      ...(kept ? { phase: 'published' as const, terminalReason: 'accepted' as const, error: null } : publishing ? { phase: 'publishing' as const } : settled ? { phase: 'ready' as const, ...(stoppedByKeep ? { terminalReason: null } : {}) } : {}),
       transitionPending: pending || publishing || view.transitionPending, imageCostMicros: spentImage + view.imageCostMicros, modelCostMicros: spentModel + view.modelCostMicros,
       modelAllowanceMicros: original?.maxModelCostMicros ?? view.modelAllowanceMicros, goal: original?.goal ?? view.goal,
       ...(notice ? { summary: notice } : {}),

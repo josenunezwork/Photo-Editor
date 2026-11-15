@@ -184,6 +184,7 @@ describe('ephemeral engine follow-up chain', () => {
     expect(canvas.capture).toHaveBeenCalledOnce();
     expect(controller.getSnapshot().phase).toBe('ready');
     await controller.keep('human');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'published', terminalReason: 'accepted', notice: null, error: null });
     expect(vi.mocked(canvas.publish).mock.calls[1]![0].binding.revision).toBe(2);
     await session.send('more red');
     expect(session.snapshot().count).toBe(1);
