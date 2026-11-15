@@ -65,7 +65,17 @@ export function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: Expor
   return { width: region.w, height: region.h, data };
 }
 
+function withExactExport<T>(compositor: Compositor, fn: () => T): T {
+  return typeof compositor.withExactSpatialOps === 'function'
+    ? compositor.withExactSpatialOps(fn)
+    : fn();
+}
+
 export function scopedExportPixels(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels {
+  return withExactExport(compositor, () => scopedExportPixelsInner(compositor, document, scope));
+}
+
+function scopedExportPixelsInner(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels {
   if (scope === 'document') {
     return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb(target));
   }
@@ -146,6 +156,10 @@ function isolatedActiveLayerDocument(document: EditorDocument): { isolated: Edit
  * the u16 alpha; active-layer isolation reuses the same isolated document.
  */
 export function scopedExportPixels16(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels16 {
+  return withExactExport(compositor, () => scopedExportPixels16Inner(compositor, document, scope));
+}
+
+function scopedExportPixels16Inner(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels16 {
   if (scope === 'document') {
     return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb16(target));
   }

@@ -7,7 +7,7 @@ import * as noise from '@/engine/shaders/ops/noise';
 import * as pixel from '@/engine/shaders/ops/pixel';
 import * as stylize from '@/engine/shaders/ops/stylize';
 import * as tone from '@/engine/shaders/ops/tone';
-import { gaussianHalf, numberParam } from './curveMath';
+import { numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
@@ -54,12 +54,19 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
   if (direct) return [direct];
   const n = (key: string, fallback: number) => numberParam(node, key, fallback);
   const gaussian = (x: number, y = x) => {
-    const plan = gaussianPyramidPlan(Math.max(0, x), Math.max(0, y), width, height);
+    const sx = Math.max(0, x);
+    const sy = Math.max(0, y);
+    if (sx <= 1e-6 && sy <= 1e-6) return [];
+    const plan = gaussianPyramidPlan(sx, sy, width, height);
     const programs: ProgramRecipe[] = [];
-    if (plan.levels) programs.push(recipe('gaussian-downsample', composite.downsampleFragmentShader), recipe('gaussian-upsample', composite.upsampleFragmentShader));
-    for (const sigma of [plan.residualSigmaX, plan.residualSigmaY]) if (sigma > 1e-6) {
-      const half = gaussianHalf(sigma);
-      programs.push(recipe('gaussian-' + half.toString(), blur.gaussianFragmentShader(half)));
+    if (plan.levels > 0) {
+      programs.push(
+        recipe('gaussian-downsample', composite.downsampleFragmentShader),
+        recipe('gaussian-upsample', composite.upsampleFragmentShader),
+      );
+    }
+    if (plan.residualSigmaX > 1e-6 || plan.residualSigmaY > 1e-6) {
+      programs.push(recipe('gaussian-pass', blur.gaussianFragmentShader));
     }
     return programs;
   };
@@ -72,21 +79,34 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
     case 'glow': return [recipe('bright-pass', stylize.brightPassFragmentShader), ...gaussian(n('radius', 8)), recipe('glow-composite', composite.glowCompositeFragmentShader)];
     case 'high-pass': return [...gaussian(Math.max(0.5, n('radius', 10))), recipe('high-pass', blur.highPassFragmentShader)];
     case 'tilt-shift': return n('blur', 14) < 0.5 ? [] : [...gaussian(n('blur', 14)), recipe('tilt-shift', blur.tiltShiftCompositeFragmentShader)];
-    case 'box-blur': return [n('radiusX', 4), n('radiusY', 4)].map(r => Math.max(0, Math.min(50, Math.round(r)))).filter(r => r > 0).map(r => recipe('box-' + r.toString(), blur.boxBlurFragmentShader(r)));
+    case 'box-blur': {
+      const rx = Math.max(0, Math.min(50, Math.round(n('radiusX', 4))));
+      const ry = Math.max(0, Math.min(50, Math.round(n('radiusY', 4))));
+      if (rx <= 0 && ry <= 0) return [];
+      const strided = (rx >= blur.BOX_STRIDED_MIN_RADIUS && width > 2 * rx)
+        || (ry >= blur.BOX_STRIDED_MIN_RADIUS && height > 2 * ry);
+      return strided
+        ? [recipe('box-blur', blur.boxBlurFragmentShader), recipe('box-blur-strided', blur.boxBlurStridedFragmentShader)]
+        : [recipe('box-blur', blur.boxBlurFragmentShader)];
+    }
     case 'motion-blur': {
       const distance = Math.max(0, n('distance', 20));
+      if (distance < 0.5) return [];
       const taps = Math.max(2, Math.min(128, Math.round(distance) + 1));
-      return distance < 0.5 ? [] : [recipe('motion-' + taps.toString(), blur.motionBlurFragmentShader(taps))];
+      return taps >= blur.MOTION_STRIDED_MIN_TAPS && Math.min(width, height) >= 8
+        ? [recipe('motion-blur', blur.motionBlurFragmentShader), recipe('motion-blur-strided', blur.motionBlurStridedFragmentShader)]
+        : [recipe('motion-blur', blur.motionBlurFragmentShader)];
     }
-    case 'pixelize': {
-      const sizeX = Math.max(1, Math.min(96, Math.round(n('sizeX', 16))));
-      const sizeY = Math.max(1, Math.min(96, Math.round(n('sizeY', 16))));
-      return [recipe('pixelize-' + sizeX.toString() + 'x' + sizeY.toString(), pixel.pixelizeFragmentShader(sizeX, sizeY))];
-    }
-    case 'oil-paint': {
-      const r = Math.max(1, Math.min(6, Math.round(n('radius', 4))));
-      return [recipe('oil-paint-' + r.toString(), pixel.oilPaintFragmentShader(r))];
-    }
+    case 'pixelize': return [
+      recipe('pixelize-h', pixel.pixelizeHorizFragmentShader),
+      recipe('pixelize-v', pixel.pixelizeVertFragmentShader),
+      recipe('pixelize-resolve', pixel.pixelizeResolveFragmentShader),
+    ];
+    case 'oil-paint': return [
+      recipe('oil-paint-h', pixel.oilPaintHorizFragmentShader),
+      recipe('oil-paint-v', pixel.oilPaintVertFragmentShader),
+      recipe('oil-paint-resolve', pixel.oilPaintResolveFragmentShader),
+    ];
     default: return [];
   }
 }

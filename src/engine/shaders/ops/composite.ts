@@ -66,38 +66,61 @@ export const selectionClipFragmentShader = [
   '}',
 ].join('\n');
 
-// Pyramid downsample: box-average the source region covered by each destination texel.
-// uHalfTexel is a half-texel offset (in source UV) on whichever axes are being halved, and 0 on
-// axes kept at full resolution, so the same shader serves uniform and single-axis reductions.
-// CLAMP_TO_EDGE (pooled-texture default) reproduces GEGL's default `clamp` abyss at borders.
+// Pyramid downsample: 1-texel border-padded [1, 3, 3, 1] / 8 binomial filter along each reduced
+// axis (`uReduceX/Y == 1`), identity read along unreduced axes (`uReduceX/Y == 0`). Clamping source
+// texel indices to `[0, uSrcSize - 1]` keeps coarse[0] == src[0] and coarse[last] == src[last] so
+// CLAMP_TO_EDGE reproduces GEGL's default `clamp` abyss across multi-level blurs without border
+// drift, and `constantChannels` preserves flat alpha and uniform colour bit-for-bit.
 export const downsampleFragmentShader = [
   '#version 300 es',
   'precision highp float;',
   'precision highp sampler2D;',
   'in vec2 vUv;',
   'uniform sampler2D uSource;',
-  'uniform vec2 uHalfTexel;',
+  'uniform vec2 uSrcSize;',
+  'uniform int uReduceX;',
+  'uniform int uReduceY;',
   'uniform int uPremultiply;',
   'out vec4 outColor;',
-  'vec4 grab(vec2 uv) {',
-  '  vec4 c = texture(uSource, uv);',
+  'const float WEIGHTS[4] = float[4](0.125, 0.375, 0.375, 0.125);',
+  'vec4 grab(float px, float py) {',
+  '  vec2 clamped = clamp(vec2(px, py), vec2(0.0), uSrcSize - 1.0);',
+  '  vec4 c = texture(uSource, (clamped + 0.5) / uSrcSize);',
   '  if (uPremultiply == 1) c.rgb *= c.a;',
   '  return c;',
   '}',
   'void main() {',
-  '  vec2 h = uHalfTexel;',
-  '  vec4 acc = grab(vUv + vec2(-h.x, -h.y))',
-  '           + grab(vUv + vec2( h.x, -h.y))',
-  '           + grab(vUv + vec2(-h.x,  h.y))',
-  '           + grab(vUv + vec2( h.x,  h.y));',
-  '  outColor = acc * 0.25;',
+  '  ivec2 dst = ivec2(gl_FragCoord.xy);',
+  '  int tapsX = (uReduceX == 1) ? 4 : 1;',
+  '  int tapsY = (uReduceY == 1) ? 4 : 1;',
+  '  float baseX = (uReduceX == 1) ? float(2 * (dst.x - 1) - 1) : float(dst.x);',
+  '  float baseY = (uReduceY == 1) ? float(2 * (dst.y - 1) - 1) : float(dst.y);',
+  '  vec4 refSample = grab(baseX, baseY);',
+  '  bvec4 constantChannels = bvec4(true);',
+  '  vec4 acc = vec4(0.0);',
+  '  for (int iy = 0; iy < tapsY; iy++) {',
+  '    float wy = (uReduceY == 1) ? WEIGHTS[iy] : 1.0;',
+  '    float py = baseY + float(iy);',
+  '    for (int ix = 0; ix < tapsX; ix++) {',
+  '      float wx = (uReduceX == 1) ? WEIGHTS[ix] : 1.0;',
+  '      vec4 sampleColor = grab(baseX + float(ix), py);',
+  '      constantChannels = bvec4(',
+  '        constantChannels.x && sampleColor.x == refSample.x,',
+  '        constantChannels.y && sampleColor.y == refSample.y,',
+  '        constantChannels.z && sampleColor.z == refSample.z,',
+  '        constantChannels.w && sampleColor.w == refSample.w',
+  '      );',
+  '      acc += sampleColor * (wx * wy);',
+  '    }',
+  '  }',
+  '  outColor = mix(acc, refSample, constantChannels);',
   '}',
 ].join('\n');
 
-// Pyramid upsample: manual bilinear from the reduced-resolution texture. Done in the shader (not
-// via a LINEAR sampler) so it works with the pool's NEAREST textures and never mutates their
-// filter state. Data stays premultiplied through the chain; only the final full-res pass
-// un-premultiplies. CLAMP_TO_EDGE handles the +texel taps at the far border.
+// Pyramid upsample: manual Chaikin [3, 1] / 4 bilinear from the border-padded coarse level so
+// pooled NEAREST textures never mutate filter state. Expanded axes (`uExpandX/Y == 1`) map fine
+// fragment centers `dx + 0.5` to `0.5 * dx + 0.75 = gl_FragCoord * 0.5 + 0.5`, cancelling the
+// downsample center `2 * cx - 1.5` with zero phase shift on both odd and even dimensions.
 export const upsampleFragmentShader = [
   '#version 300 es',
   'precision highp float;',
@@ -105,20 +128,35 @@ export const upsampleFragmentShader = [
   'in vec2 vUv;',
   'uniform sampler2D uSource;',
   'uniform vec2 uSrcSize;',
+  'uniform int uExpandX;',
+  'uniform int uExpandY;',
   'uniform int uUnpremultiply;',
   'out vec4 outColor;',
   'void main() {',
   '  vec2 texel = 1.0 / uSrcSize;',
-  '  vec2 st = vUv * uSrcSize - 0.5;',
+  '  vec2 st = vec2(',
+  '    (uExpandX == 1) ? (gl_FragCoord.x * 0.5 + 0.5) : (gl_FragCoord.x - 0.5),',
+  '    (uExpandY == 1) ? (gl_FragCoord.y * 0.5 + 0.5) : (gl_FragCoord.y - 0.5)',
+  '  );',
   '  vec2 base = floor(st);',
   '  vec2 f = st - base;',
-  '  vec2 uv00 = (base + 0.5) * texel;',
-  '  vec4 s00 = texture(uSource, uv00);',
-  '  vec4 s10 = texture(uSource, uv00 + vec2(texel.x, 0.0));',
-  '  vec4 s01 = texture(uSource, uv00 + vec2(0.0, texel.y));',
-  '  vec4 s11 = texture(uSource, uv00 + vec2(texel.x, texel.y));',
+  '  vec2 p00 = clamp(base, vec2(0.0), uSrcSize - 1.0);',
+  '  vec2 p11 = clamp(base + 1.0, vec2(0.0), uSrcSize - 1.0);',
+  '  vec4 s00 = texture(uSource, (vec2(p00.x, p00.y) + 0.5) * texel);',
+  '  vec4 s10 = texture(uSource, (vec2(p11.x, p00.y) + 0.5) * texel);',
+  '  vec4 s01 = texture(uSource, (vec2(p00.x, p11.y) + 0.5) * texel);',
+  '  vec4 s11 = texture(uSource, (vec2(p11.x, p11.y) + 0.5) * texel);',
+  '  bvec4 constantChannels = bvec4(',
+  '    s00.x == s10.x && s00.x == s01.x && s00.x == s11.x,',
+  '    s00.y == s10.y && s00.y == s01.y && s00.y == s11.y,',
+  '    s00.z == s10.z && s00.z == s01.z && s00.z == s11.z,',
+  '    s00.w == s10.w && s00.w == s01.w && s00.w == s11.w',
+  '  );',
   '  vec4 result = mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);',
-  '  if (uUnpremultiply == 1 && result.a > 0.000001) result.rgb /= result.a;',
+  '  result = mix(result, s00, constantChannels);',
+  '  if (uUnpremultiply == 1 && result.a > 0.000001) {',
+  '    result.rgb = mix(result.rgb / result.a, vec3(1.0), equal(result.rgb, vec3(result.a)));',
+  '  }',
   '  outColor = result;',
   '}',
 ].join('\n');

@@ -56,9 +56,10 @@ function gaussianAxisReach(levels: number, residualSigma: number): number {
   }
 
   // Pyramid path: the FIR kernel runs at 1/2^levels resolution, and each
-  // downsample (2x2 box) / upsample (bilinear) level spreads at most one
-  // pixel of its own resolution. 2^L * (half + 2) + 2 dominates the exact sum.
-  return 2 ** levels * (half + 2) + 2;
+  // [1, 3, 3, 1]/8 downsample + Chaikin bilinear upsample step spreads at most
+  // 2.5 * 2^k full-res pixels; 2^L * (half + 3) dominates the sum and stays
+  // monotonic across every level crossover.
+  return 2 ** levels * (half + 3);
 }
 
 /**

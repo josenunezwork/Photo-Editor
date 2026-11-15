@@ -732,6 +732,7 @@ export class Compositor {
   private cachedSelection: Document['selection'] = null;
   private cachedRevision = -1;
   private cachedVariant: CompositeVariant = 'full';
+  private cachedExactSpatialOps = false;
   private cachedWidth = 0;
   private cachedHeight = 0;
   private comparisonSnapshot: Texture | null = null;
@@ -1553,6 +1554,10 @@ export class Compositor {
     };
   }
 
+  withExactSpatialOps<T>(fn: () => T): T {
+    return this.ops.withExactSpatialOps(fn);
+  }
+
   composite(document: Document): Framebuffer {
     return this.compositeVariant(document, 'full');
   }
@@ -1561,6 +1566,7 @@ export class Compositor {
     this.ops.setDocumentLutAssets(document.lutAssets);
     this.syncSelection(document);
     this.ensureCompositeTargets(document.width, document.height);
+    const exactSpatialOps = this.ops.isExactSpatialOps();
 
     if (
       this.cachedComposite &&
@@ -1569,6 +1575,7 @@ export class Compositor {
       this.cachedSelection === document.selection &&
       this.cachedRevision === document.revision &&
       this.cachedVariant === variant &&
+      this.cachedExactSpatialOps === exactSpatialOps &&
       this.cachedWidth === document.width &&
       this.cachedHeight === document.height
     ) {
@@ -1614,6 +1621,7 @@ export class Compositor {
     this.cachedSelection = document.selection;
     this.cachedRevision = document.revision;
     this.cachedVariant = variant;
+    this.cachedExactSpatialOps = exactSpatialOps;
     this.cachedWidth = document.width;
     this.cachedHeight = document.height;
     recordCompositeMode(this.perf, 'full');
@@ -2342,6 +2350,7 @@ export class Compositor {
     this.cachedSelection = document.selection;
     this.cachedRevision = revision;
     this.cachedVariant = 'full';
+    this.cachedExactSpatialOps = this.ops.isExactSpatialOps();
     this.cachedWidth = document.width;
     this.cachedHeight = document.height;
     this.pendingDirty = null;
