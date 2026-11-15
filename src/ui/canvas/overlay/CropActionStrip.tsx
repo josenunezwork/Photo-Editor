@@ -23,6 +23,14 @@ interface CropActionStripProps {
   onRectChange: (rect: RectShape, edge?: 'width' | 'height') => void;
   onApply: (rect: RectShape) => boolean;
   onCancel: () => boolean;
+  angle?: number;
+  constrain?: boolean;
+  drawing?: boolean;
+  straightenDisabled?: boolean;
+  onAngleChange?: (angle: number) => void;
+  onConstrainChange?: (constrain: boolean) => void;
+  onDrawHorizon?: () => void;
+  onAuto?: () => Promise<boolean | null>;
 }
 
 export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStripProps>(function CropActionStrip({
@@ -35,11 +43,14 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   onRectChange,
   onApply,
   onCancel,
+  angle = 0, constrain = true, drawing = false, straightenDisabled = false, onAngleChange, onConstrainChange, onDrawHorizon, onAuto,
 }, completionRef) {
   const stripRef = useRef<HTMLDivElement>(null);
   const geometryScrollRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; scrollLeft: number } | null>(null);
   const [finishFields, setFinishFields] = useState(false);
+  const [analysing, setAnalysing] = useState(false);
+  const [autoMessage, setAutoMessage] = useState('');
 
   const applyPreview = (returnFocus: boolean) => {
     const strip = stripRef.current;
@@ -132,7 +143,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         }
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
           || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        if (event.key !== 'Escape' && (event.key !== 'Enter' || !(target instanceof HTMLInputElement) || target.type !== 'number')) return;
+        if (event.key !== 'Escape' && (event.key !== 'Enter' || !(target instanceof HTMLInputElement) || (target.type !== 'number' && target.type !== 'range'))) return;
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;
@@ -220,6 +231,20 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           </Tooltip>
         </div>
       </div>
+      {onAngleChange ? <div className="flex flex-wrap items-center gap-2 border-t border-border px-1 pt-1 text-[11px]">
+        <label className="flex w-full items-center gap-2">
+          {cropActionStripCopy.straighten}
+          <input aria-label={cropActionStripCopy.straighten} className="min-w-12 flex-1 accent-accent" disabled={straightenDisabled} max="45" min="-45" onChange={event => onAngleChange(Number(event.target.value) * Math.PI / 180)} step="0.1" type="range" value={angle * 180 / Math.PI} />
+          <output className="w-12 shrink-0 text-right tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
+        </label>
+        <button className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={analysing || straightenDisabled} onClick={() => {
+          setAnalysing(true);
+          void onAuto?.().then(result => { if (result !== null) setAutoMessage(result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone); }).catch(() => setAutoMessage(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
+        }} title={cropActionStripCopy.autoHint} type="button">{cropActionStripCopy.auto}{analysing ? '…' : ''}</button>
+        <button aria-pressed={drawing} className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={straightenDisabled} onClick={onDrawHorizon} type="button">{cropActionStripCopy.draw}</button>
+        <label className="flex items-center gap-1"><input checked={constrain} onChange={event => onConstrainChange?.(event.target.checked)} type="checkbox" />{cropActionStripCopy.constrain}</label>
+        {straightenDisabled || drawing || autoMessage ? <p className="w-full text-secondary" role="status">{straightenDisabled ? cropActionStripCopy.unsupported : drawing ? cropActionStripCopy.drawing : autoMessage}</p> : null}
+      </div> : null}
       {finishFields ? <p className="w-full px-1 text-[11px] text-secondary" role="status">{cropActionStripCopy.finishFields}</p> : null}
     </div>
   );

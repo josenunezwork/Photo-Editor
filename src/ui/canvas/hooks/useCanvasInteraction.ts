@@ -114,7 +114,8 @@ import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 
 import type { OpenImageFileOptions, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
-import { cropAspectRatioValue } from '@/tools/cropPresets';
+import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
+import { cropOutputRect, horizonCorrection } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -1121,7 +1122,7 @@ export interface CanvasInteractionResult {
   readonly endPointer: (event: PointerEvent<HTMLElement>) => void;
   readonly onWheel: (event: WheelEvent<HTMLElement>) => void;
   readonly clearPointerCursor: () => void;
-  readonly commitCrop: (rect: RectShape) => void;
+  readonly commitCrop: (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => void;
   /**
    * Finish or abandon a Free Transform without a keyboard. Enter and Escape
    * were the only routes, and the three commits and the cancel restore are all
@@ -3424,27 +3425,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const commitCrop = useCallback(
-    (rect: RectShape) => {
+    (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => {
       const currentDocument = useEditorStore.getState().document;
 
       if (!currentDocument) {
         return;
       }
 
-      const crop = clampRectToDocument(rect, currentDocument);
-
-      if (!rectHasArea(crop)) {
-        return;
-      }
-
-      // Round edges as a pair. Rounding origin and extent independently can
-      // turn a valid fractional preview at the right/bottom boundary into an
-      // out-of-bounds checked operation.
-      const cropX = Math.max(0, Math.min(currentDocument.width - 1, Math.round(crop.x)));
-      const cropY = Math.max(0, Math.min(currentDocument.height - 1, Math.round(crop.y)));
-      const cropRight = Math.max(cropX + 1, Math.min(currentDocument.width, Math.round(crop.x + crop.w)));
-      const cropBottom = Math.max(cropY + 1, Math.min(currentDocument.height, Math.round(crop.y + crop.h)));
-      const operation: DocumentGeometryOperation = { kind: 'crop', x: cropX, y: cropY, width: cropRight - cropX, height: cropBottom - cropY };
+      const angle = options?.angle ?? 0;
+      if (!rectHasArea(rect)) return;
+      const crop = cropOutputRect(rect, currentDocument, angle, options?.constrain !== false);
+      const operation: DocumentGeometryOperation = { kind: 'crop', x: crop.x, y: crop.y, width: crop.w, height: crop.h, ...(angle ? { angle } : {}) };
       // The shared executor rejects while a source document edit is active.
       // Retire this crop interaction before entering its synchronous preflight.
       interactionRef.current = null;
@@ -3811,6 +3802,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
+    if (activeTool === 'crop' && interactionRef.current?.type === 'crop') {
+      if (event.target instanceof Element && event.target.closest('[data-crop-preview]')) return;
+      event.preventDefault();
+      commitCropPreview();
+      return;
+    }
     if (!document || (activeTool !== 'move' && activeTool !== 'text')) {
       return;
     }
@@ -4001,7 +3998,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'crop' && interaction?.type === 'crop') {
-      const cropRect = clampRectToDocument(interaction.rect, document);
+      if (interaction.drawHorizon) {
+        setInteraction({ ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId } });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+      const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
       const target = rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
 
       if (target && target !== 'draw') {
@@ -4384,11 +4387,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'marquee' || activeTool === 'crop') {
       const aspectRatio = activeTool === 'crop'
-        ? cropAspectRatioValue(toolOptions.cropAspectRatio, document)
+        ? sessionCropRatio(toolOptions.cropAspectRatio, document)
         : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
       const rect = normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey, aspectRatio);
       setInteraction({
         type: activeTool,
+        ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain } : {}),
         start: docPoint,
         current: docPoint,
         rect,
@@ -4664,7 +4668,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     updateCursor(point);
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
-          const cropRect = clampRectToDocument(interaction.rect, document);
+          const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           return rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
         })()
       : null;
@@ -4775,9 +4779,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (interaction?.type === 'crop' && interaction.horizon?.pointerId === event.pointerId) {
+      const lineLength = Math.hypot(docPoint.x - interaction.horizon.start.x, docPoint.y - interaction.horizon.start.y) * viewport.zoom;
+      const angle = lineLength >= 12 ? horizonCorrection(interaction.horizon.start, docPoint) : interaction.angle;
+      setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint }, angle });
+      event.preventDefault();
+      return;
+    }
+
     if ((interaction?.type === 'marquee' || interaction?.type === 'crop') && interaction.drag?.pointerId === event.pointerId) {
       const aspectRatio = interaction.type === 'crop'
-        ? cropAspectRatioValue(toolOptions.cropAspectRatio, document)
+        ? sessionCropRatio(toolOptions.cropAspectRatio, document)
         : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
       const dx = docPoint.x - interaction.drag.start.x;
       const dy = docPoint.y - interaction.drag.start.y;
@@ -5259,6 +5271,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       commitGradient({ start: interaction.start, end: interaction.current }, interaction);
       setInteraction(null);
     } else if (interaction?.type === 'crop') {
+      if (interaction.horizon?.pointerId === event.pointerId) {
+        setInteraction({ ...interaction, horizon: undefined, drawHorizon: false });
+      }
       const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
 
       if (!rectHasArea(rect)) {
@@ -5461,7 +5476,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const rect = clampRectToDocument(interaction.rect, currentDocument);
+        const rect = cropOutputRect(interaction.rect, currentDocument, interaction.angle ?? 0, interaction.constrain !== false);
 
         if (!rectHasArea(rect)) {
           return;
@@ -5635,7 +5650,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
-    const aspectRatio = cropAspectRatioValue(toolOptions.cropAspectRatio, document);
+    const aspectRatio = sessionCropRatio(toolOptions.cropAspectRatio, document);
     const ratioLockedRect = aspectRatio && changedDimension === 'width'
       ? { ...rect, h: rect.w / aspectRatio }
       : aspectRatio && changedDimension === 'height'

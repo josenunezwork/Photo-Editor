@@ -125,6 +125,8 @@ import {
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
+import { useCropSession } from '@/tools/cropSession';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { selectionRetainedBytes } from '@/model/Selection';
 import {
@@ -3464,8 +3466,9 @@ export function CanvasView() {
                 : lookPresetPreviewRef.current
                   ? documentForLookPresetPreview(latest.document, lookPresetPreviewRef.current)
                   : documentForLayerBlendPreview(latest.document, layerBlendPreviewRef.current);
+            const cropInteraction = interactionRef.current;
             const renderDocument = documentForInlineTextEdit(
-              renderDocumentWithPreviews,
+              cropInteraction?.type === 'crop' ? documentForCropRotation(renderDocumentWithPreviews, cropInteraction.angle ?? 0) : renderDocumentWithPreviews,
               inlineTextVisibilityTargetRef.current,
             );
             compositor.setChannelView(latest.channelView);
@@ -3588,7 +3591,7 @@ export function CanvasView() {
     frame = window.requestAnimationFrame(render);
 
     return () => window.cancelAnimationFrame(frame);
-  }, [clearActiveTransientDocumentPreview, notePresentedTransientFrame, revokeAllDisplayedTransientFrames]);
+  }, [clearActiveTransientDocumentPreview, interactionRef, notePresentedTransientFrame, revokeAllDisplayedTransientFrames]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
   // delimits the selection identically whether or not the dashes crawl. Held in
@@ -4447,7 +4450,7 @@ export function CanvasView() {
         context.fillRect(start.x - 3, start.y - 3, 6, 6);
         context.fillRect(end.x - 3, end.y - 3, 6, 6);
       } else if (interaction?.type === 'crop') {
-        const cropRect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
+        const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
         if (rectHasArea(cropRect)) {
           drawCropShield(cropRect);
@@ -4467,6 +4470,14 @@ export function CanvasView() {
           context.moveTo(a.x, a.y + (h * 2) / 3);
           context.lineTo(a.x + w, a.y + (h * 2) / 3);
           context.stroke();
+          if (interaction.horizon) {
+            const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
+            context.strokeStyle = '#ffd60a';
+            context.beginPath();
+            context.moveTo(start.x, start.y);
+            context.lineTo(end.x, end.y);
+            context.stroke();
+          }
         }
       } else if (interaction?.type === 'transform') {
         const corners = interaction.corners ?? null;
@@ -9630,10 +9641,11 @@ export function CanvasView() {
       })()
     : null;
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
+  useEffect(() => { dirtyRef.current = true; }, [interaction]);
   const cropPreview = interaction?.type === 'crop' && document
     ? (() => {
-        const rect = clampRectToDocument(interaction.rect, document);
-        return rectHasArea(rect) ? { rect } : null;
+        const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
+        return rectHasArea(rect) ? { ...interaction, rect } : null;
       })()
     : null;
   const inlineTextActionsPosition = inlineTextScreenBounds
@@ -10172,10 +10184,39 @@ export function CanvasView() {
           canvasSize={canvasSize}
           canvasFocusRef={containerRef}
           documentSize={document}
+          angle={cropPreview.angle}
+          constrain={cropPreview.constrain !== false}
+          drawing={cropPreview.drawHorizon}
+          straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
+          onAngleChange={(angle) => {
+            if (!cropPreviewEntry.current()) return;
+            setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
+            dirtyRef.current = true;
+          }}
+          onConstrainChange={(constrain) => {
+            useCropSession.setState({ constrain });
+            if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
+          }}
+          onDrawHorizon={() => {
+            if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
+            containerRef.current?.focus();
+          }}
+          onAuto={async () => {
+            const source = useEditorStore.getState().document;
+            const original = interactionRef.current;
+            if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
+            const { proposeStraighten } = await import('@/tools/autoStraighten');
+            if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
+            const sample = compositorRef.current?.captureCompositeSample(source, 384);
+            dirtyRef.current = true;
+            const proposal = sample ? proposeStraighten(sample) : null;
+            if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
+            return proposal !== null;
+          }}
           onApply={(rect) => {
             if (!cropPreviewEntry.current()) return false;
             if (interactionRef.current?.type !== 'crop') return false;
-            commitCrop(rect);
+            commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
             return interactionRef.current === null;
           }}
           onCancel={() => {

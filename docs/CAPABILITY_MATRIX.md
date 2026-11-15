@@ -26,6 +26,25 @@ The legacy reviewed Agent Run and Autopilot workspace is retired under [ADR 0101
 
 ## Shipped And Local-First
 
+### Crop And Straighten
+
+**Status:** shipped; automatic angle detection is a proposal with scene-dependent accuracy.
+
+**What works:** Crop retains its aspect presets and adds session custom ratios and orientation.
+The preview dims the outside, shows thirds and integer pixel dimensions, and supports arrow nudges,
+Enter, Escape and double-click. Straighten previews through layer geometry; Apply publishes the
+rotation and crop as one undoable command without baking raster sources. Empty corners are
+constrained by default. Auto searches a bounded local sample for horizontal or vertical lines;
+the person reviews its angle before applying. No image or words leave the device.
+
+**Boundary:** Auto searches ±15° and can mistake terrain or perspective edges for level axes;
+the slider and horizon-line gesture remain available. Straightening is unavailable with group
+or adjustment masks. The document model retains source pixels but has no stored crop node or
+pre-crop frame: Undo restores the earlier frame; reopening Crop starts from the current canvas.
+See [ADR 0130](adr/0130-crop-straighten-geometry.md),
+[geometry tests](../src/tools/cropGeometry.test.ts) and the
+[crop browser spec](../tests/e2e/cropfeel.editor-canary.spec.ts).
+
 ### Smart Objects
 
 **Status:** shipped

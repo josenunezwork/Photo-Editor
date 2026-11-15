@@ -6,6 +6,7 @@ import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, 
 import { clsx } from 'clsx';
 
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
 import type { BlendMode } from '@/model/types';
@@ -1033,6 +1034,7 @@ export function ToolOptionsBar() {
             onChange={(cropAspectRatio) => { selectCropPreset(cropAspectRatio, actions?.startCropPreview); }}
             value={options.cropAspectRatio}
           />
+          <CropSessionOptions restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }} />
           <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
             <button
               aria-disabled={!actions?.startCropPreview}

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
-import { centeredCropRect } from '@/tools/cropPresets';
+import { sessionCropRect, useCropSession } from '@/tools/cropSession';
 import type { Compositor } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import type { HistoryState } from '@/state/history';
@@ -148,10 +148,11 @@ export function useCropPreviewEntry(ports: Ports) {
     if (source !== 'canvas' && source !== 'selection') return false;
     if (!live.document) { ports.showToast(COPY.noDocument, 'info'); return false; }
     if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'info'); return false; }
-    const existing = reset ? null : ports.state.interactionRef.current;
+    const priorCrop = ports.state.interactionRef.current;
+    const existing = reset ? null : priorCrop;
     if (existing && source === 'selection') { ports.showToast(COPY.existingSelection, 'info'); return false; }
     const rect = source === 'selection' ? live.document.selection?.bounds
-      : centeredCropRect(live.toolOptions.cropAspectRatio, live.document);
+      : sessionCropRect(live.toolOptions.cropAspectRatio, live.document);
     if (!rect || ![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) || !rectHasArea(rect)
       || rect.x < 0 || rect.y < 0 || rect.x + rect.w > live.document.width || rect.y + rect.h > live.document.height) {
       ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'info');
@@ -159,6 +160,8 @@ export function useCropPreviewEntry(ports: Ports) {
     }
     const interaction = existing ?? {
       type: 'crop' as const,
+      angle: priorCrop?.type === 'crop' ? priorCrop.angle : undefined,
+      constrain: priorCrop?.type === 'crop' ? priorCrop.constrain : useCropSession.getState().constrain,
       start: { x: rect.x, y: rect.y },
       current: { x: rect.x + rect.w, y: rect.y + rect.h },
       rect: { ...rect },

@@ -142,3 +142,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0130 | [GPU-Reduced Mask Install Proof and Non-Blocking Local Keep](0130-gpu-checked-mask-install-for-local-keep.md) — extends 0127's GPU residency pyramid to local layer masks and amends 0129's synchronous cutout and mask readbacks |
 | 0130 | [Conservative Enclosed Background and Attached Subject Details](0130-conservative-cutout-details.md) — extends 0129 for conservative hole recognition and working-size detail seeds |
 | 0130 | [Page Inactive Photo Sources Locally for Ask Sets](0130-local-resource-paging-for-ask-sets.md) — exact local scratch pages retain independent History within the existing admission limits |
+| 0130 | [Crop and Straighten Share One Geometry Command](0130-crop-straighten-geometry.md) |
