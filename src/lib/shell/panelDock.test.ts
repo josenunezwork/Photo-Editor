@@ -159,8 +159,8 @@ describe('adaptive panel dock geometry', () => {
 
   it('reserves four or six whole layer rows while retaining the first Inspector controls', () => {
     for (const [dock, rows] of [[612, 4], [792, 6]]) {
-      const stack = defaultProPanelDockStackHeight(dock, 24, 236, 53, 7);
-      expect((stack - 236) / 53).toBe(rows);
+      const stack = defaultProPanelDockStackHeight(dock, 24, 232, 53, 7);
+      expect((stack - 232) / 53).toBe(rows);
       expect(dock - 24 - stack).toBeGreaterThanOrEqual(140);
     }
   });
@@ -601,9 +601,9 @@ describe('whole-row default dock sizing', () => {
 
   it('snaps default dock heights to whole rows while reserving Inspector space', () => {
     for (let height = 600; height <= 1000; height += 0.5) {
-      const stack = defaultProPanelDockStackHeight(height, 24, 236, 52.5);
-      expect((stack - 236) % 52.5).toBe(0);
-      expect(stack).toBeGreaterThan(236);
+      const stack = defaultProPanelDockStackHeight(height, 24, 232, 52.5);
+      expect((stack - 232) % 52.5).toBe(0);
+      expect(stack).toBeGreaterThan(232);
       expect(height - 24 - stack).toBeGreaterThanOrEqual(Math.max(140, (height - 24) * 0.23));
     }
     expect(defaultProPanelDockStackHeight(400, 24, 208, 52.5)).toBeCloseTo(169.2);

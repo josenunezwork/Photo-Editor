@@ -1992,7 +1992,7 @@ export function LayersPanel() {
   return (
     <div className="flex min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
-        <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 p-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 px-2 py-1.5">
           <LayerBlendModeControl document={document} activeLayer={activeLayer}
             selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
           <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
