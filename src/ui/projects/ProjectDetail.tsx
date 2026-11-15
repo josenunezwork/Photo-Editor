@@ -1803,7 +1803,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                     </span>
                   ) : null}
                   {typeof ref.lastOpenedAt === 'number' ? (
-                    <span className="text-[10px] text-muted">Opened {formatRecentRelativeTime(ref.lastOpenedAt)}</span>
+                    <span className="text-[10px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
                   ) : null}
                   {edits !== null && edits > 0 ? (
                     <span className="text-[10px] text-muted" data-project-doc-edits={ref.id}>
