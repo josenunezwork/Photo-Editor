@@ -39,7 +39,9 @@ import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
 import { GeneralImageSendCard } from './GeneralImageSendCard';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
+import { formatExpectedEngineDuration, readExpectedEngineDurationLabel, recordCompletedEngineDuration } from './generalImageExpectedDuration';
+import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
@@ -133,6 +135,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // What the layers over the photo report as mounted; the panel repeats neither the result nor the photo while they are.
   const [resultLayerId, setResultLayerId] = useState<string | null>(null);
   const [progressLayerShown, setProgressLayerShown] = useState(false);
+  const [panelElement, setPanelElement] = useState<HTMLElement | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  const [expectedDurationLabel, setExpectedDurationLabel] = useState(() => readExpectedEngineDurationLabel());
+  const recordedDurationTask = useRef<string | null>(null);
   const activeCollectionHandoff = collectionContextActive ? collectionHandoff : null;
   const sourceSeed = activeCollectionHandoff?.source ?? null;
   const revisionHandoff = activeCollectionHandoff?.kind === 'revise-version' ? activeCollectionHandoff : null;
@@ -237,6 +243,31 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const keptPhase = livePhase === 'published';
   const keptClosedDetails = useRef(false);
   useEffect(() => { if (keptPhase) { keptClosedDetails.current = true; setDetailsOpen(false); } }, [keptPhase]);
+  const activeStartedAt = state.view && ACTIVE.has(state.view.phase) ? state.view.startedAt : null;
+  useEffect(() => {
+    if (activeStartedAt === null) return undefined;
+    setClockNow(Date.now());
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [activeStartedAt]);
+  useEffect(() => {
+    if (liveTaskId) setExpectedDurationLabel(readExpectedEngineDurationLabel());
+  }, [liveTaskId]);
+  useEffect(() => {
+    const currentView = state.view;
+    if (!currentView?.taskId || currentView.startedAt === null || recordedDurationTask.current === currentView.taskId) return;
+    const keepableArrived = selected !== null && selected.hardChecks === 'passed';
+    if (!keepableArrived && currentView.phase !== 'ready') return;
+    recordedDurationTask.current = currentView.taskId;
+    const updated = recordCompletedEngineDuration(Date.now() - currentView.startedAt);
+    setExpectedDurationLabel(formatExpectedEngineDuration(updated));
+  }, [selected, state.view]);
+  const holdReveal = useGeneralImageArrivalNotice({
+    taskId: liveTaskId,
+    candidateId: selected && selected.hardChecks === 'passed' ? selected.id : null,
+    activeResultPhase: ['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing'].includes(livePhase),
+    container: panelElement,
+  });
   const question = state.view?.question ?? null;
   const focusIntentRevision = state.view?.intentRevision ?? -1;
   const focusQuestionText = question?.text ?? null;
@@ -780,7 +811,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               </section> : null;
   if (dismissed) return null;
   return (
-    <section className="flex h-full min-h-0 flex-col rounded border border-border bg-panel"
+    <section ref={setPanelElement} className="flex h-full min-h-0 flex-col rounded border border-border bg-panel"
       aria-labelledby={`${id}-title`} data-general-image-task="true"
       data-general-image-phase={view?.phase ?? 'idle'}
       data-general-image-hold={view?.phase === 'held' ? 'held' : view?.holdRequested ? 'requested' : 'none'}
@@ -935,11 +966,17 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       {view && sourceCapture && ACTIVE.has(view.phase) ? <GeneralImageCanvasProgress
         onPresentedChange={setProgressLayerShown}
         step={generalImageWorkStep(view.phase)}
+        photoStep={view.phase === 'publishing' ? null : generalImagePhotoWorkStep(view.phase, view.activeRequest?.kind ?? null, view.requirements.length > 0)}
+        timingLabel={view.startedAt !== null ? RESULT_COPY.pillTiming(Math.max(0, clockNow - view.startedAt), expectedDurationLabel) : null}
+        partialPreview={!selected ? view.partialPreview ?? null : null}
+        editableMask={mask}
+        suppressWaitTreatment={selected !== null}
         latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId}
         regions={view.regions ?? []} sourceSize={view.source} /> : null}
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing'].includes(view.phase)) ? <GeneralImageCanvasResult
         candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
+        holdReveal={holdReveal}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         keepBlockedReason={canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed}
