@@ -1048,10 +1048,25 @@ function maskToR8(data: Float32Array): Uint8Array {
   return pixels;
 }
 
+const LITTLE_ENDIAN_PACK = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 function maskToRgba8(data: Float32Array, topDownWidth?: number): Uint8Array {
   const pixels = new Uint8Array(data.length * 4);
   const width = topDownWidth ?? data.length;
   const height = topDownWidth ? data.length / topDownWidth : 1;
+  if (LITTLE_ENDIAN_PACK) {
+    const pixels32 = new Uint32Array(pixels.buffer);
+    for (let row = 0; row < height; row += 1) {
+      const sourceOffset = (topDownWidth ? height - row - 1 : row) * width;
+      const targetOffset = row * width;
+      for (let column = 0; column < width; column += 1) {
+        const raw = data[sourceOffset + column] ?? 0;
+        const value = !(raw > 0) ? 0 : raw >= 1 ? 255 : Math.round(raw * 255);
+        pixels32[targetOffset + column] = 0xff000000 | (value * 0x010101);
+      }
+    }
+    return pixels;
+  }
   for (let row = 0; row < height; row += 1) {
     const sourceOffset = (topDownWidth ? height - row - 1 : row) * width;
     const targetOffset = row * width;

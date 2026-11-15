@@ -3156,17 +3156,18 @@ export class Compositor {
     const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
     const width = Math.max(1, Math.round(document.width * scale));
     const height = Math.max(1, Math.round(document.height * scale));
-    // A single unedited opaque raster layer equals its resident texture; downsampling it directly avoids
-    // reallocating and rendering a full-resolution float accumulator when native capture just leased the previous one.
-    if (width < document.width || height < document.height) {
-      const direct = this.directSingleLayerSampleTexture(document);
-      if (direct) {
-        try {
-          direct.setFilter(this.gl.LINEAR);
-          return this.readTextureSrgb(direct, width, height, false);
-        } finally {
-          direct.setFilter(this.gl.NEAREST);
-        }
+    // A single unedited opaque raster layer equals its resident texture; reading or downsampling it
+    // directly avoids reallocating and rendering a full-resolution float accumulator.
+    const direct = this.directSingleLayerSampleTexture(document);
+    if (direct) {
+      if (width === document.width && height === document.height) {
+        return this.readTextureSrgb(direct, width, height, false);
+      }
+      try {
+        direct.setFilter(this.gl.LINEAR);
+        return this.readTextureSrgb(direct, width, height, false);
+      } finally {
+        direct.setFilter(this.gl.NEAREST);
       }
     }
     const composite = this.composite(document);

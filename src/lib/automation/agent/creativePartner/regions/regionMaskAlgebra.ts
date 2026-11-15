@@ -7,7 +7,13 @@ export function regionGridIsAdmittedV1(width: number, height: number, maximumPix
 }
 
 function alpha8(selection: Selection): Uint8Array {
-  return Uint8Array.from(selection.data, value => Math.round(Math.max(0, Math.min(1, value)) * 255));
+  const src = selection.data;
+  const out = new Uint8Array(src.length);
+  for (let i = 0; i < src.length; i += 1) {
+    const value = src[i]!;
+    out[i] = value <= 0 ? 0 : value >= 1 ? 255 : Math.round(value * 255);
+  }
+  return out;
 }
 
 /** Geometry stages a detached mask. It never changes the ordinary selection. */
@@ -33,13 +39,15 @@ export function regionRectangleMaskV1(rect: RectShape, width: number, height: nu
 export function regionSelectionMaskV1(selection: Selection | null, width: number, height: number, maximumPixels = CREATIVE_MAX_SOURCE_PIXELS_V1): Uint8Array | null {
   if (!selection || !regionGridIsAdmittedV1(width, height, maximumPixels) || selection.width !== width || selection.height !== height
     || !(selection.data instanceof Float32Array) || selection.data.length !== width * height) return null;
-  for (const value of selection.data) if (!Number.isFinite(value)) return null;
+  const data = selection.data;
+  for (let i = 0; i < data.length; i += 1) if (!Number.isFinite(data[i])) return null;
   return alpha8(selection);
 }
 
 export function regionMaskSupportV1(mask: Uint8Array): Readonly<{ edited: number; protected: number; feathered: number }> {
   let edited = 0; let protectedPixels = 0; let feathered = 0;
-  for (const value of mask) {
+  for (let i = 0; i < mask.length; i += 1) {
+    const value = mask[i]!;
     if (value === 0) protectedPixels += 1;
     else { edited += 1; if (value < 255) feathered += 1; }
   }
@@ -48,5 +56,8 @@ export function regionMaskSupportV1(mask: Uint8Array): Readonly<{ edited: number
 
 /** Pure future protection algebra only. W1 admission never enables protection. */
 export function regionComplementMaskV1(protectedCoverage: Uint8Array): Uint8Array {
-  return Uint8Array.from(protectedCoverage, value => 255 - value);
+  const length = protectedCoverage.length;
+  const out = new Uint8Array(length);
+  for (let i = 0; i < length; i += 1) out[i] = 255 - protectedCoverage[i]!;
+  return out;
 }
