@@ -132,7 +132,34 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
     }
   }
   const maskBg = Uint8Array.from(gridAlpha, value => value <= 15 ? 1 : 0);
-  return measureSmoothness(maskBg);
+  if (measureSmoothness(maskBg)) return true;
+  // Shallow-depth-of-field portraits can have broad out-of-focus colour transitions whose macro drift
+  // exceeds the eroded-window threshold even though another Gaussian blur pass changes pixels by < 1/255.
+  const blurRadius = Math.max(1, Math.round(Math.max(w, h) * 0.008));
+  let blurDeltaSum = 0;
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - blurRadius), y1 = Math.min(h - 1, y + blurRadius);
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const bgWeight = (255 - gridAlpha[i]!) / 255;
+      if (bgWeight <= 0) continue;
+      const x0 = Math.max(0, x - blurRadius), x1 = Math.min(w - 1, x + blurRadius);
+      let sr = 0, sg = 0, sb = 0, count = 0;
+      for (let ny = y0; ny <= y1; ny++) {
+        for (let nx = x0; nx <= x1; nx++) {
+          const no = (ny * w + nx) * 4;
+          sr += gridRgba[no]!;
+          sg += gridRgba[no + 1]!;
+          sb += gridRgba[no + 2]!;
+          count++;
+        }
+      }
+      if (count < 2) continue;
+      const o = i * 4;
+      blurDeltaSum += bgWeight * (Math.abs(gridRgba[o]! - sr / count) + Math.abs(gridRgba[o + 1]! - sg / count) + Math.abs(gridRgba[o + 2]! - sb / count)) / 3;
+    }
+  }
+  return blurDeltaSum / (w * h) <= 1.35;
 }
 
 /** Private source-bound masks. Scheduling, inference and cancellation never publish a region. */

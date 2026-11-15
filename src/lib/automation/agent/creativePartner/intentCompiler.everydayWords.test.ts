@@ -429,7 +429,7 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
     expect(tooColdOnWarm.code === 'interpreted' && tooColdOnWarm.graph.operations)
       .toMatchObject([{ kind: 'temperature', temperaturePermille: 200 }]);
 
-    // Already wide-dynamic-range image + "too flat"
+    // Already wide-dynamic-range image + "too flat" replies already high contrast rather than a sub-pixel clarity pass
     const wideRgba = makeSyntheticImage(20, 20, (x, y) => {
       const idx = y * 20 + x;
       if (idx < 120) return [5, 5, 6];
@@ -440,8 +440,22 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
     const tooFlatOnWide = interpretCreativeAssignmentLocallyV1({ ...request('too flat'), photoStatistics: wideStats });
     expect(tooFlatOnWide.code).toBe('interpreted');
     if (tooFlatOnWide.code === 'interpreted') {
-      expect(tooFlatOnWide.graph.operations.some(op => op.kind === 'clarity' && op.amountPermille > 0)).toBe(true);
+      expect(tooFlatOnWide.graph.operations).toEqual([]);
+      expect(tooFlatOnWide.brief.clauses).toMatchObject([{ operation: null, support: 'already-satisfied' }]);
     }
+
+    // Already bright photo + "Make it brighter" and monochrome photo + "make the colours pop" answer in one sentence
+    const snowStats = analysePhotoStatistics(makeSyntheticImage(20, 20, (x, y) =>
+      (x + y) % 5 === 0 ? [246, 246, 248] : [234, 235, 238]), undefined, { width: 20, height: 20 })!;
+    const brighterOnSnow = interpretCreativeAssignmentLocallyV1({ ...request('Make it brighter'), photoStatistics: snowStats });
+    expect(brighterOnSnow).toMatchObject({ code: 'interpreted', graph: EMPTY, brief: { clauses: [{ support: 'already-satisfied' }] } });
+
+    const monoStats = analysePhotoStatistics(makeSyntheticImage(20, 20, (x, y) => {
+      const v = 40 + ((x * 9 + y * 5) % 180);
+      return [v, v, v];
+    }), undefined, { width: 20, height: 20 })!;
+    const popOnMono = interpretCreativeAssignmentLocallyV1({ ...request('make the colours pop'), photoStatistics: monoStats });
+    expect(popOnMono).toMatchObject({ code: 'interpreted', graph: EMPTY, brief: { clauses: [{ support: 'already-satisfied' }] } });
   });
 
   it('keeps newly clipped pixels under 2% across Quick fixes, typed tone requests and Golden hour', () => {
@@ -513,11 +527,92 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
       return newly / n;
     }
 
-    for (const phrase of ['enhance', 'Make it brighter', 'Make it warmer', 'Increase contrast', 'too dark', 'make the colours pop', 'warmer', 'golden hour', 'autumn']) {
+    for (const phrase of ['enhance', 'Make it brighter', 'Make it warmer', 'Increase contrast', 'too dark', 'make the colours pop', 'warmer', 'golden hour', 'autumn', 'pink tint']) {
       const result = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: stats });
       expect(result.code).toBe('interpreted');
       if (result.code !== 'interpreted') continue;
       expect(newlyClippedShare(result.graph.operations)).toBeLessThan(0.02);
     }
+
+    // Saturated dark underwater blues omit Lab chroma-expanding shadow lift on Brighter / too dark.
+    const underwaterRgba = makeSyntheticImage(30, 30, (x, y) =>
+      x < 5 && y < 5 ? [246, 250, 252] : [2, 24, 92]);
+    const underwaterStats = analysePhotoStatistics(underwaterRgba, undefined, { width: 30, height: 30 })!;
+    for (const phrase of ['Make it brighter', 'too dark']) {
+      const result = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: underwaterStats });
+      expect(result.code).toBe('interpreted');
+      if (result.code === 'interpreted') {
+        expect(result.graph.operations.some(op => op.kind === 'shadows-highlights')).toBe(false);
+      }
+    }
+
+    // Sodium-lit night scene with B=2 shadows does not crush shadows on Warmer or Golden hour.
+    const sodiumRgba = makeSyntheticImage(30, 30, (x, y) =>
+      x < 6 && y < 6 ? [252, 234, 188] : [42, 22, 2]);
+    const sodiumStats = analysePhotoStatistics(sodiumRgba, undefined, { width: 30, height: 30 })!;
+    const warmerSodium = interpretCreativeAssignmentLocallyV1({ ...request('Make it warmer'), photoStatistics: sodiumStats });
+    expect(warmerSodium.code === 'interpreted' && warmerSodium.graph.operations.some(op => op.kind === 'shadows-highlights')).toBe(false);
+    const goldenSodium = interpretCreativeAssignmentLocallyV1({ ...request('golden hour'), photoStatistics: sodiumStats });
+    if (goldenSodium.code === 'interpreted') {
+      const vibOp = goldenSodium.graph.operations.find(op => op.kind === 'vibrance');
+      expect(vibOp?.kind === 'vibrance' ? vibOp.vibrancePermille : 0).toBeLessThanOrEqual(40);
+    }
+
+    // A dull, flat midtone photograph still receives a visibly strong contrast stretch (mean change >= 5/255).
+    const dullRgba = makeSyntheticImage(40, 25, (x, y) => {
+      const v = Math.round(80 + 95 * ((x + y * 40) / 999));
+      return [v, Math.max(0, v - 3), Math.max(0, v - 6)];
+    });
+    const dullStats = analysePhotoStatistics(dullRgba, undefined, { width: 40, height: 25 })!;
+    const dullContrast = interpretCreativeAssignmentLocallyV1({ ...request('Increase contrast'), photoStatistics: dullStats });
+    expect(dullContrast.code).toBe('interpreted');
+    if (dullContrast.code === 'interpreted') {
+      const bc = dullContrast.graph.operations.find(op => op.kind === 'brightness-contrast');
+      expect(bc?.kind === 'brightness-contrast' && bc.contrastPermille).toBeGreaterThanOrEqual(140);
+      const slant = Math.tan((((bc?.kind === 'brightness-contrast' ? bc.contrastPermille : 0) / 1000) + 1) * Math.PI / 4);
+      let diffSum = 0;
+      for (let i = 0; i < 1000; i++) {
+        const v = dullRgba[i * 4]! / 255;
+        const out = Math.round(clamp01((v - 0.5) * slant + 0.5) * 255);
+        diffSum += Math.abs(out - dullRgba[i * 4]!);
+      }
+      expect(diffSum / 1000).toBeGreaterThanOrEqual(5);
+    }
+
+    // Matte Fade omits yellow-pink temperature tinting on light or mid-grey neutral borders while preserving it on colourful full-bleed scenes.
+    const studioBorderRgba = makeSyntheticImage(40, 40, (x, y) =>
+      x >= 12 && x < 28 && y >= 12 && y < 28 ? [92, 68, 54] : [250, 250, 249]);
+    const studioBorderStats = analysePhotoStatistics(studioBorderRgba, undefined, { width: 40, height: 40 })!;
+    const midGreyBorderRgba = makeSyntheticImage(40, 40, (x, y) =>
+      x >= 12 && x < 28 && y >= 12 && y < 28 ? [168, 92, 64] : [132, 134, 130]);
+    const midGreyBorderStats = analysePhotoStatistics(midGreyBorderRgba, undefined, { width: 40, height: 40 })!;
+    for (const borderStats of [studioBorderStats, midGreyBorderStats]) {
+      const matteNeutral = interpretCreativeAssignmentLocallyV1({ ...request('matte fade'), photoStatistics: borderStats });
+      expect(matteNeutral.code).toBe('interpreted');
+      if (matteNeutral.code === 'interpreted') {
+        expect(matteNeutral.graph.operations.some(op => op.kind === 'temperature')).toBe(false);
+        expect(matteNeutral.graph.operations.some(op => op.kind === 'brightness-contrast')).toBe(true);
+      }
+    }
+    const warmSceneRgba = makeSyntheticImage(40, 25, (x, y) => {
+      const v = Math.round(95 + 90 * ((x + y * 40) / 999));
+      return [v, Math.max(0, v - 22), Math.max(0, v - 38)];
+    });
+    const warmSceneStats = analysePhotoStatistics(warmSceneRgba, undefined, { width: 40, height: 25 })!;
+    const matteFullBleed = interpretCreativeAssignmentLocallyV1({ ...request('matte fade'), photoStatistics: warmSceneStats });
+    expect(matteFullBleed.code).toBe('interpreted');
+    if (matteFullBleed.code === 'interpreted') {
+      expect(matteFullBleed.graph.operations.some(op => op.kind === 'temperature')).toBe(true);
+    }
+
+    // Studio backdrops moderate vintage warmth and cinematic cooling while keeping every recipe operation.
+    const studioVintage = interpretCreativeAssignmentLocallyV1({ ...request('vintage'), photoStatistics: studioBorderStats });
+    const studioCinematic = interpretCreativeAssignmentLocallyV1({ ...request('cinematic'), photoStatistics: studioBorderStats });
+    expect(studioVintage.code === 'interpreted' && studioVintage.graph.operations).toMatchObject([
+      { kind: 'brightness-contrast' }, { kind: 'temperature', temperaturePermille: 110 }, { kind: 'vibrance' },
+    ]);
+    expect(studioCinematic.code === 'interpreted' && studioCinematic.graph.operations).toMatchObject([
+      { kind: 'brightness-contrast' }, { kind: 'temperature', temperaturePermille: -70 }, { kind: 'vibrance' },
+    ]);
   });
 });

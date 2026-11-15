@@ -10,7 +10,7 @@ export function readAskResponse(root: ParentNode): string | null {
   if (reply) return reply;
   for (const status of host.querySelectorAll('[role="status"]')) {
     const text = status.textContent?.trim();
-    if (text && !pending.has(text) && !status.closest('[hidden], [aria-hidden="true"], .hidden, .sr-only')) return text;
+    if (text && !pending.has(text) && !status.closest('[hidden], [aria-hidden="true"], .hidden, .sr-only, [data-engine-connection], [data-ask-area-hint]')) return text;
   }
   return null;
 }

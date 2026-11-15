@@ -6,7 +6,8 @@ import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from '.
 import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
 import { creativeAssignmentLookV1 } from './treatmentMapping';
 import {
-  CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1,
+  CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentAlreadySatisfiedKindV1,
+  creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentNamedTreatmentV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentFieldChangeV1,
 } from './intentCompiler';
 
@@ -32,6 +33,10 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   balancedPhoto: 'This photo already looks balanced.',
   balancedLight: 'The light already looks balanced.',
   balancedColour: 'The colours already look balanced.',
+  alreadyBright: 'Already bright enough.',
+  alreadyDark: 'Already dark enough.',
+  alreadyHighContrast: 'Already high contrast.',
+  alreadyVivid: 'Already as vivid as this photo allows.',
   featurelessBackground: 'The background is already smooth — there is nothing to blur.',
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
@@ -163,6 +168,16 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     }
     if (/\b(?:contrast|contrastier|contrasty|flat|flatter)\b/iu.test(wording) && !/\b(?:bright|dark|light|dim|exposure)/iu.test(wording)) {
       const primary = listed.filter(item => item.change.field === 'contrastPermille' && item.change.to > 0 || item.change.kind === 'clarity');
+      if (primary.length > 0) return primary;
+    }
+    if (/\b(?:bright|brighter|brighten|light|lighter|lighten|dark|darker|darken)\b/iu.test(wording) && !/\b(?:contrast|flat)\b/iu.test(wording)) {
+      const primary = listed.filter(item => !(item.change.field === 'contrastPermille' && Math.abs(item.change.to) <= 15));
+      if (primary.length > 0) return primary;
+    }
+    if (changes.some(c => c.kind === 'vibrance')
+      && changes.every(c => c.kind === 'vibrance' || (c.kind === 'brightness-contrast' && c.field === 'brightnessPermille'))
+      && !/\b(?:bright|dark|light|dim|exposure)\b/iu.test(wording)) {
+      const primary = listed.filter(item => item.change.kind === 'vibrance');
       if (primary.length > 0) return primary;
     }
     return listed;
@@ -329,5 +344,12 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
   const kind = autoCorrectionKind(text);
   if (kind) return describeBalancedPhotoReplyV1(kind);
   if (isBackgroundBlurOnlyRequestV1(text, 'local')) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.featurelessBackground);
-  return null;
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  switch (creativeAssignmentAlreadySatisfiedKindV1(text)) {
+    case 'bright': return hintOf('already-there', copy.alreadyBright);
+    case 'dark': return hintOf('already-there', copy.alreadyDark);
+    case 'contrast': return hintOf('already-there', copy.alreadyHighContrast);
+    case 'vivid': return hintOf('already-there', copy.alreadyVivid);
+    default: return null;
+  }
 }

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection, autoCorrectionKind } from './photoStatistics';
+import {
+  analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection, autoCorrectionKind,
+  safeTintPermille, solveSafeContrast,
+} from './photoStatistics';
 
 const image = (pixel: (index: number) => readonly number[], count = 1000) => {
   const data = new Uint8Array(count * 4);
@@ -164,6 +167,16 @@ describe('studio product backgrounds and neutral white-balance references', () =
     const offWhiteOps = autoCorrection(offWhite, 'all');
     expect(offWhiteOps.some(op => op.kind === 'exposure' && op.exposureMilliEv < 0)).toBe(false);
     expect(offWhiteOps.some(op => op.kind === 'temperature')).toBe(false);
+
+    // Near-monochrome ceramic or small hardware on a studio sweep already looks balanced rather than
+    // drafting a sub-pixel clarity or vibrance adjustment.
+    const ceramicPlate = studioProduct([252, 252, 250], [186, 183, 178]);
+    expect(autoCorrection(ceramicPlate, 'all')).toEqual([]);
+    const smallHardware = analysePhotoStatistics(image(i => {
+      const x = i % 40, y = Math.floor(i / 40);
+      return x >= 17 && x < 23 && y >= 17 && y < 23 ? [68, 62, 54, 255] : [250, 250, 249, 255];
+    }, 1600), undefined, { width: 40, height: 40 })!;
+    expect(autoCorrection(smallHardware, 'all')).toEqual([]);
   });
 
   it('reports already-balanced colours instead of estimating a cyan cast from a warm product or skin tone', () => {
@@ -180,5 +193,32 @@ describe('studio product backgrounds and neutral white-balance references', () =
     const wb = autoCorrection(coolBackdrop, 'colour');
     expect(wb).toHaveLength(1);
     expect(wb[0]?.kind === 'temperature' && wb[0].temperaturePermille).toBeGreaterThan(0);
+
+    // Off-white studio sweep with a slight warm-magenta paper tone ([245, 244, 241] + warm gold accent)
+    // stays below the 2D cast threshold instead of dropping warmth and applying a false green tint alone.
+    const goldRingOnWarmWhite = studioProduct([245, 244, 241], [208, 178, 124]);
+    expect(autoCorrection(goldRingOnWarmWhite, 'colour')).toEqual([]);
+    expect(autoCorrection(goldRingOnWarmWhite, 'all').some(op => op.kind === 'temperature')).toBe(false);
+
+    // Near-white backdrop with slight green cast caps positive tint before pushing R/B = 254 to 255.
+    const greenNearWhite = studioProduct([252, 254, 252], [85, 110, 88]);
+    expect(safeTintPermille(greenNearWhite, 120)).toBeLessThanOrEqual(150);
+    const nearCeiling = studioProduct([254, 254, 254], [70, 95, 72]);
+    expect(safeTintPermille(nearCeiling, 120)).toBeLessThan(25);
+    expect(safeTintPermille(nearCeiling, -120)).toBeGreaterThan(-15);
+
+    // Studio midtone plate on near-white paper achieves real midtone contrast without clipping 253 to 255.
+    const studioPlate = studioProduct([253, 253, 252], [155, 148, 140]);
+    const contrastSol = solveSafeContrast(studioPlate, 150);
+    expect(contrastSol.contrastPermille).toBeGreaterThanOrEqual(100);
+    expect(contrastSol.gain).toBeGreaterThanOrEqual(1.1);
+    const b = (contrastSol.brightnessPermille / 1000) * 0.5;
+    const slant = Math.tan(((contrastSol.contrastPermille / 1000) + 1) * Math.PI / 4);
+    const gHi = (253 / 255) * (1 + b);
+    expect(Math.round(((gHi - 0.5) * slant + 0.5) * 255)).toBeLessThan(255);
+
+    // Saturated crimson shadows ([140, 1, 0]) record the lowest positive channel (1) rather than skipping min === 0.
+    const crimsonBox = analysePhotoStatistics(image(() => [140, 1, 0, 255], 400), undefined, { width: 20, height: 20 })!;
+    expect(crimsonBox.safeShadowByte).toBe(1);
   });
 });
