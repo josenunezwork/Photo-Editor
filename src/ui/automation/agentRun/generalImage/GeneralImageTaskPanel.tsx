@@ -1081,6 +1081,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         candidateId={selected.id} pixels={(sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
         holdReveal={holdReveal}
+        keeping={view.phase === 'publishing'}
         onPresentedChange={setResultLayerId}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}

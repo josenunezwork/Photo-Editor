@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import * as generalImageCanvasHost from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
 
@@ -381,4 +382,44 @@ it('matches a scaled whole-photo result to its full-size document when request d
     />,
   );
   expect(workspace.querySelector('[data-general-image-canvas-result="candidate-scaled"]')).not.toBeNull();
+});
+
+it('shows Keep progress on the photo only after 300 ms, updates percentage, and clears immediately when Keep completes', () => {
+  vi.useFakeTimers();
+  let currentFraction: number | null = 0.12;
+  const listeners = new Set<(fraction: number | null) => void>();
+  const getSpy = vi.spyOn(generalImageCanvasHost, 'getGeneralImageKeepProgress').mockImplementation(() => currentFraction);
+  const subSpy = vi.spyOn(generalImageCanvasHost, 'subscribeGeneralImageKeepProgress').mockImplementation((listener) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  });
+  try {
+    const { props, view } = show({ busy: true, keeping: true });
+    expect(workspace.querySelector('[data-general-image-keep-progress]')).toBeNull();
+    expect(workspace.querySelector('[data-general-image-keep-sheen]')).toBeNull();
+
+    act(() => { vi.advanceTimersByTime(299); });
+    expect(workspace.querySelector('[data-general-image-keep-progress]')).toBeNull();
+
+    act(() => { vi.advanceTimersByTime(1); });
+    const pill = workspace.querySelector<HTMLElement>('[data-general-image-keep-progress="true"]')!;
+    expect(pill).not.toBeNull();
+    expect(pill.textContent).toContain(COPY.keepingOnPhoto);
+    expect(pill.textContent).toContain(COPY.keepingPercent(12));
+    expect(workspace.querySelector('[data-general-image-keep-sheen="true"]')).not.toBeNull();
+
+    act(() => {
+      currentFraction = 0.68;
+      for (const listener of listeners) listener(currentFraction);
+    });
+    expect(pill.textContent).toContain(COPY.keepingPercent(68));
+
+    view.rerender(<GeneralImageCanvasResult {...props} busy={false} keeping={false} />);
+    expect(workspace.querySelector('[data-general-image-keep-progress]')).toBeNull();
+    expect(workspace.querySelector('[data-general-image-keep-sheen]')).toBeNull();
+  } finally {
+    getSpy.mockRestore();
+    subSpy.mockRestore();
+    vi.useRealTimers();
+  }
 });

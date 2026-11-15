@@ -10,6 +10,8 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   discarded: 'Discarded.',
   kept: 'Kept.',
   keeping: 'Keeping…',
+  keepingOnPhoto: 'Applying full-size edit…',
+  keepingPercent: (percent: number) => `${String(Math.min(99, Math.max(1, Math.round(percent))))}%`,
   checked: (summary: string) => `Checked: ${summary.trim().replace(/\s+/g, ' ')}`,
   undo: 'Undo',
   checkFailed: 'This result did not pass its checks. Try again or discard it.',

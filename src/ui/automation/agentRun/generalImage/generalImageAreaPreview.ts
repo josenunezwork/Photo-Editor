@@ -9,8 +9,10 @@ import {
 import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import type { WholePhotoScalePlan } from '@/lib/automation/generalImage/wholePhotoScale';
 import {
+  getGeneralImageKeepProgress,
   renderGeneralImageAreaPreviewPatch,
   renderGeneralImageScaledPreview,
+  subscribeGeneralImageKeepProgress,
 } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 
 /**
@@ -263,4 +265,18 @@ export function useGeneralImageScaledPreview(
     scaledPhoto,
     previewUrl,
   };
+}
+
+/** Subscribes to full-size Keep progress while the delayed on-photo indicator is visible. */
+export function useGeneralImageKeepProgress(enabled: boolean): number | null {
+  const [progress, setProgress] = useState<number | null>(() => (enabled ? getGeneralImageKeepProgress() : null));
+  useEffect(() => {
+    if (!enabled) {
+      setProgress(null);
+      return undefined;
+    }
+    setProgress(getGeneralImageKeepProgress());
+    return subscribeGeneralImageKeepProgress(setProgress);
+  }, [enabled]);
+  return progress;
 }

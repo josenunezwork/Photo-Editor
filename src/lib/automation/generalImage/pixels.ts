@@ -181,17 +181,18 @@ export async function prepareGeneralImageKeepAsync(
   if (byteLength <= ASYNC_PIXEL_YIELD_BYTES) {
     return prepareGeneralImageKeep(source, candidate, skipOverlayWhenUnchanged);
   }
+  const forceStageYield = byteLength >= 1_048_576;
   let sliceStart = performance.now();
   const before = decodeGeneralImageBytes(source.rgbaBase64, byteLength);
   if (!before || signal?.aborted) return null;
-  if (performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+  if (forceStageYield || performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
     await yieldPixelSlice();
     if (signal?.aborted) return null;
     sliceStart = performance.now();
   }
   const after = decodeGeneralImageBytes(candidate.rgbaBase64, byteLength);
   if (!after || signal?.aborted) return null;
-  if (performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+  if (forceStageYield || performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
     await yieldPixelSlice();
     if (signal?.aborted) return null;
     sliceStart = performance.now();
@@ -228,7 +229,7 @@ export async function prepareGeneralImageKeepAsync(
   if (!allChangedOpaque || (changedPixels === 0 && skipOverlayWhenUnchanged)) {
     return Object.freeze({ changedPixels, candidateBytes: after, overlay: null });
   }
-  if (performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
+  if (forceStageYield || performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
     await yieldPixelSlice();
     if (signal?.aborted) return null;
   }
