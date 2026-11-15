@@ -111,6 +111,7 @@ export interface DraftThumbnailSampler {
   readonly scale: number;
   readonly width: number;
   readonly height: number;
+  setMask?(layerId: string, topDownCoverage: Float32Array | null): void;
   sample(variant: Document): ReadbackPixels;
   dispose(): void;
 }
@@ -1372,6 +1373,21 @@ export class Compositor {
           this.gl.disable(this.gl.SCISSOR_TEST);
           child.invalidate();
           return child.captureCompositeSample(scaled, Math.max(scaled.width, scaled.height));
+        });
+      },
+      setMask: (layerId: string, topDownCoverage: Float32Array | null): void => {
+        if (samplerDisposed || this.disposed || this.isContextLost()) return;
+        this.withGlState(() => {
+          if (!topDownCoverage) {
+            child.resources.dispose(layerId);
+            child.ops.invalidateLayer(layerId);
+            child.invalidate();
+            return;
+          }
+          child.resources.ensureLayerTexture(layerId, width, height);
+          child.resources.uploadMaskDataTopDown(layerId, width, height, topDownCoverage);
+          child.ops.invalidateLayer(layerId);
+          child.invalidate();
         });
       },
       dispose: () => {

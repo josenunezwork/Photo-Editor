@@ -548,10 +548,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
         && view.brief.clauses.every(clause => clause.support === 'already-satisfied'))
     ),
   );
+  const subjectBackgroundEligible = askSubjectStartersEligible(currentDocumentRevision);
   const { starterThumbnails, onMoreMoodsOpenChange } = useAskStarterThumbnails({
     active,
     startersVisible,
     area: areaStarters,
+    subjectBackgroundEligible,
     measuredEnhance,
     session,
   });
@@ -850,7 +852,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
         onComposerCompositionChange={changeComposerComposition} draftFocusHandoff={draftFocusHandoff}
         progressive={progressive}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
-        subjectBackgroundEligible={askSubjectStartersEligible(currentDocumentRevision)}
+        subjectBackgroundEligible={subjectBackgroundEligible}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined}
         onKeep={async review => {
           const live = sessionRef.current;
