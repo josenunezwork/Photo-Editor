@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { type Selection, createSelectionFromMask, featherSelection, growSelection, shrinkSelection, borderSelection } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import { createHistoryState } from '@/state/history';
+import { refinementMask, edgeRefinementMask, type RefinementKind } from '@/lib/selection/refinementMask';
+import { useSelectionRefinementWorkflow } from './useSelectionRefinementWorkflow';
+
+const initial = useEditorStore.getState();
+beforeEach(() => {
+  const source = createSelectionFromMask(19, 13, Float32Array.from({ length: 19 * 13 }, (_, i) => {
+    const x = i % 19, y = Math.floor(i / 19);
+    return x > 3 && x < 15 && y > 2 && y < 10 ? (x % 3 === 0 ? 0.65 : 1) : 0;
+  }));
+  useEditorStore.setState({ ...initial, document: { ...createBlankDocument(19, 13, 'Refinement'), selection: source }, hubOpen: false,
+    history: createHistoryState(), resourceBridge: null });
+  const canvas = document.createElement('section');
+  canvas.id = 'canvas-workspace'; canvas.tabIndex = -1;
+  vi.spyOn(canvas, 'getClientRects').mockReturnValue([{ width: 800, height: 600 }] as unknown as DOMRectList);
+  document.body.append(canvas);
+});
+afterEach(() => { cleanup(); document.body.replaceChildren(); useEditorStore.setState(initial, true); vi.restoreAllMocks(); });
+
+function open() {
+  const hook = renderHook(() => useSelectionRefinementWorkflow());
+  act(() => hook.result.current.open('feather'));
+  expect(hook.result.current.view?.ready).toBe(true);
+  return hook;
+}
+
+describe('selection refinement publication', () => {
+  it.each(['feather', 'grow', 'shrink', 'border', 'smooth', 'edge'] as RefinementKind[])('%s publishes exactly the previewed mask once and restores the source with Undo', (kind) => {
+    const hook = open(), source = useEditorStore.getState().document!.selection!;
+    const before = useEditorStore.getState().document;
+    const token = hook.result.current.view!.token;
+    act(() => hook.result.current.change(token, kind, 2));
+    const view = hook.result.current.view!;
+    const preview = kind === 'edge' ? edgeRefinementMask(source, Uint8Array.from(source.data, (a) => Math.round(a * 255))) : refinementMask(source, kind, 2);
+    act(() => hook.result.current.preview(token, view.decision, preview));
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    act(() => hook.result.current.apply(token, view.decision));
+    expect(useEditorStore.getState().document?.selection).toBe(preview);
+    expect(useEditorStore.getState().document?.selection?.data).toEqual(preview.data);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document?.selection).toBe(source);
+  });
+  it.each([
+    ['feather', featherSelection], ['grow', growSelection], ['shrink', shrinkSelection], ['border', (source: Selection, radius: number) => borderSelection(source, radius, true)],
+  ] as const)('%s preview matches the existing native adjustment', (kind, native) => {
+    const source = useEditorStore.getState().document!.selection!;
+    expect(refinementMask(source, kind, 2).data).toEqual(native(source, 2).data);
+  });
+  it('rejects a late preview from an older value and cannot apply while updating', () => {
+    const hook = open(), view = hook.result.current.view!;
+    const preview = refinementMask(view.source!, 'feather', 12);
+    act(() => hook.result.current.change(view.token, 'grow', 3));
+    act(() => hook.result.current.preview(view.token, view.decision, preview));
+    expect(hook.result.current.view?.preview).toBeNull();
+    act(() => hook.result.current.apply(view.token, hook.result.current.view!.decision));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+  it('retires a draft after a document change and closing a preview writes no History', () => {
+    const hook = open(), view = hook.result.current.view!;
+    act(() => hook.result.current.preview(view.token, view.decision, refinementMask(view.source!, 'feather', 2)));
+    act(() => hook.result.current.close(view.token));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    act(() => hook.result.current.open('grow'));
+    const next = hook.result.current.view!;
+    act(() => useEditorStore.getState().selectNone());
+    act(() => hook.result.current.preview(next.token, next.decision, refinementMask(view.source!, 'grow', 2)));
+    expect(hook.result.current.view?.ready).toBe(false);
+    expect(hook.result.current.view?.preview).toBeNull();
+  });
+});

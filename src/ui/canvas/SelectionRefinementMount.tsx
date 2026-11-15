@@ -36,11 +36,11 @@ function SelectionRefinementVisit({ workflow, token }: { workflow: SelectionRefi
   const body = surface.kind === 'ready' ? <surface.Panel workflow={workflow} view={view} />
     : surface.kind === 'compact' ? (
     <surface.Dialog
-      documentWidth={view.width} documentHeight={view.height} kind={view.kind}
+      documentWidth={view.width} documentHeight={view.height} kind={view.kind === 'smooth' || view.kind === 'edge' ? 'feather' : view.kind}
       radius={view.radii[view.kind]} selectionBounds={view.bounds} open
       onOpenChange={(open) => { if (!open) workflow.close(token); }}
       onRadiusChange={(radius) => workflow.change(token, view.kind, radius)}
-      onSubmit={() => workflow.apply(token, view.decision)}
+      onSubmit={() => { void workflow.applyCompact(token, view.decision); }}
       refinement={{ name: view.name, message: view.message, ready: view.ready, feather: view.feather, hasSelection: view.hasSelection,
         onReview: () => workflow.review(token), onSave: () => workflow.save(token, view.decision),
         onKindChange: (kind) => workflow.change(token, kind) }}
