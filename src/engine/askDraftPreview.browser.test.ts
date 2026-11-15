@@ -184,4 +184,124 @@ describe('Ask preview compositor', () => {
       await page.close();
     }
   }, 120_000);
+
+  it('refines only the visible region at 100% zoom on a 24 MP photo, reuses cached draft textures on edits, and matches full-size Keep', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('./Compositor');
+        const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+        const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 300;
+        const renderer = new engine.Compositor(canvas);
+        const gl = canvas.getContext('webgl2')!;
+
+        const width = 6000;
+        const height = 4000;
+        const image = document.createElement('canvas');
+        image.width = width;
+        image.height = height;
+        const ctx = image.getContext('2d')!;
+        const gradient = ctx.createLinearGradient(0, 0, width, height);
+        gradient.addColorStop(0, '#183456');
+        gradient.addColorStop(0.5, '#7c5d49');
+        gradient.addColorStop(1, '#e8c488');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = '#f3ece0';
+        for (let y = 1400; y < 1900; y += 8) {
+          ctx.fillRect(2300, y, 500, 3);
+        }
+
+        try {
+          const source = layers.createRasterLayer({ id: 'photo-24mp', name: 'photo', width, height });
+          renderer.uploadImageToLayer(source.id, image);
+          const makeDoc = (temp: number) => docs.createDocument({
+            id: 'zoom-parity',
+            name: 'zoom-parity',
+            width,
+            height,
+            layers: [
+              {
+                ...source,
+                effects: [
+                  { id: 'temp', type: 'color-temperature', enabled: true, params: { temperature: temp, tint: 0 } },
+                  { id: 'blur', type: 'gaussian-blur', enabled: true, params: { stdDevX: 2.5, stdDevY: 2.5 } },
+                  { id: 'grain', type: 'film-grain', enabled: true, params: { intensity: 0.1, size: 1.5, seed: 19, monochrome: true } },
+                  { id: 'vig', type: 'vignette', enabled: true, params: { amount: -0.45, midpoint: 0.45, roundness: 0.5, feather: 0.45 } },
+                ],
+              },
+            ],
+          });
+
+          const viewport = { zoom: 1, panX: -2350, panY: -1450 };
+          const canvasSize = { width: 400, height: 300, dpr: 1 };
+          const docA = makeDoc(0.25);
+          renderer.renderDraftPreview(docA, viewport, canvasSize);
+
+          const internal = renderer as unknown as {
+            askDraftDocument: { width: number; height: number } | null;
+            askDraftWindow: { cropped: boolean; width: number; height: number } | null;
+          };
+          const windowAfterFirst = internal.askDraftWindow;
+          const previewPixels = (internal.askDraftDocument?.width ?? 0) * (internal.askDraftDocument?.height ?? 0);
+
+          let texturesCreatedOnSteerAndSmallPan = 0;
+          const origCreateTexture = gl.createTexture.bind(gl);
+          gl.createTexture = () => {
+            texturesCreatedOnSteerAndSmallPan += 1;
+            return origCreateTexture();
+          };
+          const docB = makeDoc(0.4);
+          try {
+            renderer.renderDraftPreview(docB, viewport, canvasSize);
+            renderer.renderDraftPreview(docB, { zoom: 1, panX: -2380, panY: -1470 }, canvasSize);
+          } finally {
+            gl.createTexture = origCreateTexture;
+          }
+
+          const zoomDraftPixels = new Uint8Array(400 * 300 * 4);
+          renderer.renderDraftPreview(docB, viewport, canvasSize);
+          gl.readPixels(0, 0, 400, 300, gl.RGBA, gl.UNSIGNED_BYTE, zoomDraftPixels);
+
+          const fullKeptPixels = new Uint8Array(400 * 300 * 4);
+          renderer.render(docB, viewport, canvasSize);
+          gl.readPixels(0, 0, 400, 300, gl.RGBA, gl.UNSIGNED_BYTE, fullKeptPixels);
+
+          let diffSum = 0;
+          let maxDiff = 0;
+          for (let i = 0; i < zoomDraftPixels.length; i += 1) {
+            if (i % 4 === 3) continue;
+            const d = Math.abs(zoomDraftPixels[i]! - fullKeptPixels[i]!);
+            diffSum += d;
+            if (d > maxDiff) maxDiff = d;
+          }
+          return {
+            cropped: windowAfterFirst?.cropped ?? false,
+            previewPixels,
+            texturesCreatedOnSteerAndSmallPan,
+            meanChannelDiff: diffSum / (400 * 300 * 3),
+            maxChannelDiff: maxDiff,
+            draftReleasedAfterFullRender: internal.askDraftDocument === null,
+            glError: gl.getError(),
+          };
+        } finally {
+          renderer.dispose();
+        }
+      });
+
+      expect(result.glError).toBe(0);
+      expect(result.cropped).toBe(true);
+      expect(result.previewPixels).toBeLessThan(1_200_000);
+      expect(result.texturesCreatedOnSteerAndSmallPan).toBe(0);
+      expect(result.meanChannelDiff).toBeLessThan(0.5);
+      expect(result.maxChannelDiff).toBeLessThanOrEqual(2);
+      expect(result.draftReleasedAfterFullRender).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 });

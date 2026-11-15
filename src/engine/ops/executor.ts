@@ -113,6 +113,13 @@ export class OpExecutor {
   private static readonly MAX_RETAINED_LUTS = 128;
   private readonly lut3dCache = new Map<string, Lut3dCacheEntry>();
   private lutAssets: DocumentLutAssets = {};
+  /** Optional full-document GL coordinate frame when rendering a windowed Ask draft region. */
+  private docCoordFrame: {
+    readonly glOriginX: number;
+    readonly glOriginY: number;
+    readonly fullWidth: number;
+    readonly fullHeight: number;
+  } | null = null;
   /** Reused column-major upload buffer for the optional quad clip homography. */
   private readonly homographyScratch = new Float32Array(9);
 
@@ -122,6 +129,17 @@ export class OpExecutor {
     this.pool = pool;
     this.quad = quad;
     this.programCache = new ProgramCache(gl, fullscreenVertexShader);
+  }
+
+  setDocumentCoordFrame(
+    frame: {
+      readonly glOriginX: number;
+      readonly glOriginY: number;
+      readonly fullWidth: number;
+      readonly fullHeight: number;
+    } | null,
+  ): void {
+    this.docCoordFrame = frame;
   }
 
   /** Called by the compositor for each document render; no global asset registry exists. */
@@ -145,7 +163,10 @@ export class OpExecutor {
     }
 
     const selectionKey = selectionClip ? ':selection:' + selectionClip.cacheKey : ':selection:none';
-    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey;
+    const coordKey = this.docCoordFrame
+      ? `:doc:${this.docCoordFrame.glOriginX},${this.docCoordFrame.glOriginY},${this.docCoordFrame.fullWidth}x${this.docCoordFrame.fullHeight}`
+      : '';
+    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey;
     const cached = this.layerCache.get(layerId);
 
     if (cached && cached.key === key) {
@@ -1162,11 +1183,13 @@ export class OpExecutor {
   private applyVignette(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     const target = this.pool.acquire(width, height);
     const program = this.program('vignette', vignetteFragmentShader);
+    const frame = this.docCoordFrame;
     target.bind();
     program.use();
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+    program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
     program.setUniform('uAmount', numberParam(node, 'amount', -0.5));
     program.setUniform('uMidpoint', numberParam(node, 'midpoint', 0.5));
     program.setUniform('uRoundness', numberParam(node, 'roundness', 0.5));
@@ -1482,11 +1505,12 @@ export class OpExecutor {
   private applyFilmGrain(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     const target = this.pool.acquire(width, height);
     const program = this.program('film-grain', filmGrainFragmentShader);
+    const frame = this.docCoordFrame;
     target.bind();
     program.use();
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
     program.setUniform('uIntensity', numberParam(node, 'intensity', 0.15));
     program.setUniform('uSize', Math.max(0.001, numberParam(node, 'size', 1)));
     program.setUniform('uSeed', numberParam(node, 'seed', 0));

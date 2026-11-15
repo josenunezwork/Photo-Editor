@@ -74,7 +74,15 @@ import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import { type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
-import { askDraftPreviewScale, askStarterThumbnailScale, scaleAskDraftDocument } from './askDraftPreview';
+import {
+  askDraftPreviewScale,
+  askStarterThumbnailScale,
+  resolveAskDraftPreviewWindow,
+  scaleAskDraftDocument,
+  windowAskDraftDocument,
+  type AskDraftPreviewWindow,
+  type AskDraftSelectionCache,
+} from './askDraftPreview';
 import { OpExecutor, type SelectionClip } from './ops/executor';
 import { blendModeGLSL } from './shaders/blend';
 import {
@@ -662,9 +670,25 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
 
 export class Compositor {
   private readonly canvas: HTMLCanvasElement;
+  private askDraftSourceDocument: Document | null = null;
   private askDraftDocument: Document | null = null;
   private askDraftScale = 1;
+  private askDraftWindow: AskDraftPreviewWindow | null = null;
   private askDraftRenderer: Compositor | null = null;
+  private readonly askDraftLayerCache = new Map<string, {
+    sourceHandle: WebGLTexture | null;
+    sourceGeneration: number;
+    sourceRevision: number;
+    maskHandle: WebGLTexture | null;
+    maskGeneration: number;
+    rectKey: string;
+  }>();
+  private readonly askDraftSelectionCache: { current: AskDraftSelectionCache | null } = { current: null };
+  private askDraftModelCache: {
+    source: Document;
+    window: AskDraftPreviewWindow;
+    preview: Document;
+  } | null = null;
   private programWarmup: IdleProgramWarmup | null = null;
   private warmupBusy: (() => boolean) | null = null;
   private warmupStarted = false;
@@ -927,6 +951,7 @@ export class Compositor {
 
   render(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
     const start = performance.now();
+    if (this.askDraftDocument) this.releaseAskDraftResources();
     this.releaseComparisonSnapshot();
     this.syncSelection(document);
     const accumulator = this.composite(document);
@@ -941,43 +966,258 @@ export class Compositor {
   /** Render an isolated, screen-sized draft without changing document-owned resources. */
   renderDraftPreview(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
     const scale = askDraftPreviewScale(document, viewport, canvasSize, this.caps.maxTextureSize);
-    const preview = scaleAskDraftDocument(document, scale);
+    const window = resolveAskDraftPreviewWindow(document, scale, viewport, canvasSize, this.askDraftWindow);
+    const preview = this.askDraftModelCache?.source === document && this.askDraftModelCache.window === window
+      ? this.askDraftModelCache.preview
+      : windowAskDraftDocument(document, window, this.askDraftSelectionCache);
+    this.askDraftModelCache = { source: document, window, preview };
+
     const child = this.askDraftRenderer ??= new Compositor(this.canvas);
-    child.resources.disposeAll();
-    child.ops.invalidateAll();
-    child.syncedSelectionId = null;
-    child.invalidate();
     child.setBackdrop(this.backdrop);
     child.setChannelView(this.channelView);
+    child.ops.setDocumentCoordFrame(
+      window.cropped
+        ? {
+            glOriginX: window.x,
+            glOriginY: window.fullHeight - window.y - window.height,
+            fullWidth: window.fullWidth,
+            fullHeight: window.fullHeight,
+          }
+        : null,
+    );
+
+    const activeIds = new Set(preview.layers.map(layer => layer.id));
+    for (const cachedId of [...this.askDraftLayerCache.keys()]) {
+      if (!activeIds.has(cachedId)) {
+        child.resources.dispose(cachedId);
+        child.ops.invalidateLayer(cachedId);
+        child.invalidate();
+        this.askDraftLayerCache.delete(cachedId);
+      }
+    }
 
     for (const layer of preview.layers) {
       const source = this.resources.getTexture(layer.id);
       const mask = this.resources.getMask(layer.id);
-      if (!source && !mask) continue;
-      const width = Math.max(1, Math.round((source?.width ?? mask!.width) * scale));
-      const height = Math.max(1, Math.round((source?.height ?? mask!.height) * scale));
+      if (!source && !mask) {
+        if (this.askDraftLayerCache.has(layer.id)) {
+          child.resources.dispose(layer.id);
+          child.ops.invalidateLayer(layer.id);
+          child.invalidate();
+          this.askDraftLayerCache.delete(layer.id);
+        }
+        continue;
+      }
+      const width = window.cropped
+        ? window.width
+        : Math.max(1, Math.round((source?.width ?? mask!.width) * scale));
+      const height = window.cropped
+        ? window.height
+        : Math.max(1, Math.round((source?.height ?? mask!.height) * scale));
+      const maskWidth = window.cropped
+        ? window.width
+        : mask ? Math.max(1, Math.round(mask.width * scale)) : 0;
+      const maskHeight = window.cropped
+        ? window.height
+        : mask ? Math.max(1, Math.round(mask.height * scale)) : 0;
       if (width > this.caps.maxTextureSize || height > this.caps.maxTextureSize) {
         throw new Error('This photo is too large for this device to render.');
       }
-      const target = child.resources.createLayerTexture(layer.id, width, height);
-      if (source) this.copyDraftTexture(source, target);
-      if (mask) {
-        const targetMask = child.resources.createMaskTexture(layer.id,
-          Math.max(1, Math.round(mask.width * scale)), Math.max(1, Math.round(mask.height * scale)));
-        this.copyDraftTexture(mask, targetMask);
+
+      const rectKey = window.cropped
+        ? `crop:${window.scale}:${window.x},${window.y},${window.width}x${window.height}`
+        : `full:${width}x${height}:${maskWidth}x${maskHeight}`;
+      const sourceHandle = source?.handle ?? null;
+      const sourceGeneration = source?.storageMutationGeneration ?? -1;
+      const sourceRevision = this.getSourceRevision(layer.id);
+      const maskHandle = mask?.handle ?? null;
+      const maskGeneration = mask?.storageMutationGeneration ?? -1;
+      const cached = this.askDraftLayerCache.get(layer.id);
+      if (
+        cached
+        && cached.sourceHandle === sourceHandle
+        && cached.sourceGeneration === sourceGeneration
+        && cached.sourceRevision === sourceRevision
+        && cached.maskHandle === maskHandle
+        && cached.maskGeneration === maskGeneration
+        && cached.rectKey === rectKey
+      ) {
+        continue;
       }
+
+      const target = mask ? child.resources.ensureLayerTexture(layer.id, width, height) : child.resources.createLayerTexture(layer.id, width, height);
+      if (source) {
+        if (window.cropped) {
+          this.resampleDraftTexture(source, target, {
+            x: window.x / scale,
+            y: window.y / scale,
+            width: window.width / scale,
+            height: window.height / scale,
+          });
+        } else {
+          this.copyDraftTexture(source, target);
+        }
+      }
+      if (mask) {
+        const targetMask = child.resources.createMaskTexture(layer.id, maskWidth, maskHeight);
+        if (window.cropped) {
+          this.resampleDraftTexture(mask, targetMask, {
+            x: window.x / scale,
+            y: window.y / scale,
+            width: window.width / scale,
+            height: window.height / scale,
+          });
+        } else {
+          this.copyDraftTexture(mask, targetMask);
+        }
+      }
+      child.bumpLayerSourceRevision(layer.id);
+      this.askDraftLayerCache.set(layer.id, {
+        sourceHandle,
+        sourceGeneration,
+        sourceRevision,
+        maskHandle,
+        maskGeneration,
+        rectKey,
+      });
     }
-    child.render(preview, { ...viewport, zoom: viewport.zoom / scale }, canvasSize);
-    this.askDraftDocument = preview; this.askDraftScale = scale;
+
+    const previewZoom = viewport.zoom / scale;
+    const adjustedViewport = window.cropped
+      ? {
+          zoom: previewZoom,
+          panX: viewport.panX + window.x * previewZoom,
+          panY: viewport.panY + window.y * previewZoom,
+        }
+      : { ...viewport, zoom: previewZoom };
+    child.render(preview, adjustedViewport, canvasSize);
+    this.askDraftSourceDocument = document;
+    this.askDraftDocument = preview;
+    this.askDraftScale = scale;
+    this.askDraftWindow = window;
+  }
+
+  private releaseAskDraftResources(): void {
+    const child = this.askDraftRenderer;
+    if (child) {
+      child.ops.setDocumentCoordFrame(null);
+      child.resources.disposeAll();
+      child.ops.invalidateAll();
+      child.pool.retireIdle(0);
+      child.accumulatorA?.destroy();
+      child.accumulatorB?.destroy();
+      child.accumulatorA = null;
+      child.accumulatorB = null;
+      child.cachedComposite = null;
+      child.syncedSelectionId = null;
+      child.invalidate();
+    }
+    this.askDraftLayerCache.clear();
+    this.askDraftSelectionCache.current = null;
+    this.askDraftModelCache = null;
+    this.askDraftWindow = null;
+    this.askDraftDocument = null;
+    this.askDraftSourceDocument = null;
   }
 
   captureDraftPreviewSample(maxEdge: number, rect?: Readonly<{ x: number; y: number; width: number; height: number }>): ReadbackPixels {
-    const document = this.askDraftDocument, child = this.askDraftRenderer;
+    const document = this.askDraftDocument, child = this.askDraftRenderer, window = this.askDraftWindow;
     if (!document || !child) throw new Error('No draft is displayed.');
-    return rect ? child.captureCompositeRectSample(document, {
-      x: rect.x * this.askDraftScale, y: rect.y * this.askDraftScale,
-      width: rect.width * this.askDraftScale, height: rect.height * this.askDraftScale,
-    }, 65_536) : child.captureCompositeSample(document, maxEdge);
+    if (!rect) {
+      if (window?.cropped && this.askDraftSourceDocument) {
+        const sampler = this.createDraftThumbnailSampler(this.askDraftSourceDocument, maxEdge);
+        if (sampler) {
+          try {
+            return sampler.sample(this.askDraftSourceDocument);
+          } finally {
+            sampler.dispose();
+          }
+        }
+      }
+      return child.captureCompositeSample(document, maxEdge);
+    }
+    const scaledX = Math.max(0, Math.floor(rect.x * this.askDraftScale));
+    const scaledY = Math.max(0, Math.floor(rect.y * this.askDraftScale));
+    const scaledW = Math.max(1, Math.round(rect.width * this.askDraftScale));
+    const scaledH = Math.max(1, Math.round(rect.height * this.askDraftScale));
+    if (window?.cropped) {
+      if (
+        scaledX >= window.x
+        && scaledY >= window.y
+        && scaledX + scaledW <= window.x + window.width
+        && scaledY + scaledH <= window.y + window.height
+      ) {
+        return child.captureCompositeRectSample(document, {
+          x: scaledX - window.x,
+          y: scaledY - window.y,
+          width: scaledW,
+          height: scaledH,
+        }, 65_536);
+      }
+      if (this.askDraftSourceDocument) {
+        const tempScale = Math.min(1, this.caps.maxTextureSize / Math.max(this.askDraftSourceDocument.width, this.askDraftSourceDocument.height));
+        const fullScaled = scaleAskDraftDocument(this.askDraftSourceDocument, tempScale);
+        const temp = new Compositor(this.canvas);
+        try {
+          for (const layer of fullScaled.layers) {
+            const source = this.resources.getTexture(layer.id);
+            const mask = this.resources.getMask(layer.id);
+            if (!source && !mask) continue;
+            const target = temp.resources.createLayerTexture(
+              layer.id,
+              Math.max(1, Math.round((source?.width ?? mask!.width) * tempScale)),
+              Math.max(1, Math.round((source?.height ?? mask!.height) * tempScale)),
+            );
+            if (source) this.copyDraftTexture(source, target);
+            if (mask) {
+              const targetMask = temp.resources.createMaskTexture(
+                layer.id,
+                Math.max(1, Math.round(mask.width * tempScale)),
+                Math.max(1, Math.round(mask.height * tempScale)),
+              );
+              this.copyDraftTexture(mask, targetMask);
+            }
+          }
+          const rx = Math.min(fullScaled.width - 1, Math.max(0, Math.floor(rect.x * tempScale)));
+          const ry = Math.min(fullScaled.height - 1, Math.max(0, Math.floor(rect.y * tempScale)));
+          return temp.captureCompositeRectSample(fullScaled, {
+            x: rx,
+            y: ry,
+            width: Math.max(1, Math.min(fullScaled.width - rx, Math.round(rect.width * tempScale))),
+            height: Math.max(1, Math.min(fullScaled.height - ry, Math.round(rect.height * tempScale))),
+          }, 65_536);
+        } finally {
+          temp.dispose();
+        }
+      }
+    }
+    return child.captureCompositeRectSample(document, {
+      x: Math.min(document.width - 1, scaledX),
+      y: Math.min(document.height - 1, scaledY),
+      width: Math.min(document.width - Math.min(document.width - 1, scaledX), scaledW),
+      height: Math.min(document.height - Math.min(document.height - 1, scaledY), scaledH),
+    }, 65_536);
+  }
+
+  private resampleDraftTexture(
+    source: Texture,
+    target: Texture,
+    sourceRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  ): void {
+    const framebuffer = new Framebuffer(this.gl, target, false);
+    try {
+      framebuffer.bind();
+      source.setFilter(this.gl.LINEAR);
+      this.resampleProgram.use();
+      source.bind(0);
+      this.resampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.resampleProgram.setUniform('uSourceSize', [source.width, source.height]);
+      this.resampleProgram.setUniform('uSourceRect', [sourceRect.x, sourceRect.y, sourceRect.width, sourceRect.height]);
+      this.quad.drawFullscreen(this.resampleProgram);
+    } finally {
+      source.setFilter(this.gl.NEAREST);
+      framebuffer.destroy();
+    }
   }
 
   private copyDraftTexture(source: Texture, target: Texture): void {
@@ -1646,6 +1886,7 @@ export class Compositor {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.releaseAskDraftResources();
     this.askDraftRenderer?.dispose();
     this.askDraftRenderer = null;
     this.programWarmup?.dispose();

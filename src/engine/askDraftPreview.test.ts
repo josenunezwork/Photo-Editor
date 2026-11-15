@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createAdjustmentNode } from './ops/registry';
-import { ASK_STARTER_THUMBNAIL_CSS_PX, askDraftPreviewScale, askStarterThumbnailScale, scaleAskDraftDocument } from './askDraftPreview';
+import {
+  ASK_STARTER_THUMBNAIL_CSS_PX,
+  askDraftPreviewScale,
+  askStarterThumbnailScale,
+  resolveAskDraftPreviewWindow,
+  scaleAskDraftDocument,
+  windowAskDraftDocument,
+  type AskDraftSelectionCache,
+} from './askDraftPreview';
 
 describe('Ask preview graph', () => {
   it('uses physical display resolution and grows with zoom without exceeding the device', () => {
@@ -43,5 +51,67 @@ describe('Ask preview graph', () => {
     expect(askStarterThumbnailScale({ width: 4000, height: 3000 }, 320, 16384)).toBeCloseTo(320 / 4000, 8);
     expect(askStarterThumbnailScale({ width: 120, height: 90 }, 320, 16384)).toBe(1);
     expect(askStarterThumbnailScale({ width: 8000, height: 6000 }, 2048, 1024)).toBeCloseTo(1024 / 8000, 8);
+  });
+
+  it('renders fit zoom whole at screen resolution and refines only the visible region at 100% zoom on a 48 MP photo', () => {
+    const base = createRasterLayer({ name: 'photo', width: 8000, height: 6000 });
+    base.effects = [
+      { ...createAdjustmentNode('gaussian-blur'), params: { stdDevX: 12, stdDevY: 12 } },
+      { ...createAdjustmentNode('shadows-highlights'), params: { shadows: 0.35, highlights: -0.2, radius: 0 } },
+    ];
+    const doc = createDocument({ name: 'landscape-48mp', width: 8000, height: 6000, layers: [base] });
+    doc.selection = {
+      id: 'sel-48mp',
+      width: 8000,
+      height: 6000,
+      data: new Float32Array(8000 * 6000).fill(1),
+      bounds: { x: 0, y: 0, w: 8000, h: 6000 },
+      feather: 4,
+    };
+    const canvas = { width: 972, height: 760, dpr: 1 };
+
+    const fitScale = askDraftPreviewScale(doc, { zoom: 0.1075, panX: 56, panY: 57 }, canvas, 16384);
+    const fitWindow = resolveAskDraftPreviewWindow(doc, fitScale, { zoom: 0.1075, panX: 56, panY: 57 }, canvas);
+    expect(fitWindow.cropped).toBe(false);
+    expect(fitWindow.width * fitWindow.height).toBeLessThan(600_000);
+
+    const zoom100Viewport = { zoom: 1, panX: -3200, panY: -2400 };
+    const zoomScale = askDraftPreviewScale(doc, zoom100Viewport, canvas, 16384);
+    expect(zoomScale).toBe(1);
+    const zoomWindow = resolveAskDraftPreviewWindow(doc, zoomScale, zoom100Viewport, canvas);
+    expect(zoomWindow.cropped).toBe(true);
+    expect(zoomWindow.width * zoomWindow.height).toBeLessThan(doc.width * doc.height * 0.25);
+    expect(zoomWindow.x).toBeGreaterThan(0);
+    expect(zoomWindow.y).toBeGreaterThan(0);
+
+    // Small pans inside the overscan margin reuse the exact same window.
+    const smallPanWindow = resolveAskDraftPreviewWindow(
+      doc,
+      zoomScale,
+      { zoom: 1, panX: zoom100Viewport.panX - 40, panY: zoom100Viewport.panY - 30 },
+      canvas,
+      zoomWindow,
+    );
+    expect(smallPanWindow).toBe(zoomWindow);
+
+    // Large pans shift to a new visible window.
+    const largePanWindow = resolveAskDraftPreviewWindow(
+      doc,
+      zoomScale,
+      { zoom: 1, panX: -500, panY: -400 },
+      canvas,
+      zoomWindow,
+    );
+    expect(largePanWindow.cropped).toBe(true);
+    expect(largePanWindow.x).toBeLessThan(zoomWindow.x);
+
+    // Windowed preview preserves full-document shadows-highlights radius and caches selection resampling.
+    const selectionCache: { current: AskDraftSelectionCache | null } = { current: null };
+    const windowedA = windowAskDraftDocument(doc, zoomWindow, selectionCache);
+    const windowedB = windowAskDraftDocument(doc, zoomWindow, selectionCache);
+    expect(windowedA.layers[0]?.effects[1]?.params.radius).toBe(300);
+    expect(windowedB.selection).toBe(windowedA.selection);
+    expect(windowedA.selection?.width).toBe(zoomWindow.width);
+    expect(windowedA.selection?.height).toBe(zoomWindow.height);
   });
 });

@@ -36,7 +36,7 @@ precision highp float;
 precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uSource;
-uniform vec2 uResolution;
+uniform vec2 uGlOrigin;
 uniform float uIntensity;
 uniform float uSize;
 uniform float uSeed;
@@ -51,7 +51,7 @@ float grainHash(vec2 p) {
 void main() {
   vec4 src = texture(uSource, vUv);
   vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
-  vec2 gp = floor(vUv * uResolution / max(0.001, uSize)) + vec2(uSeed);
+  vec2 gp = floor((uGlOrigin + gl_FragCoord.xy) / max(0.001, uSize)) + vec2(uSeed);
   float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
   float w = uIntensity * (1.0 - abs(luma * 2.0 - 1.0) * 0.5);
   vec3 o = (uMono == 1)
