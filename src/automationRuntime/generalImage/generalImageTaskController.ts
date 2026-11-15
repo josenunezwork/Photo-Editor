@@ -40,7 +40,7 @@ import type { GeneralImageRepairSelection, GeneralImageLocalRepairSelection } fr
 import { GENERAL_IMAGE_REPAIR_INPUT_COPY as REPAIR_COPY } from './generalImageRepairInputCopy';
 import { runGeneralImageNativeAdjustmentStep } from './generalImageNativeAdjustmentRunner';
 import { GENERAL_IMAGE_NATIVE_ADJUSTMENT_COPY as NATIVE_COPY } from './generalImageNativeAdjustmentCopy';
-import { regionMaskAsset, effectiveRegionMaskAsset } from './generalImageNativeAdjustmentFootprint';
+import { regionMaskAsset, effectiveRegionMaskAsset, unionGeneralImageNativeFootprints } from './generalImageNativeAdjustmentFootprint';
 import type { GeneralImageNativeAdjustmentStep } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { parseGeneralImageGenerativeReviewCapability, generalImageWorkerFeatureReadiness, isGeneralImageWorkerFeatureReady } from '@/lib/automation/generalImage/featureCapabilities';
 import { canAffordGeneralImageGenerativeReview, GENERAL_IMAGE_GENERATIVE_REVIEW_COPY } from './generalImageGenerativeReview';
@@ -1535,7 +1535,7 @@ export function createGeneralImageTaskController(
   };
 
   // ── 4. Candidate checks and review ────────────────────────────────────
-  const addCandidate = (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = [], composition?: Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan }>, native?: Readonly<{ stagedId: string; step: GeneralImageNativeAdjustmentStep; measurement: GeneralImageMeasurement }>, comparison?: Readonly<{ baseline: GeneralImagePixels; mask: GeneralImageAsset | null }>): GeneralImageCandidate | null => {
+  const addCandidate = (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = [], composition?: Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan }>, native?: Readonly<{ stagedId: string; step: GeneralImageNativeAdjustmentStep; measurement: GeneralImageMeasurement }>, comparison?: Readonly<{ baseline: GeneralImagePixels; mask: GeneralImageAsset | null }>, followupPermission?: GeneralImageAsset | null): GeneralImageCandidate | null => {
     if (!pixelsEqualShape(source, result.pixels)) return null;
     const detached = variantBatch.active ? Object.freeze({ width: result.pixels.width, height: result.pixels.height, rgbaBase64: result.pixels.rgbaBase64 }) : detachPixels(result.pixels);
     if (detached === null) return null;
@@ -1585,6 +1585,7 @@ export function createGeneralImageTaskController(
     const selectedMet = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision
       ? selected.metRequirementIds
       : [];
+    candidateEffectiveMasks.set(candidate.id, followupPermission === undefined ? comparison ? comparison.mask : mask : followupPermission);
     set({ candidates: Object.freeze(retained), ...(variantBatch.active ? {} : { selectedCandidateId: selected?.id ?? null, requirements: candidateRequirements(selectedMet, selected?.id ?? null) }) });
     journal('experiment', 'A candidate was returned and measured locally.', candidate.id, measurement);
     refusalGuard.succeeded();
@@ -2498,9 +2499,10 @@ export function createGeneralImageTaskController(
           if (outcome.status !== 'staged') { if (outcome.status === 'cleanup-failed') { fail(runEpoch, 'internal', outcome.summary); return; } if (!live(runEpoch)) return; feedback = outcome.summary; continue; }
           const { staged, measurement } = outcome;
           if (!isCurrent()) { void queueCompositionRelease(staged.stagedId); if (!live(runEpoch)) return; feedback = NATIVE_COPY.stale; continue; }
-          const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: NATIVE_COPY.summary(count), measurements: {} } }, source, mask, claimed, undefined, { stagedId: staged.stagedId, step: staged.step, measurement });
+          const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: NATIVE_COPY.summary(count), measurements: {} } }, source, mask, claimed, undefined, { stagedId: staged.stagedId, step: staged.step, measurement }, undefined, proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask);
           if (!candidate) { void queueCompositionRelease(staged.stagedId); feedback = NATIVE_COPY.protection; continue; }
           candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, step: staged.step });
+          candidateEffectiveMasks.set(candidate.id, proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask);
           candidatePrograms.set(candidate.id, null); candidateLedgerShapes.set(candidate.id, requirementShape()); lastCandidate = candidate;
           recordAttempt('experiment', 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(proposal.explanation, 'result', requestRevision);
           if (measurement.changedPixels === 0) { if (rejectLocalCandidate(candidate, requestRevision, true)) return; feedback = NATIVE_COPY.noChange; continue; }
@@ -2574,7 +2576,7 @@ export function createGeneralImageTaskController(
           const repeated = view.candidates.find(entry => modelRejectedCandidates.has(entry.id)
             && entry.reviewRevision === view.intentRevision && candidateLedgerShapes.get(entry.id) === shape
             && JSON.stringify(entry.composition) === JSON.stringify(proposal.plan) && samePixels(entry.pixels, staged.pixels));
-          const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, mask, claimed, { stagedId: staged.stagedId, plan: staged.plan });
+          const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, mask, claimed, { stagedId: staged.stagedId, plan: staged.plan }, undefined, undefined, effectiveRegionMaskAsset(region, mask));
           if (candidate === null) { void queueCompositionRelease(staged.stagedId); feedback = 'The staged composition did not pass local source or preservation checks.'; continue; }
           if (pendingMethod) { const trial = pendingMethod; const trialMethods = methods; await trialMethods.attach(trial.invocationId, candidate.id, candidate.pixels, claimed); if (!live(runEpoch) || trialMethods !== methods || pendingMethod !== trial) { trialMethods.finish(trial.invocationId, 'unreviewed'); if (pendingMethod === trial) { pendingMethod = null; syncMethods(); } void queueCompositionRelease(staged.stagedId); return; } if (requestRevision !== view.intentRevision) { trialMethods.finish(trial.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); void queueCompositionRelease(staged.stagedId); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } syncMethods(); }
           candidateRegions.set(candidate.id, region);
@@ -2978,6 +2980,10 @@ export function createGeneralImageTaskController(
     inspectMethod(methodId, contentDigest) { return methods.inspect(methodId, contentDigest); },
     async exportMethod(methodId, contentDigest) {
       return canExportMethod() ? methods.export(methodId, contentDigest, view.taskId!, view.intentRevision, eligibleMethodCandidates()) : null;
+    },
+    followupMask() {
+      const mask = view.selectedCandidateId ? candidateEffectiveMasks.get(view.selectedCandidateId) ?? maskAsset(input?.assets ?? []) : null;
+      return mask ? detachAsset(mask) : null;
     },
     freezeForFollowup() {
       if (disposed || keeping || transition !== null || view.imageVariantsPending || modelReceiptInvalid || input === null

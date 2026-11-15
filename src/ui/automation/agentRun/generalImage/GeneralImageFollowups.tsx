@@ -15,7 +15,7 @@ export function GeneralImageFollowups({ session }: Readonly<{ session: Followups
   return <section data-general-image-followups="true" aria-label={COPY.followup} className="grid gap-2 border-t border-border pt-2">
     <div role="group" aria-label={COPY.steps} className="flex items-center gap-1 overflow-x-auto pb-1">
       {Array.from({ length: state.count + 1 }, (_, index) => <span key={index} className="flex shrink-0 items-center gap-1">
-        {index > 0 ? <span aria-hidden="true" className="text-secondary">→</span> : null}
+        {index > 0 ? <span aria-hidden="true" className="text-secondary">{COPY.stepArrow}</span> : null}
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 ${state.selected === index ? 'border-action-border bg-accent-surface' : ''}`} aria-pressed={state.selected === index} disabled={state.busy} onClick={() => session.select(index)}>{index === 0 ? COPY.original : COPY.step(index)}</button>
       </span>)}
     </div>

@@ -1,13 +1,15 @@
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageTaskInput, GeneralImageTaskView, GeneralImageWorkerPort, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { countGeneralImageChangedPixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
-import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal } from './generalImageFollowup';
+import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal, generalImageFollowupPreview } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 
-interface Step { candidate: GeneralImageCandidate; request: string; source: GeneralImageAsset; strength: number; pixels: GeneralImagePixels; owner: GeneralImageTaskController; }
+interface Step { candidate: GeneralImageCandidate; request: string; source: GeneralImageAsset; strength: number; pixels: GeneralImagePixels; full?: GeneralImagePixels; owner: GeneralImageTaskController; mask: GeneralImageAsset | null; }
 export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingCostMicros: number; }
 export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
+  preview(): GeneralImagePixels | null;
+  pixels(): GeneralImagePixels | null;
   send(text: string): Promise<void>;
   select(step: number): void;
   strength(value: number): void;
@@ -61,9 +63,9 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       pending = false;
       const last = steps.at(-1);
       if (last?.owner === active) {
-        if (last.candidate.id === candidate.id) last.candidate = candidate;
-        else { steps[steps.length - 1] = { candidate, request, source: view.source, strength: 1, pixels: candidate.pixels, owner: active }; selected = steps.length; }
-      } else { steps.push({ candidate, request, source: view.source, strength: 1, pixels: candidate.pixels, owner: active }); selected = steps.length; }
+        if (last.candidate.id === candidate.id) { last.candidate = candidate; last.mask = active.followupMask?.() ?? last.mask; }
+        else { steps[steps.length - 1] = { candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: active.followupMask?.() ?? original?.assets.find(asset => asset.role === 'mask') ?? null }; selected = steps.length; }
+      } else { steps.push({ candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: active.followupMask?.() ?? original?.assets.find(asset => asset.role === 'mask') ?? null }); selected = steps.length; }
     }
     emit();
   };
@@ -80,7 +82,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     if (disposed) return { ...view, source: null, candidates: [], selectedCandidateId: null, steps: [] };
     const step = chosen();
     const fallback = steps.length > 0 && (step?.owner !== active || !view.selectedCandidateId);
-    const candidate = step ? { ...step.candidate, pixels: step.pixels, measurement: { ...step.candidate.measurement, changedPixels: changed(step.pixels) } } : null;
+    const candidate = step ? { ...step.candidate, pixels: step.candidate.pixels, measurement: { ...step.candidate.measurement, changedPixels: step.strength === 1 ? changed(step.candidate.pixels) : step.strength === 0 ? changed(original!.assets.find(asset => asset.role === 'source')!) : Math.max(1, step.candidate.measurement.changedPixels) } } : null;
     const originalCandidate = selected === 0 && steps.length > 0 && original ? { ...steps[0]!.candidate, id: 'followup-original', pixels: original.assets.find(asset => asset.role === 'source')!, measurement: { ...steps[0]!.candidate.measurement, changedPixels: changed(original.assets.find(asset => asset.role === 'source')!) } } : null;
     const showing = candidate ?? originalCandidate;
     const settled = !pending && !publishing && steps.length > 0 && (fallback || selected === 0 || ['stopped', 'failed', 'unsupported', 'expired'].includes(view.phase));
@@ -101,9 +103,9 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const words = text.trim();
     if (disposed || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
     const action = classifyGeneralImageFollowup(words);
-    if (action.kind === 'undo') { if (await prepareKept()) { selected = Math.max(0, selected - 1); notice = null; emit(); } return; }
+    if (action.kind === 'undo') { if (kept && isNative(steps[selected - 2])) { notice = COPY.nativeUnavailable; emit(); return; } if (await prepareKept()) { selected = Math.max(0, selected - 1); notice = null; emit(); } return; }
     const step = chosen();
-    if (action.kind === 'blend') { if (step && await prepareKept()) applyStrength(Math.max(0, Math.min(1, step.strength + action.delta))); return; }
+    if (action.kind === 'blend') { if (isNative(step)) { notice = COPY.native; emit(); return; } if (step && await prepareKept()) applyStrength(Math.max(0, Math.min(1, step.strength + action.delta))); return; }
     if (!step && selected !== 0) return;
     const view = active.getSnapshot();
     const imageRemainder = original.maxImageCostMicros - spentImage - view.imageCostMicros;
@@ -122,7 +124,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         steps = []; selected = 0; kept = false;
       }
       const baseline = original.assets.find(asset => asset.role === 'source')!;
-      const source = action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...step.pixels } : baseline;
+      const source = action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...fullPixels(step) } : baseline;
       spentImage += view.imageCostMicros; spentModel += view.modelCostMicros;
       // Stop before replacing the subscription so a late review cannot extend the frozen step or its costs.
       unsubscribe();
@@ -131,7 +133,9 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       active = create(); owners.add(active); passes += 1; request = nextRequest; retrySource = source;
       unsubscribe = active.subscribe(record);
       const pass = active;
-      await pass.start({ ...original, originalReferenceSharing: undefined, goal: nextRequest, assets: original.assets.map(asset => asset.role === 'source' ? source : asset), maxImageCostMicros: imageRemainder, maxModelCostMicros: modelRemainder });
+      const permission = step?.mask ?? original.assets.find(asset => asset.role === 'mask') ?? null;
+      const assets = [...original.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? source : asset), ...(permission ? [permission] : [])];
+      await pass.start({ ...original, originalReferenceSharing: undefined, goal: nextRequest, assets, maxImageCostMicros: imageRemainder, maxModelCostMicros: modelRemainder });
       if (disposed || ticket !== generation) return;
       const next = pass.getSnapshot();
       if (!next.candidates.some(item => item.hardChecks === 'passed')) notice = COPY.unsupported;
@@ -152,7 +156,14 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     } catch { if (!disposed && ticket === generation) notice = COPY.closed; return false; }
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
   }
+  function isNative(step: Step | null | undefined): boolean { return !!(step?.candidate.composition || step?.candidate.nativeAdjustmentStep); }
+  function fullPixels(step: Step): GeneralImagePixels {
+    if (step.full) return step.full;
+    step.full = original ? blendGeneralImageResult(original.assets.find(asset => asset.role === 'source')!, step.candidate.pixels, step.strength) ?? step.candidate.pixels : step.candidate.pixels;
+    return step.full;
+  }
   function setStrength(value: number) {
+    if (isNative(chosen())) { notice = COPY.native; emit(); return; }
     if (kept) { void prepareKept().then(ready => { if (ready) applyStrength(value); }); return; }
     applyStrength(value);
   }
@@ -160,10 +171,10 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const step = chosen();
     if (!step || uncertain || invalidReceipt || kept || pending || publishing || !original || !Number.isFinite(value) || value < 0 || value > 1) return;
     if (step.candidate.composition || step.candidate.nativeAdjustmentStep) { notice = COPY.native; emit(); return; }
-    const pixels = blendGeneralImageResult(original.assets.find(asset => asset.role === 'source')!, step.candidate.pixels, value);
+    const pixels = blendGeneralImageResult(generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!), generalImageFollowupPreview(step.candidate.pixels), value);
     if (!pixels) return;
     notice = value === 1 && step.strength === 1 ? COPY.full : null;
-    step.strength = value; step.pixels = pixels; emit();
+    step.strength = value; step.pixels = pixels; step.full = undefined; emit();
   }
   const controller: GeneralImageTaskController = {
     getSnapshot: snapshot, subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -174,7 +185,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       await active.start(input);
     },
     async keep(review): Promise<GeneralImagePublication> {
-      const step = chosen() ?? (selected === 0 && steps[0] && original ? { ...steps[0], candidate: { ...steps[0].candidate, composition: undefined, nativeAdjustmentStep: undefined, stagedCompositionId: undefined }, pixels: original.assets.find(asset => asset.role === 'source')! } : null);
+      const step = chosen() ?? (selected === 0 && steps[0] && original ? { ...steps[0], candidate: { ...steps[0].candidate, composition: undefined, nativeAdjustmentStep: undefined, stagedCompositionId: undefined }, pixels: original.assets.find(asset => asset.role === 'source')!, full: original.assets.find(asset => asset.role === 'source')!, strength: 0 } : null);
       if (disposed || uncertain || invalidReceipt || pending || publishing || kept || !step || !original?.binding || step.candidate.hardChecks !== 'passed' || active.getSnapshot().imageVariantsPending) return { status: 'invalid' };
       if (step.candidate.composition || step.candidate.nativeAdjustmentStep) {
         publishing = true; const ticket = ++generation; emit();
@@ -182,22 +193,29 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           if (step.owner !== active) active.stop();
           const result = await step.owner.keep(review);
           if (!disposed && ticket === generation) {
-            if (result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = step.pixels; notice = COPY.kept; }
+            if (result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = step.candidate.pixels; notice = COPY.kept; }
             if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
           }
           return result;
+        } catch {
+          if (!disposed && ticket === generation) { uncertain = true; notice = COPY.uncertain; }
+          return { status: 'uncertain' };
         } finally { publishing = false; if (!disposed && ticket === generation) emit(); }
       }
       const baseline = publicationBase;
-      if (!baseline || !countGeneralImageChangedPixels(baseline, step.pixels)) return { status: 'invalid' };
+      const output = fullPixels(step);
+      if (!baseline || !countGeneralImageChangedPixels(baseline, output)) return { status: 'invalid' };
       publishing = true; publishAbort = new AbortController(); const ticket = ++generation; emit();
       try {
         unsubscribe(); active.stop(); unsubscribe = active.subscribe(record);
-        const overlay = deriveGeneralImageOverlay(baseline, step.pixels);
-        const result = await canvas.publish({ binding: original.binding, pixels: overlay ?? step.pixels, form: overlay ? 'overlay' : 'replacement', name: request, signal: publishAbort.signal });
-        if (!disposed && ticket === generation && result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = step.pixels; notice = COPY.kept; }
+        const overlay = deriveGeneralImageOverlay(baseline, output);
+        const result = await canvas.publish({ binding: original.binding, pixels: overlay ?? output, form: overlay ? 'overlay' : 'replacement', name: request, signal: publishAbort.signal });
+        if (!disposed && ticket === generation && result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = output; notice = COPY.kept; }
         if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
         return result;
+      } catch {
+        if (!disposed && ticket === generation) { uncertain = true; notice = COPY.uncertain; }
+        return { status: 'uncertain' };
       } finally { publishing = false; publishAbort = null; if (!disposed && ticket === generation) emit(); }
     },
     answer: text => active.answer(text), correct: text => active.correct(text), steer: text => active.steer(text), withdrawDirection: () => active.withdrawDirection(),
@@ -209,8 +227,9 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     exportMethod: (id, digest) => active.exportMethod?.(id, digest) ?? Promise.resolve(null),
     dispose() { if (disposed) return; disposed = true; clear(); active = create(); active.dispose(); listeners.clear(); },
   };
-  sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: chosen()?.strength ?? 1, busy: pending || publishing || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) + (original?.maxModelCostMicros ?? 0) - spentImage - spentModel - active.getSnapshot().imageCostMicros - active.getSnapshot().modelCostMicros) }), send, strength: setStrength,
+  sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: chosen()?.strength ?? 1, busy: pending || publishing || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) + (original?.maxModelCostMicros ?? 0) - spentImage - spentModel - active.getSnapshot().imageCostMicros - active.getSnapshot().modelCostMicros) }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
     select(index) { if (uncertain || invalidReceipt || pending || publishing || !Number.isInteger(index) || index < 0 || index > steps.length) return;
+      if (kept && isNative(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });
     },
     discard() { controller.dispose(); },

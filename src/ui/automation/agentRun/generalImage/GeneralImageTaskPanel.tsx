@@ -788,8 +788,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // After Keep the photo is the result: the comparison and attempt detail move into Details (MAGIC1 E4).
   const stageInDetails = !!view?.taskId;
   const stageSection = view?.taskId && stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
-                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
-                  candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
+                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels}
+                  candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null;
   if (dismissed) return null;
   return (
@@ -903,7 +903,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {stageInDetails && !stageOnPhoto ? stageSection : null}
               {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={allowance} /> : null}
               {generalImagePresentedPhase(view) === 'failed' ? <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.retryNotGuaranteed}</p> : null}
-              {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /> : null}
+              {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /> : null}
               <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} canRetry={canRetry} />
               {view.phase === 'needs-input' ? <GeneralImageRequestContext view={view} /> : null}
               <Outcome view={view} selected={selected} review={review} />
@@ -919,7 +919,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">
                   <p>{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
                   <p>{generalImageMeasurementCopy(selected.measurement)}</p>
-                  <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id} mask={mask} />
+                  <LocalImageReview source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} mask={mask} />
                 </div>
               </details> : null}
               <GeneralImageSetup {...setupProps} mode="summary" pace={view.pace} locked={locked} />
@@ -952,8 +952,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId}
         regions={view.regions ?? []} sourceSize={view.source} /> : null}
-      {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing'].includes(view.phase)) ? <GeneralImageCanvasResult
-        candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
+      {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing'].includes(view.phase)) ? <GeneralImageCanvasResult key={`${view.taskId}-${String(followups?.snapshot().selected ?? 0)}`}
+        candidateId={selected.id} pixels={followups?.preview() ?? selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         keepBlockedReason={canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed}

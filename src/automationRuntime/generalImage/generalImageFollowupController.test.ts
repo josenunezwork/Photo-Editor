@@ -6,9 +6,12 @@ import { createGeneralImageTaskController } from './generalImageTaskController';
 import { createGeneralImageFollowupController, generalImageFollowups, pinGeneralImageFollowupWorker } from './generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 
-function fixture() {
-  const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 10, 20, 30, 255]))! };
-  const mask: GeneralImageAsset = { ...source, id: 'mask', role: 'mask', ...encodeGeneralImagePixels(2, 1, new Uint8Array([0, 0, 0, 255, 0, 0, 0, 0]))! };
+function fixture(width = 2) {
+  const sourceBytes = new Uint8Array(width * 4);
+  for (let offset = 0; offset < sourceBytes.length; offset += 4) sourceBytes.set([10, 20, 30, 255], offset);
+  const maskBytes = new Uint8Array(width * 4); maskBytes[3] = 255;
+  const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(width, 1, sourceBytes)! };
+  const mask: GeneralImageAsset = { ...source, id: 'mask', role: 'mask', ...encodeGeneralImagePixels(width, 1, maskBytes)! };
   const input: GeneralImageTaskInput = { goal: 'Add a balloon', assets: [source, mask], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'key', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 2_000_000 };
   let current = source;
   const worker: GeneralImageWorkerPort = {
@@ -17,7 +20,7 @@ function fixture() {
     experiment: vi.fn(async (request: GeneralImageExperimentRequest) => {
       const pixels = request.assets.find(asset => asset.role === 'source')!;
       const bytes = decodeGeneralImagePixels(pixels)!; bytes[0] = bytes[0]! + 40;
-      return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(2, 1, bytes)!, report: { summary: 'Changed.', measurements: {} } };
+      return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(pixels.width, pixels.height, bytes)!, report: { summary: 'Changed.', measurements: {} } };
     }), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
   };
   const canvas: GeneralImageCanvasPort = {
@@ -31,6 +34,17 @@ function fixture() {
 }
 
 describe('ephemeral engine follow-up chain', () => {
+  it('bounds interactive previews while refinement and Keep retain full-size pixels', async () => {
+    const { controller, session, input, canvas, worker } = fixture(2048);
+    await controller.start(input);
+    session.strength(0.5);
+    expect(session.preview()!.width).toBe(1024);
+    expect(session.pixels()!.width).toBe(2048);
+    await session.send('more red');
+    expect(vi.mocked(worker.experiment).mock.calls[1]![0].assets.find(asset => asset.role === 'source')!.width).toBe(2048);
+    await controller.keep('human');
+    expect(vi.mocked(canvas.publish).mock.calls[0]![0].pixels.width).toBe(2048);
+  });
   it('refuses a different recipient or price before the next provider turn', async () => {
     const { controller, session, input, worker } = fixture();
     await controller.start(input);
@@ -67,6 +81,14 @@ describe('ephemeral engine follow-up chain', () => {
     expect(worker.propose).toHaveBeenCalledTimes(calls);
     expect(canvas.publish).toHaveBeenCalledTimes(1);
   });
+  it('treats an exception during Keep as uncertain and prevents duplicate publication', async () => {
+    const { controller, input, canvas } = fixture();
+    await controller.start(input);
+    vi.mocked(canvas.publish).mockRejectedValue(new Error('Connection lost during publication'));
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'uncertain' });
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
+    expect(canvas.publish).toHaveBeenCalledOnce();
+  });
   it('truncates a branch so Undo returns to its actual parent', async () => {
     const { controller, session, input } = fixture();
     await controller.start(input); await session.send('smaller');
@@ -101,7 +123,7 @@ describe('ephemeral engine follow-up chain', () => {
     await controller.start(input);
     const calls = vi.mocked(worker.propose).mock.calls.length;
     await session.send('a bit less'); session.strength(0.5);
-    const shown = controller.getSnapshot().candidates[0]!.pixels;
+    const shown = session.pixels()!;
     expect(session.snapshot().strength).toBe(0.5);
     expect(worker.propose).toHaveBeenCalledTimes(calls);
     expect(worker.experiment).toHaveBeenCalledTimes(1);

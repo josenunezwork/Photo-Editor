@@ -39,3 +39,23 @@ export function generalImageFollowupGoal(request: string, reply: string, retry: 
   if (retry) return request;
   return `Previous request: ${request}\nFollow-up: ${reply}\nThe source is the previous result, now the working photo. Refine it rather than restarting. Preserve everything not requested, and keep the same permitted area.`;
 }
+
+const followupPreviews = new WeakMap<GeneralImagePixels, GeneralImagePixels>();
+/** Fit-sized draft pixels are display-only; refinement and Keep always use the full retained source. */
+export function generalImageFollowupPreview(pixels: GeneralImagePixels): GeneralImagePixels {
+  if (Math.max(pixels.width, pixels.height) <= 1024) return pixels;
+  const retained = followupPreviews.get(pixels);
+  if (retained) return retained;
+  const source = decodeGeneralImagePixels(pixels);
+  if (!source) return pixels;
+  const scale = 1024 / Math.max(pixels.width, pixels.height);
+  const width = Math.max(1, Math.round(pixels.width * scale)), height = Math.max(1, Math.round(pixels.height * scale));
+  const bytes = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const from = (Math.min(pixels.height - 1, Math.floor(y / scale)) * pixels.width + Math.min(pixels.width - 1, Math.floor(x / scale))) * 4;
+    const to = (y * width + x) * 4;
+    bytes[to] = source[from]!; bytes[to + 1] = source[from + 1]!; bytes[to + 2] = source[from + 2]!; bytes[to + 3] = source[from + 3]!;
+  }
+  const preview = encodeGeneralImagePixels(width, height, bytes) ?? pixels;
+  followupPreviews.set(pixels, preview); return preview;
+}
