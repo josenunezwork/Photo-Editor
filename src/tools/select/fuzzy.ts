@@ -132,11 +132,17 @@ export function createWandPreviewScheduler<
       void Promise.resolve()
         .then(() => ports.compute(request))
         .then((result) => {
+          if (result === null && lastStarted === request) {
+            lastStarted = null;
+          }
           if (!disposed && startedEpoch === epoch && latest === null) {
             ports.publish(result, request);
           }
         })
         .catch((error: unknown) => {
+          if (lastStarted === request) {
+            lastStarted = null;
+          }
           if (!disposed && startedEpoch === epoch) {
             ports.onError?.(error);
           }

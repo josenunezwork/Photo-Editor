@@ -2728,7 +2728,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const computeWandPreviewAt = useCallback(
-    (docPoint: LocalPoint): { exact: boolean; selection: Selection; sourceKey: string } | null => {
+    (
+      docPoint: LocalPoint,
+    ):
+      | { exact: boolean; selection: Selection; sourceKey: string }
+      | null
+      | Promise<{ exact: boolean; selection: Selection; sourceKey: string } | null> => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const layer = activeRasterLayer(currentDocument);
@@ -2770,6 +2775,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return selection ? { exact: true, selection, sourceKey: source.sourceKey } : null;
       }
 
+      const layerSpec = sample.source === 'document'
+        ? null
+        : {
+            layer: snapshotRasterLayerGeometry(layer),
+            documentWidth: currentDocument.width,
+            documentHeight: currentDocument.height,
+          };
+
       const cachedSource = sample.source === 'document'
         ? sourceCache.getCachedComposite(compositor, currentDocument)
         : sourceCache.getCachedLayer(compositor, layer);
@@ -2778,25 +2791,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const warmRead = sample.source === 'document'
           ? sourceCache.readCompositeAsync(compositor, currentDocument)
           : sourceCache.readLayerAsync(compositor, layer);
-        void warmRead.then((warmed) => {
+        return warmRead.then((warmed) => {
           if (!warmed || useEditorStore.getState().document !== currentDocument) {
-            return;
+            return null;
           }
-          const latestPoint = wandPreviewLastPointRef.current;
-          if ((wandPreviewPointerInsideRef.current || wandToleranceScrubActiveRef.current) && latestPoint) {
-            requestWandPreviewRef.current(latestPoint);
-          }
+          const preview = computeReducedWandPreview(
+            warmed.pixels,
+            sample.x,
+            sample.y,
+            wandOptions,
+            layerSpec,
+            toolOptions.wandFeather,
+            1024,
+          );
+          return preview ? { exact: false, selection: preview, sourceKey: warmed.sourceKey } : null;
         });
-        return null;
       }
 
-      const layerSpec = sample.source === 'document'
-        ? null
-        : {
-            layer: snapshotRasterLayerGeometry(layer),
-            documentWidth: currentDocument.width,
-            documentHeight: currentDocument.height,
-          };
       const preview = computeReducedWandPreview(
         cachedSource.pixels,
         sample.x,
@@ -2820,9 +2831,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       toolOptions.wandFeather,
       toolOptions.wandSampleMerged,
       toolOptions.wandThreshold,
-      wandPreviewLastPointRef,
-      wandPreviewPointerInsideRef,
-      wandToleranceScrubActiveRef,
     ],
   );
   const computeWandPreviewAtRef = useRef(computeWandPreviewAt);
