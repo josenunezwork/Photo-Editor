@@ -310,6 +310,11 @@ import {
   type EffectSoloTarget,
 } from '@/lib/effect/effectSoloPreview';
 import {
+  createInteractiveEffectPreviewTracker,
+  INTERACTIVE_EFFECT_SETTLE_DELAY_MS,
+  stepInteractiveEffectPreview,
+} from '@/lib/effect/interactiveEffectViewportPreview';
+import {
   isGimpshopProjectFile,
   isOpenRasterFile,
   sanitizeFileName,
@@ -3391,6 +3396,18 @@ export function CanvasView() {
 
   useEffect(() => {
     let frame = 0;
+    let interactiveSettleTimer: number | null = null;
+    const interactiveEffectTracker = createInteractiveEffectPreviewTracker();
+    const resetInteractiveEffectPreview = () => {
+      if (interactiveSettleTimer !== null) {
+        window.clearTimeout(interactiveSettleTimer);
+        interactiveSettleTimer = null;
+      }
+      interactiveEffectTracker.lastDocument = null;
+      interactiveEffectTracker.lastSourceRevisions.clear();
+      interactiveEffectTracker.unsettled = false;
+      interactiveEffectTracker.settleDue = false;
+    };
     /** Latched by a throwing idle retirement; see the branch that sets it. */
     let retirementFailed = false;
 
@@ -3422,6 +3439,7 @@ export function CanvasView() {
               : null;
 
             if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
+              resetInteractiveEffectPreview();
               compositor.renderComparison(
                 renderDocument,
                 latest.viewport,
@@ -3436,11 +3454,13 @@ export function CanvasView() {
               latest.canvasSize,
               1,
             )) {
+              resetInteractiveEffectPreview();
               // CR4 — the checkpoint is shown whole (split 1), because a hold
               // means "show me what it looked like", not "give me a divider".
               // A refused present falls through to the ordinary render on the
               // next tick rather than leaving the previous frame on screen.
             } else if (checkpoint) {
+              resetInteractiveEffectPreview();
               transientComparisonCheckpointShowingRef.current = false;
               setTransientComparisonCheckpointShowing(false);
               compositor.render(renderDocument, latest.viewport, latest.canvasSize);
@@ -3453,8 +3473,39 @@ export function CanvasView() {
                 && renderDocumentWithPreviews === presentedPreview.previewDocument
                 ? presentedPreview
                 : null;
-              if (presenting?.presentation.previewAtViewport) compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
-              else compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+              if (presenting) {
+                resetInteractiveEffectPreview();
+                if (presenting.presentation.previewAtViewport) compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
+                else compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+              } else {
+                const canPreviewEffect = !historyScrubPreviewRef.current
+                  && !layerBlendPreviewRef.current
+                  && isCompositeChannelView(latest.channelView)
+                  && compositor.shouldUseViewportPreview(renderDocument, latest.viewport, latest.canvasSize);
+                const mode = stepInteractiveEffectPreview(
+                  interactiveEffectTracker,
+                  renderDocument,
+                  canPreviewEffect,
+                  (layerId) => compositor.getSourceRevision(layerId),
+                );
+                if (mode === 'draft-preview') {
+                  compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
+                  if (interactiveSettleTimer !== null) {
+                    window.clearTimeout(interactiveSettleTimer);
+                  }
+                  interactiveSettleTimer = window.setTimeout(() => {
+                    interactiveSettleTimer = null;
+                    interactiveEffectTracker.settleDue = true;
+                    dirtyRef.current = true;
+                  }, INTERACTIVE_EFFECT_SETTLE_DELAY_MS);
+                } else {
+                  if (interactiveSettleTimer !== null) {
+                    window.clearTimeout(interactiveSettleTimer);
+                    interactiveSettleTimer = null;
+                  }
+                  compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+                }
+              }
               // …and act on it immediately after `render` returns, before this
               // callback yields: the accumulator that was just presented is
               // necessarily still the matching cache entry.
@@ -3479,6 +3530,7 @@ export function CanvasView() {
               }
             }
           } else {
+            resetInteractiveEffectPreview();
             compositor.clear(latest.canvasSize);
           }
 
@@ -3518,7 +3570,12 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(render);
 
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      if (interactiveSettleTimer !== null) {
+        window.clearTimeout(interactiveSettleTimer);
+      }
+      window.cancelAnimationFrame(frame);
+    };
   }, [clearActiveTransientDocumentPreview, notePresentedTransientFrame, revokeAllDisplayedTransientFrames]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
