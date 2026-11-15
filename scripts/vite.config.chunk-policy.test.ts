@@ -702,6 +702,7 @@ describe('manualChunks dispatches every source pin through the shared resolver',
       const source = readFileSync(resolve(process.cwd(), path), 'utf8');
       expect(source).toContain("from '@/lib/project/projectFileKinds'");
       expect(source).not.toContain("from '@/lib/project/gimpshop'");
+      expect(source).not.toContain("from '@/lib/project/openRaster'");
     }
   });
 
