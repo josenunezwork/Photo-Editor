@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6e4cf755c94a3b1ab483ea09f0e3aca0478a767d",
-  "editorRevision": "6e4cf755c94a3b1ab483ea09f0e3aca0478a767d",
+  "qualifiedBase": "999c912d03ecec44c75dc1e4c97dd9c302fa9966",
+  "editorRevision": "999c912d03ecec44c75dc1e4c97dd9c302fa9966",
   "files": [
     {
       "path": "index.html",
@@ -8476,8 +8476,8 @@
     },
     {
       "path": "src/theme/tokens.css",
-      "sha256": "9c31ac274a873ce13c013d949183bdb92d73b16c154ae8409028592005645834",
-      "bytes": 4166
+      "sha256": "592e18d2d3d981945e1a0a19516e7be7b62d062c44d03b70110906226dc464a8",
+      "bytes": 4224
     },
     {
       "path": "src/tools/cropPresets.ts",
@@ -10096,8 +10096,8 @@
     },
     {
       "path": "src/ui/automation/aiTreatment/AiTreatmentRunOverlay.tsx",
-      "sha256": "c89479fe3bcde925c16f638ae5d7dd8e30d33682b3d8f26cb69cbf316ab915f3",
-      "bytes": 6021
+      "sha256": "f94dfbb4e17c9ee8fa8511f95df863e4b827c6494a059fd839a31a49772fbebd",
+      "bytes": 6025
     },
     {
       "path": "src/ui/automation/aiTreatment/AiTreatmentWorkspace.tsx",
@@ -12396,8 +12396,8 @@
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
-      "sha256": "891262f29de0a6a87b10a41d62c4b2a032fd6458fa552801fbf4eab13df18600",
-      "bytes": 7483
+      "sha256": "c503bf05a22c173fccd2b7b8da19538f85e76bc92a2ce4a2e91c36e07fbc571f",
+      "bytes": 7487
     },
     {
       "path": "src/ui/panels/automationPanelCopy.ts",
@@ -13451,7 +13451,7 @@
     },
     {
       "path": "src/ui/projects/CullMode.tsx",
-      "sha256": "1475abf909ce30ae35e1a4020da4b93eb937b78a161b834f2d57fa334512ea48",
+      "sha256": "117f937ef0933f03265a02a8fbbf99db3fc91b46b702c9fdd6c97208ae2d8ea2",
       "bytes": 44468
     },
     {
@@ -14041,7 +14041,7 @@
     },
     {
       "path": "src/ui/projects/version-review-lazy/ProjectVersionReviewDialog.tsx",
-      "sha256": "07a0144f940556198bb2cafab71cbb508da2f643028e29cf7ef206d2000b175e",
+      "sha256": "12b34e85f0809a61fdfd2c905016067bfd9ceecbfc305596a511a6460847fd7e",
       "bytes": 4341
     },
     {
@@ -14066,8 +14066,8 @@
     },
     {
       "path": "tailwind.config.js",
-      "sha256": "0ecb2c28752251badbdee91f7ea4f8e4248ffe91c071ae7dddbb81a6b8b36128",
-      "bytes": 5423
+      "sha256": "2529b0a16e52b779bc433927180d3356d7a80f78f67580fe3293274a7bb4d835",
+      "bytes": 5469
     },
     {
       "path": "tsconfig.json",

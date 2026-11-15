@@ -23,6 +23,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --text-primary:          #f5f5f7;
 --text-secondary:        #aeaeb2;
 --text-muted:            #adadb1;
+--text-on-canvas:        #adadb1;
 --accent:                #0a84ff;
 --accent-hover:          #54a7ff;
 --accent-muted:          #0d447c;
@@ -91,6 +92,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --text-primary: #1c1c1c;
   --text-secondary: #505050;
   --text-muted: #5e5e5e;
+  --text-on-canvas: #f5f5f5;
   --accent: #086acb;
   --accent-hover: #0759aa;
   --accent-muted: #d2e4f6;

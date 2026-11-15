@@ -281,6 +281,13 @@ describe('Graphite shared chrome', () => {
 
 
 describe('complete light appearance', () => {
+  it('keeps preview messages readable on the dark surround in both appearances', () => {
+    for (const theme of THEMES) {
+      expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-on-canvas'), tokenValue(SELECTOR[theme], 'bg-canvas')))
+        .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+    }
+  });
+
   it('overrides every colour role rather than inheriting dark fills', () => {
     const colourNames = [...tokenBlock(':root').matchAll(/--([\w-]+):\s*(?:#|rgba?\(|color-mix|var\(--bg)/g)].map(match => match[1]);
     for (const name of colourNames) {
