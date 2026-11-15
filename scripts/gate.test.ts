@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync, copyFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -17,7 +17,7 @@ const selected = (paths: string[] | null, options = {}) => planGroups(options, p
 const temporary: string[] = [];
 afterEach(() => { for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true }); });
 function temporaryRoot() {
-  const root = mkdtempSync(resolve(tmpdir(), 'gate-test-'));
+  const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'gate-test-')));
   temporary.push(root);
   return root;
 }
@@ -62,7 +62,7 @@ describe('gate scope', () => {
     expect(selected([])).not.toHaveLength(TEST_GROUPS.length);
     expect(selected(Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `src/${index}.ts`))).toHaveLength(TEST_GROUPS.length);
   });
-  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts'])(
+  it.each(['package.json', 'package-lock.json', 'vitest.config.ts', 'playwright.agent.config.ts', 'vite.config.ts', 'scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate-unit-shards.test.ts', 'src/test/setup.ts', 'tests/runner/isolated-projects.ts'])(
     'fails open for infrastructure %s', path => {
       expect(isInfrastructure(path)).toBe(true);
       expect(selected([path])).toHaveLength(TEST_GROUPS.length);
@@ -197,18 +197,29 @@ it('uses the qualified browser default and rejects unqualified capacities', () =
 });
 
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string) {
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string> } = {}) {
   const root = temporaryRoot();
-  const inventory = JSON.stringify(UNIT_GUARDS.map(([file]) => ({ file: resolve(file) })));
-  const npxBody = `if [ "$1" = vitest ]; then ${discoveryBody ?? `printf '%s\\n' '${inventory}'`}; else ${npmBody}; fi`;
-  for (const [name, body] of Object.entries({ ps: psBody, npm: npmBody, npx: npxBody })) {
+  for (const folder of ['scripts', 'src', 'tests/runner']) mkdirSync(resolve(root, folder), { recursive: true });
+  for (const file of ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'package.json', 'tests/runner/dependency-qualification.json']) copyFileSync(resolve(file), resolve(root, file));
+  for (const [file] of UNIT_GUARDS) {
+    mkdirSync(resolve(root, file, '..'), { recursive: true });
+    writeFileSync(resolve(root, file), '');
+  }
+  const reportWriter = resolve(root, 'report.cjs');
+  writeFileSync(reportWriter, `const fs = require('node:fs'); const path = require('node:path');
+    const output = process.argv.find(arg => arg.startsWith('--outputFile='))?.slice('--outputFile='.length);
+    if (output) fs.writeFileSync(output, JSON.stringify({ success: true, testResults: JSON.parse(process.env.GATE_UNIT_FILES).map(file => ({ name: path.resolve(${JSON.stringify(root)}, file), startTime: 0, endTime: 1, status: 'passed', assertionResults: [] })) }));`);
+  const unitBody = `${options.reports === false ? '' : `'${process.execPath}' '${reportWriter}' "$@"\n`}${npmBody}`;
+  const inventory = JSON.stringify(UNIT_GUARDS.map(([file]) => ({ file: resolve(root, file) })));
+  const npxBody = `if [ "$1" = vitest ]; then ${discoveryBody ?? `printf '%s\\n' '${inventory}'`}; else ${unitBody}; fi`;
+  for (const [name, body] of Object.entries({ ps: psBody, npm: unitBody, npx: npxBody })) {
     const file = resolve(root, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
   }
-  return spawnSync(process.execPath, ['scripts/gate.mjs', ...args], {
-    cwd: process.cwd(), encoding: 'utf8',
-    env: { ...process.env, PATH: `${root}:${process.env.PATH}` },
+  return spawnSync(process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, ...options.env, PATH: `${root}:${process.env.PATH}` },
   });
 }
 
@@ -217,7 +228,7 @@ it('refuses competing jobs before executing a step and permits an explicit overr
   const refused = gateCli(['--only', 'editor-unit'], busy);
   expect(refused.status).toBe(1);
   expect(refused.stderr).toContain('Another gate/test job is active');
-  expect(refused.stdout).not.toContain('=== editor-unit:');
+  expect(refused.stdout).not.toContain('=== unit:');
   const override = gateCli(['--only', 'editor-unit', '--allow-concurrent'], busy);
   expect(override.status).toBe(0);
   expect(override.stdout).toContain('GATE_RESULT=GREEN scope=only:editor-unit');
@@ -348,7 +359,7 @@ it('uses exact unit paths without accidentally including similarly prefixed file
 
 it('pins mandatory safety families independently of the production table', () => {
   expect(UNIT_GUARDS.map(([file]) => file)).toEqual(expect.arrayContaining([
-    'scripts/gate.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
+    'scripts/gate.test.ts', 'scripts/gate-unit-shards.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
     'scripts/check-bundle-budget.startupResidency.test.ts', 'scripts/chunk-policy.test.ts',
     'scripts/check-chunk-evaluation.test.ts',
     'scripts/vite.config.chunk-policy.test.ts', 'scripts/check-ui-contract.test.ts',
@@ -460,4 +471,93 @@ it('reruns an overlapped step alone before counting it red, and keeps a repeated
   expect(calls).toEqual(['a', 'b', 'b']);
   const real = await runSteps(pair as never, false, async step => ({ code: step.name === 'b' ? 1 : 0, output: '' }));
   expect(real.results.map(result => result.code)).toEqual([0, 1]);
+});
+
+
+it('refuses empty discovery and missing successful unit reports without claiming proof', () => {
+  const empty = gateCli(['--full'], 'exit 0', 'echo checked', "printf '[]'");
+  expect(empty.status).toBe(1);
+  expect(empty.stdout).toContain('GATE_RESULT=RED:unit-discovery');
+  const missing = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo checked', undefined, { reports: false });
+  expect(missing.status).toBe(1);
+  expect(missing.stdout).toContain('unit=unproven');
+  expect(missing.stdout).not.toContain('GATE_RESULT=GREEN');
+});
+
+it('refuses inherited pin writers and shared Vite debug dumps before launching work', () => {
+  for (const key of ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE', 'VITE_NODE_DEBUG_DUMP']) {
+    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo checked', undefined, { env: { [key]: '1' } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('read-only unit execution');
+    expect(result.stdout).not.toContain('=== unit:');
+  }
+});
+
+it('overlaps independent lanes while retaining serial order and completed dependencies', async () => {
+  const events: string[] = [];
+  let releaseUnit!: () => void;
+  const heldUnit = new Promise<void>(resolve => { releaseUnit = resolve; });
+  const steps = [
+    { name: 'static-first', serialGroup: 'static' }, { name: 'build', serialGroup: 'static' },
+    { name: 'unit' }, { name: 'default-browser', after: ['build'] },
+    { name: 'bundle', after: ['build'], needsBuild: true, serialGroup: 'artifacts' },
+    { name: 'chunk', after: ['build'], needsBuild: true, serialGroup: 'artifacts' },
+    { name: 'ask', after: ['default-browser', 'unit'] },
+  ].map(step => ({ ...step, command: 'fixture', args: [], env: {}, overlapGroup: 'landing' }));
+  const result = await runSteps(steps, false, async step => {
+    events.push(`start:${step.name}`);
+    if (step.name === 'unit') await heldUnit;
+    if (step.name === 'default-browser') releaseUnit();
+    await new Promise(resolve => setImmediate(resolve));
+    events.push(`end:${step.name}`);
+    return { code: 0, output: '' };
+  });
+  expect(result.results.map(row => row.name)).toEqual(steps.map(step => step.name));
+  expect(events.indexOf('start:unit')).toBeLessThan(events.indexOf('end:static-first'));
+  for (const [before, after] of [['end:static-first', 'start:build'], ['end:build', 'start:default-browser'], ['end:build', 'start:bundle'], ['end:bundle', 'start:chunk'], ['end:unit', 'start:ask'], ['end:default-browser', 'start:ask']]) {
+    expect(events.indexOf(before)).toBeLessThan(events.indexOf(after));
+  }
+});
+
+it('waits for every peer and dependent before retrying a failed overlapped step alone', async () => {
+  let active = 0;
+  const attempts = new Map<string, number>();
+  const steps = [{ name: 'failure' }, { name: 'peer' }, { name: 'dependent', after: ['peer'] }]
+    .map(step => ({ ...step, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
+  const result = await runSteps(steps, false, async step => {
+    const attempt = (attempts.get(step.name) ?? 0) + 1; attempts.set(step.name, attempt);
+    if (attempt > 1) expect(active).toBe(0);
+    active++;
+    await new Promise(resolve => setImmediate(resolve)); active--;
+    return { code: step.name === 'failure' ? 1 : 0, output: 'Error: retained failure' };
+  });
+  expect(result.results.find(row => row.name === 'failure')?.code).toBe(1);
+  expect(attempts.get('failure')).toBe(2);
+  expect(attempts.get('dependent')).toBe(1);
+});
+
+it('releases skipped build consumers only after an isolated build recovery', async () => {
+  let builds = 0;
+  const calls: string[] = [];
+  const steps = [{ name: 'build' }, { name: 'browser' }, { name: 'bundle', after: ['build'], needsBuild: true }]
+    .map(step => ({ ...step, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
+  const result = await runSteps(steps, false, async step => {
+    calls.push(step.name);
+    return { code: step.name === 'build' && ++builds === 1 ? 1 : 0, output: '' };
+  });
+  expect(calls).toEqual(['build', 'browser', 'build', 'bundle']);
+  expect(result.skipped).toEqual([]);
+  expect(result.results.every(row => row.code === 0)).toBe(true);
+});
+
+it('collects thrown execution errors and rejects ambiguous or forward dependencies before work starts', async () => {
+  const steps = ['a', 'b'].map(name => ({ name, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
+  const result = await runSteps(steps, false, async step => { if (step.name === 'a') throw new Error('spawn failed'); return { code: 0, output: '' }; });
+  expect(result.results.map(row => row.code)).toEqual([1, 0]);
+  expect(result.results[0].reasons).toEqual(['Error: spawn failed']);
+  let calls = 0;
+  const execute = async () => { calls++; return { code: 0, output: '' }; };
+  await expect(runSteps([steps[0], steps[0]], false, execute)).rejects.toThrow('Duplicate');
+  await expect(runSteps([{ ...steps[0], after: ['b'] }, steps[1]], false, execute)).rejects.toThrow('precede');
+  expect(calls).toBe(0);
 });
