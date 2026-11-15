@@ -164,7 +164,7 @@ export class OpExecutor {
 
     const selectionKey = selectionClip ? ':selection:' + selectionClip.cacheKey : ':selection:none';
     const coordKey = this.docCoordFrame
-      ? `:doc:${this.docCoordFrame.glOriginX},${this.docCoordFrame.glOriginY},${this.docCoordFrame.fullWidth}x${this.docCoordFrame.fullHeight}`
+      ? `:doc:${this.docCoordFrame.glOriginX},${this.docCoordFrame.glOriginY},${this.docCoordFrame.fullWidth},${this.docCoordFrame.fullHeight}`
       : '';
     const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey;
     const cached = this.layerCache.get(layerId);

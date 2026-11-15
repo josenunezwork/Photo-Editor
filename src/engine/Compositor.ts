@@ -1027,8 +1027,8 @@ export class Compositor {
       }
 
       const rectKey = window.cropped
-        ? `crop:${window.scale}:${window.x},${window.y},${window.width}x${window.height}`
-        : `full:${width}x${height}:${maskWidth}x${maskHeight}`;
+        ? `crop:${window.scale}:${window.x},${window.y},${window.width},${window.height}`
+        : `full:${width},${height}:${maskWidth},${maskHeight}`;
       const sourceHandle = source?.handle ?? null;
       const sourceGeneration = source?.storageMutationGeneration ?? -1;
       const sourceRevision = this.getSourceRevision(layer.id);

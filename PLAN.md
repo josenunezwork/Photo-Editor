@@ -257,6 +257,21 @@ first; the released-source assertion runs in `gate:full` only; Ask journeys over
 gate after an infrastructure change still takes about 18 minutes; a gate for an ordinary change has not been timed yet.
 Open: background blur has no real-portrait evidence; the engine's one-sentence description still says "candidate".
 
+**MAGIC7 — photo-first start, comparing tiles, a clear engine result, large photos and fast drafts (2026-11-15).** The
+Project Hub starts with a photo and two local samples (ADR 0120); Ask's starting points show the change as a split tile
+with a hover preview on the photo (0121); the engine result row is 42 px with one steering box and a masked partial
+preview (0122); whole-photo engine requests scale the outbound copy and composite back at full size, removing the 4.2 MP
+refusal (0123); on-device drafts render at screen size with a GPU identity check for Keep (0124; lane-measured first
+draft about 80 ms and Keep 180–270 ms at 12–48 MP); on-device Ask answers "already bright enough" instead of staging an
+unchanged draft and no longer tints white product backgrounds (0125; nearly-identical drafts 10 of 637 to 1 of 1,312,
+unrequested casts 94 to 3). One gate on the combined tree: default and Ask/engine browser suites green and 25,048 unit
+tests green; red on the copy contract (cache keys spelled `WxH`), the bundle (the GPU proof chunk now sits behind Ask's
+first-use boundary) and the census (the hub's last link scrolls at 1280 × 560, accepted); each fixed and its step re-run
+green, the whole gate not re-run. Open: no real paid engine request has exercised any of this; engine Keep blocks the
+main thread 0.5–1.2 s on large photos; background blur takes 2.2 s at 24 MP (subject cutout on the CPU); added clipping
+is still 19 % of drafts; the Agent on-demand bundle is at 374.7 of 375 kB; quick-fix tiles look alike; one narrow-viewport
+engine spec failed once; no guard against module-level constants read across chunks; light theme not started.
+
 **MAGIC6 — Graphite theme, Ask on the stage, a real-photo library and six engine features (2026-11-15).** The chrome
 is neutral Graphite with a coral signature reserved for Ask (ADR 0112); Ask gives the photo the stage (ADR 0111) and its
 suggestions carry live thumbnails; the Pro dock keeps layer room (ADR 0110). A git-ignored library of 279 real

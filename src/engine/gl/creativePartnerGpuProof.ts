@@ -1,7 +1,7 @@
 import type { Texture } from './texture';
 import { withCreativePartnerCaptureGlStateV1 } from './creativePartnerCaptureLease';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
-import { sha256Bytes } from '@/lib/automation/core';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 
 const MAX_REDUCED_EDGE = 256;
 const REDUCTION_STRIDE = 8;
@@ -540,7 +540,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       const check = () => !input.signal.aborted && input.isCurrent();
       if (!check()) return null;
       const rawBytes = new Uint8Array(reduced.pixels.buffer, reduced.pixels.byteOffset, reduced.pixels.byteLength);
-      const domain = `cp-gpu-native-source-v1:${reduced.sourceWidth}x${reduced.sourceHeight}:${reduced.storage}:${reduced.width}x${reduced.height}`;
+      const domain = `cp-gpu-native-source-v1:${reduced.sourceWidth},${reduced.sourceHeight}:${reduced.storage}:${reduced.width},${reduced.height}`;
       const nativeDigest = await digestDomainBytes(domain, rawBytes);
       if (!nativeDigest || !check()) return null;
       const bytesPerSourcePixel = reduced.storage === 'rgba8' ? 4 : 16;

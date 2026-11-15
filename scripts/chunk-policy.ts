@@ -278,6 +278,9 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   // behind the existing Agent Run first-use boundary.
   'agent-run-contracts',
   'interactiveRunCheckpoint',
+  // The Compositor reaches the GPU identity proof only through `await import()` from Ask's draft and Keep
+  // paths; it statically imports Ask's proof helpers, so it lives behind the same first-use boundary (ADR 0124).
+  'creativePartnerGpuProof',
 ] as const);
 
 /**

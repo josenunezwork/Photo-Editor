@@ -233,7 +233,7 @@ function buildWindowedSelection(
   cache?: { current: AskDraftSelectionCache | null },
 ): Selection {
   const { scale, x: winX, y: winY, width, height, fullWidth, fullHeight } = window;
-  const key = `${selection.id}:${scale}:${winX},${winY},${width}x${height}:${fullWidth}x${fullHeight}`;
+  const key = `${selection.id}:${scale}:${winX},${winY},${width},${height}:${fullWidth},${fullHeight}`;
   if (cache?.current && cache.current.source === selection && cache.current.key === key) {
     return cache.current.scaled;
   }

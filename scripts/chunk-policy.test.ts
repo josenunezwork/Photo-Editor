@@ -55,6 +55,7 @@ describe('isAgentRunOnDemandChunkName', () => {
       'agent-image-task',
       'agent-run-contracts',
       'interactiveRunCheckpoint',
+      'creativePartnerGpuProof',
     ]);
     expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-run-contracts')).toBe(true);
