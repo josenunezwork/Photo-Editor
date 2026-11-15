@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "55f25313e34a339907cd3df91efa3e72270b0196",
-  "editorRevision": "55f25313e34a339907cd3df91efa3e72270b0196",
+  "qualifiedBase": "5a836f06121fc9d410a4e9cfa96778ecce10d396",
+  "editorRevision": "5a836f06121fc9d410a4e9cfa96778ecce10d396",
   "files": [
     {
       "path": "index.html",
@@ -6921,8 +6921,8 @@
     },
     {
       "path": "src/lib/image/open.ts",
-      "sha256": "6503c2e9043406118489bae11924922f93da1b641a7a847c0f7137d9b32ad99a",
-      "bytes": 15866
+      "sha256": "f327efb80b8fd86a27a50c0a6ca44aae9322e3db6e85130c15759dfbbd2c3d74",
+      "bytes": 16165
     },
     {
       "path": "src/lib/image/pngDecoder.ts",
@@ -10416,8 +10416,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "70134fb445aa0d91345195f8a19e0b17e7cb2ce61f930c57dd0e675119a3d6c7",
-      "bytes": 512038
+      "sha256": "4a7d761f3f603a95d7e4a966aef37092fe8e5b5e8ed07a74066c4005e5cfe085",
+      "bytes": 512101
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -11870,14 +11870,24 @@
       "bytes": 4836
     },
     {
+      "path": "src/ui/hub/HubPhotoEntry.tsx",
+      "sha256": "440e4eb54abea9faee67dba3812d29d29ec59c708e4de451336fe27996f253ab",
+      "bytes": 2538
+    },
+    {
+      "path": "src/ui/hub/HubSamplePhotos.tsx",
+      "sha256": "79304d3f9a710a87cdffa19f4696893131890dcb91cf108fa1a9b15b7b552352",
+      "bytes": 2483
+    },
+    {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "8c60588cc3fb64d16bbc7f38d9269c99cfc9fafb9fd2449bd05e0e62b182d981",
-      "bytes": 45929
+      "sha256": "881caace60fa5336960d341d26c91a9a654e8cfb88bb27fcd954c96489847800",
+      "bytes": 46016
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "5f53ebd221436a480038a27254abce810a56236a0c7b3b7a83b8aa848da789b2",
-      "bytes": 45878
+      "sha256": "a97fd2fd2c6f40d9d5b0ea920ac1078598a5a891461eb0bee8a22404ddfe91c1",
+      "bytes": 46736
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -11886,8 +11896,8 @@
     },
     {
       "path": "src/ui/hub/StartSection.tsx",
-      "sha256": "e7c6fb24d0e0f998af3bd374c8a7bd0402aaa64ca8f55571e7afe13d5945aa3c",
-      "bytes": 14987
+      "sha256": "cbc91947efa4e2248f1936286df8ffce587d27c45ed74432a79337abfacc8e91",
+      "bytes": 12825
     },
     {
       "path": "src/ui/hub/continueStripCopy.ts",
@@ -11906,8 +11916,8 @@
     },
     {
       "path": "src/ui/hub/projectsSectionCopy.ts",
-      "sha256": "58277592bfe71acd4b5c38b348c11ef7c2b947497b30fa4204065ba47238c307",
-      "bytes": 2715
+      "sha256": "1ad2160de9641f8b2bba23ccd118d5c6a42a3d9f9cc9158d2bd39a53be2c84b4",
+      "bytes": 2786
     },
     {
       "path": "src/ui/hub/recentsSectionCopy.ts",
@@ -11915,9 +11925,19 @@
       "bytes": 304
     },
     {
+      "path": "src/ui/hub/sample-citrus.jpg",
+      "sha256": "47e2cdb13b3c05bcfe437909188f69083bf8edc327c070a83e1d3e45278d2ed9",
+      "bytes": 9390
+    },
+    {
+      "path": "src/ui/hub/sample-hills.jpg",
+      "sha256": "fd7908d4096461d420dc731bd9b3a7dcbcc6202d021d15cb954e9eebb7d7c45e",
+      "bytes": 9292
+    },
+    {
       "path": "src/ui/hub/startSectionCopy.ts",
-      "sha256": "002b4ba298640670bda18e916dd550d593171d89bce085b9064d85dc5d54e10e",
-      "bytes": 469
+      "sha256": "c9da05096175c401687f6e9c01417ccd45bab512a6909e351c8611dd64d6badf",
+      "bytes": 1117
     },
     {
       "path": "src/ui/layout/AgentWorkspaceModalFrame.tsx",
@@ -13401,8 +13421,8 @@
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
-      "sha256": "cec3381087652a10d7d1c64b4ceadceb7b1be57d8dba624b9700ab6ce95fa7e3",
-      "bytes": 13263
+      "sha256": "d8a6d4981136ca826a83038fc1f19068aad5b49109b61c39f3bf28782d6f0ed7",
+      "bytes": 13762
     },
     {
       "path": "src/ui/projects/ProjectCleanupNotice.tsx",
@@ -13656,8 +13676,8 @@
     },
     {
       "path": "src/ui/projects/projectCardCopy.ts",
-      "sha256": "d2b8d29d455e039095ebebec4f9cd67281b67659bad18c099727126a8695ccc8",
-      "bytes": 2586
+      "sha256": "65cf7f1fbb8102d88ecb169cc0bf9249fce0743b5f8a5f365d4fb6fe22084b9a",
+      "bytes": 2712
     },
     {
       "path": "src/ui/projects/projectCleanupCopy.ts",
