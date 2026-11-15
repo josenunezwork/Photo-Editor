@@ -2818,11 +2818,24 @@ export class Compositor {
    * enough to run on every document revision (the histogram uses the same trick).
    */
   captureCompositeSample(document: Document, maxEdge = 256): ReadbackPixels {
-    const composite = this.composite(document);
     const longestEdge = Math.max(document.width, document.height);
     const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
     const width = Math.max(1, Math.round(document.width * scale));
     const height = Math.max(1, Math.round(document.height * scale));
+    // A single unedited opaque raster layer equals its resident texture; downsampling it directly avoids
+    // reallocating and rendering a full-resolution float accumulator when native capture just leased the previous one.
+    if (width < document.width || height < document.height) {
+      const direct = this.directSingleLayerSampleTexture(document);
+      if (direct) {
+        try {
+          direct.setFilter(this.gl.LINEAR);
+          return this.readTextureSrgb(direct, width, height, false);
+        } finally {
+          direct.setFilter(this.gl.NEAREST);
+        }
+      }
+    }
+    const composite = this.composite(document);
     if (width === document.width && height === document.height) {
       return this.readTextureSrgb(composite.texture, width, height, false);
     }
@@ -2832,6 +2845,48 @@ export class Compositor {
     } finally {
       composite.texture.setFilter(this.gl.NEAREST);
     }
+  }
+
+  private directSingleLayerSampleTexture(document: Document): Texture | null {
+    if (
+      this.cachedComposite
+      && this.pendingDirty === null
+      && this.cachedDocumentId === document.id
+      && this.cachedLayers === document.layers
+      && this.cachedSelection === document.selection
+      && this.cachedRevision === document.revision
+      && this.cachedVariant === 'full'
+      && this.cachedWidth === document.width
+      && this.cachedHeight === document.height
+    ) {
+      return null;
+    }
+    if (!this.resources || document.selection || !Array.isArray(document.layers) || document.layers.length !== 1) {
+      return null;
+    }
+    const layer = document.layers[0]!;
+    if (
+      layer.type !== 'raster'
+      || !layer.visible
+      || layer.parentId !== null
+      || layer.blendMode !== 'normal'
+      || layer.opacity !== 1
+      || (layer.hasMask && layer.maskEnabled)
+      || layer.clipToBelow
+      || layer.blendIf
+      || (layer.rotation ?? 0) !== 0
+      || layer.quad
+      || layer.offset.x !== 0
+      || layer.offset.y !== 0
+      || layer.size.w !== document.width
+      || layer.size.h !== document.height
+      || layer.effects.some(effect => effect.enabled)
+      || layer.styles.some(style => style.enabled)
+    ) {
+      return null;
+    }
+    const texture = this.resources.getTexture(layer.id);
+    return texture && texture.width === document.width && texture.height === document.height ? texture : null;
   }
 
   /** Bounded direct rect resample; avoids global-grid phase dropping a 1px region. */

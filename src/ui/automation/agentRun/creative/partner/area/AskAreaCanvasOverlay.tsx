@@ -207,7 +207,7 @@ export function AskAreaCanvasOverlay({
     setCursorDoc(pt);
 
     if (area.toolMode === 'point') {
-      const sample = sampleMergedPixels?.() ?? null;
+      const sample = useEditorStore.getState().resourceBridge?.captureCompositeSample(768) ?? sampleMergedPixels?.() ?? null;
       const binding = {
         documentId: openDocument.id,
         revision: openDocument.revision,

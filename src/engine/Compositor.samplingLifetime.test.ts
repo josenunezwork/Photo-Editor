@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Document } from '@/model/Document';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 
 import { Compositor } from './Compositor';
 import type { Framebuffer } from './gl/framebuffer';
@@ -58,5 +59,49 @@ describe('composite sampling filter lifetime', () => {
     const h = harness(); h.read.mockImplementation(() => { expect(h.filter()).toBe(LINEAR); throw new Error('read failed'); });
     expect(() => h.compositor.captureCompositeSample(h.document, 50)).toThrow('read failed');
     expect(h.filter()).toBe(NEAREST);
+  });
+
+  it('downsamples a cold single-layer photo directly from its resident layer texture without allocating a full composite', () => {
+    let layerFilter = NEAREST;
+    const layerTexture = {
+      width: 8000,
+      height: 6000,
+      setFilter: vi.fn((value: number) => { layerFilter = value; }),
+    };
+    const composite = vi.fn();
+    const read = vi.fn((_tex: unknown, width: number, height: number) => ({
+      width,
+      height,
+      filter: layerFilter,
+      data: new Uint8Array(width * height * 4),
+    }));
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      gl: { NEAREST, LINEAR },
+      resources: { getTexture: (id: string) => (id === 'photo' ? layerTexture : null) },
+      cachedComposite: null,
+      pendingDirty: null,
+      composite,
+      readTextureSrgb: read,
+    }) as unknown as Compositor;
+
+    const base = createRasterLayer({ id: 'photo', name: 'Photo', width: 8000, height: 6000 });
+    const plainDoc = createDocument({ id: 'doc-48mp', name: 'Photo', width: 8000, height: 6000, layers: [base] });
+    const sampled = compositor.captureCompositeSample(plainDoc, 256) as unknown as { width: number; height: number; filter: number };
+    expect(composite).not.toHaveBeenCalled();
+    expect(sampled.width).toBe(256);
+    expect(sampled.height).toBe(192);
+    expect(sampled.filter).toBe(LINEAR);
+    expect(layerFilter).toBe(NEAREST);
+
+    const editedDoc = createDocument({
+      id: 'doc-48mp',
+      name: 'Photo',
+      width: 8000,
+      height: 6000,
+      layers: [{ ...base, effects: [{ id: 'warm', type: 'color-temperature', enabled: true, params: { temperature: 20 } }] }],
+    });
+    composite.mockReturnValue({ texture: layerTexture });
+    compositor.captureCompositeSample(editedDoc, 256);
+    expect(composite).toHaveBeenCalledOnce();
   });
 });

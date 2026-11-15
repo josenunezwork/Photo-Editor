@@ -57,7 +57,7 @@ import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/tas
 import { TasteComparisonLauncher, tasteComparisonBindingMatchesView } from '@/ui/automation/agentRun/creative/partner/taste/TasteComparisonLauncher';
 import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner/regions/ReviewedAreasLauncher';
 import { GeneralImageTaskEntry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
-import { createAskPhotoPreviewUrl } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
+import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
@@ -188,7 +188,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
     if (!active || !preparationEnabled || currentDocumentId === null) { setPhotoPreviewUrl(null); return undefined; }
     // After paint and after edits settle, so neither opening Ask nor a Keep is held up by the readback, and the
     // picture is of the photo as it is now (a live run showed the pre-Keep photo after a Keep).
-    const timer = window.setTimeout(() => { setPhotoPreviewUrl(createAskPhotoPreviewUrl(actionsRef.current?.sampleMergedPixels?.() ?? null)); }, 300);
+    const timer = window.setTimeout(() => { setPhotoPreviewUrl(createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actionsRef.current?.sampleMergedPixels, 480), 480)); }, 300);
     return () => window.clearTimeout(timer);
   }, [active, preparationEnabled, currentDocumentId, currentDocumentRevision]);
   const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);
