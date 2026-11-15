@@ -4,6 +4,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Radix's positioning wrapper must pass clicks through along with its tooltip content. */
+[data-radix-popper-content-wrapper]:has(> [data-gimpshop-tooltip]) {
+  pointer-events: none;
+}
+
 @layer base {
   * {
     box-sizing: border-box;
@@ -440,6 +445,12 @@
     :root:not([data-theme='light']) .graphite-icon-button.h-9 {
       height: 28px;
       width: 28px;
+    }
+
+    /* Tool targets retain the rail's 36px floor and its measured two-column fit. */
+    :root:not([data-theme='light']) #editor-tool-rail .graphite-icon-button.h-9 {
+      height: 36px;
+      width: 36px;
     }
 
     /* Panel icon rows keep their breathing room as their buttons follow the compact rhythm. */

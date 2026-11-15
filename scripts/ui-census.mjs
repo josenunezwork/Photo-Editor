@@ -50,6 +50,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { censusCoverageFailures } from './ui-census-coverage.mjs';
 import { openSampleAndWaitForEditor } from './ui-census-open-sample.mjs';
+import { activateCensusPanel } from './ui-census-panel-activation.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -634,7 +635,7 @@ async function tourDockPanels(page, probe, prefix, scope = '') {
     const name = (await tab.getAttribute('aria-label')) || (await tab.textContent()) || '';
     const short = name.split(/ panel|\./)[0].trim().toLowerCase().replace(/\s+/g, '-');
     try {
-      await tab.click({ timeout: 2_000 });
+      await activateCensusPanel(tab);
       await settle(page);
       panels[short] = await probe(`${prefix}-${short}`);
     } catch {
@@ -797,51 +798,47 @@ async function runContext(browser, key, config, report) {
       await openSampleAndWaitForEditor(page, settle);
     }
     const launcher = page.getByRole('button', { name: /Open Search Commands/ }).first();
-    if (await launcher.count()) {
-      await launcher.click();
-      await page.waitForTimeout(800);
-      await settle(page);
-      R.editor.palette = await probe('palette');
-      await page.keyboard.type('blur');
-      await page.waitForTimeout(400);
-      await snap(`${key}-palette-blur`);
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(300);
-    }
+    await activateCensusPanel(launcher);
+    await page.waitForTimeout(800);
+    await settle(page);
+    R.editor.palette = await probe('palette');
+    await page.keyboard.type('blur');
+    await page.waitForTimeout(400);
+    await snap(`${key}-palette-blur`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
     if (await page.locator('#project-hub').count()) {
       await page.locator('#project-hub').getByRole('button', { name: 'Start', exact: true }).first().click();
       await settle(page);
       await openSampleAndWaitForEditor(page, settle);
     }
     const toPro = page.getByRole('button', { name: /Switch to Pro workspace/ }).first();
-    if (await toPro.count()) {
-      await toPro.click();
-      await page.waitForTimeout(1_200);
+    await activateCensusPanel(toPro);
+    await page.waitForTimeout(1_200);
+    await settle(page);
+    R.editor.pro = await probe('editor-pro', true);
+    R.editor.proAx = await axDuplicates(page);
+    R.editor.proToolRail = await page.evaluate(() => {
+      const rail = document.querySelector('[aria-label="Editor tools"]');
+      if (!rail) return null;
+      const buttons = [...rail.querySelectorAll('button')];
+      const rr = rail.getBoundingClientRect();
+      return { buttons: buttons.length, belowFold: buttons.filter((b) => b.getBoundingClientRect().bottom > rr.bottom + 1).length, scrollHeight: rail.scrollHeight, clientHeight: rail.clientHeight };
+    });
+    R.editor.proPanels = await tourDockPanels(page, probe, 'pro-panel');
+    R.editor.proMenus = await tourMenus(page, `${key}-pro`, snap);
+    R.editor.proTools = {};
+    for (const tool of ['Brush tool', 'Text tool', 'Crop tool', 'Gradient tool', 'Marquee tool', 'Free Transform tool']) {
+      const button = page.getByRole('button', { name: new RegExp('^' + tool) }).first();
+      if (!(await button.count())) continue;
+      await button.click();
       await settle(page);
-      R.editor.pro = await probe('editor-pro', true);
-      R.editor.proAx = await axDuplicates(page);
-      R.editor.proToolRail = await page.evaluate(() => {
-        const rail = document.querySelector('[aria-label="Editor tools"]');
-        if (!rail) return null;
-        const buttons = [...rail.querySelectorAll('button')];
-        const rr = rail.getBoundingClientRect();
-        return { buttons: buttons.length, belowFold: buttons.filter((b) => b.getBoundingClientRect().bottom > rr.bottom + 1).length, scrollHeight: rail.scrollHeight, clientHeight: rail.clientHeight };
+      await snap(`${key}-pro-tool-${tool.split(' ')[0].toLowerCase()}`);
+      R.editor.proTools[tool] = await page.evaluate(() => {
+        const bar = document.querySelector('[aria-label="Tool options"], [data-testid="tool-options-bar"]');
+        if (!bar) return null;
+        return { scrollWidth: bar.scrollWidth, clientWidth: bar.clientWidth, overflows: bar.scrollWidth > bar.clientWidth + 1, controls: bar.querySelectorAll('button, input, [role="radio"], [role="slider"], [role="combobox"]').length };
       });
-      R.editor.proPanels = await tourDockPanels(page, probe, 'pro-panel');
-      R.editor.proMenus = await tourMenus(page, `${key}-pro`, snap);
-      R.editor.proTools = {};
-      for (const tool of ['Brush tool', 'Text tool', 'Crop tool', 'Gradient tool', 'Marquee tool', 'Free Transform tool']) {
-        const button = page.getByRole('button', { name: new RegExp('^' + tool) }).first();
-        if (!(await button.count())) continue;
-        await button.click();
-        await settle(page);
-        await snap(`${key}-pro-tool-${tool.split(' ')[0].toLowerCase()}`);
-        R.editor.proTools[tool] = await page.evaluate(() => {
-          const bar = document.querySelector('[aria-label="Tool options"], [data-testid="tool-options-bar"]');
-          if (!bar) return null;
-          return { scrollWidth: bar.scrollWidth, clientWidth: bar.clientWidth, overflows: bar.scrollWidth > bar.clientWidth + 1, controls: bar.querySelectorAll('button, input, [role="radio"], [role="slider"], [role="combobox"]').length };
-        });
-      }
     }
   }
 

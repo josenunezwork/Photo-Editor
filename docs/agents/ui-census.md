@@ -70,6 +70,17 @@ the desktop dock and Edit menu or the phone inspector trigger. `openSampleMs` in
 visible-ready wait. A model-only signal or a fixed delay cannot establish that editor controls
 are ready to measure.
 
+### Required control actionability under overlap
+
+Before pressing each panel tab or the required Pro and Search Commands launchers, the tour
+performs a bounded Playwright trial click. This waits for
+visible, enabled, stable and unobstructed geometry without dispatching input. The actual click
+retains its 2-second budget. Under Ask/census overlap, the first tablet tab can otherwise spend
+that entire budget waiting for stable frames before any press or measurement happens. Readiness
+has a separate 10-second ceiling; a blocked trial or failed press still fails coverage. No force,
+retry, counter allowance or baseline limit changes. Required launchers are awaited rather than
+skipped by an instantaneous presence check while a closing dialog still hides the editor.
+
 ### Which tablist the panel tour walks
 
 The panel surfaces (`panel.*`, `proPanel.*`) come from the **dock's** tab strip and no other: the
