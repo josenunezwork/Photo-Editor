@@ -238,9 +238,10 @@ export function AskExperience(props: AskExperienceProps) {
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
+  const specificLocalHint = view.reply?.kind === 'hint' && view.reply.reason !== 'not-understood';
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
-  const onDeviceCannot = subjectBackgroundFailure !== null || refusedUnsupported || currentFailure === ASK_REFUSAL_COPY['needs-clarification'];
+  const onDeviceCannot = !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported || currentFailure === ASK_REFUSAL_COPY['needs-clarification']);
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
   const latestWords = latestMessage?.text ?? '';
   const engineWords = draft.text.trim().length > 0 ? draft.text : latestWords;
@@ -252,7 +253,9 @@ export function AskExperience(props: AskExperienceProps) {
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(toolWords.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
   const hasTools = !taskWorkspaceActive && toolCommands.length > 0;
   const engineReply = !taskWorkspaceActive && onOpenEngine !== undefined && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
-  const disconnectedEngineReply = subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined && (onDeviceCannot || latestMessage?.reply === ASK_COPY.engineDisconnected || view.reply?.kind === 'draft' && (view.reply.skipped?.length ?? 0) > 0) && engineWords.trim().length > 0;
+  const disconnectedEngineReply = subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined
+    && (!hasTools && (onDeviceCannot || latestMessage?.reply === ASK_COPY.engineDisconnected) || view.reply?.kind === 'draft' && (view.reply.skipped?.length ?? 0) > 0)
+    && engineWords.trim().length > 0;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight

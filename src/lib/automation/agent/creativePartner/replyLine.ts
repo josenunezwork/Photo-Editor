@@ -1,4 +1,5 @@
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
+import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
@@ -16,8 +17,13 @@ import {
  * deterministic description of the graph a request produced — never a model's words — and every
  * surface that shows a draft must say the same thing about it. Copy lives in this table only.
  */
+const TARGET_LABEL: Readonly<Record<DraftScopeRegionTargetV1, string>> = Object.freeze({
+  subject: 'Subject', background: 'Background', sky: 'Sky', 'non-sky': 'Except the sky,',
+  left: 'Left side', right: 'Right side', top: 'Top half', bottom: 'Bottom half',
+});
+
 export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
-  scoped: (target: 'subject' | 'background', description: string) => `${target === 'subject' ? 'Subject' : 'Background'} ${lower(description)}`,
+  scoped: (target: DraftScopeRegionTargetV1, description: string) => `${TARGET_LABEL[target]} ${lower(description)}`,
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
@@ -27,6 +33,13 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
     `${direction === 'more' ? 'More' : 'Less'} of which: ${joinWords(qualities, 'or')}?`,
   lookElsewhere: (label: string) => `“${label}” is in Looks; Ask can’t draft that look on the photo yet.`,
   notUnderstood: 'I can’t make that change here yet; try “Make it warmer” or “More contrast”.',
+  nearestCrop: 'Ask adjusts light and colour here; use Crop or Rotate in the toolbar to reframe.',
+  nearestRetouch: 'Ask can’t erase or retouch objects here; use Heal or Clone in the toolbar, or connect the image engine.',
+  nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
+  nearestResize: 'Ask edits the look of the photo; use Image Size or Export in the File and Image menus to resize.',
+  noSkyFound: 'I couldn’t find a sky in this photo; try “Only the background” or Mark Area.',
+  inspectedNone: 'Nothing is changed on the photo yet; try “Make it warmer” or “More contrast”.',
+  inspected: (details: string) => `Changed so far: ${details}.`,
   undone: (wording: string) => `Took back “${wording}”`,
   look: (label: string) => `${label} look`,
   noChange: 'No change',
@@ -130,7 +143,7 @@ function phrases(changes: readonly CreativeAssignmentFieldChangeV1[], small: boo
 }
 
 export function retainedReplyTargetV1(before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1,
-  targetForRegion?: (region: CreativeAssignmentRegionV1) => 'subject' | 'background' | null): 'subject' | 'background' | null {
+  targetForRegion?: (region: CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null): DraftScopeRegionTargetV1 | null {
   const changes = creativeAssignmentFieldChangesV1(before, after);
   const scope = changes[0]?.scope;
   if (scope?.kind !== 'region' || !changes.every(change => change.scope.kind === 'region' && change.scope.regionId === scope.regionId)) return null;
@@ -149,7 +162,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   /** MAGIC1 L2: clauses of this request Ask could not do; named after the description, and carried as `skipped`. */
   skipped?: readonly string[];
   requestedScope?: CreativeAssignmentScopeV1;
-  targetForRegion?: (region: CreativeAssignmentRegionV1) => 'subject' | 'background' | null;
+  targetForRegion?: (region: CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
 }>): CreativeAssignmentReplyV1 | null {
   const before = parseCreativeAssignmentGraphV1(input.before), after = parseCreativeAssignmentGraphV1(input.after);
   if (!before || !after || typeof input.text !== 'string') return null;
@@ -256,6 +269,15 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
  * useful about. Null when the surface's own refusal copy already says it (a duplicate, a target, a
  * number out of range).
  */
+function nearestCapabilityCopy(wording: string): string | null {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
+  if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wire|powerline|distraction|watermark)\b/iu.test(wording)) return copy.nearestRetouch;
+  if (/\b(?:text|caption|title|logo|border|frame)\b/iu.test(wording)) return copy.nearestTextFrame;
+  if (/\b(?:resize|upscale|downscale|resolution|dpi|export|save as|jpeg|png|webp)\b/iu.test(wording)) return copy.nearestResize;
+  return null;
+}
+
 export function describeCreativeAssignmentHintV1(input: Readonly<{
   unserved: readonly Readonly<{ wording: string; support: CreativeAssignmentSupportV1; operation?: CreativeAssignmentOperationValueV1 | null }>[];
   conversation: CreativeAssignmentConversationV1 | null;
@@ -275,21 +297,25 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
       return before && after ? creativeAssignmentFieldChangesV1(before, after) : [];
     };
     const changes = changesOf(input.conversation?.lastChange);
-    if (follow?.kind === 'undo') {
-      if (changesOf(input.conversation?.lastStep).length > 0) continue;
+    if (follow?.kind === 'undo' || follow?.kind === 'first' || follow?.kind === 'reset') {
+      const stepChange = follow.kind === 'first' ? input.conversation?.firstStep : input.conversation?.lastStep;
+      if (changesOf(stepChange).length > 0) continue;
       return changes.length > 0 ? hint('already-kept', copy.alreadyKept) : hint('nothing-to-undo', copy.nothingToUndo);
     }
     if (follow) {
       if (changes.length === 0) return hint('no-last-change', copy.noLastChange);
       const qualities = [...new Set(phrases(changes, false).map(item => item.part.quality))];
       if (clause.support === 'needs-clarification' && qualities.length > 1) {
-        return hint('which-quality', copy.whichQuality(follow.kind === 'more' || follow.kind === 'double' ? 'more' : 'less', qualities));
+        const moreLike = follow.kind === 'more' || follow.kind === 'much-more' || follow.kind === 'double';
+        return hint('which-quality', copy.whichQuality(moreLike ? 'more' : 'less', qualities));
       }
       continue;
     }
     const named = creativeAssignmentNamedTreatmentV1(clause.wording);
     if (named?.kind === 'look' && !named.look.operations) return hint('look-elsewhere', copy.lookElsewhere(named.look.label));
-    if (clause.support === 'unsupported') return hint('not-understood', copy.notUnderstood);
+    if (clause.support === 'unsupported' || clause.support === 'guided') {
+      return hint('not-understood', nearestCapabilityCopy(clause.wording) ?? copy.notUnderstood);
+    }
   }
   return null;
 }
@@ -302,11 +328,44 @@ const hintOf = (reason: HintReason, text: string): CreativeAssignmentReplyV1 => 
  * answers above have nothing to say. Never null: a request Ask cannot do always gets an answer, and
  * the draft already on the photo stays as it is.
  */
-export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Readonly<{ support: CreativeAssignmentSupportV1 }>[]): CreativeAssignmentReplyV1 {
+export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Readonly<{ support: CreativeAssignmentSupportV1; wording?: string }>[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   if (unserved.some(clause => clause.support === 'needs-target')) return hintOf('needs-area', copy.needsArea);
   if (unserved.some(clause => clause.support === 'needs-clarification')) return hintOf('unclear', copy.unclear);
-  return hintOf('not-understood', copy.notUnderstood);
+  const nearest = unserved.map(clause => clause.wording ? nearestCapabilityCopy(clause.wording) : null).find(Boolean);
+  return hintOf('not-understood', nearest ?? copy.notUnderstood);
+}
+
+/** Summarizes what the active draft has changed relative to `baseline` in one plain sentence without altering the draft. */
+export function describeCreativeAssignmentInspectionV1(
+  baseline: CreativeAssignmentGraphV1 | null,
+  current: CreativeAssignmentGraphV1,
+  targetForRegion?: (region: CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null,
+): CreativeAssignmentReplyV1 {
+  const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  const cur = parseCreativeAssignmentGraphV1(current);
+  if (!cur) return hintOf('already-there', copy.inspectedNone);
+  const base = (baseline ? parseCreativeAssignmentGraphV1(baseline) : null)
+    ?? { ...cur, operations: [], regions: [], protection: null };
+  const changes = creativeAssignmentFieldChangesV1(base, cur);
+  if (changes.length === 0) return hintOf('already-there', copy.inspectedNone);
+  const scopePrefix = (scope: CreativeAssignmentScopeV1): string => {
+    if (scope.kind !== 'region') return '';
+    const region = cur.regions.find(r => r.regionId === scope.regionId) ?? base.regions.find(r => r.regionId === scope.regionId);
+    const target = region?.provenance === 'local-match' ? targetForRegion?.(region) ?? null : null;
+    return target ? `${lower(TARGET_LABEL[target])} ` : 'selected area ';
+  };
+  const items: string[] = [];
+  for (const item of phrases(changes, false)) {
+    items.push(`${scopePrefix(item.change.scope)}${item.words} (${amount(item.change)})`);
+  }
+  for (const change of changes.filter(c => c.kind === 'color-range')) {
+    const range = COLOR_RANGES.find(r => change.field.startsWith(r));
+    if (range) items.push(`${scopePrefix(change.scope)}${range} (${amount(change)})`);
+  }
+  const split = changes.find(c => c.kind === 'split-tone');
+  if (split) items.push(lower(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`)));
+  return hintOf('already-there', copy.inspected(joinWords(items.length > 0 ? items : [lower(copy.noChange)], 'and')));
 }
 
 /**
@@ -343,6 +402,7 @@ export function describeBalancedPhotoReplyV1(kind: 'all' | 'light' | 'colour' = 
 export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmentReplyV1 | null {
   const kind = autoCorrectionKind(text);
   if (kind) return describeBalancedPhotoReplyV1(kind);
+  if (isSkyScopeFollowUpV1(text)) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noSkyFound);
   if (isBackgroundBlurOnlyRequestV1(text, 'local')) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.featurelessBackground);
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   switch (creativeAssignmentAlreadySatisfiedKindV1(text)) {
