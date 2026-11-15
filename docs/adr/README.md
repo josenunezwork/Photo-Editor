@@ -138,4 +138,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0129 | [Per-Version Working Subject Cutouts and Edge-Aware Full-Size Keep](0129-working-cutout-cache-and-edge-upsampling.md) — amends 0106 and extends 0124 for cached subject/background cutouts and halo-free full-size Keep |
 | 0130 | [Retire the Unused Creative Session Gateway](0130-retire-unused-creative-session-gateway.md) — extends 0101 to the predecessor canvas gateway and its exclusive runtime |
 | 0131 | [System Appearance and Neutral Light Chrome](0131-system-and-neutral-light-appearance.md) — completes the light palette deferred by 0112 |
-| 0130 | [Source-set catalogue measurements and local correction candidates](0130-local-catalogue-consistency-candidates.md) — local reports, bounded corrections, original preservation and no new browser authority |
+| 0132 | [Source-set catalogue measurements and local correction candidates](0132-local-catalogue-consistency-candidates.md) — local reports, bounded corrections, original preservation and no new browser authority |
