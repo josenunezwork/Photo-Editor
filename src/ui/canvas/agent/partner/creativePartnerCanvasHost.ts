@@ -1036,7 +1036,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
     async renderStarterThumbnails(job: CreativePartnerStarterThumbnailsJobV1) {
       if (disposed || recovering || publishing || job.signal.aborted) return;
-      const initial = read();
+      let initial = read();
+      for (let attempt = 0; attempt < 60 && (!initial || initial.document.layers.some(
+        layer => layer.type === 'raster' && layer.visible && !initial!.renderer.resources.getTexture(layer.id),
+      )); attempt += 1) {
+        await new Promise<void>(resolve => {
+          const onAbort = () => { clearTimeout(timer); resolve(); };
+          const timer = setTimeout(() => { job.signal.removeEventListener('abort', onAbort); resolve(); }, 16);
+          job.signal.addEventListener('abort', onAbort, { once: true });
+        });
+        if (disposed || recovering || publishing || job.signal.aborted) return;
+        const next = read();
+        if (initial && next && (!sameEnvironment(next, initial) || next.document.id !== initial.document.id)) return;
+        initial = next;
+      }
       if (!initial) return;
       const contentKey = askStarterPhotoContentKey(initial.document, initial.renderer);
       await renderAskStarterThumbnailsBatchV1({

@@ -150,6 +150,7 @@ export function useAskStarterThumbnails({
         signal: abort.signal,
         onPlain: plainUrl => {
           if (abort.signal.aborted || cacheRef.current !== entry) return;
+          entry.contentKey = session.peekStarterThumbnailKey?.() ?? entry.contentKey;
           if (entry.plainUrl === plainUrl) return;
           entry.plainUrl = plainUrl;
           scheduleFlush();
