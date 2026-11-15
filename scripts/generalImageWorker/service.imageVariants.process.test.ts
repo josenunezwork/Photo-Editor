@@ -1,7 +1,7 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
-import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { createGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceClient';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
@@ -226,5 +226,31 @@ describe('human image choices over authenticated loopback', () => {
     expect(f.backend.imageEditMany).toHaveBeenCalledOnce();
     expect(vi.mocked(f.backend.imageEditMany).mock.calls[0]![1]).toBe(3);
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('clamps unmasked provider pixels outside the permission mask across 3-option area edits', async () => {
+    const f = await fixture();
+    const mask = { id: 'selection', name: 'Selection', role: 'mask' as const, ...encodeGeneralImagePixels(3, 1, new Uint8Array([255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0]))! };
+    const maskedTurn: GeneralImageModelRequest = { ...context, taskId: 'masked-task', assets: [source, mask].map(({ id, name, role, width, height }) => ({ id, name, role, width, height })) };
+    expect((await f.call('turn', maskedTurn)).status).toBe(200);
+    f.backend.imageEditMany = vi.fn(async (_req, count) => Array.from({ length: count }, (_, ordinal) => ({
+      pixels: encodeGeneralImagePixels(3, 1, new Uint8Array([100 + ordinal * 20, 20, 30, 255, 200, 210, 220, 255, 230, 240, 250, 255]))!,
+      summary: 'Area tint',
+      measurements: {},
+      chargedMicros: 100,
+      costStatus: 'upper-bound' as const,
+    })));
+    const response = await f.call('image-variants', { ...human(), taskId: 'masked-task', mask });
+    expect(response.status).toBe(200);
+    const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+    const parsed = parseGeneralImageImageVariantsResult(events.at(-1)!.result);
+    expect(parsed?.outcomes.map(item => item.kind)).toEqual(['candidate', 'candidate', 'candidate']);
+    const sourceBytes = decodeGeneralImagePixels(source)!;
+    for (const [ordinal, arm] of parsed!.outcomes.entries()) {
+      if (arm.kind !== 'candidate') throw new Error('expected candidate');
+      const outBytes = decodeGeneralImagePixels(arm.result.pixels)!;
+      expect(outBytes[0]).toBe(100 + ordinal * 20);
+      expect([...outBytes.slice(4)]).toEqual([...sourceBytes.slice(4)]);
+    }
   });
 });
