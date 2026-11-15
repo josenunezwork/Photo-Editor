@@ -43,6 +43,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   let publishing = false;
   let disposed = false;
   let kept = false;
+  let stoppedByKeep = false;
   let uncertain = false;
   let invalidReceipt = false;
   let keptSourceKey: string | null = null;
@@ -87,13 +88,13 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const originalCandidate = selected === 0 && steps.length > 0 && original ? { ...steps[0]!.candidate, id: 'followup-original', pixels: original.assets.find(asset => asset.role === 'source')!, measurement: { ...steps[0]!.candidate.measurement, changedPixels: changed(original.assets.find(asset => asset.role === 'source')!) } } : null;
     const showing = candidate ?? originalCandidate;
     const activeOwnsCandidates = showing !== null && step?.owner === active && selected > 0 && view.selectedCandidateId === showing.id && view.candidates.some(item => item.id === showing.id);
-    const settled = !pending && !publishing && steps.length > 0 && !activeRefreshing && (fallback || selected === 0 || ['stopped', 'failed', 'unsupported', 'expired'].includes(view.phase));
+    const settled = !pending && !publishing && steps.length > 0 && !activeRefreshing && (fallback || selected === 0 || (!kept && (view.phase === 'published' || stoppedByKeep)));
     return { ...view, ...(showing ? {
       candidates: activeOwnsCandidates ? view.candidates.map(item => item.id === showing.id ? showing : item) : [showing],
       selectedCandidateId: showing.id,
       ...(activeOwnsCandidates ? {} : { humanCandidates: false }),
       source: original?.assets.find(asset => asset.role === 'source') ?? view.source,
-      pendingDirection: null,
+      pendingDirection: activeOwnsCandidates ? view.pendingDirection : null,
     } : {}),
       ...(kept ? { phase: 'published' as const } : publishing ? { phase: 'publishing' as const } : settled ? { phase: 'ready' as const } : {}),
       transitionPending: pending || publishing || view.transitionPending, imageCostMicros: spentImage + view.imageCostMicros, modelCostMicros: spentModel + view.modelCostMicros,
@@ -105,7 +106,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   function clear() {
     generation += 1; publishAbort?.abort(); publishAbort = null;
     unsubscribe(); for (const owner of owners) owner.dispose(); owners.clear();
-    original = null; publicationBase = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null;
+    original = null; publicationBase = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null;
   }
   async function send(text: string) {
     const words = text.trim();
@@ -138,7 +139,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       unsubscribe();
       if (!active.freezeForFollowup?.()) active.stop();
       steps = steps.slice(0, selected);
-      active = create(); owners.add(active); passes += 1; request = nextRequest; retrySource = source;
+      active = create(); owners.add(active); passes += 1; request = nextRequest; retrySource = source; stoppedByKeep = false;
       unsubscribe = active.subscribe(record);
       const pass = active;
       const permission = step?.mask ?? original.assets.find(asset => asset.role === 'mask') ?? null;
@@ -196,11 +197,14 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const step = chosen() ?? (selected === 0 && steps[0] && original ? { ...steps[0], candidate: { ...steps[0].candidate, composition: undefined, nativeAdjustmentStep: undefined, stagedCompositionId: undefined }, pixels: original.assets.find(asset => asset.role === 'source')!, full: original.assets.find(asset => asset.role === 'source')!, strength: 0 } : null);
       const activeView = active.getSnapshot();
       if (disposed || uncertain || invalidReceipt || pending || publishing || kept || !step || !original?.binding || step.candidate.hardChecks !== 'passed' || (activeView.imageVariantsPending && !activeView.humanCandidates)) return { status: 'invalid' };
-      if (step.candidate.composition || step.candidate.nativeAdjustmentStep) {
+      if (step.candidate.composition || step.candidate.nativeAdjustmentStep || (step.owner === active && step.strength === 1 && steps.length === 1 && activeView.phase !== 'published')) {
         publishing = true; const ticket = ++generation; emit();
         try {
           if (step.owner !== active) active.stop();
-          const result = await step.owner.keep(review);
+          const rawResult = await step.owner.keep(review);
+          const result = rawResult.status === 'failed' && step.owner.getSnapshot().error === 'Publication failed.'
+            ? ({ status: 'uncertain' } as const)
+            : rawResult;
           if (!disposed && ticket === generation) {
             if (result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = step.candidate.pixels; notice = COPY.kept; }
             if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
@@ -216,7 +220,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       if (!baseline || !countGeneralImageChangedPixels(baseline, output)) return { status: 'invalid' };
       publishing = true; publishAbort = new AbortController(); const ticket = ++generation; emit();
       try {
-        unsubscribe(); active.stop(); unsubscribe = active.subscribe(record);
+        stoppedByKeep = true; unsubscribe(); active.stop(); unsubscribe = active.subscribe(record);
         const overlay = deriveGeneralImageOverlay(baseline, output);
         const result = await canvas.publish({ binding: original.binding, pixels: overlay ?? output, form: overlay ? 'overlay' : 'replacement', name: request, signal: publishAbort.signal });
         if (!disposed && ticket === generation && result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = output; notice = COPY.kept; }
@@ -230,7 +234,25 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
     answer: text => active.answer(text), correct: text => active.correct(text), steer: text => active.steer(text), withdrawDirection: () => active.withdrawDirection(),
     hold: () => active.hold(), resume: () => active.resume(), setPace: pace => active.setPace(pace), selectCandidate: id => active.selectCandidate(id),
-    proceed: () => active.proceed(), continueAssignment: async text => { if (text) await send(text); }, stop: () => active.stop(),
+    proceed: () => active.proceed(),
+    async continueAssignment(text) {
+      if (disposed || uncertain || invalidReceipt || pending || publishing) return;
+      const view = active.getSnapshot();
+      if (view.canContinue && ['published', 'stopped', 'expired'].includes(view.phase)) {
+        steps = []; selected = 0; kept = false; stoppedByKeep = false; notice = null; passes += 1;
+        await active.continueAssignment(text);
+        const nextSource = active.getSnapshot().source;
+        if (nextSource && original) {
+          publicationBase = nextSource;
+          changedCounts = new WeakMap();
+          original = { ...original, assets: original.assets.map(asset => asset.role === 'source' ? nextSource : asset) };
+        }
+        emit();
+        return;
+      }
+      if (text) await send(text);
+    },
+    stop: () => active.stop(),
     prewarmPhoto: (source, signal) => active.prewarmPhoto?.(source, signal) ?? Promise.resolve(false),
     methodEvidence: (id, digest) => active.methodEvidence?.(id, digest) ?? null,
     inspectMethod: (id, digest) => active.inspectMethod?.(id, digest) ?? null,

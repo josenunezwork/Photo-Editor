@@ -687,10 +687,9 @@ test('withheld visual evidence requires explicit human review before native publ
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
-  await expect(panel).toBeHidden();
-  // Once a task has been set up by hand the engine stays remembered for the session (6c76df988), so the same entry
-  // button that receives focus back now reads Engine Options.
-  await expect(page.locator('[data-ask-composer]')).toBeFocused();
+  // ADR 0116 keeps the panel open after Keep with the Kept banner and follow-up controls ready.
+  await expect(panel.locator('[data-general-image-kept]')).toBeVisible();
+  await expect(panel.locator('[data-general-image-followups]')).toBeVisible();
 });
 
 test('compound assignment keeps overlay and transparency steps with current-source capture and two native Undo/Redo entries', async ({ page }, testInfo) => {
@@ -748,7 +747,7 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   await expect(ledger.getByText(requirements[1]!, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.locator('details[data-general-image-details] > summary').click();
   await expect(keptSteps.getByRole('listitem')).toHaveCount(1);
   await panel.getByRole('button', { name: COPY.continueRemaining, exact: true }).click();
@@ -772,7 +771,7 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   }
   await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 3, visible: 1, hidden: 2, undo: 2, redo: 0 });
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.locator('details[data-general-image-details] > summary').click();
   await expect(keptSteps.getByRole('listitem')).toHaveCount(2);
   await keptSteps.scrollIntoViewIfNeeded();
@@ -957,8 +956,8 @@ test('all requirements completes one task from an incumbent reference and keeps 
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
-  await expect(panel).toBeHidden();
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  await expect(panel.locator('[data-general-image-kept]')).toBeVisible();
   await expect(phaseStatus(panel, 'published')).toBeVisible();
   await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-published');
   await startNewRequestAfterKeep(page, panel, goal);
@@ -1414,7 +1413,7 @@ test('a stopped continuation retains its kept step and rejects a late planner be
   await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
   await expect.poll(() => waiting).toBe(true);
   const stoppedId = turns.find(turn => turn.step === 2)!.taskId;

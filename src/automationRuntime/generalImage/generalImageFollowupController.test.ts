@@ -189,4 +189,26 @@ describe('ephemeral engine follow-up chain', () => {
     expect(session.snapshot().count).toBe(1);
     expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].goal).toContain('Follow-up: more red');
   });
+  it('preserves kept assignment steps and continues remaining requirements across compound passes', async () => {
+    const { controller, input, worker, canvas } = fixture();
+    let step = 0;
+    vi.mocked(worker.propose).mockImplementation(async request => {
+      if (request.role === 'planner') {
+        step += 1;
+        if (step === 1) return generalImageTestTurn(request, { kind: 'plan', requirements: ['First step.', 'Second step.'], summary: 'Two steps.' });
+        return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Apply requirement.', requirementIds: [step === 2 ? 'req-1' : 'req-2'] });
+      }
+      return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [], metRequirementIds: request.step === 1 ? ['req-1'] : ['req-1', 'req-2'], unmetRequirementIds: request.step === 1 ? ['req-2'] : [] });
+    });
+    await controller.start({ ...input, sharePreviews: true });
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+    expect(controller.getSnapshot().steps).toHaveLength(1);
+    expect(controller.getSnapshot().canContinue).toBe(true);
+    await controller.continueAssignment(null);
+    expect(controller.getSnapshot().phase).toBe('ready');
+    expect(controller.getSnapshot().steps).toHaveLength(1);
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+    expect(controller.getSnapshot().steps).toHaveLength(2);
+    expect(canvas.publish).toHaveBeenCalledTimes(2);
+  });
 });

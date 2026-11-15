@@ -599,8 +599,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const controller = state.controller;
     const text = (reason ?? direction).trim();
     if (!controller || !text || state.view?.transitionPending) return;
-    const session = generalImageFollowups(controller);
-    if (session?.snapshot().count) { void session.send(text); setDirection(''); return; }
     if (state.view && ['published', 'stopped', 'expired'].includes(state.view.phase)) {
       void continueAssignment(false);
       return;
