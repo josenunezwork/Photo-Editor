@@ -35,7 +35,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
 
 test('the open hub accepts a photo outside the entry area without duplicate tabs', async ({ page }) => {
   await openFreshEditor(page);
-  const target = page.locator('#project-hub');
+  const target = page.locator('header').first();
+  const hub = page.locator('#project-hub');
   const textDrag = await page.evaluateHandle(() => { const data = new DataTransfer(); data.setData('text/plain', 'Just text'); return data; });
   await target.dispatchEvent('dragenter', { dataTransfer: textDrag });
   await expect(page.getByRole('status', { name: 'Drop image or GIMPshop project to open it' })).toBeHidden();
@@ -46,7 +47,7 @@ test('the open hub accepts a photo outside the entry area without duplicate tabs
   await expect(drop).toBeVisible();
   await target.dispatchEvent('drop', { dataTransfer: transfer });
   await transfer.dispose();
-  await expect(target).toBeHidden();
+  await expect(hub).toBeHidden();
   await expect(drop).toBeHidden();
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
   await expect(page.locator('[data-document-tab]')).toHaveCount(1);

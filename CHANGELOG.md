@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
+
 ### Changed
 - Ask chooses a stable row of visibly different starting points for each photo, balancing quick fixes, moods and finishing touches; similar and already-satisfied looks disappear. Background choices stay beside the row when supported, and more starting points open on demand.
 - Project edit and open times read naturally within their sentences, including “Edited just now”.
