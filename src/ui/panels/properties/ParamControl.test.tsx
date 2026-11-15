@@ -51,6 +51,22 @@ function fixture(type: 'exposure' | 'color-balance' = 'exposure') {
 }
 const historySize = () => useEditorStore.getState().history.undoStack.length;
 
+describe('Colour Balance track appearance', () => {
+  it('paints opposing endpoints and a neutral centre without changing the value', () => {
+    const control = fixture('color-balance');
+    const tracks = document.querySelectorAll<HTMLElement>('[data-color-balance-axis="cyanRed"]');
+    expect(tracks).toHaveLength(3);
+    for (const track of tracks) {
+      expect(track.style.getPropertyValue('--balance-gradient')).toContain('#00dce5');
+      expect(track.style.getPropertyValue('--balance-gradient')).toContain('#f04444');
+      expect(track.querySelector('[data-balance-neutral]')).toBeTruthy();
+      expect(track.querySelector('[data-slider-track]')).toBeTruthy();
+    }
+    expect(control.value()).toEqual([0, 0, 0]);
+    expect(historySize()).toBe(0);
+  });
+});
+
 describe('property slider native history gestures', () => {
   it('records the Exposure keyboard nudge as one undoable command with the original value', async () => {
     const control = fixture(); const user = userEvent.setup(); control.slider().focus();

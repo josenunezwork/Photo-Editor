@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react';
+import './colorBalanceTrack.css';
 import {
   HUE_RANGE_LABELS,
   SELECTIVE_COLOR_RANGES,
@@ -21,6 +23,12 @@ import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGes
 import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
 import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
+
+const BALANCE_TRACKS: Readonly<Record<string, string>> = {
+  cyanRed: 'linear-gradient(to right, #00dce5, #777777 50%, #f04444)',
+  magentaGreen: 'linear-gradient(to right, #e84bc8, #777777 50%, #38cd65)',
+  yellowBlue: 'linear-gradient(to right, #e2ce35, #777777 50%, #4d7bfa)',
+};
 
 interface ParamControlProps {
   openColorReview?: OpenEffectColorReview;
@@ -150,6 +158,7 @@ interface ArraySliderEntryControlProps extends ArraySliderControlProps {
 /** The gesture mapper retains the original array and index for its native token. */
 export function ArraySliderEntryControl({ createGesture, displayLabel, index, label, onSet, scrubLabel, spec, value }: ArraySliderEntryControlProps) {
   const entry = value[index]!;
+  const track = BALANCE_TRACKS[spec.name];
   const update = (next: number) => {
     const copy = [...value];
     copy[index] = clampFinite(next, spec.min, spec.max);
@@ -181,7 +190,11 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, index, la
         />
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_62px] items-center gap-2">
-        <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
+        <div className={track ? 'color-balance-track relative' : undefined} data-color-balance-axis={track ? spec.name : undefined}
+          style={track ? { '--balance-gradient': track } as CSSProperties : undefined}>
+          <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
+          {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-3 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
+        </div>
         <DraftNumberInput
           aria-label={spec.label + ' ' + label + ' value'}
           label=""
