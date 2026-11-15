@@ -1,8 +1,9 @@
 import type { LibraryDocumentVersion } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
 
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
+  opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing this brief does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,

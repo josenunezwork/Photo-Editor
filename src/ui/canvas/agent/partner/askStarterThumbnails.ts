@@ -35,6 +35,7 @@ export interface CreativePartnerStarterThumbnailSourceV1 {
 
 export interface AskStarterThumbnailItemV1 {
   readonly text: string;
+  readonly group?: 'fixes' | 'moods' | 'finishing';
 }
 
 export interface RenderAskStarterThumbnailsBatchInputV1 {
@@ -48,6 +49,7 @@ export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly encodePixels?: (pixels: ReadbackPixels) => string | null;
   readonly onPlain?: (plainUrl: string) => void;
   readonly onLook: (starterText: string, url: string | null) => void;
+  readonly onRanked?: (texts: readonly string[]) => void;
 }
 
 const SELECTION_NEUTRAL_COMPILER = createCreativePartnerSelectionNeutralCompilerV1(CREATIVE_ASSIGNMENT_COMPILER_V1);
@@ -298,6 +300,72 @@ export function chooseAskStarterCrop(before: ReadbackPixels, after: ReadbackPixe
   return bestScore >= 2 ? best : null;
 }
 
+export interface AskStarterDifference {
+  readonly score: number;
+  readonly signature: Float32Array;
+}
+
+/** Average signed display changes into a common grid so texture and different crops cannot hide duplicate looks. */
+export function measureAskStarterDifference(before: ReadbackPixels, after: ReadbackPixels): AskStarterDifference {
+  const edge = 12;
+  const signature = new Float32Array(edge * edge * 3);
+  const counts = new Uint32Array(edge * edge);
+  for (let y = 0; y < before.height; y += 1) {
+    for (let x = 0; x < before.width; x += 1) {
+      const pixel = (y * before.width + x) * 4;
+      const cell = Math.floor(y * edge / before.height) * edge + Math.floor(x * edge / before.width);
+      const alpha = Math.min(before.data[pixel + 3]!, after.data[pixel + 3]!) / 255;
+      counts[cell]!++;
+      for (let channel = 0; channel < 3; channel += 1) {
+        signature[cell * 3 + channel]! += (after.data[pixel + channel]! - before.data[pixel + channel]!) * alpha;
+      }
+    }
+  }
+  let score = 0;
+  let cells = 0;
+  for (let cell = 0; cell < counts.length; cell += 1) {
+    if (!counts[cell]) continue;
+    for (let channel = 0; channel < 3; channel += 1) signature[cell * 3 + channel]! /= counts[cell]!;
+    score += Math.max(Math.abs(signature[cell * 3]!), Math.abs(signature[cell * 3 + 1]!), Math.abs(signature[cell * 3 + 2]!));
+    cells += 1;
+  }
+  return { score: cells ? score / cells : 0, signature };
+}
+
+/** Looks that remove the photo's colour: at most one leads the row, and each counts for less when ranked. */
+const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia']);
+
+/** Strongest useful member of each family first; every later option must look different from all earlier ones. */
+export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskStarterDifference>(candidates: readonly T[]): T[] {
+  // Removing colour is always the largest change, so unweighted it would win every photo's row.
+  const weight = (item: T) => item.score * (MONOCHROME_STARTER_TEXTS.has(item.text) ? 0.4 : 1);
+  const sorted = candidates.filter(item => item.score >= 2).sort((a, b) => weight(b) - weight(a) || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+  const selected: T[] = [];
+  const add = (candidate: T) => {
+    if (selected.some(earlier => {
+      let distance = 0;
+      for (let i = 0; i < candidate.signature.length; i += 3) {
+        distance += Math.max(Math.abs(candidate.signature[i]! - earlier.signature[i]!),
+          Math.abs(candidate.signature[i + 1]! - earlier.signature[i + 1]!),
+          Math.abs(candidate.signature[i + 2]! - earlier.signature[i + 2]!));
+      }
+      return distance / (candidate.signature.length / 3) < Math.max(3, Math.min(candidate.score, earlier.score) * 0.5);
+    })) return;
+    selected.push(candidate);
+  };
+  for (const group of ['fixes', 'moods', 'finishing'] as const) {
+    for (const candidate of sorted.filter(item => item.group === group)) {
+      if (MONOCHROME_STARTER_TEXTS.has(candidate.text) && selected.some(item => MONOCHROME_STARTER_TEXTS.has(item.text))) continue;
+      const count = selected.length;
+      add(candidate);
+      if (selected.length > count) break;
+    }
+  }
+  for (const candidate of sorted.filter(item => item.group)) add(candidate);
+  for (const candidate of sorted.filter(item => !item.group)) add(candidate);
+  return selected;
+}
+
 /** Copies display readbacks only; all colour operations remain in the GL sampler. */
 export function splitAskStarterPixels(before: ReadbackPixels, after: ReadbackPixels, crop: AskStarterCrop): ReadbackPixels {
   const data = new Uint8Array(crop.width * crop.height * 4);
@@ -410,6 +478,7 @@ export async function renderAskStarterThumbnailsBatchV1(
     let statistics = input.peekPhotoStatistics?.() ?? null;
     let statisticsComputed = statistics !== null;
     let renderedInSlice = 0;
+    const looks: (AskStarterThumbnailItemV1 & AskStarterDifference & { url: string })[] = [];
 
     for (let index = 0; index < input.starters.length; index += 1) {
       if (!stillCurrent()) {
@@ -435,7 +504,8 @@ export async function renderAskStarterThumbnailsBatchV1(
       if (!stillCurrent()) {
         return;
       }
-      input.onLook(starter.text, lookUrl);
+      if (lookUrl) looks.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels), url: lookUrl });
+      else input.onLook(starter.text, null);
       renderedInSlice += 1;
       if (renderedInSlice >= sliceSize && index + 1 < input.starters.length) {
         renderedInSlice = 0;
@@ -443,6 +513,13 @@ export async function renderAskStarterThumbnailsBatchV1(
           return;
         }
       }
+    }
+    if (!stillCurrent()) return;
+    const ranked = rankAskStarterLooks(looks);
+    input.onRanked?.(ranked.map(item => item.text));
+    for (const look of looks) {
+      if (!stillCurrent()) return;
+      input.onLook(look.text, ranked.includes(look) ? look.url : null);
     }
   } finally {
     sampler.dispose();

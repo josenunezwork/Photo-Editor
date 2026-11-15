@@ -22,6 +22,7 @@ interface CachedStarterThumbnails {
   enhanceSignature: string;
   plainUrl: string | null;
   looks: Record<string, string | null>;
+  ranked?: readonly string[];
 }
 
 const SAME_DOCUMENT_EDIT_DEBOUNCE_MS = 60;
@@ -65,12 +66,13 @@ export function useAskStarterThumbnails({
     [measuredEnhance],
   );
 
+  const enhanceInArea = askStarterAvailableInArea(ASK_STARTERS[0]!, measuredEnhance);
   const wantedStarters = useMemo(() => {
-    const available = (starter: AskStarter) => !area || askStarterAvailableInArea(starter, measuredEnhance);
+    const available = (starter: AskStarter) => !area || (starter.id === 'enhance' ? enhanceInArea : askStarterAvailableInArea(starter));
     const visible = ASK_STARTERS.filter(available);
     if (!moreMoodsOpen) return visible;
     return [...visible, ...ASK_MORE_MOODS.filter(available)];
-  }, [area, measuredEnhance, moreMoodsOpen]);
+  }, [area, enhanceInArea, moreMoodsOpen]);
 
   useEffect(() => {
     if (!active || !startersVisible || !documentId || !modelKey || !session?.renderStarterThumbnails) {
@@ -85,13 +87,14 @@ export function useAskStarterThumbnails({
       setRendered(previous => {
         if (
           previous?.documentId === documentId
+          && previous.view.ranked === cached.ranked
           && previous.view.plainUrl === cached.plainUrl
           && Object.keys(previous.view.looks).length === Object.keys(cached.looks).length
           && Object.entries(cached.looks).every(([key, value]) => previous.view.looks[key] === value)
         ) {
           return previous;
         }
-        return { documentId, view: { plainUrl: cached.plainUrl, looks: { ...cached.looks } } };
+        return { documentId, view: { plainUrl: cached.plainUrl, looks: { ...cached.looks }, ranked: cached.ranked } };
       });
     }
 
@@ -131,7 +134,7 @@ export function useAskStarterThumbnails({
         if (abort.signal.aborted || cacheRef.current !== entry) return;
         setRendered({
           documentId,
-          view: { plainUrl: entry.plainUrl, looks: { ...entry.looks } },
+          view: { plainUrl: entry.plainUrl, looks: { ...entry.looks }, ranked: entry.ranked },
         });
       };
       const scheduleFlush = () => {
@@ -145,13 +148,18 @@ export function useAskStarterThumbnails({
         : 1;
 
       void session.renderStarterThumbnails?.({
-        starters: startersToRender,
+        starters: wantedStarters,
         dpr,
         signal: abort.signal,
         onPlain: plainUrl => {
           if (abort.signal.aborted || cacheRef.current !== entry) return;
           if (entry.plainUrl === plainUrl) return;
           entry.plainUrl = plainUrl;
+          scheduleFlush();
+        },
+        onRanked: texts => {
+          if (abort.signal.aborted || cacheRef.current !== entry) return;
+          entry.ranked = texts;
           scheduleFlush();
         },
         onLook: (starterText, url) => {

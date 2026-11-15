@@ -1052,6 +1052,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         },
         onPlain: job.onPlain,
         onLook: job.onLook,
+        onRanked: job.onRanked,
       });
     },
     async audition(graph, options) {

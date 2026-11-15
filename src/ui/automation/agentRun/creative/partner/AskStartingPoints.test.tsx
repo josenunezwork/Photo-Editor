@@ -84,7 +84,7 @@ it('omits the invitation when returning starting points after a request', () => 
   expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
 });
 
-it('renders four-column look tiles with featured room for moods when a photo is open, with engine actions as text choices', () => {
+it('renders one three-column photo row with alternatives and engine actions as text choices', () => {
   const rooms = new Map<string, AskStarterTileRoom>();
   const tileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
     rooms.set(starter.id, room);
@@ -104,20 +104,17 @@ it('renders four-column look tiles with featured room for moods when a photo is 
     />,
   );
 
-  for (const group of ['fixes', 'moods', 'finishing'] as const) {
-    const grid = document.querySelector(`[data-ask-starter-tiles="${group}"]`);
-    expect(grid?.className).toContain('grid-cols-4');
-  }
+  expect(document.querySelector('[data-ask-starter-tiles="recommended"]')?.className).toContain('grid-cols-3');
+  expect(document.querySelector('[data-ask-starter-tiles="recommended"]')?.childElementCount).toBe(3);
   expect(rooms.get('golden-hour')).toBe('featured');
-  expect(rooms.get('cinematic')).toBe('featured');
-  expect(rooms.get('enhance')).toBe('compact');
-  expect(rooms.get('vignette')).toBe('compact');
+  expect(rooms.get('enhance')).toBe('featured');
+  expect(rooms.get('vignette')).toBe('featured');
 
   const disclosure = screen.getByText(ASK_COPY.moreMoods).closest('details')!;
   disclosure.open = true;
   fireEvent(disclosure, new Event('toggle'));
   expect(onMoreMoodsOpenChange).toHaveBeenLastCalledWith(true);
-  expect(document.querySelector('[data-ask-starter-tiles="more-moods"]')?.className).toContain('grid-cols-4');
+  expect(document.querySelector('[data-ask-starter-tiles="more-moods"]')?.className).toContain('grid-cols-3');
   for (const starter of ASK_MORE_MOODS) {
     expect(rooms.get(starter.id)).toBe('featured');
   }
@@ -138,4 +135,18 @@ it('renders four-column look tiles with featured room for moods when a photo is 
     />,
   );
   expect(document.querySelector('[data-ask-starter-tiles]')).toBeNull();
+});
+
+
+it('uses the photo ranking for the visible row and puts only distinct alternatives in the disclosure', () => {
+  const order = [ASK_STARTERS[3]!, ASK_STARTERS[5]!, ASK_STARTERS[8]!, ASK_STARTERS[4]!];
+  render(<AskStartingPoints area={false} hasPhoto subjectBackground engineStarters={[]} renderStarter={button}
+    renderTileStarter={button} ranked={order.map(starter => starter.text)} />);
+  const row = document.querySelector('[data-ask-starter-tiles="recommended"]')!;
+  expect([...row.querySelectorAll('button')].map(element => element.textContent)).toEqual(order.slice(0, 3).map(starter => starter.label));
+  const alternatives = document.querySelector('[data-ask-starter-tiles="more-moods"]')!;
+  expect(alternatives.querySelector('button')?.textContent).toBe(order[3]!.label);
+  expect(alternatives.textContent).not.toContain(order[0]!.label);
+  expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label, hidden: true })).toBeNull();
+  expect(screen.getByRole('group', { name: ASK_COPY.subjectBackground })).toBeTruthy();
 });

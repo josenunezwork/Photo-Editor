@@ -429,8 +429,8 @@ test('Ask uses the middle-third selection only after the explicit area decision'
   await page.mouse.up();
   await expect.poll(async () => (await readCcDocument(page))?.selection).toBe(true);
   await expect(host.getByText(ASK_COPY.areaStarters, { exact: true })).toBeVisible();
-  await expect(host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true })).toBeVisible();
-  await host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true }).click();
+  await host.locator('[data-ask-composer]').fill(ASK_STARTERS[0]!.text);
+  await host.locator('form button[type="submit"]').click();
   const area = host.getByRole('button', { name: ASK_COPY.keepToSelectedArea, exact: true });
   await expect(area).toBeVisible();
   const before = await readCcDocument(page);
@@ -558,7 +558,7 @@ test('Ask look tile labels remain complete at phone widths', async ({ page }) =>
 });
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
-  test(`Ask starting points fit and Enhance drafts on one click at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
+  test(`Ask selected starting points fit and draft on one click at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await openFreshEditor(page);
     await importAskRamp(page, false);
@@ -567,7 +567,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const starters = host.locator('[data-ask-starters]');
     const chips = starters.locator('[data-ask-starter]');
     await expect(starters.locator('[data-ask-starter-tiles]:not([data-ask-starter-tiles="more-moods"]) [data-ask-starter-thumb]:not([data-ask-starter-thumb="ready"])')).toHaveCount(0);
-    await expect(chips.first()).toHaveText(ASK_STARTERS[0]!.label);
+    const selectedTiles = starters.locator('[data-ask-starter-tiles="recommended"] button');
+    await expect(selectedTiles.first()).toBeVisible();
+    expect(await selectedTiles.count()).toBeLessThanOrEqual(3);
+    expect(ASK_STARTERS.map(starter => starter.label)).toContain(await selectedTiles.first().innerText());
     await expect(starters.locator('[data-ask-starter-split]:visible')).toHaveCount(await starters.locator('[data-ask-starter-tile]:visible').count());
     const layout = await host.locator('[data-ask-experience]').evaluate(element => ({
       height: element.clientHeight, scrollHeight: element.scrollHeight, width: element.getBoundingClientRect().width,
@@ -659,8 +662,13 @@ test('Ask auditions a starter and restores the photo without a request or Histor
   const source = await readCcDocument(page);
   const host = await openPublicAsk(page);
   const original = await canvasArtifact(page, testInfo, 'starter-original');
-  for (const id of ['warmer', 'enhance']) {
-    const starter = ASK_STARTERS.find(starter => starter.id === id)!;
+  const selectedTiles = host.locator('[data-ask-starter-tiles="recommended"] button');
+  await expect(selectedTiles.first()).toBeVisible();
+  const labels = await selectedTiles.allTextContents();
+  expect(labels.length).toBeGreaterThanOrEqual(2);
+  for (const label of labels.slice(0, 2)) {
+    const starter = ASK_STARTERS.find(starter => starter.label === label)!;
+    const id = starter.id;
     await host.getByRole('button', { name: starter.label, exact: true }).hover();
     await expect.poll(async () => (await canvasArtifact(page, testInfo, `${id}-audition`)).hash).not.toBe(original.hash);
     expect(await readCcDocument(page)).toEqual(source);

@@ -331,9 +331,7 @@ export function AskExperience(props: AskExperienceProps) {
     const lookUrl = starterThumbnails?.looks[starter.text] ?? null;
     const plainUrl = starterThumbnails?.plainUrl ?? null;
     const imageUrl = lookUrl ?? plainUrl;
-    const frameHeight = room === 'featured'
-      ? `h-[68px] ${ASK_SHORT_CHROME.starterMoodThumb}`
-      : `h-12 ${ASK_SHORT_CHROME.starterThumb}`;
+    const frameHeight = `h-[68px] ${ASK_SHORT_CHROME.starterMoodThumb}`;
     return <button type="button" key={starter.id}
       className={`focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted ${lookUrl ? '' : 'invisible'}`}
       data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
@@ -545,7 +543,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!taskWorkspaceActive && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
-          hasPhoto={hasOpenPhoto} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
+          hasPhoto={hasOpenPhoto} ranked={starterThumbnails?.ranked} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
           subjectBackground={props.subjectBackgroundEligible} engineStarters={engineStarters} engineEstimate={slots?.engineEstimate}
           measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
@@ -609,7 +607,7 @@ export function AskExperience(props: AskExperienceProps) {
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
       {simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
-        <AskStartingPoints area={areaStarters} introduced={false} hasPhoto={hasOpenPhoto}
+        <AskStartingPoints area={areaStarters} introduced={false} hasPhoto={hasOpenPhoto} ranked={starterThumbnails?.ranked}
           onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange} subjectBackground={props.subjectBackgroundEligible}
           engineStarters={engineStarters} engineEstimate={slots?.engineEstimate} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} />
       </div> : null}
