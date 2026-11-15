@@ -76,8 +76,17 @@ import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader } from 
 
 interface CachedLayerEffects {
   key: string;
+  baseKey?: string;
+  nodeHashes?: readonly string[];
   framebuffer: Framebuffer;
   /** Retained VRAM for this entry's framebuffer texture, in bytes. */
+  bytes: number;
+}
+
+interface PrefixCacheEntry {
+  baseKey: string;
+  nodeHashes: readonly string[];
+  framebuffer: Framebuffer;
   bytes: number;
 }
 
@@ -129,6 +138,12 @@ export class OpExecutor {
    * see its doc comment for why that is the right end for this access pattern.
    */
   private readonly layerCache = new Map<string, CachedLayerEffects>();
+  /**
+   * Single-slot upstream prefix checkpoint for the multi-node effect stack
+   * currently being edited, so dragging a downstream parameter never recomputes
+   * unchanged upstream nodes.
+   */
+  private readonly prefixCache = new Map<string, PrefixCacheEntry>();
   private readonly lutCache = new Map<string, LutCacheEntry>();
   /** Per-node Curve/Gradient LUTs are tiny but may be produced by long edit sessions. */
   private static readonly MAX_RETAINED_LUTS = 128;
@@ -191,7 +206,41 @@ export class OpExecutor {
     }
   }
 
-  applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number | string, selectionClip: SelectionClip | null = null): Texture {
+  cachedLayerIds(): Iterable<string> {
+    return this.layerCache.keys();
+  }
+
+  peekCachedLayerEffects(
+    layerId: string,
+    source: Texture,
+    effects: AdjustmentNode[],
+    sourceRevision: number | string,
+    selectionClip: SelectionClip | null = null,
+    samplingMask: Texture | null = null,
+  ): Texture | null {
+    const enabled = effects.filter((effect) => effect.enabled && !isNeutralShadowsHighlights(effect));
+    if (enabled.length === 0) {
+      return source;
+    }
+    const selectionKey = selectionClip ? ':selection:' + selectionClip.cacheKey : ':selection:none';
+    const coordKey = this.docCoordFrame
+      ? `:doc:${this.docCoordFrame.glOriginX},${this.docCoordFrame.glOriginY},${this.docCoordFrame.fullWidth},${this.docCoordFrame.fullHeight}`
+      : '';
+    const exactKey = this.exactSpatialOps ? ':exact' : '';
+    const maskKey = samplingMask ? ':mask:' + String(samplingMask.storageMutationGeneration) : '';
+    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey + exactKey + maskKey;
+    const cached = this.layerCache.get(layerId);
+    return cached && cached.key === key ? cached.framebuffer.texture : null;
+  }
+
+  applyLayerEffects(
+    layerId: string,
+    source: Texture,
+    effects: AdjustmentNode[],
+    sourceRevision: number | string,
+    selectionClip: SelectionClip | null = null,
+    samplingMask: Texture | null = null,
+  ): Texture {
     const enabled = effects.filter((effect) => effect.enabled && !isNeutralShadowsHighlights(effect));
 
     if (enabled.length === 0) {
@@ -204,7 +253,9 @@ export class OpExecutor {
       ? `:doc:${this.docCoordFrame.glOriginX},${this.docCoordFrame.glOriginY},${this.docCoordFrame.fullWidth},${this.docCoordFrame.fullHeight}`
       : '';
     const exactKey = this.exactSpatialOps ? ':exact' : '';
-    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey + exactKey;
+    const maskKey = samplingMask ? ':mask:' + String(samplingMask.storageMutationGeneration) : '';
+    const baseKey = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + selectionKey + coordKey + exactKey + maskKey;
+    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey + exactKey + maskKey;
     const cached = this.layerCache.get(layerId);
 
     if (cached && cached.key === key) {
@@ -214,7 +265,49 @@ export class OpExecutor {
       return cached.framebuffer.texture;
     }
 
+    const nodeHashes = enabled.map(
+      (effect) => `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`,
+    );
     const bytes = layerEffectCacheEntryBytes(source.width, source.height, this.formats.type !== this.gl.UNSIGNED_BYTE);
+
+    // Keep the upstream prefix checkpoint bounded to the single multi-effect layer being edited.
+    if (this.prefixCache) {
+      for (const [otherId, otherEntry] of [...this.prefixCache]) {
+        if (otherId !== layerId || enabled.length < 2) {
+          otherEntry.framebuffer.destroy();
+          this.prefixCache.delete(otherId);
+        }
+      }
+    }
+
+    // If a new node was appended onto an already-cached effect stack on this layer, promote the
+    // existing cached output directly into `prefixCache` before `cached.framebuffer` is overwritten
+    // so even the very first frame of the newly added node skips all upstream nodes.
+    if (
+      this.prefixCache
+      && enabled.length >= 2
+      && cached
+      && cached.key !== ''
+      && cached.baseKey === baseKey
+      && cached.nodeHashes
+      && cached.nodeHashes.length >= 1
+      && cached.nodeHashes.length < enabled.length
+      && cached.nodeHashes.every((hash, idx) => hash === nodeHashes[idx])
+    ) {
+      const existingPrefix = this.prefixCache.get(layerId);
+      const prefixFb = existingPrefix?.framebuffer ?? this.createFramebuffer(source.width, source.height);
+      if (prefixFb.texture.width !== source.width || prefixFb.texture.height !== source.height) {
+        prefixFb.setSize(source.width, source.height);
+      }
+      this.copyInto(cached.framebuffer.texture, prefixFb);
+      this.prefixCache.set(layerId, {
+        baseKey,
+        nodeHashes: cached.nodeHashes,
+        framebuffer: prefixFb,
+        bytes,
+      });
+    }
+
     // Make room *before* the stack runs rather than evicting after the insert.
     // Insert-then-evict peaked one whole entry above the budget, and it
     // destroyed a framebuffer of exactly the shape the incoming entry was about
@@ -225,7 +318,19 @@ export class OpExecutor {
     let result: EffectResult;
 
     try {
-      result = this.applyEffects(source, enabled, source.width, source.height, selectionClip);
+      result = this.prefixCache && enabled.length >= 2
+        ? this.applyEffectsWithPrefixCache(
+            layerId,
+            baseKey,
+            nodeHashes,
+            bytes,
+            source,
+            enabled,
+            cached,
+            selectionClip,
+            samplingMask,
+          )
+        : this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
     } catch (error) {
       // Eviction now precedes the stack, so a throwing pass must not strand the
       // framebuffer it handed back: nothing else references it any more.
@@ -242,9 +347,130 @@ export class OpExecutor {
     this.copyInto(result.texture, framebuffer);
     this.release(result);
     this.layerCache.delete(layerId);
-    this.layerCache.set(layerId, { key, framebuffer, bytes });
+    this.layerCache.set(layerId, { key, baseKey, nodeHashes, framebuffer, bytes });
 
     return framebuffer.texture;
+  }
+
+  private applyEffectsWithPrefixCache(
+    layerId: string,
+    baseKey: string,
+    nodeHashes: readonly string[],
+    bytes: number,
+    source: Texture,
+    enabled: AdjustmentNode[],
+    previousCached: CachedLayerEffects | undefined,
+    selectionClip: SelectionClip | null,
+    samplingMask: Texture | null,
+  ): EffectResult {
+    if (!this.prefixCache || enabled.length < 2) {
+      return this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
+    }
+
+    const prefixEntry = this.prefixCache.get(layerId);
+    if (
+      prefixEntry
+      && prefixEntry.baseKey === baseKey
+      && prefixEntry.nodeHashes.length >= 1
+      && prefixEntry.nodeHashes.length < enabled.length
+      && prefixEntry.nodeHashes.every((hash, idx) => hash === nodeHashes[idx])
+    ) {
+      const startIdx = prefixEntry.nodeHashes.length;
+      if (startIdx < enabled.length - 1) {
+        // Extend the prefix checkpoint up to the earliest node that changed relative to the last render.
+        let targetPrefixLen = startIdx;
+        if (previousCached && previousCached.baseKey === baseKey && previousCached.nodeHashes) {
+          let diffIdx = startIdx;
+          const limit = Math.min(enabled.length - 1, previousCached.nodeHashes.length);
+          while (diffIdx < limit && previousCached.nodeHashes[diffIdx] === nodeHashes[diffIdx]) {
+            diffIdx += 1;
+          }
+          targetPrefixLen = diffIdx;
+        }
+        if (targetPrefixLen > startIdx) {
+          const midResult = this.applyEffects(
+            prefixEntry.framebuffer.texture,
+            enabled.slice(startIdx, targetPrefixLen),
+            source.width,
+            source.height,
+            selectionClip,
+            samplingMask,
+          );
+          try {
+            const nextFb = this.createFramebuffer(source.width, source.height);
+            this.copyInto(midResult.texture, nextFb);
+            prefixEntry.framebuffer.destroy();
+            this.prefixCache.set(layerId, {
+              baseKey,
+              nodeHashes: nodeHashes.slice(0, targetPrefixLen),
+              framebuffer: nextFb,
+              bytes,
+            });
+            return this.applyEffects(nextFb.texture, enabled.slice(targetPrefixLen), source.width, source.height, selectionClip, samplingMask);
+          } finally {
+            this.release(midResult);
+          }
+        }
+      }
+      return this.applyEffects(
+        prefixEntry.framebuffer.texture,
+        enabled.slice(startIdx),
+        source.width,
+        source.height,
+        selectionClip,
+        samplingMask,
+      );
+    }
+
+    // Determine how many leading nodes stayed unchanged since the previous render of this layer
+    // (defaulting to `enabled.length - 1` so editing the topmost node checkpoints `0 .. length - 2`).
+    let splitIdx = enabled.length - 1;
+    if (previousCached && previousCached.baseKey === baseKey && previousCached.nodeHashes) {
+      let diffIdx = 0;
+      const limit = Math.min(enabled.length - 1, previousCached.nodeHashes.length);
+      while (diffIdx < limit && previousCached.nodeHashes[diffIdx] === nodeHashes[diffIdx]) {
+        diffIdx += 1;
+      }
+      splitIdx = diffIdx;
+    }
+
+    if (splitIdx <= 0) {
+      return this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
+    }
+
+    const prefixResult = this.applyEffects(
+      source,
+      enabled.slice(0, splitIdx),
+      source.width,
+      source.height,
+      selectionClip,
+      samplingMask,
+    );
+    try {
+      const prefixFb = prefixEntry?.framebuffer ?? this.createFramebuffer(source.width, source.height);
+      if (prefixFb.texture.width !== source.width || prefixFb.texture.height !== source.height) {
+        prefixFb.setSize(source.width, source.height);
+      }
+      this.copyInto(prefixResult.texture, prefixFb);
+      this.prefixCache.set(layerId, {
+        baseKey,
+        nodeHashes: nodeHashes.slice(0, splitIdx),
+        framebuffer: prefixFb,
+        bytes,
+      });
+    } finally {
+      this.release(prefixResult);
+    }
+
+    const savedPrefix = this.prefixCache.get(layerId)!;
+    return this.applyEffects(
+      savedPrefix.framebuffer.texture,
+      enabled.slice(splitIdx),
+      source.width,
+      source.height,
+      selectionClip,
+      samplingMask,
+    );
   }
 
   /**
@@ -259,6 +485,18 @@ export class OpExecutor {
       bytes += entry.bytes;
     }
 
+    return bytes;
+  }
+
+  prefixCacheRetainedBytes(): number {
+    if (!this.prefixCache) {
+      return 0;
+    }
+
+    let bytes = 0;
+    for (const entry of this.prefixCache.values()) {
+      bytes += entry.bytes;
+    }
     return bytes;
   }
 
@@ -429,6 +667,12 @@ export class OpExecutor {
    * context teardown) — a plain content edit wants `markLayerStale`.
    */
   invalidateLayer(layerId: string): void {
+    const prefix = this.prefixCache?.get(layerId);
+    if (prefix) {
+      prefix.framebuffer.destroy();
+      this.prefixCache.delete(layerId);
+    }
+
     const cached = this.layerCache.get(layerId);
 
     if (!cached) {
@@ -453,6 +697,11 @@ export class OpExecutor {
    * `setSize` if the source dimensions moved), and overwrites it in place.
    */
   markLayerStale(layerId: string): void {
+    const prefix = this.prefixCache?.get(layerId);
+    if (prefix) {
+      prefix.baseKey = '';
+    }
+
     const cached = this.layerCache.get(layerId);
 
     if (!cached) {
@@ -460,6 +709,7 @@ export class OpExecutor {
     }
 
     cached.key = '';
+    cached.baseKey = '';
   }
 
   invalidateEffectCache(nodeId: string): void {
@@ -480,6 +730,13 @@ export class OpExecutor {
   }
 
   invalidateAll(): void {
+    if (this.prefixCache) {
+      for (const prefix of this.prefixCache.values()) {
+        prefix.framebuffer.destroy();
+      }
+      this.prefixCache.clear();
+    }
+
     for (const cached of this.layerCache.values()) {
       cached.framebuffer.destroy();
     }
