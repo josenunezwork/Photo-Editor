@@ -164,6 +164,13 @@ describe('architecture directory and path map', () => {
     ]);
   });
 
+  it('defers directory coverage while keeping missing cited paths red', async () => {
+    const options = { architectureSource: '`src/model/Layer.ts`', documentedDirectories, pathExists, completeness: false };
+    await expect(checkArchitectureMap(options)).resolves.toBeDefined();
+    await expect(checkArchitectureMap({ ...options, completeness: true })).rejects.toThrow('missing from the architecture map');
+    await expect(checkArchitectureMap({ ...options, architectureSource: '`src/missing.ts`' })).rejects.toThrow('do not exist');
+  });
+
   it('supports fixture injection through the exported checker', async () => {
     await expect(checkArchitectureMap({
       architectureSource: passingArchitecture,

@@ -49,6 +49,7 @@ export interface ArchitectureMapSummary {
 }
 
 export interface CheckArchitectureMapOptions {
+  completeness?: boolean;
   repositoryRoot?: string;
   architectureSource?: string;
   agentsSource?: string;
@@ -314,7 +315,9 @@ export async function checkArchitectureMap(
     pathExists,
     directoryExemptions,
   );
-  assertArchitectureMapDiff(diff);
+  assertArchitectureMapDiff(options.completeness === false
+    ? { ...diff, missingDirectories: [], staleExemptions: [] }
+    : diff);
 
   return {
     documentedDirectoryCount: documentedDirectories.length,

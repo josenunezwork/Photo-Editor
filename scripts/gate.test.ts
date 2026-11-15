@@ -469,3 +469,10 @@ it('measures all census contexts but gates only desktop contexts on landing', ()
   expect(full.stdout).toContain('ui:census -- --port 10900 ===');
   expect(full.stdout).not.toContain('--desktop-only');
 });
+
+it('defers documentation completeness while retaining truth checks in the landing command', () => {
+  expect(staticSteps({ full: false }).find(step => step.name === 'docs:check')?.args).toEqual(['run', 'docs:check', '--', '--landing']);
+  expect(staticSteps({ full: true }).find(step => step.name === 'docs:check')?.args).toEqual(['run', 'docs:check']);
+  expect(staticSteps({ full: false }).find(step => step.name === 'docs:check')?.env).toEqual({ GATE_SCOPE: 'scoped' });
+  expect(staticSteps({ full: true }).find(step => step.name === 'docs:check')?.env).toEqual({ GATE_SCOPE: 'full' });
+});

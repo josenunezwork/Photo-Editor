@@ -381,12 +381,13 @@ export function scopeLine(scope, units, ran) {
 }
 
 /** Keep the existing verify command intact; the gate exposes each check so one failure cannot hide another. */
-export function staticSteps() {
+export function staticSteps(options = { full: true }) {
   const scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts;
   return scripts.verify.split(' && ').map((/** @type {string} */ command) => {
     const match = /^npm run ([\w:-]+)$/.exec(command);
     if (!match) throw new Error(`Unsupported verify step: ${command}`);
-    return { name: match[1], command: NPM, args: ['run', match[1]], env: {} };
+    return { name: match[1], command: NPM, args: ['run', match[1], ...(match[1] === 'docs:check' && !options.full ? ['--', '--landing'] : [])],
+      env: match[1] === 'docs:check' ? { GATE_SCOPE: options.full ? 'full' : 'scoped' } : {} };
   });
 }
 
@@ -531,7 +532,7 @@ export async function main(argv = process.argv.slice(2)) {
   const units = { related, selected: selectedUnits.length, total: allUnits.length };
   console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection plus mandatory guards'}`);
   const steps = [
-    ...(!options.only ? staticSteps() : []),
+    ...(!options.only ? staticSteps(options) : []),
     ...testSteps(selected).map(step => step.name === 'ask-engine' ? { ...step, overlapGroup: 'ask-census', env: { ...step.env, E2E_WORKERS: '2' } } : step.env.GATE_UNIT_GROUPS === undefined ? step : {
       ...step, env: { ...step.env, GATE_UNIT_FILES: related ? JSON.stringify(selectedUnits) : '', GATE_SCOPE: options.full ? 'full' : 'scoped' },
     }),
