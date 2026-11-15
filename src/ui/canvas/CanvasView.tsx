@@ -1789,6 +1789,7 @@ export function CanvasView() {
         {
           ...options,
           disposeRetainedSnapshots: parts.dispose,
+          spillController: parts.spill,
         },
       );
     },

@@ -19,6 +19,7 @@ import {
   planPushCommand,
   pushCommand,
   redoCommand,
+  resolveDeviceHistoryMemoryBudgetBytes,
   estimateRetainedMemory,
   undoCommand,
 } from './history';
@@ -697,5 +698,142 @@ describe('oversized-command eviction guard', () => {
     // Retirement content and ordering are exactly today's behaviour; only the signal is new.
     expect(result.retiredCommands).toEqual([older]);
     expect(redoCommand(base).trimSignal).toBeNull();
+  });
+});
+
+describe('device-sized budget, metadata preservation, and spill planning', () => {
+  it('sizes the undo budget from deviceMemory and live heap headroom', () => {
+    const mib = 1024 * 1024;
+    const gib = 1024 * mib;
+
+    expect(resolveDeviceHistoryMemoryBudgetBytes({
+      deviceMemoryGb: 1,
+      jsHeapSizeLimitBytes: null,
+    })).toBe(256 * mib);
+
+    expect(resolveDeviceHistoryMemoryBudgetBytes({
+      deviceMemoryGb: 2,
+      jsHeapSizeLimitBytes: null,
+    })).toBe(512 * mib);
+
+    expect(resolveDeviceHistoryMemoryBudgetBytes({
+      deviceMemoryGb: 4,
+      jsHeapSizeLimitBytes: null,
+    })).toBe(1 * gib);
+
+    // Desktop Chromium caps navigator.deviceMemory at 8 even on 64 GB machines,
+    // so 4 GiB V8 heap headroom lifts the budget above 2 GiB (~3 GiB).
+    const desktopChromiumBudget = resolveDeviceHistoryMemoryBudgetBytes({
+      deviceMemoryGb: 8,
+      jsHeapSizeLimitBytes: 4 * gib,
+      usedJsHeapSizeBytes: 128 * mib,
+    });
+    expect(desktopChromiumBudget).toBeGreaterThan(2 * gib);
+    expect(desktopChromiumBudget).toBeLessThanOrEqual(4 * gib);
+
+    expect(resolveDeviceHistoryMemoryBudgetBytes({
+      deviceMemoryGb: 64,
+      jsHeapSizeLimitBytes: null,
+    })).toBe(4 * gib);
+
+    // Tight live heap headroom clamps the budget down to protect the tab.
+    expect(resolveDeviceHistoryMemoryBudgetBytes({
+      deviceMemoryGb: 8,
+      jsHeapSizeLimitBytes: 1024 * mib,
+      usedJsHeapSizeBytes: 512 * mib,
+    })).toBe(384 * mib);
+  });
+
+  it('evicts oldest pixel snapshots while keeping cheap adjustment and property steps', () => {
+    const mib = 1024 * 1024;
+    const disposePaint1 = vi.fn();
+    const disposePaint2 = vi.fn();
+    const onTrim = vi.fn();
+    let h = createHistoryState(500, 450 * mib);
+
+    h = pushCommand(h, cmd('Add Exposure', undefined, { memoryBytes: 0 }), onTrim);
+    h = pushCommand(h, cmd('Change Curves', undefined, { memoryBytes: 256 }), onTrim);
+    h = pushCommand(h, cmd('Brush stroke 1', disposePaint1, { memoryBytes: 200 * mib }), onTrim);
+    h = pushCommand(h, cmd('Set layer opacity', undefined, { memoryBytes: 0 }), onTrim);
+    h = pushCommand(h, cmd('Brush stroke 2', disposePaint2, { memoryBytes: 200 * mib }), onTrim);
+    h = pushCommand(h, cmd('Add Vibrance', undefined, { memoryBytes: 128 }), onTrim);
+    expect(onTrim).not.toHaveBeenCalled();
+
+    // Third 200 MiB snapshot exceeds 450 MiB: oldest pixel snapshot ('Brush stroke 1')
+    // is evicted, while 'Add Exposure', 'Change Curves', 'Set layer opacity', and
+    // 'Add Vibrance' all remain intact.
+    h = pushCommand(h, cmd('Brush stroke 3', undefined, { memoryBytes: 200 * mib }), onTrim);
+
+    expect(disposePaint1).toHaveBeenCalledTimes(1);
+    expect(disposePaint2).not.toHaveBeenCalled();
+    expect(h.undoStack.map((entry) => entry.label)).toEqual([
+      'Add Exposure',
+      'Change Curves',
+      'Set layer opacity',
+      'Brush stroke 2',
+      'Add Vibrance',
+      'Brush stroke 3',
+    ]);
+    expect(onTrim).toHaveBeenCalledWith({ evictedForMemory: 1, keptOversizedEntry: false });
+  });
+
+  it('keeps earlier cheap metadata steps even when the newest pixel command alone exceeds the cap', () => {
+    const mib = 1024 * 1024;
+    const onTrim = vi.fn();
+    let h = createHistoryState(500, 256 * mib);
+
+    h = pushCommand(h, cmd('Levels', undefined, { memoryBytes: 0 }), onTrim);
+    h = pushCommand(h, cmd('Color Balance', undefined, { memoryBytes: 0 }), onTrim);
+    h = pushCommand(h, cmd('Liquify', undefined, { memoryBytes: 300 * mib }), onTrim);
+
+    expect(h.undoStack.map((entry) => entry.label)).toEqual(['Levels', 'Color Balance', 'Liquify']);
+    expect(onTrim).toHaveBeenCalledWith({ evictedForMemory: 0, keptOversizedEntry: true });
+  });
+
+  it('retires entries older than a structural snapshot when that structural snapshot must be evicted', () => {
+    const mib = 1024 * 1024;
+    const disposeCrop = vi.fn();
+    let h = createHistoryState(500, 300 * mib);
+
+    h = pushCommand(h, cmd('Levels before crop', undefined, { memoryBytes: 0 }));
+    h = pushCommand(h, cmd('Crop', disposeCrop, { memoryBytes: 200 * mib, structuralSnapshot: true }));
+    h = pushCommand(h, cmd('Curves after crop', undefined, { memoryBytes: 0 }));
+    h = pushCommand(h, cmd('Full-layer filter', undefined, { memoryBytes: 200 * mib }));
+
+    expect(disposeCrop).toHaveBeenCalledTimes(1);
+    expect(h.undoStack.map((entry) => entry.label)).toEqual(['Curves after crop', 'Full-layer filter']);
+  });
+
+  it('spills older spillable pixel commands instead of evicting them when over budget', () => {
+    const mib = 1024 * 1024;
+    const onTrim = vi.fn();
+    const makeSpillable = (label: string, bytes: number) => {
+      let spilled = false;
+      return cmd(label, undefined, {
+        memoryBytes: bytes,
+        spill: {
+          canSpill: () => !spilled,
+          residentMemoryBytes: () => (spilled ? 0 : bytes),
+          needsHydration: () => spilled,
+          beginSpill: async () => {
+            spilled = true;
+            return true;
+          },
+          hydrate: async () => {
+            spilled = false;
+            return true;
+          },
+        },
+      });
+    };
+
+    let h = createHistoryState(500, 300 * mib);
+    h = pushCommand(h, cmd('Levels', undefined, { memoryBytes: 0 }), onTrim);
+    h = pushCommand(h, makeSpillable('Tile stroke 1', 180 * mib), onTrim);
+    h = pushCommand(h, makeSpillable('Tile stroke 2', 180 * mib), onTrim);
+
+    expect(onTrim).not.toHaveBeenCalled();
+    expect(h.undoStack.map((entry) => entry.label)).toEqual(['Levels', 'Tile stroke 1', 'Tile stroke 2']);
+    expect(h.estimatedMemoryBytes).toBe(180 * mib);
   });
 });

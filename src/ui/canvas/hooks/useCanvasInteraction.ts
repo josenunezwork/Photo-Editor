@@ -1693,6 +1693,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         {
           ...options,
           disposeRetainedSnapshots: parts.dispose,
+          spillController: parts.spill,
         },
       );
     },

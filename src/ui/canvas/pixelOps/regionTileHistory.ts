@@ -28,6 +28,15 @@ import {
   tileRectsForDirtyRect,
   type RawTextureTileSnapshot,
 } from '@/engine/gl/rawTextureTileSnapshot';
+import type { CommandSpillController } from '@/state/history';
+
+import {
+  createRegionTileSpillId,
+  deleteRegionTileSpillRecord,
+  isRegionTileSpillAvailable,
+  readRegionTileSpillRecord,
+  writeRegionTileSpillRecord,
+} from './regionTileSpillStore';
 
 /** An axis-aligned sub-rectangle in drawable (top-left origin) pixel space. */
 export interface PixelRegionRect {
@@ -183,6 +192,7 @@ export interface CompatibleRegionTileDiffCommandParts {
   dispose: () => void;
   memoryBytes: number;
   redo: () => void;
+  spill: CommandSpillController;
   undo: () => void;
 }
 
@@ -311,8 +321,176 @@ function retainedTileEntriesByteLength(entries: readonly RetainedTileEntry[]): n
   );
 }
 
+const SPILL_ROLES: readonly RawTextureTileSnapshot['role'][] = [
+  'resource-color',
+  'resource-mask',
+  'selection-mask',
+];
+const SPILL_STORAGES: readonly RawTextureTileSnapshot['storage'][] = [
+  'rgba16f-float32',
+  'rgba8',
+  'r16f-half',
+  'r8',
+];
+
+function serializeRetainedTilePair(
+  before: readonly RetainedTileEntry[],
+  after: readonly RetainedTileEntry[],
+): Uint8Array {
+  const allEntries = [...before, ...after];
+  const prepared = allEntries.map((entry) => {
+    if (entry.kind === 'raw') {
+      const rawView = new Uint8Array(
+        entry.tile.data.buffer,
+        entry.tile.data.byteOffset,
+        entry.tile.data.byteLength,
+      );
+      const compressed = deflateSync(rawView, { level: 1 });
+      const useCompressed = compressed.byteLength < rawView.byteLength;
+      return {
+        kindCode: 0,
+        roleCode: Math.max(0, SPILL_ROLES.indexOf(entry.tile.role)),
+        storageCode: Math.max(0, SPILL_STORAGES.indexOf(entry.tile.storage)),
+        encodingCode: useCompressed ? 1 : 0,
+        x: entry.tile.x,
+        y: entry.tile.y,
+        width: entry.tile.width,
+        height: entry.tile.height,
+        glY: entry.tile.glY,
+        payload: useCompressed ? compressed : rawView,
+      };
+    }
+
+    const encodingCode = entry.encoding === 'mask8-deflate'
+      ? 2
+      : entry.encoding === 'mask8-raw'
+        ? 3
+        : entry.encoding === 'rgba8-deflate'
+          ? 4
+          : 5;
+    return {
+      kindCode: 1,
+      roleCode: Math.max(0, SPILL_ROLES.indexOf(entry.role)),
+      storageCode: Math.max(0, SPILL_STORAGES.indexOf(entry.storage)),
+      encodingCode,
+      x: entry.x,
+      y: entry.y,
+      width: entry.width,
+      height: entry.height,
+      glY: entry.glY,
+      payload: entry.payload,
+    };
+  });
+
+  const totalBytes = 12 + prepared.reduce((sum, item) => sum + 28 + item.payload.byteLength, 0);
+  const buffer = new ArrayBuffer(totalBytes);
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  bytes[0] = 0x47;
+  bytes[1] = 0x55;
+  bytes[2] = 0x53;
+  bytes[3] = 0x31;
+  view.setUint32(4, before.length, true);
+  view.setUint32(8, after.length, true);
+
+  let offset = 12;
+  for (const item of prepared) {
+    bytes[offset] = item.kindCode;
+    bytes[offset + 1] = item.roleCode;
+    bytes[offset + 2] = item.storageCode;
+    bytes[offset + 3] = item.encodingCode;
+    view.setInt32(offset + 4, item.x, true);
+    view.setInt32(offset + 8, item.y, true);
+    view.setUint32(offset + 12, item.width, true);
+    view.setUint32(offset + 16, item.height, true);
+    view.setInt32(offset + 20, item.glY, true);
+    view.setUint32(offset + 24, item.payload.byteLength, true);
+    bytes.set(item.payload, offset + 28);
+    offset += 28 + item.payload.byteLength;
+  }
+
+  return bytes;
+}
+
+function deserializeRetainedTilePair(
+  blob: Uint8Array,
+): { before: RetainedTileEntry[]; after: RetainedTileEntry[] } | null {
+  if (blob.byteLength < 12 || blob[0] !== 0x47 || blob[1] !== 0x55 || blob[2] !== 0x53 || blob[3] !== 0x31) {
+    return null;
+  }
+
+  const view = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
+  const beforeCount = view.getUint32(4, true);
+  const afterCount = view.getUint32(8, true);
+  const totalCount = beforeCount + afterCount;
+  const decoded: RetainedTileEntry[] = [];
+  let offset = 12;
+
+  for (let index = 0; index < totalCount; index += 1) {
+    if (offset + 28 > blob.byteLength) {
+      return null;
+    }
+    const kindCode = blob[offset]!;
+    const role = SPILL_ROLES[blob[offset + 1]!] ?? 'resource-color';
+    const storage = SPILL_STORAGES[blob[offset + 2]!] ?? 'rgba8';
+    const encodingCode = blob[offset + 3]!;
+    const x = view.getInt32(offset + 4, true);
+    const y = view.getInt32(offset + 8, true);
+    const width = view.getUint32(offset + 12, true);
+    const height = view.getUint32(offset + 16, true);
+    const glY = view.getInt32(offset + 20, true);
+    const payloadLength = view.getUint32(offset + 24, true);
+    offset += 28;
+    if (offset + payloadLength > blob.byteLength) {
+      return null;
+    }
+    const payloadSlice = blob.subarray(offset, offset + payloadLength);
+    offset += payloadLength;
+
+    if (kindCode === 0) {
+      const rawBytes = encodingCode === 1 ? inflateSync(payloadSlice) : payloadSlice.slice();
+      const aligned = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
+      const data = storage === 'rgba16f-float32'
+        ? new Float32Array(aligned)
+        : storage === 'r16f-half'
+          ? new Uint16Array(aligned)
+          : new Uint8Array(aligned);
+      decoded.push({
+        kind: 'raw',
+        tile: { role, storage, x, y, width, height, glY, data },
+      });
+    } else {
+      const encoding = encodingCode === 2
+        ? 'mask8-deflate'
+        : encodingCode === 3
+          ? 'mask8-raw'
+          : encodingCode === 4
+            ? 'rgba8-deflate'
+            : 'rgba8-raw';
+      decoded.push({
+        kind: 'compressed-mask',
+        role,
+        storage: 'rgba8',
+        x,
+        y,
+        width,
+        height,
+        glY,
+        encoding,
+        payload: payloadSlice.slice(),
+      });
+    }
+  }
+
+  return {
+    before: decoded.slice(0, beforeCount),
+    after: decoded.slice(beforeCount),
+  };
+}
+
 /**
- * Owns replay and retirement for a tile pair already admitted by the planner.
+ * Owns replay, on-device tile spilling, and retirement for a tile pair already
+ * admitted by the planner.
  *
  * The caller keeps every policy decision: capture, compatibility, fallback,
  * store publication and selection accounting. Array containers and snapshot
@@ -327,24 +505,37 @@ export function createCompatibleRegionTileDiffCommandParts(
   resolveRestorePorts: () => CompatibleRegionTileRestorePorts | null | undefined,
 ): CompatibleRegionTileDiffCommandParts {
   const retainedTarget = { layerId: target.layerId, kind: target.kind } as const;
-  let owner: {
+  let disposed = false;
+  let resident: {
     before: RetainedTileEntry[];
     after: RetainedTileEntry[];
   } | null = {
     before: diff.before.map(packRetainedTile),
     after: diff.after.map(packRetainedTile),
   };
-  const memoryBytes = retainedTileEntriesByteLength(owner.before) + retainedTileEntriesByteLength(owner.after);
+  const memoryBytes = retainedTileEntriesByteLength(resident.before) + retainedTileEntriesByteLength(resident.after);
+  let logicalSpilled = false;
+  let persistedOnDisk = false;
+  let spillId: string | null = null;
+  let spillPromise: Promise<boolean> | null = null;
+  let hydratePromise: Promise<boolean> | null = null;
+  let spillEpoch = 0;
 
   const restoreChecked = (direction: 'redo' | 'undo') => {
-    const retained = owner;
-
     // Retirement must fail before touching the live renderer. A missing or
     // failed renderer leaves ownership intact so the same History action can
     // be retried after the bridge recovers.
-    if (!retained) {
+    if (disposed) {
       throw new Error('Retained raster tile history has been disposed.');
     }
+
+    const retained = resident;
+    if (!retained) {
+      throw new Error('Retained raster tile history is spilled and must be hydrated before replay.');
+    }
+
+    spillEpoch += 1;
+    logicalSpilled = false;
 
     const ports = resolveRestorePorts();
 
@@ -362,12 +553,129 @@ export function createCompatibleRegionTileDiffCommandParts(
     }
   };
 
+  const spill: CommandSpillController = {
+    canSpill: () => !disposed && !logicalSpilled && resident !== null && memoryBytes > 0 && isRegionTileSpillAvailable(),
+    residentMemoryBytes: () => (disposed || logicalSpilled || resident === null ? 0 : memoryBytes),
+    needsHydration: () => !disposed && resident === null && persistedOnDisk,
+    beginSpill: () => {
+      if (disposed) {
+        return Promise.resolve(false);
+      }
+      if (persistedOnDisk) {
+        logicalSpilled = true;
+        resident = null;
+        return Promise.resolve(true);
+      }
+      if (!resident) {
+        return Promise.resolve(false);
+      }
+      if (spillPromise) {
+        return spillPromise;
+      }
+      if (!isRegionTileSpillAvailable()) {
+        return Promise.resolve(false);
+      }
+
+      logicalSpilled = true;
+      const epoch = ++spillEpoch;
+      const snapshot = resident;
+      const id = spillId ?? (spillId = createRegionTileSpillId());
+      let encoded: Uint8Array;
+      try {
+        encoded = serializeRetainedTilePair(snapshot.before, snapshot.after);
+      } catch {
+        logicalSpilled = false;
+        return Promise.resolve(false);
+      }
+
+      spillPromise = writeRegionTileSpillRecord(id, encoded).then(
+        (backend) => {
+          spillPromise = null;
+          if (disposed) {
+            void deleteRegionTileSpillRecord(id);
+            return false;
+          }
+          if (backend === 'unavailable') {
+            if (spillEpoch === epoch) {
+              logicalSpilled = false;
+            }
+            return false;
+          }
+          persistedOnDisk = true;
+          if (spillEpoch === epoch) {
+            resident = null;
+          }
+          return true;
+        },
+        () => {
+          spillPromise = null;
+          if (!disposed && spillEpoch === epoch) {
+            logicalSpilled = false;
+          }
+          return false;
+        },
+      );
+      return spillPromise;
+    },
+    hydrate: () => {
+      if (disposed) {
+        return Promise.resolve(false);
+      }
+      spillEpoch += 1;
+      if (resident !== null) {
+        logicalSpilled = false;
+        return Promise.resolve(true);
+      }
+      if (!persistedOnDisk || !spillId) {
+        return Promise.resolve(false);
+      }
+      if (hydratePromise) {
+        return hydratePromise;
+      }
+
+      const id = spillId;
+      hydratePromise = readRegionTileSpillRecord(id).then(
+        (bytes) => {
+          hydratePromise = null;
+          if (disposed || !bytes) {
+            return false;
+          }
+          const decoded = deserializeRetainedTilePair(bytes);
+          if (!decoded) {
+            return false;
+          }
+          resident = decoded;
+          logicalSpilled = false;
+          return true;
+        },
+        () => {
+          hydratePromise = null;
+          return false;
+        },
+      );
+      return hydratePromise;
+    },
+  };
+
   return {
     redo: () => restoreChecked('redo'),
     undo: () => restoreChecked('undo'),
     memoryBytes,
+    spill,
     dispose: () => {
-      owner = null;
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      spillEpoch += 1;
+      resident = null;
+      logicalSpilled = false;
+      if (spillId) {
+        const id = spillId;
+        spillId = null;
+        persistedOnDisk = false;
+        void deleteRegionTileSpillRecord(id);
+      }
     },
   };
 }

@@ -350,6 +350,7 @@ describe('HistoryRow visual scrub interaction', () => {
 
   it('keeps DOM focus on the same command when the capped history shifts its index', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Trimmed roving document'));
+    useEditorStore.setState((state) => ({ history: { ...state.history, maxDepth: 120 } }));
     for (let index = 1; index <= 120; index += 1) {
       useEditorStore.getState().commitCompletedResourceCommand(
         'Trim command ' + index.toString(),
