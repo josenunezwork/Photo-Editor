@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- **Area edits in Ask and the image engine preserve everything outside.** Mark an area from Ask with **Point at Object**, **Brush Area**, or any selection tool to see a soft feathered `--ask` wash on the photo and a **This area** chip in the composer. Engine requests send a padded crop around the marked area at the provider’s best resolution and composite the result back through the feathered mask at full photo size so every pixel outside the feather stays bit-identical after **Keep**, with hold-to-see **Before** and one-step **Undo**.
+
 - Local `photos:judge` reports compare Ask starting points and typed requests on real photographs, with contact sheets, timings and review flags; nothing is kept or uploaded.
 
 - Bounded, provider-free catalogue tone correction with explicit policies, native editable effects, per-image operation reports and failure continuation.

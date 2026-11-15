@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { generalImageByteLength } from './pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLength } from './pixels';
 import {
   chooseAreaProviderSize,
+  clampServiceCandidateOutsideMask,
   compositeAreaEditPatch,
   downsampleAreaSourceRgba,
   encodeAreaRequestMaskRgba,
@@ -175,5 +176,23 @@ describe('areaEdit', () => {
     }
 
     expect(measureOutsideFeatherMaxDelta(fullOriginal, fullAfter, feathered)).toBe(0);
+  });
+
+  it('clamps unmasked image-service output to exact source bytes outside mask support', () => {
+    const source = encodeGeneralImagePixels(
+      2,
+      1,
+      new Uint8Array([10, 20, 30, 255, 200, 210, 220, 180]),
+    )!;
+    const unmasked = encodeGeneralImagePixels(
+      2,
+      1,
+      new Uint8Array([90, 95, 100, 128, 70, 75, 80, 255]),
+    )!;
+    const mask = encodeGeneralImagePixels(2, 1, new Uint8Array([0, 0, 0, 255, 0, 0, 0, 0]))!;
+    const clamped = clampServiceCandidateOutsideMask(source, unmasked, mask);
+    expect(Array.from(decodeGeneralImagePixels(clamped)!)).toEqual([
+      90, 95, 100, 255, 200, 210, 220, 180,
+    ]);
   });
 });

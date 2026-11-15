@@ -1,6 +1,6 @@
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { generalImageByteLength } from './pixels';
-import { GENERAL_IMAGE_LIMITS } from './types';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLength } from './pixels';
+import { GENERAL_IMAGE_LIMITS, type GeneralImagePixels } from './types';
 
 export interface AreaEditRect {
   readonly x: number;
@@ -704,4 +704,65 @@ export function measureOutsideFeatherMaxDelta(
     }
   }
   return maxDelta;
+}
+
+/**
+ * Tab-side mask clamp for external image-service responses: restores exact `source` RGBA wherever
+ * `mask` alpha is zero (and preserves `source` alpha inside the mask) so an unmasked provider
+ * response never fails candidate checks before full-resolution feathered paste-back.
+ */
+export function clampServiceCandidateOutsideMask(
+  source: GeneralImagePixels,
+  candidate: GeneralImagePixels,
+  mask: GeneralImagePixels | null,
+): GeneralImagePixels {
+  if (
+    !mask
+    || source.width !== candidate.width
+    || source.height !== candidate.height
+    || mask.width !== source.width
+    || mask.height !== source.height
+  ) {
+    return candidate;
+  }
+  const sourceBytes = decodeGeneralImagePixels(source);
+  const candidateBytes = decodeGeneralImagePixels(candidate);
+  const maskBytes = decodeGeneralImagePixels(mask);
+  if (!sourceBytes || !candidateBytes || !maskBytes) return candidate;
+
+  let needsClamp = false;
+  for (let i = 0; i < sourceBytes.length; i += 4) {
+    const editable = maskBytes[i + 3]! !== 0;
+    if (!editable) {
+      if (
+        candidateBytes[i] !== sourceBytes[i]
+        || candidateBytes[i + 1] !== sourceBytes[i + 1]
+        || candidateBytes[i + 2] !== sourceBytes[i + 2]
+        || candidateBytes[i + 3] !== sourceBytes[i + 3]
+      ) {
+        needsClamp = true;
+        break;
+      }
+    } else if (candidateBytes[i + 3] !== sourceBytes[i + 3]) {
+      needsClamp = true;
+      break;
+    }
+  }
+  if (!needsClamp) return candidate;
+
+  const clamped = new Uint8Array(sourceBytes.length);
+  for (let i = 0; i < sourceBytes.length; i += 4) {
+    if (maskBytes[i + 3]! !== 0) {
+      clamped[i] = candidateBytes[i]!;
+      clamped[i + 1] = candidateBytes[i + 1]!;
+      clamped[i + 2] = candidateBytes[i + 2]!;
+      clamped[i + 3] = sourceBytes[i + 3]!;
+    } else {
+      clamped[i] = sourceBytes[i]!;
+      clamped[i + 1] = sourceBytes[i + 1]!;
+      clamped[i + 2] = sourceBytes[i + 2]!;
+      clamped[i + 3] = sourceBytes[i + 3]!;
+    }
+  }
+  return encodeGeneralImagePixels(source.width, source.height, clamped) ?? candidate;
 }
