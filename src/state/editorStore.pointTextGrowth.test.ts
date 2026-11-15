@@ -31,7 +31,9 @@ function setup(align: 'left' | 'center' | 'right' = 'left', selectionBounds?: { 
   vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) });
   const layer = createRasterLayer({ id: 'text', name: 'Text', width: 20, height: 10, offset });
   layer.text = { ...createTextContent(20, 10), content: 'Hi', x: 2, y: 2, align };
-  const created = createDocument({ name: 'Growth', ...photoSize, layers: [layer], activeLayerId: layer.id });
+  const layers = photoSize.width === 100 && photoSize.height === 60 ? [layer]
+    : [createRasterLayer({ id: 'photo', name: 'Photo', ...photoSize }), layer];
+  const created = createDocument({ name: 'Growth', ...photoSize, layers, activeLayerId: layer.id });
   const document = selectionBounds ? { ...created, selection: { id: 'selection', width: 100, height: 60, data: new Float32Array(6000), bounds: selectionBounds, feather: 0 } } : created;
   useEditorStore.getState().setResourceBridge(null);
   useEditorStore.getState().setDocument(document);
