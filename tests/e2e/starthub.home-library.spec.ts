@@ -93,3 +93,88 @@ test('paste opens a clipboard image through the visible photo entry', async ({ p
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(48);
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
 });
+
+test('opening from the hub transitions without an empty canvas frame or stage layout jump and upgrades large photos cleanly', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+
+  await page.evaluate(() => {
+    const observations: { blankFrames: number; widths: number[]; heights: number[] } = {
+      blankFrames: 0,
+      widths: [],
+      heights: [],
+    };
+    (window as unknown as { __hubTransitionAudit: typeof observations }).__hubTransitionAudit = observations;
+    let framesAfterClose = 0;
+    const step = () => {
+      const hub = document.getElementById('project-hub');
+      const workspace = document.getElementById('canvas-workspace');
+      if (!hub && workspace) {
+        const rect = workspace.getBoundingClientRect();
+        observations.widths.push(Math.round(rect.width));
+        observations.heights.push(Math.round(rect.height));
+        const preview = workspace.querySelector('[data-hub-open-preview="true"]');
+        const canvas = workspace.querySelector('canvas');
+        if (!preview && (!canvas || canvas.width <= 1 || canvas.height <= 1)) {
+          observations.blankFrames += 1;
+        }
+        framesAfterClose += 1;
+        if (framesAfterClose >= 20) return;
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+
+  // Drop a 3000x2400 JPEG (> 2048 px max edge) onto the Hub so progressive preview + full-res swap runs.
+  const jpegBytes = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 3000;
+    canvas.height = 2400;
+    const painter = canvas.getContext('2d');
+    if (!painter) throw new Error('Missing 2D context');
+    painter.fillStyle = '#2d5a7b';
+    painter.fillRect(0, 0, 3000, 2400);
+    painter.fillStyle = '#e8a855';
+    painter.fillRect(600, 480, 1800, 1440);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('Failed to encode JPEG'))), 'image/jpeg', 0.9);
+    });
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+
+  const transfer = await page.evaluateHandle((bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(bytes)], 'large-hub-drop.jpg', { type: 'image/jpeg' }));
+    return data;
+  }, jpegBytes);
+  const hub = page.locator('#project-hub');
+  await hub.dispatchEvent('dragenter', { dataTransfer: transfer });
+  await hub.dispatchEvent('drop', { dataTransfer: transfer });
+  await transfer.dispose();
+
+  await expect(hub).toBeHidden();
+  await expect(page.getByRole('toolbar', { name: 'Editor tools' })).toBeVisible();
+  await expect.poll(async () => (await getStatus(page)).document?.width).toBe(3000);
+  await expect.poll(async () => (await getStatus(page)).document?.height).toBe(2400);
+
+  // Wait for the progressive full-resolution texture swap to settle and verify no History/dirty mutation.
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const state = useEditorStore.getState();
+    return {
+      dirty: state.dirty,
+      undoCount: state.history.undoStack.length,
+      previewGone: document.querySelector('[data-hub-open-preview="true"]') === null,
+    };
+  })).toEqual({ dirty: false, undoCount: 0, previewGone: true });
+
+  const audit = await page.evaluate(() => {
+    return (window as unknown as { __hubTransitionAudit: { blankFrames: number; widths: number[]; heights: number[] } }).__hubTransitionAudit;
+  });
+  expect(audit.blankFrames).toBe(0);
+  expect(new Set(audit.widths).size).toBe(1);
+  expect(new Set(audit.heights).size).toBe(1);
+  errors.assertClean();
+});
