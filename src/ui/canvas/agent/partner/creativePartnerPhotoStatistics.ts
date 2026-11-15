@@ -41,7 +41,7 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
                 coverage[y * sample.width + x] = Math.round((selection.data[sy * selection.width + sx] ?? 0) * 255);
               }
             }
-            if (matches(source, read())) result = { source, sample, whole: analysePhotoStatistics(sample.data),
+            if (matches(source, read())) result = { source, sample, whole: analysePhotoStatistics(sample.data, undefined, { width: sample.width, height: sample.height }),
               selected: coverage ? analysePhotoStatistics(sample.data, coverage) : null };
           }
         } catch { /* Unreadable pixels leave the ordinary unserved path available. */ }

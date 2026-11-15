@@ -233,7 +233,7 @@ export function computeAskStarterFallbackStatistics(document: Document, sample: 
 
   const selection = document.selection;
   if (!selection) {
-    return analysePhotoStatistics(rgba);
+    return analysePhotoStatistics(rgba, undefined, { width, height });
   }
   const coverage = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {
@@ -346,7 +346,7 @@ export async function renderAskStarterThumbnailsBatchV1(
         return;
       }
       const starter = input.starters[index]!;
-      if (!statisticsComputed && autoCorrectionKind(starter.text) !== null) {
+      if (!statisticsComputed) {
         statistics = computeAskStarterFallbackStatistics(input.source.document, plainPixels);
         statisticsComputed = true;
       }

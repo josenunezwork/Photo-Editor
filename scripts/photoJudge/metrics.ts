@@ -40,7 +40,7 @@ export function measureLook(before: PixelImage, after: PixelImage): LookMetrics 
   return { meanAbsoluteDifference: mad, newlyClippedFraction: fraction, neutralBackgroundFraction: neutral / Math.max(1, border),
     neutralHueShiftDegrees: hueShift, neutralChromaShift: chromaShift,
     flags: [...(mad < 1 / 255 ? ['nearly-identical'] : []), ...(fraction > .02 ? ['clipping'] : []),
-      ...(eligible && ((hueShift !== null && hueShift > 8 && chromaShift! > .01) || chromaShift! > .025) ? ['colour-cast'] : [])] };
+      ...(eligible && outputChroma > .01 && ((hueShift !== null && hueShift > 8 && chromaShift! > .01) || (outputChroma > sourceChroma && chromaShift! > .025)) ? ['colour-cast'] : [])] };
 }
 export function megapixelBand(width: number, height: number): string {
   const mp = width * height / 1e6; return mp < 3 ? '<3 MP' : mp < 12 ? '3–12 MP' : mp < 24 ? '12–24 MP' : '24+ MP';

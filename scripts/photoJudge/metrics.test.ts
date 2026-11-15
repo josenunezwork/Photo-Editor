@@ -19,9 +19,10 @@ describe('photo flags', () => {
     expect(measureLook(image(200), image(210)).flags).not.toContain('colour-cast');
     expect(measureLook(image(200, 20, 30), image(240, 20, 30)).flags).not.toContain('colour-cast');
   });
-  it('measures circular hue shift on slightly tinted neutral backgrounds', () => {
+  it('measures circular hue shift on slightly tinted neutral backgrounds without flagging cast removal', () => {
     const m = measureLook(image(200, 195, 190), image(190, 200, 195));
     expect(m.neutralHueShiftDegrees).toBeCloseTo(120); expect(m.flags).toContain('colour-cast');
+    expect(measureLook(image(208, 200, 193), image(200, 200, 200)).flags).not.toContain('colour-cast');
   });
   it('rejects mismatched dimensions and summarizes only actual drafts', () => {
     expect(() => measureLook(image(20), { ...image(20), width: 9 })).toThrow();

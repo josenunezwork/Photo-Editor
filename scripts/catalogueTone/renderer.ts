@@ -30,7 +30,7 @@ export function render(input: { width: number; height: number; rgba: string; ope
     const model = createDocument({ id: 'catalogue-tone', name: 'Catalogue tone', width, height, layers: [layer] });
     compositor.uploadPixelsToLayer(layer.id, width, height, decode(input.rgba));
     const sample = compositor.captureCompositeSample(model, 256);
-    const statistics = analysePhotoStatistics(sample.data);
+    const statistics = analysePhotoStatistics(sample.data, undefined, { width: sample.width, height: sample.height });
     if (!statistics) throw new Error('Image has no visible sample pixels');
     const backdropStatistics = input.region ? analysePhotoRegionStatistics(sample, input.region) : null;
     return { statistics, backdropStatistics, rgba: input.output ? encode(compositor.readCompositePixelsSrgb(model).data) : null };
