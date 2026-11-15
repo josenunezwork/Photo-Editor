@@ -583,8 +583,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
         if (fullResolutionReady) {
           const primaryLayer = nextDocument.layers[0];
+          const residentPreview = primaryLayer ? compositor.resources.getTexture?.(primaryLayer.id) : null;
           const previewWitness = primaryLayer && typeof compositor.captureLayerResourceWitness === 'function'
-            ? compositor.captureLayerResourceWitness(primaryLayer.id, primaryLayer.size.w, primaryLayer.size.h)
+            ? compositor.captureLayerResourceWitness(
+                primaryLayer.id,
+                residentPreview?.width ?? primaryLayer.size.w,
+                residentPreview?.height ?? primaryLayer.size.h,
+              )
             : null;
           const upgrade = fullResolutionReady.then((full) => {
             if (!full) return;
