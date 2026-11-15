@@ -109,3 +109,12 @@ describe('selection geometry materialization', () => {
     expect(transformed(selection(2, 2, [1, 1, 1, 1]), { kind: 'rotate-90-ccw' })?.bounds).toEqual({ x: 0, y: 0, w: 2, h: 2 });
   });
 });
+
+it('rotates crop coverage around the source centre and rejects nonfinite angles', () => {
+  const source = selection(3, 3, [1, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const plan = planSelectionGeometry(source, { kind: 'crop', width: 3, height: 3, offset: { x: 0, y: 0 }, angle: Math.PI / 2 });
+  expect(plan).not.toBeNull();
+  const result = materializeSelectionGeometry(plan!);
+  expect(Array.from(result.data).map(value => Math.round(value))).toEqual([0, 0, 1, 0, 0, 0, 0, 0, 0]);
+  expect(() => planSelectionGeometry(source, { kind: 'crop', width: 3, height: 3, offset: { x: 0, y: 0 }, angle: NaN })).toThrow();
+});

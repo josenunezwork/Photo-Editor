@@ -4,6 +4,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import { clsx } from 'clsx';
 
+import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
 import type { BlendMode } from '@/model/types';
@@ -1012,6 +1013,7 @@ export function ToolOptionsBar() {
             onChange={(cropAspectRatio) => { selectCropPreset(cropAspectRatio, actions?.startCropPreview); }}
             value={options.cropAspectRatio}
           />
+          <CropSessionOptions restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }} />
           <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
             <button
               aria-disabled={!actions?.startCropPreview}

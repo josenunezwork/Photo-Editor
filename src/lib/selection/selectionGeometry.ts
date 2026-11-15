@@ -10,7 +10,7 @@ import {
  */
 export type SelectionGeometryOperation =
   | Readonly<{ kind: 'resize'; width: number; height: number; offset: Readonly<{ x: number; y: number }> }>
-  | Readonly<{ kind: 'crop'; width: number; height: number; offset: Readonly<{ x: number; y: number }> }>
+  | Readonly<{ kind: 'crop'; width: number; height: number; offset: Readonly<{ x: number; y: number }>; angle?: number }>
   | Readonly<{ kind: 'scale'; width: number; height: number; sampling?: 'bilinear' | 'nearest' }>
   | Readonly<{ kind: 'flip-horizontal' }>
   | Readonly<{ kind: 'flip-vertical' }>
@@ -39,7 +39,8 @@ function canonicalOperation(input: SelectionGeometryOperation): SelectionGeometr
     case 'resize':
     case 'crop': {
       const offset = input.offset;
-      return Object.freeze({ kind: input.kind, width: input.width, height: input.height, offset: Object.freeze({ x: offset.x, y: offset.y }) });
+      if (input.kind === 'crop' && input.angle !== undefined && !Number.isFinite(input.angle)) throw new Error('Selection crop angle must be finite.');
+      return Object.freeze({ kind: input.kind, width: input.width, height: input.height, offset: Object.freeze({ x: offset.x, y: offset.y }), ...(input.kind === 'crop' && input.angle !== undefined ? { angle: input.angle } : {}) });
     }
     case 'scale': return Object.freeze({ kind: 'scale', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
     case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
@@ -101,7 +102,7 @@ function outputShape(source: Selection, operation: SelectionGeometryOperation): 
     return {
       width: shift.width,
       height: shift.height,
-      unchanged: shift.width === source.width && shift.height === source.height && shift.offsetX === 0 && shift.offsetY === 0,
+      unchanged: !(operation.kind === 'crop' && operation.angle) && shift.width === source.width && shift.height === source.height && shift.offsetX === 0 && shift.offsetY === 0,
     };
   }
 
@@ -172,6 +173,20 @@ function materializeTranslation(plan: SelectionGeometryPlan, offsetX: number, of
   return output;
 }
 
+function materializeRotatedCrop(plan: SelectionGeometryPlan, angle: number, offset: { x: number; y: number }): Float32Array {
+  const { source, width, height } = plan;
+  const output = new Float32Array(width * height);
+  const c = Math.cos(angle), s = Math.sin(angle);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const dx = x + .5 - offset.x - source.width / 2;
+    const dy = y + .5 - offset.y - source.height / 2;
+    const sx = c * dx + s * dy + source.width / 2 - .5;
+    const sy = -s * dx + c * dy + source.height / 2 - .5;
+    if (sx >= -.5 && sy >= -.5 && sx < source.width - .5 && sy < source.height - .5) output[y * width + x] = sampleBilinear(source.data, source.width, source.height, sx, sy);
+  }
+  return output;
+}
+
 function materializeScale(plan: SelectionGeometryPlan, sampling: 'bilinear' | 'nearest'): Float32Array {
   const { source, width, height } = plan;
   const output = new Float32Array(width * height);
@@ -222,11 +237,14 @@ export function materializeSelectionGeometry(plan: SelectionGeometryPlan): Selec
   if (expectedBytes !== plan.outputBytes) throw new Error('Selection geometry plan byte length is inconsistent.');
 
   const shift = translation(plan.operation);
-  const output = shift
-    ? materializeTranslation(plan, shift.offsetX, shift.offsetY)
-    : plan.operation.kind === 'scale'
-      ? materializeScale(plan, plan.operation.sampling ?? 'bilinear')
-      : materializePermutation(plan);
+  const rotated = plan.operation.kind === 'crop' && plan.operation.angle;
+  const output = rotated && plan.operation.kind === 'crop'
+    ? materializeRotatedCrop(plan, plan.operation.angle ?? 0, plan.operation.offset)
+    : shift
+      ? materializeTranslation(plan, shift.offsetX, shift.offsetY)
+      : plan.operation.kind === 'scale'
+        ? materializeScale(plan, plan.operation.sampling ?? 'bilinear')
+        : materializePermutation(plan);
 
   return createSelectionFromNormalizedMask(plan.width, plan.height, output, plan.source.feather);
 }

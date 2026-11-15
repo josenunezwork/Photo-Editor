@@ -169,6 +169,10 @@ export interface RectDragSession {
 
 interface RectInteraction {
   type: 'marquee' | 'crop';
+  angle?: number;
+  constrain?: boolean;
+  drawHorizon?: boolean;
+  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;

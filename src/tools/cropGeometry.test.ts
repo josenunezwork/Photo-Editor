@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { constrainRotatedCrop, documentForCropRotation, horizonCorrection } from './cropGeometry';
+import { rotatePointAround, layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
+
+describe('constrained crop rotation', () => {
+  it.each([-45, -15, -3, 0, 3, 15, 45])('keeps every corner within the source at %s degrees', degrees => {
+    const size = { width: 6000, height: 4000 }, angle = degrees * Math.PI / 180;
+    for (const rect of [{ x: 0, y: 0, w: 6000, h: 4000 }, { x: 5000, y: 100, w: 700, h: 1000 }]) {
+      const crop = constrainRotatedCrop(rect, size, angle);
+      expect(crop.w / crop.h).toBeCloseTo(rect.w / rect.h);
+      for (const corner of [{ x: crop.x, y: crop.y }, { x: crop.x + crop.w, y: crop.y }, { x: crop.x, y: crop.y + crop.h }, { x: crop.x + crop.w, y: crop.y + crop.h }]) {
+        const source = rotatePointAround(corner, { x: 3000, y: 2000 }, -angle);
+        expect(source.x).toBeGreaterThanOrEqual(-1e-8);
+        expect(source.y).toBeGreaterThanOrEqual(-1e-8);
+        expect(source.x).toBeLessThanOrEqual(6000 + 1e-8);
+        expect(source.y).toBeLessThanOrEqual(4000 + 1e-8);
+      }
+    }
+  });
+  it('corrects either direction of a horizon or a strong vertical', () => {
+    const tilt = Math.atan2(10, 100);
+    expect(horizonCorrection({ x: 0, y: 0 }, { x: 100, y: 10 })).toBeCloseTo(-tilt);
+    expect(horizonCorrection({ x: 100, y: 10 }, { x: 0, y: 0 })).toBeCloseTo(-tilt);
+    expect(horizonCorrection({ x: 0, y: 0 }, { x: -10, y: 100 })).toBeCloseTo(-tilt);
+  });
+  it('keeps native resources and matches preview corners to the committed crop', () => {
+    const before = createDocument({ width: 600, height: 400, name: 'Geometry', layers: [createRasterLayer({ width: 600, height: 400, name: 'Photo' })] });
+    const angle = .1;
+    const preview = documentForCropRotation(before, angle);
+    const planned = planDocumentGeometry(before, { kind: 'crop', x: 50, y: 50, width: 500, height: 300, angle });
+    expect(planned.kind).toBe('planned');
+    if (planned.kind !== 'planned') throw new Error('Expected crop plan');
+    expect(planned.expectedDocument).toBe(before);
+    expect(planned.resourceEntries[0]!.source).toBeNull();
+    expect(planned.after.layers[0]!.sourceSize).toEqual(before.layers[0]!.sourceSize);
+    const corners = layerDocumentCorners(preview.layers[0]!);
+    layerDocumentCorners(planned.after.layers[0]!).forEach((point, i) => {
+      expect(point.x).toBeCloseTo(corners[i]!.x - 50);
+      expect(point.y).toBeCloseTo(corners[i]!.y - 50);
+    });
+    expect(before.layers[0]!.rotation).toBe(0);
+  });
+});
