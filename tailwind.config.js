@@ -54,6 +54,8 @@ export default {
       borderRadius: {
         DEFAULT: 'var(--radius)',
         md: 'var(--radius)',
+        panel: 'var(--radius-panel)',
+        floating: 'var(--radius-floating)',
       },
       spacing: {
         toolbar: 'var(--toolbar-w)',
@@ -63,7 +65,7 @@ export default {
         statusbar: 'var(--statusbar-h)',
       },
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+        sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Inter', 'system-ui', 'sans-serif'],
       },
       transitionTimingFunction: {
         pro: 'cubic-bezier(0.2, 0, 0, 1)',

@@ -5,58 +5,73 @@ the app compiles; `npm run docs:check` fails when a token there is missing from 
 `npm run ui:contract:check` gates the mechanical rules. [AGENTS.md](../AGENTS.md) carries the essentials.
 
 ## Design system (the "amazing UI" — adhere to these tokens)
-Dark pro theme. Define as CSS variables in `src/theme/tokens.css` and map into Tailwind.
-```
---bg-canvas:        #181818;   /* image viewport backdrop */
---bg-app:           #1f1f22;   /* app chrome */
---bg-panel:         #26262b;   /* panels */
---bg-panel-raised:  #2e2e34;   /* headers, raised */
---bg-input:         #161618;
---bg-hover:         #34343c;
---bg-active:        #43434e;
---border:           #3a3a42;
---border-strong:    #0e0e10;   /* grooves/separators */
---border-control:   #80818c;   /* fields and segmented controls */
---text-primary:     #ececf0;
---text-secondary:   #a6a6b0;
---text-muted:       #90909b;
---accent:           #3b82f6;   /* selection, focus, and personalized state hue */
---accent-hover:     #7aa8ff;
---accent-muted:     #2a4d80;
---action:           #245fc7;   /* stable primary-action fill under white labels */
---action-hover:     #2b6ecb;
---action-border:    #7aa8ff;
---danger:           #ef4444;
---danger-action:    #b91c1c;   /* destructive-action fill under white labels */
---danger-action-hover: #c62828;
---graph-guide:      #777883;
---graph-neutral:    #bfc0c8;
---graph-red:        #ef4444;
---graph-green:      #22c55e;
---graph-blue:       #3b82f6;
---success:          #34d399;   /* state hue: icon, dot, left border, fill */
---warn:             #f59e0b;   /* never on label text — see the note below */
---success-surface:  #273736;   /* opaque tinted card wash */
---success-border:   #3a9878;   /* frame for that wash */
---warn-surface:     #3b3729;
---warn-border:      #a08a33;
+Graphite is the default dark theme, in the spirit of Apple's pro apps (ADR 0111). Quiet grey chrome
+keeps attention on the photograph; blue marks selection and focus. Panels remain opaque. Variables
+can be overridden independently for appearance themes; the existing light palette is unchanged.
+
+```css
+--bg-canvas:             #121212;
+--bg-app:                #1c1c1e;
+--bg-panel:              #2c2c2e;
+--bg-panel-raised:       #3a3a3c;
+--bg-input:              #1c1c1e;
+--bg-hover:              #3a3a3c;
+--bg-active:             #48484a;
+--border:                rgba(255, 255, 255, 0.09);
+--border-strong:         rgba(255, 255, 255, 0.09);
+--border-control:        #8e8e93;
+--text-primary:          #f5f5f7;
+--text-secondary:        #aeaeb2;
+--text-muted:            #adadb1;
+--accent:                #0a84ff;
+--accent-hover:          #54a7ff;
+--accent-muted:          #0d447c;
+--action:                #0071e3;
+--action-hover:          #0072e4;
+--action-border:         #54a7ff;
+--danger:                #ff453a;
+--danger-action:         #bd3028;
+--danger-action-hover:   #c43128;
+--graph-guide:           #8e8e93;
+--graph-neutral:         #c7c7cc;
+--graph-red:             #ff453a;
+--graph-green:           #30d158;
+--graph-blue:            #0a84ff;
 --accent-surface:        color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
 --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
 --accent-veil:           color-mix(in srgb, var(--accent) 18%, transparent);
 --danger-surface:        color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
 --danger-surface-strong: color-mix(in srgb, var(--danger) 24%, var(--bg-panel));
---checker-tint:     rgba(255, 255, 255, 0.045);
---radius:           6px;
---toolbar-w:        52px;
---panel-w:          288px;
---topbar-h:         40px;
---optionsbar-h:     40px;
---statusbar-h:      26px;
-font: Inter / system-ui; UI text 12–13px; numeric inputs tabular-nums.
+--success:               #30d158;
+--success-surface:       #29392c;
+--success-border:        #509d64;
+--warn:                  #ffd60a;
+--warn-surface:          #3b3727;
+--warn-border:           #a08a33;
+--radius:                8px;
+--radius-panel:          12px;
+--radius-floating:       10px;
+--bg-floating:           color-mix(in srgb, var(--bg-canvas) 80%, transparent);
+--material-blur:         20px;
+--toolbar-w:             52px;
+--panel-w:               288px;
+--topbar-h:              40px;
+--optionsbar-h:          40px;
+--statusbar-h:           26px;
+--checker-tint:          rgba(255, 255, 255, 0.045);
 ```
-Principles: crisp 1px borders, subtle depth (no heavy shadows), 150ms ease micro-interactions,
-hover/active states on every control, keyboard-accessible (Radix), tooltips with shortcut hints,
-empty-state and drag-drop affordances. No layout shift; panels scroll independently.
+
+System font first: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif`.
+Base text stays 12px because the 13px experiment did not pass the census; explicit sizes stay unchanged. Numeric inputs use
+tabular figures. Controls use `--radius` (8px); panels and dialogs use `rounded-panel` (12px), floating
+chrome `rounded-floating` (10px), and primary dialog actions `rounded-full`.
+
+Separation comes from tone steps and a 9% white hairline. Field and segmented-control outlines keep
+the stronger `--border-control`, with at least 3:1 against input, panel, raised and hover surfaces.
+Floating popovers and the canvas overlay hooks use `.floating-material`: an 80% canvas-tone fill
+and 20px backdrop blur. Without filter support, or with reduced transparency requested, they use an
+opaque raised fill. Panels and dialogs stay opaque. State toast washes remain opaque for contrast.
+Existing shadow weights and keyboard/focus treatments remain unchanged.
 
 The values above mirror `src/theme/tokens.css`; when a token changes, change it in `tokens.css`
 first and sync this list. **`npm run docs:check` enforces that every token declared in that file's
@@ -65,12 +80,22 @@ noticed. The gate checks presence, not byte-equality: the alignment and comments
 readers, and `tokens.css` is the only thing the app compiles.
 
 **The state colours carry state as a border, an icon, or a fill — never as label text.** Measured on
-`panel` / `panel-raised` / `hover`, `--danger` is 4.00 / 3.59 / 3.28 and `--accent` is
-4.09 / 3.67 / 3.35: all above the 3:1 that WCAG 2.2 asks of a border or glyph, all below the 4.5:1
-it asks of text. Put the hue on the frame and keep the sentence on `--text-primary` or
-`--text-secondary`. The `-surface` tokens exist so a tinted card needs no opacity modifier —
-Tailwind 3 emits **no CSS at all** for `bg-danger/10` on a bare `var()` colour, which is enforced by
-`npm run ui:contract:check`.
+`panel` / `panel-raised` / `hover`, `--danger` is 4.09 / 3.33 / 3.33 and `--accent` is
+3.82 / 3.11 / 3.11. Put the hue on the frame and keep the sentence on primary or secondary text.
+Use `--action` and `--danger-action` for white action labels (4.70:1 and 5.81:1; hover 4.64:1 and
+5.50:1). The state washes need no opacity modifier: Tailwind 3 emits no CSS for `bg-danger/10`
+on a bare `var()` colour; `npm run ui:contract:check` rejects it.
+
+| Text token | Panel | Raised / hover | Active |
+| --- | ---: | ---: | ---: |
+| Primary | 12.80 | 10.42 | 8.38 |
+| Secondary | 6.30 | 5.13 | 4.13 — use primary |
+| Muted | 6.23 | 5.07 | 4.08 — use primary |
+
+`src/theme/proseAdmission.ts` records both themes' prose admission; `tokens.contrast.test.ts`
+measures it against the shipped CSS. Graphite admits all three text tokens on raised chrome and
+has no raised-prose backlog exemptions. Accent washes still require primary prose because a
+personalized hue can bring secondary or muted below AA.
 
 **Shadow ramp (guidance, not a mechanical sweep mandate).** Depth is expressed with three deliberate
 tiers rather than ad-hoc per-element shadows. Pick the tier by elevation; do **not** sweep the codebase

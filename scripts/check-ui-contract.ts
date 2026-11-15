@@ -53,9 +53,8 @@
  *     See `tooltipOverDisabledViolations`.
  * 13. Prose on `bg-panel-raised` never uses a text token the contrast table
  *     marks inadmissible there. The table in `src/theme/proseAdmission.ts`
- *     records that dark `--text-muted` on `--bg-panel-raised` measures 4.27
- *     and fails AA; until this rule the table asserted its own ratios and
- *     never asked a component which pair it renders. See
+ *     measures admission in both themes; the scanner checks the rendered
+ *     class stack rather than assuming that every text token is safe. See
  *     `elevatedProseViolations`.
  * 14. A dimension is spelled `W × H`, never with an ASCII `x` between the two
  *     numbers. The tree carried 31 ASCII sites against 38 Unicode ones, and both
@@ -1251,10 +1250,9 @@ export function tooltipOverDisabledViolations(
 // ── 9. Rule 13: Prose on an Elevated Surface ────────────────────────────────
 
 export const ELEVATED_PROSE_RULE =
-  'this text token is not admissible for prose on bg-panel-raised. The contrast table in '
-  + 'src/theme/proseAdmission.ts measures dark --text-muted there at 4.27, below the 4.5 AA '
-  + 'floor, and the table has been asserting its own ratios without ever asking a component '
-  + 'which pair it renders. Use text-secondary (5.59), or give the element its own background.';
+  'this text token is not admissible for prose on bg-panel-raised. The measured table in '
+  + 'src/theme/proseAdmission.ts must admit the pair in both themes at the 4.5 AA floor. '
+  + 'Use an admitted text token, or give the element its own background.';
 
 /**
  * A descendant that paints its own background is no longer on the raised surface, so the stack
@@ -1266,74 +1264,22 @@ const OWN_BACKGROUND_UTILITIES: ReadonlySet<string> = new Set([
   'bg-danger-surface', 'bg-accent-surface', 'bg-transparent',
 ]);
 
-/**
- * Rule 13's backlog, measured 2026-09-14 on this lane's tree.
- *
- * Keyed by file with an EXACT expected count: a file that drops below its number fails the gate
- * ("lower this to N"), a file that rises fails, and a file absent from the map must be at zero.
- * So the list can only ratchet down and cannot rot into a silent permanent exemption the way a
- * plain allowlist does. Every entry is a file no lane in UI round 6 owns; the round's own lanes
- * land at zero.
- */
-const PROSE_ON_RAISED_BACKLOG: Readonly<Record<string, number>> = {
-  'src/automationRuntime/AutomationWorkspaceHost.tsx': 1,
-  'src/ui/automation/aiTreatment/AiTreatmentRunOverlay.tsx': 3,
-  'src/ui/automation/jobs/AutomationJobsDialog.tsx': 3,
-  'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx': 5,
-  'src/ui/layout/CommandPalette.tsx': 1,
-  'src/ui/layout/DocumentTabStrip.tsx': 2,
-  'src/ui/panels/ColorPanel.tsx': 1,
-  'src/ui/panels/ProjectPanel.tsx': 4,
-  'src/ui/primitives/Select.tsx': 2,
-  'src/ui/projects/ProjectCard.tsx': 1,
-  'src/ui/projects/ProjectDetail.tsx': 10,
-};
-
 /** Whether `classText` emits `token` UNPREFIXED by any Tailwind variant. */
 function emitsBareUtility(classText: string, token: string): boolean {
   return new RegExp("(^|[\\s'\"`])" + token + "(?=[\\s'\"`]|$)").test(classText);
 }
 
 /**
- * Rule 13 — prose on an elevated surface in a token the contrast table forbids there.
- *
- * `src/theme/proseAdmission.ts` records that dark `--text-muted` on `--bg-panel-raised` measures
- * 4.27 and is NOT admissible for prose, and the comment above it names the exact bug it was
- * written after: "a dropdown's shortcut chord sat at 4.27 at rest and 3.91 on the very row a
- * keyboard user reads it from." The table then asserted the ratio against itself and stopped. It
- * never asked whether any component puts those two tokens together — and sixty-three did, so the
- * table was green while failing in production for its whole life.
- *
- * This rule closes that gap by walking the rendered class stack instead: it keeps the nearest
- * ancestor whose EXPANDED class text can emit `bg-panel-raised`, resets at any descendant that
- * paints its own background, and flags a descendant emitting a token the table marks
- * inadmissible there. It reuses {@link createClassTextExpander} so a same-file class constant or
- * ternary resolves — ChannelsPanel's host is `row.targeted ? 'border-accent bg-panel-raised …' :
- * '…'`, a surface a component only sometimes emits, and a rule that read literals alone would
- * miss the very site the table's comment is about.
- *
- * FOUR DELIBERATE SCOPE DECISIONS:
- *   - `aria-hidden` elements are skipped. They are non-text to an assistive tree, and 4.27
- *     clears the 3:1 non-text floor, so a muted chevron is correct as it stands.
- *   - A VARIANT-PREFIXED occurrence (`hover:text-muted`) is out of scope. It is a transient state
- *     a static scan cannot separate from the rest state.
- *   - `bg-hover` (3.91) and `bg-active` (3.09 muted / 4.04 secondary) are UNGUARDED. Including
- *     them takes the population from 63 to roughly 100 and floods the gate with every hoverable
- *     row in the product. The table is therefore NOT fully two-sided yet; that residue is
- *     recorded in PLAN as a follow-up rather than implied away here.
- *   - A token is bannable only when it fails in the theme that is worse for it, which a static
- *     scan must assume. {@link inadmissibleProseTokens} reads that out of the table.
- *
- * WHY IT CANNOT FIRE ON ITS OWN DOCUMENTATION: it is an AST rule over `blankBlockComments`d
- * source, so commented-out markup is trivia and no JSX node exists for it; and `walk()` scans
- * only `src/**`, while this comment lives in `scripts/`.
+ * Walk the rendered class stack and reject prose tokens not admitted in both themes.
+ * A descendant with its own background resets the surface; decorative aria-hidden glyphs
+ * and variant-prefixed utilities are outside this prose check. There are no exemptions:
+ * Graphite lifts every raised pair over AA, and a future regression must repair its users.
  */
 export function elevatedProseViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
   const violations: Violation[] = [];
   const banned = inadmissibleProseTokens('bg-panel-raised');
-  const counts = new Map<string, number>();
 
   for (const { file, source } of files) {
     if (!file.endsWith('.tsx')) continue;
@@ -1391,26 +1337,7 @@ export function elevatedProseViolations(
     };
 
     visit(sourceFile, false);
-    counts.set(file, found.length);
-
-    const allowed = PROSE_ON_RAISED_BACKLOG[file] ?? 0;
-    if (found.length > allowed) {
-      violations.push(...found.slice(allowed));
-    }
-  }
-
-  // The ratchet's other direction. A file that has dropped below its recorded number must lower
-  // it in the same commit, so the map can never drift into a list of stale excuses.
-  for (const [file, allowed] of Object.entries(PROSE_ON_RAISED_BACKLOG)) {
-    const seen = counts.get(file);
-    if (seen === undefined || seen >= allowed) continue;
-    violations.push({
-      file,
-      line: 1,
-      rule: `PROSE_ON_RAISED_BACKLOG records ${allowed} site(s) here and only ${seen} remain. `
-        + `Lower this entry to ${seen} (or delete it at zero) in the same commit that cleared them.`,
-      excerpt: `backlog ratchet: ${allowed} recorded, ${seen} found`,
-    });
+    violations.push(...found);
   }
 
   return violations;

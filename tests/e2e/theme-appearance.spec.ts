@@ -162,7 +162,7 @@ test('mounted canvas keeps checker inside the document, composites in linear lig
 
   const dark = await stableCanvasRaster(page);
   // The canvas is an exact crop, so these coordinates are canvas-local CSS px at DPR 1.
-  expectRgb(rgbAt(dark, points.outside.x, points.outside.y), [0x18, 0x18, 0x18]);
+  expectRgb(rgbAt(dark, points.outside.x, points.outside.y), [0x12, 0x12, 0x12]);
   const darkChecker = [
     rgbAt(dark, points.transparentA.x, points.transparentA.y),
     rgbAt(dark, points.transparentB.x, points.transparentB.y),
@@ -224,4 +224,31 @@ test('personal accent changes leave stable action and control-border roles uncha
   expect(after.action).toBe(before.action);
   expect(after.borderControl).toBe(before.borderControl);
   browserErrors.assertClean();
+});
+
+test('Graphite floating material has a solid reduced-transparency fallback', async ({ page }) => {
+  await openFreshEditor(page);
+  await page.getByRole('button', { name: 'File', exact: true }).first().click();
+  const menu = page.getByRole('menu').first();
+  await expect(menu).toBeVisible();
+  const material = await menu.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, blur: style.backdropFilter, radius: style.borderRadius };
+  });
+  expect(material.background).toContain('/ 0.8)');
+  expect(material.blur).toBe('blur(20px)');
+  expect(material.radius).toBe('10px');
+
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+    });
+    await expect.poll(() => menu.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { background: style.backgroundColor, blur: style.backdropFilter };
+    })).toEqual({ background: 'rgb(58, 58, 60)', blur: 'none' });
+  } finally {
+    await cdp.detach();
+  }
 });

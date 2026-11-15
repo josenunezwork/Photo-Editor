@@ -69,7 +69,7 @@ export interface DropdownItem {
   onSelect?: () => unknown | Promise<unknown>;
 }
 
-const MENU_CONTENT_CLASS = 'z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] max-w-[min(420px,calc(100vw-24px))] min-w-[230px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
+const MENU_CONTENT_CLASS = 'z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] max-w-[min(420px,calc(100vw-24px))] min-w-[230px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto floating-material rounded-floating border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
 // `group` plus the per-span `group-data-[disabled]` dimming below, rather than
 // one `data-[disabled]:opacity-55` on the row: dimming the whole row composited
 // the unavailable-reason chip down to about 2.74 against the surface behind it,

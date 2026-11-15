@@ -117,3 +117,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0108 | [Bounded Local Catalogue Tone](0108-bounded-local-catalogue-tone.md) — explicit local policies, native effects and failure-continuing headless candidates |
 | 0109 | [Local Catalogue Candidate Preparation](0109-local-catalogue-conductor.md) — explicit local inputs, immutable attempts and listing-native exception records |
 | 0110 | [Give the default Pro dock room for layers](0110-pro-dock-layer-room.md) |
+| 0111 | [Graphite chrome for the dark editor](0111-graphite-theme.md) |
