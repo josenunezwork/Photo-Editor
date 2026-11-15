@@ -99,7 +99,7 @@ describe('PreferencesDialog groups', () => {
     const done = screen.getByRole('button', { name: 'Done' });
     const footer = done.parentElement;
     expect(footer?.querySelectorAll('button')).toHaveLength(1);
-    expect(done.className).toContain('bg-accent-muted');
+    expect(done.className).toContain('bg-action');
   });
 
   it('says why Reset Workspace is off beside it, and nothing while it is on', () => {

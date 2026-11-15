@@ -581,7 +581,7 @@ export function PanelDock({
   return (
     <aside
       aria-label="Pro workspace panel dock"
-      className="grid min-h-0 min-w-0 w-full overflow-hidden border-l border-strong bg-panel [--pro-dock-split-handle-size:24px] [@media(pointer:coarse)]:[--pro-dock-split-handle-size:44px]"
+      className="grid min-h-0 min-w-0 w-full overflow-hidden graphite-dock border-l border-strong bg-panel [--pro-dock-split-handle-size:24px] [@media(pointer:coarse)]:[--pro-dock-split-handle-size:44px]"
       data-experience-mode={experienceMode}
       data-pro-panel-dock="split"
       data-pro-dock-custom-split={customProSplit}
@@ -641,7 +641,7 @@ export function PanelDock({
       <div className="relative h-full">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 border-y border-strong bg-panel-raised"
+          className="pointer-events-none absolute inset-0 graphite-dock-divider border-y border-strong bg-panel-raised"
         />
         <Tooltip
           content="Drag to resize the two Pro dock groups. Arrow keys adjust the split."
@@ -873,7 +873,7 @@ function EssentialsFocusDock({
   return (
     <aside
       aria-label="Essentials workspace panel dock"
-      className="min-h-0 border-l border-strong bg-panel"
+      className="min-h-0 graphite-dock border-l border-strong bg-panel"
       data-essential-focus-dock="true"
       data-essential-panel={activePanel}
       data-experience-mode="essentials"
@@ -893,7 +893,7 @@ function EssentialsFocusDock({
         orientation="horizontal"
         value={activePanel}
       >
-        <div className="border-b border-strong bg-panel-raised px-2 pb-2 pt-1.5">
+        <div className="graphite-dock-divider border-b border-strong bg-panel-raised px-2 pb-2 pt-1.5">
           {/*
             The tab strip already says "Focus dock" by being one, and the
             keyboard affordance is the only part of that row worth keeping. It

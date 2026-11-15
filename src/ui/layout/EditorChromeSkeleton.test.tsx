@@ -81,7 +81,7 @@ const SEATS: ReadonlyArray<{
     surface: 'PanelDock.tsx',
     surfaceRootFragments: [
       'border-l border-strong bg-panel"',
-      'w-full overflow-hidden border-l border-strong bg-panel [--pro-dock-split-handle-size:24px]',
+      'w-full overflow-hidden graphite-dock border-l border-strong bg-panel [--pro-dock-split-handle-size:24px]',
     ],
   },
   {

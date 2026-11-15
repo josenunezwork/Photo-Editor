@@ -516,16 +516,11 @@ describe('LayersPanel document and row presentation', () => {
       useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id, fixture.group.id] });
     });
 
-    // Every command acts on the active layer. It must therefore carry the loud
-    // fill and the wider inset, and the rest of the selection the quiet one —
-    // jsdom resolves no Tailwind layer, so the class string is the rendered fact.
-    expect(row('Hero Glow').className).toContain('bg-accent-muted');
-    expect(row('Hero Glow').className).toContain('shadow-[inset_3px_0_0_var(--accent)]');
-    expect(row('Hero Glow').className).not.toContain('bg-active');
-
-    expect(row('Background Plate').className).toContain('bg-active');
-    expect(row('Background Plate').className).toContain('shadow-[inset_1px_0_0_var(--accent)]');
-    expect(row('Background Plate').className).not.toContain('bg-accent-muted');
+    // Distinct wash hooks let the active command target remain stronger without changing row geometry.
+    expect(row('Hero Glow').className).toContain('layer-row-active');
+    expect(row('Hero Glow').className).not.toContain('layer-row-selected');
+    expect(row('Background Plate').className).toContain('layer-row-selected');
+    expect(row('Background Plate').className).not.toContain('layer-row-active');
   });
 
   it('indents the name, not the row, so the eye keeps one column at every depth', () => {

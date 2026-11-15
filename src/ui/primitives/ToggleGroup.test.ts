@@ -34,7 +34,7 @@ describe('toggleGroupItemAriaLabel', () => {
 // UX9 G9. Two things have to stay true at once: a coarse pointer gets a 44 px
 // target where the surface has room for one, and the tool options bar — the
 // largest group of call sites, inside a 40 px bar — keeps the density it has.
-// So the tier is opt-in and the default is byte-identical to what shipped.
+// The tier stays opt-in so the track fits inside the tool options bar.
 describe('coarse-pointer tier', () => {
   const source = readFileSync(new URL('./ToggleGroup.tsx', import.meta.url), 'utf8');
 
@@ -45,9 +45,9 @@ describe('coarse-pointer tier', () => {
     expect(source).toContain("'" + TOGGLE_GROUP_COARSE_FLOOR_CLASS + "'");
   });
 
-  it('leaves the default item class exactly as it was', () => {
+  it('keeps the item inside the 28 px track', () => {
     expect(source).toContain(
-      "'focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary',",
+      "'focus-ring control-segment inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary',",
     );
     // The floor may only ever reach an item through the opt-in prop.
     expect(source).toContain("coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,");

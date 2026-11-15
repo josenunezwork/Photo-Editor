@@ -238,7 +238,7 @@ export function StatusBar() {
     return (
       <footer
         aria-label="Editor status"
-        className="numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+        className="graphite-status numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
         data-document-state="empty"
         data-experience-mode={experienceMode}
       >
@@ -255,7 +255,7 @@ export function StatusBar() {
     return (
       <footer
         aria-label="Editor status"
-        className="numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+        className="graphite-status numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
         data-document-state="ready"
         data-experience-mode="essentials"
       >
@@ -288,7 +288,7 @@ export function StatusBar() {
   return (
     <footer
       aria-label="Editor status"
-      className="numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+      className="graphite-status numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
       data-document-state="ready"
       data-experience-mode="pro"
     >

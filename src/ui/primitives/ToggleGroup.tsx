@@ -45,7 +45,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
   return (
     <ToggleGroupPrimitive.Root
       aria-label={label}
-      className="inline-flex overflow-hidden rounded border border-control bg-input"
+      className="control-track inline-flex overflow-hidden rounded border border-control bg-input"
       onValueChange={(next) => {
         if (next) {
           onValueChange?.(next);
@@ -57,7 +57,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       {items.map((item) => {
         const itemLabel = toggleGroupItemAriaLabel(item);
         const itemClassName = clsx(
-          'focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary',
+          'focus-ring control-segment inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,
           item.disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary',
         );

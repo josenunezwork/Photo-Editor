@@ -14,11 +14,11 @@ can be overridden independently for appearance themes; the existing light palett
 --bg-app:                #1c1c1e;
 --bg-panel:              #2c2c2e;
 --bg-panel-raised:       #3a3a3c;
---bg-input:              #1c1c1e;
+--bg-input:              #151517;
 --bg-hover:              #3a3a3c;
 --bg-active:             #48484a;
---border:                rgba(255, 255, 255, 0.09);
---border-strong:         rgba(255, 255, 255, 0.09);
+--border:                rgba(255, 255, 255, 0.06);
+--border-strong:         rgba(255, 255, 255, 0.06);
 --border-control:        #96969b;
 --text-primary:          #f5f5f7;
 --text-secondary:        #aeaeb2;
@@ -48,6 +48,11 @@ can be overridden independently for appearance themes; the existing light palett
 --warn:                  #ffd60a;
 --warn-surface:          #3b3727;
 --warn-border:           #a08a33;
+--control-fill:          var(--bg-panel-raised);
+--control-track-fill:    #323234;
+--control-hover:         #404043;
+--control-hairline:      rgba(255, 255, 255, 0.06);
+--ruler-ink:             #8b8b90;
 --radius:                8px;
 --radius-panel:          12px;
 --radius-floating:       10px;
@@ -63,11 +68,42 @@ can be overridden independently for appearance themes; the existing light palett
 
 System font first: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif`.
 Base text is 13px, qualified by the five-viewport UI census without raising a baseline limit.
-Explicitly sized dense controls retain their existing sizes. Numeric inputs use tabular figures. Controls use `--radius` (8px); panels and dialogs use `rounded-panel` (12px), floating
-chrome `rounded-floating` (10px), and primary dialog actions `rounded-full`.
+Shared toolbar and panel fields use a 28px height. Panel icon rows retain 4px of vertical space
+around their 28px actions so following fields keep their place at the scroll edge. Segmented tracks
+keep 1px of vertical space around their 28px control. Primary dialog actions use 32px on a fine pointer;
+coarse-pointer floors remain 44px. Explicit call-site overrides (for example gradient-stop editors,
+large launchers and multiline textareas) retain their declared dimensions. Numeric inputs use tabular
+figures. Controls use `--radius` (8px); panels and dialogs use `rounded-panel` (12px), floating chrome
+`rounded-floating` (10px), and primary dialog actions `rounded-full`.
 
-Separation comes from tone steps and a 9% white hairline. Field and segmented-control outlines keep
-the stronger `--border-control`, with at least 3:1 against input, panel, raised, hover and active surfaces (the minimum is 3.10:1 on active).
+Dark controls are filled and borderless at rest, with at most a 6% inner white hairline. App controls
+use the raised tone; panel controls use the darker inset. Hover lifts the fill, focus retains the accent
+ring. Secondary actions use quiet fills. Segmented controls have a filled track and a raised selected
+segment. `prefers-contrast: more` restores the 3:1 `--border-control` outlines, independently of theme
+or accent choice; the existing light theme retains its ordinary outlines. This is a user preference,
+not a claim that ordinary fill steps reach 3:1. Text still requires 4.5:1.
+
+| Control relationship at rest | Measured contrast | Product floor |
+| --- | ---: | ---: |
+| Raised field / app | 1.50:1 | 1.30:1 |
+| Inset field / panel | 1.31:1 | 1.30:1 |
+| Inset field / raised panel | 1.61:1 | 1.30:1 |
+| Raised field / inset card | 1.31:1 | 1.30:1 |
+| Segmented track / app | 1.33:1 | 1.30:1 |
+| Selected segment / app track | 1.40:1 | 1.30:1 |
+| Selected segment / inset track | 2.00:1 | 1.30:1 |
+| Selected segment / raised track | 1.53:1 | 1.30:1 |
+| Increased contrast outline / active | 3.10:1 | 3.00:1 |
+| Increased contrast outline / raised | 3.85:1 | 3.00:1 |
+| Increased contrast outline / panel | 4.73:1 | 3.00:1 |
+| Increased contrast outline / inset | 6.19:1 | 3.00:1 |
+
+`check-ui-contract.ts` measures these pairs against the shipped tokens. Browser coverage checks the
+actual media preference, hover fill and keyboard ring. Menu and tool options bars share the app tone
+without a dividing line. Tabs and the status bar lose horizontal rules. Panel cards use rounded
+corners and app-tone separation; ruler ticks use the 6% structural hairline and numbers use
+`--ruler-ink`. Selected layer rows paint an inset 8px accent wash without narrowing their name track.
+
 Floating popovers and the canvas overlay hooks use `.floating-material`: an 85% canvas-tone fill
 and 20px backdrop blur. Without filter support, or with reduced transparency requested, they use an
 opaque raised fill. Panels and dialogs stay opaque. Toasts keep their state-coloured frames and icons.

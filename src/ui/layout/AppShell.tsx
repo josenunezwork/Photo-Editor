@@ -1216,7 +1216,7 @@ export function AppShell() {
                 </Suspense>
               )}
               <main
-                className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
+                className="relative grid min-h-0 min-w-0 w-full overflow-hidden graphite-canvas-frame border-y border-strong"
                 data-agent-workspace={
                   agentWorkspaceActive ? agentWorkspacePresentation : 'closed'
                 }
@@ -1849,7 +1849,7 @@ function AgentWorkspaceResizeHandle({
         aria-valuemax={maxWidth}
         aria-valuemin={minWidth}
         aria-valuenow={width}
-        className="group focus-ring relative grid cursor-col-resize place-items-center border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
+        className="group focus-ring relative grid cursor-col-resize place-items-center graphite-dock-divider border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
         data-agent-workspace-resize-handle="true"
         // This control owns Arrow/Home/End. `preventDefault` stops the browser
         // default but not the editor's window-level keymap listener, so without
@@ -2259,7 +2259,7 @@ function PanelDockResizeHandle({
         aria-valuemax={PANEL_DOCK_MAX_WIDTH}
         aria-valuemin={PANEL_DOCK_MIN_WIDTH}
         aria-valuenow={panelWidth}
-        className="group focus-ring relative grid cursor-col-resize place-items-center border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
+        className="group focus-ring relative grid cursor-col-resize place-items-center graphite-dock-divider border-x border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
         // This handle owns ArrowLeft/ArrowRight/Home/End and calls
         // `preventDefault`, which the canvas's window-level keydown honours
         // (the `event.defaultPrevented` guards in `useCanvasInteraction`'s

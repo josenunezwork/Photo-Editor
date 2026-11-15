@@ -201,7 +201,7 @@ export function ToolOptionsBar() {
       <section
         aria-disabled="true"
         aria-label="Tool options unavailable without a document"
-        className="flex h-optionsbar min-w-0 items-center gap-3 overflow-hidden border-b border-strong bg-panel-raised px-3"
+        className="graphite-top flex h-optionsbar min-w-0 items-center gap-3 overflow-hidden border-b border-strong bg-panel-raised px-3"
         data-document-state="empty"
       >
         <div
@@ -1142,7 +1142,7 @@ export function ToolOptionsBar() {
   return (
     <section
       aria-label={toolOptionsBarCopy.controlsLabel(activeToolMeta.label)}
-      className="flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
+      className="graphite-top flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
       data-document-state="ready"
       ref={optionsBarRef}
     >

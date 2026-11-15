@@ -15,7 +15,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { IconButton } from './IconButton';
+import { IconButton, iconButtonClassName } from './IconButton';
 import { TooltipProvider } from './Tooltip';
 import { TooltipIconButton } from './TooltipIconButton';
 
@@ -72,4 +72,11 @@ describe('IconButton toggle identity', () => {
 
     expect(screen.getByRole('button', { name: 'Pixel grid' }).hasAttribute('aria-pressed')).toBe(false);
   });
+});
+
+
+it('uses the 28 px rhythm for compact and ordinary icon actions', () => {
+  expect(iconButtonClassName({})).toContain('graphite-icon-button');
+  expect(iconButtonClassName({ size: 'sm' })).toContain('h-7 w-7');
+  expect(iconButtonClassName({ size: 'lg' })).toContain('h-11 w-11');
 });
