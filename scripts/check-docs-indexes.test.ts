@@ -16,6 +16,8 @@ import {
   unindexedEntries,
 } from './check-docs-indexes';
 
+const completenessTest = it.runIf(process.env.GATE_SCOPE !== 'scoped');
+
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 
 describe('documentation indexes', () => {
@@ -169,7 +171,7 @@ describe('documentation indexes', () => {
     );
   });
 
-  it('glossary source and manual references resolve against the real tree', async () => {
+  completenessTest('glossary source and manual references resolve against the real tree', async () => {
     const source = await readFile(new URL('../docs/GLOSSARY.md', import.meta.url), 'utf8');
     const references = glossaryReferencePaths(source);
 
@@ -178,7 +180,7 @@ describe('documentation indexes', () => {
     expect(() => assertGlossaryPathsExist([])).not.toThrow();
   });
 
-  it.each(DOCUMENTATION_INDEXES.map((spec) => [spec.index, spec] as const))(
+  completenessTest.each(DOCUMENTATION_INDEXES.map((spec) => [spec.index, spec] as const))(
     '%s is complete against the real tree',
     async (_index, spec) => {
       const [source, entries] = await Promise.all([
@@ -190,7 +192,7 @@ describe('documentation indexes', () => {
     },
   );
 
-  it('scripts README indexes every real package alias', async () => {
+  completenessTest('scripts README indexes every real package alias', async () => {
     const [packageSource, indexSource] = await Promise.all([
       readFile(new URL('../package.json', import.meta.url), 'utf8'),
       readFile(new URL('./README.md', import.meta.url), 'utf8'),

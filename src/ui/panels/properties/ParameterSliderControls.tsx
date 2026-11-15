@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 
+import { scrubValue, isScrubGesture } from '@/lib/shell/scrub';
 import type { ParamSpec } from '@/engine/ops/registry';
 import { DraftNumberInput, ScrubValue, Slider } from '@/ui/primitives';
 
 import type { EffectGesture, EffectGestureFactory } from './useEffectDraftGesture';
+import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
 
 const SLIDER_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
 
@@ -110,11 +112,87 @@ interface ScalarSliderControlProps {
   onSet: (value: number) => void;
 }
 
+export function EffectParameterLabel({ createGesture, defaultValue, label, value }: {
+  createGesture: EffectGestureFactory<number>;
+  defaultValue: number | undefined;
+  label: string;
+  value: number;
+}) {
+  const reset = () => {
+    if (defaultValue === undefined || value === defaultValue) return;
+    const handle = createGesture();
+    if (handle?.preview(defaultValue)) handle.commit();
+  };
+  return <button aria-label={COPY.resetLabel(label)} className="focus-ring rounded text-left"
+    disabled={defaultValue === undefined} title={COPY.resetHelp} type="button"
+    onDoubleClick={reset} onClick={event => { if (event.detail === 0) reset(); }}>{label}</button>;
+}
+
+/** Text entry stays local; crossing the horizontal drag threshold opens one native gesture. */
+export function EffectNumberInput({ createGesture, label, max, min, onSet, step, value }: {
+  createGesture: EffectGestureFactory<number>;
+  label: string;
+  max: number;
+  min: number;
+  onSet: (value: number) => void;
+  step: number;
+  value: number;
+}) {
+  const drag = useRef<{ pointerId: number; x: number; value: number; handle: EffectGesture<number> | null } | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const finish = (cancel = false) => {
+    const current = drag.current;
+    drag.current = null;
+    setScrubbing(false);
+    if (current?.handle) return cancel ? current.handle.cancel() : current.handle.commit();
+    return true;
+  };
+  const endPointer = (event: PointerEvent<HTMLInputElement>) => {
+    if (drag.current?.pointerId !== event.pointerId) return;
+    finish();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+  useEffect(() => () => { drag.current = null; }, []);
+  return <span onBlurCapture={() => finish()} onKeyDownCapture={event => {
+    if (!drag.current?.handle || event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(true); }
+    else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
+      if (!finish()) { event.preventDefault(); event.stopPropagation(); }
+    }
+  }}>
+    <DraftNumberInput aria-label={label} label="" max={max} min={min} step={step}
+      className={scrubbing ? 'cursor-ew-resize select-none' : undefined}
+      value={Number(value.toFixed(3))} onCommit={onSet}
+      onPointerDown={event => {
+        if (event.button !== 0 || drag.current || event.currentTarget.dataset.draftActive) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { pointerId: event.pointerId, x: event.clientX, value, handle: null };
+      }}
+      onPointerMove={event => {
+        const current = drag.current;
+        if (!current || current.pointerId !== event.pointerId || !(event.buttons & 1)) return;
+        const dx = event.clientX - current.x;
+        if (!current.handle) {
+          if (!isScrubGesture(dx, 0)) return;
+          current.handle = createGesture();
+          if (!current.handle) { drag.current = null; return; }
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setScrubbing(true);
+        }
+        event.preventDefault();
+        const next = scrubValue(current.value, dx, { min, max, step }, { shift: event.shiftKey, alt: event.altKey });
+        if (!current.handle.preview(next)) { drag.current = null; setScrubbing(false); }
+      }}
+      onPointerUp={endPointer} onPointerCancel={endPointer} onLostPointerCapture={endPointer}
+    />
+  </span>;
+}
+
 export function ScalarSliderControl({ createGesture, spec, value, onSet }: ScalarSliderControlProps) {
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[11px] text-muted">
-        <span>{spec.label}</span>
+        <EffectParameterLabel createGesture={createGesture} defaultValue={typeof spec.defaultValue === 'number' ? spec.defaultValue : undefined} label={spec.label} value={value} />
         <ScrubValue
           createGesture={createGesture}
           className="-mr-1"
@@ -131,15 +209,7 @@ export function ScalarSliderControl({ createGesture, spec, value, onSet }: Scala
       </div>
       <div className="grid grid-cols-[1fr_68px] items-center gap-2">
         <EffectDraftSlider createGesture={createGesture} label={spec.label} max={spec.max} min={spec.min} step={spec.step} value={value} />
-        <DraftNumberInput
-          aria-label={spec.label + ' value'}
-          label=""
-          max={spec.max}
-          min={spec.min}
-          onCommit={onSet}
-          step={spec.step}
-          value={Number(value.toFixed(3))}
-        />
+        <EffectNumberInput createGesture={createGesture} label={spec.label + ' value'} max={spec.max} min={spec.min} onSet={onSet} step={spec.step} value={value} />
       </div>
     </div>
   );

@@ -65,8 +65,8 @@ function write(key: string, value: string | null): void {
   } catch { /* The tab still holds the value in memory for this visit. */ }
 }
 
-let current: GeneralImageSessionSetup | null = parseSetup(read(SETUP_KEY));
-let offer: string | null = (() => { const stored = read(OFFER_KEY); return stored && TOKEN.test(stored) ? stored : null; })();
+let current: GeneralImageSessionSetup | null = __AGENTIC_PROVIDERS__ ? parseSetup(read(SETUP_KEY)) : null;
+let offer: string | null = __AGENTIC_PROVIDERS__ ? (() => { const stored = read(OFFER_KEY); return stored && TOKEN.test(stored) ? stored : null; })() : null;
 const listeners = new Set<() => void>();
 const notify = (): void => { for (const listener of listeners) listener(); };
 
@@ -105,4 +105,4 @@ export const generalImageSessionSetup = Object.freeze({
   subscribe: (listener: () => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
 });
 
-generalImageSessionSetup.consumeOfferFromLocation();
+if (__AGENTIC_PROVIDERS__) generalImageSessionSetup.consumeOfferFromLocation();

@@ -13,20 +13,20 @@ describe('operation program recipes', () => {
     }
   });
 
-  it('includes pyramid programs for large blur radii but not direct kernels', () => {
+  it('includes pyramid programs for large blur radii and reuses static uniform-bound programs', () => {
     const node = createAdjustmentNode('gaussian-blur');
-    expect(programsForNode(node, 384, 240).map(p => p.key)).toEqual(['gaussian-5', 'gaussian-5']);
+    expect(programsForNode(node, 384, 240).map(p => p.key)).toEqual(['gaussian-pass']);
     node.params = { stdDevX: 80, stdDevY: 80 };
-    expect(programsForNode(node, 384, 240).map(p => p.key)).toEqual(['gaussian-downsample', 'gaussian-upsample', 'gaussian-130', 'gaussian-130']);
+    expect(programsForNode(node, 384, 240).map(p => p.key)).toEqual(['gaussian-downsample', 'gaussian-upsample', 'gaussian-pass']);
   });
 
-  it('does not prepare inactive kernels or out-of-range variants', () => {
+  it('does not prepare inactive kernels and keeps pixelize keys parameter-invariant', () => {
     const blur = createAdjustmentNode('gaussian-blur'); blur.params = { stdDevX: 0, stdDevY: 0 };
     expect(programsForNode(blur, 384, 240)).toEqual([]);
     const motion = createAdjustmentNode('motion-blur'); motion.params.distance = 0;
     expect(programsForNode(motion, 384, 240)).toEqual([]);
     const pixel = createAdjustmentNode('pixelize'); pixel.params = { sizeX: -50, sizeY: 200 };
-    expect(programsForNode(pixel, 384, 240).map(p => p.key)).toEqual(['pixelize-1x96']);
+    expect(programsForNode(pixel, 384, 240).map(p => p.key)).toEqual(['pixelize-h', 'pixelize-v', 'pixelize-resolve']);
   });
 
   it('uses each Look’s actual parameters rather than only registry defaults', () => {

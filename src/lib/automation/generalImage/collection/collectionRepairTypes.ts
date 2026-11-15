@@ -2,7 +2,7 @@ import type { GeneralImageExperimentOutcome, GeneralImageModelReceipt, GeneralIm
 import type { GeneralImageCollectionExecutionBinding } from './collectionTypes';
 
 export const GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA = 'general-image-collection-numeric-repair-v1' as const;
-export const GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS = Object.freeze({ parameters: 8, changes: 2, modelCalls: 13, experiments: 2, summary: 400, issues: 4, issueCharacters: 160, metadataBytes: 4096 });
+export const GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS = /*#__PURE__*/ Object.freeze({ parameters: 8, changes: 2, modelCalls: 13, experiments: 2, summary: 400, issues: 4, issueCharacters: 160, metadataBytes: 4096 });
 export interface GeneralImageCollectionRepairPolicy { readonly version: typeof GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA; readonly numericParameters: readonly string[] }
 export interface GeneralImageCollectionRepairCapability { readonly version: typeof GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA; readonly ready: boolean }
 export interface GeneralImageCollectionRepairChange { readonly name: string; readonly value: number }

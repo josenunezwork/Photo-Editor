@@ -11,7 +11,7 @@ const source = readFileSync(new URL('./PanelDock.tsx', import.meta.url), 'utf8')
 describe('PanelDock scroll affordance', () => {
   it('gives Essentials the same bounded block content width as Pro', () => {
     const viewports = [...source.matchAll(/<ScrollArea\.Viewport\s+className="([^"]+)"/g)];
-    expect(viewports).toHaveLength(2);
+    expect(viewports).toHaveLength(1);
     for (const [, className] of viewports) {
       expect(className).toContain('[&>div]:!block');
       expect(className).toContain('[&>div]:w-full');
@@ -22,7 +22,7 @@ describe('PanelDock scroll affordance', () => {
     const roots = source.match(/<ScrollArea\.Root[^>]*>/g) ?? [];
 
     // The Pro dock group viewport and the Essentials panel-content viewport.
-    expect(roots).toHaveLength(2);
+    expect(roots).toHaveLength(1);
     for (const root of roots) {
       // `hover` is the Radix default: it paints nothing at rest, and a touch
       // user — who has no hover state — never sees the cue at all.

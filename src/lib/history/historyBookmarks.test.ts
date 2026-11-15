@@ -148,10 +148,10 @@ describe('history bookmarks', () => {
     expect(normalizeHistoryBookmarkName('  Client\n\tReview  ')).toBe('Client Review');
     expect(normalizeHistoryBookmarkName('x'.repeat(200))).toHaveLength(MAX_HISTORY_BOOKMARK_NAME_LENGTH);
 
-    const bookmark = createdBookmark(historyWith(command('Add layer')), 'Snapshot 1');
+    const bookmark = createdBookmark(historyWith(command('Add layer')), 'Bookmark 1');
     const renamed = renameHistoryBookmark([bookmark], bookmark.id, '  Final\n pass ');
     expect(renamed[0]?.name).toBe('Final pass');
-    expect(historyBookmarkDefaultName([bookmark, { ...bookmark, id: 'bookmark-2', name: 'Snapshot 2' }])).toBe('Snapshot 3');
+    expect(historyBookmarkDefaultName([bookmark, { ...bookmark, id: 'bookmark-2', name: 'Bookmark 2' }])).toBe('Bookmark 3');
     expect(deleteHistoryBookmark(renamed, bookmark.id)).toEqual([]);
   });
 

@@ -1705,7 +1705,7 @@ describe('Export for Web in Essentials', () => {
     // PNG has no quality; JPEG does.
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     for (const hidden of ['Export scope', 'Preview backdrop', 'Source capture', EXPORT_BYTE_LIMIT_COPY.title,
-      EXPORT_FORMAT_SET_COPY.title, 'Metadata', 'Saved preset', RECEIPT_COPY.title, 'Compare Encodings…']) {
+      EXPORT_FORMAT_SET_COPY.title, 'Saved preset', RECEIPT_COPY.title, 'Compare Encodings…']) {
       expect(screen.queryByText(hidden)).toBeNull();
     }
     expect(screen.queryByRole('region', { name: EXPORT_SOURCE_REVIEW_COPY.title })).toBeNull();
@@ -1785,6 +1785,8 @@ describe('Export for Web in Essentials', () => {
     await waitFor(() => expect(requests).toHaveLength(1));
     cleanup();
 
+    // Clear remembered sizing so both independent setups begin at native size.
+    localStorage.removeItem('gimpshop:export-last:png');
     // Same state, then the simple form: it says what it is not showing and exports the same request.
     user = userEvent.setup();
     renderExportDialog({ activeLayerExportable: true, activeLayerName: 'Hero', onSubmit: record });

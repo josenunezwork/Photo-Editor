@@ -35,7 +35,13 @@ export function SelectionRefinementNumberInput({ inputRef, onCommit, value }: {
   return (
     <NumberInput inputRef={inputRef} label={COPY.radius} min={0} max={1024} step={1}
       data-draft-active={draft === null ? undefined : 'true'} value={draft ?? value}
-      onChange={(event) => setDraft(event.currentTarget.value)} onKeyDown={handleKeyDown}
+      onChange={(event) => {
+        const text = event.currentTarget.value;
+        setDraft(text);
+        if (!composingRef.current && text.trim() !== '' && Number.isFinite(Number(text))) {
+          onCommit(Math.min(1024, Math.max(0, Math.round(Number(text)))));
+        }
+      }} onKeyDown={handleKeyDown}
       onBlur={(event) => { commit(event.currentTarget); composingRef.current = false; }}
       onCompositionStart={() => { composingRef.current = true; }}
       onCompositionEnd={(event) => {

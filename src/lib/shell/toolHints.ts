@@ -53,7 +53,7 @@ export interface ToolHintStatusMeta {
  * is the sentence `docs/manual/painting.md` publishes as the tool hint, quoted
  * here verbatim so the two agree.
  */
-export const HEAL_TOOL_HINT = `Click once to repair one bounded spot; ${CLONE_SOURCE_ROUTES_BRIEF} pins that spot’s source manually.`;
+export const HEAL_TOOL_HINT = `Drag to repair with overlapping dabs; up to 32 px, Spot Heal finds surrounding texture automatically. ${CLONE_SOURCE_ROUTES_BRIEF} pins a source that follows the stroke.`;
 
 /**
  * The tools quick mask pauses, read from the one place per-tool facts live.

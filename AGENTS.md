@@ -158,9 +158,12 @@ npm run gate:full      # everything; before a release tag or a push to a shared 
   change. Snapshots that encode behaviour (the provider schema wire) are updated deliberately, never automatically.
 - The gate runs every step and lists every failure; fix, then rerun the failed step and whatever had not run
   (`--only <group>`). A proof assembled that way is acceptable for unpushed work and is reported as what it is.
-- Gate a batch of merged lanes, not each lane. A lane runs `verify:quick` and the spec files that pin what it
-  changed, one Playwright process at a time on its own port band (`E2E_PORT_BASE`). The gate needs Node 24.20.0 and
-  refuses to start beside another gate, Vitest or Playwright job.
+- Gate a batch of merged lanes, not each lane, and never hold the next batch for it: lanes for the next batch start
+  as soon as a batch is merged. A lane runs only `npm run typecheck` and the test files for what it changed, and a
+  browser only when its result is something a person sees or a time it must measure. The integrator runs lint, pins,
+  docs checks, the build, the bundle and chunk checks and the browser suites once on the merged tree, and writes the
+  batch's ADRs, changelog and PLAN entry; a lane writes none of those and reports its decisions in its final message.
+  The gate needs Node 24.20.0.
 - A failing test is reproduced alone and against the baseline before anyone is blamed
   ([docs/agents/verify-baseline.md](docs/agents/verify-baseline.md)). Measured timings live there too.
 

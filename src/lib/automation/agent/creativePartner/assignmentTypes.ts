@@ -24,6 +24,7 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'color-range' } & import('./colorTreatments').ColorRangeValues>
   | Readonly<{ kind: 'split-tone'; splitTonePermille: number }>
   | Readonly<{ kind: 'exposure'; exposureMilliEv: number }>
+  | Readonly<{ kind: 'curves'; blackPermille: number; toePermille: number; midPermille: number; shoulderPermille: number; whitePermille: number }>
   | Readonly<{ kind: 'temperature'; temperaturePermille: number; tintPermille: number }>
   | Readonly<{ kind: 'brightness-contrast'; brightnessPermille: number; contrastPermille: number }>
   | Readonly<{ kind: 'vibrance'; vibrancePermille: number; saturationPermille: number }>

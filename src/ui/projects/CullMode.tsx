@@ -823,7 +823,7 @@ export function CullMode() {
           )}
         </div>
         <div className="flex max-w-full shrink-0 flex-col items-center gap-2 text-center">
-          <span aria-live="polite" className="text-[11px] leading-4 text-secondary" data-cull-preview-kind="true" role="status">
+          <span aria-live="polite" className="text-[11px] leading-4 text-on-canvas" data-cull-preview-kind="true" role="status">
             {preview.pixels
               ? isSnapshot || preview.pixels.previewKind === 'saved-composite'
                 ? CULL_PREVIEW_SAVED_COMPOSITE : CULL_PREVIEW_RASTER
@@ -833,7 +833,7 @@ export function CullMode() {
                   : isSnapshot && !preview.loading ? CULL_PREVIEW_UNAVAILABLE
                   : null}
           </span>
-          <span aria-live="polite" className="text-[12px] text-secondary" role="status">
+          <span aria-live="polite" className="text-[12px] text-on-canvas" role="status">
             {preview.loading ? (
               <span className="inline-flex items-center gap-1.5" data-cull-preview-loading="true">
                 <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />

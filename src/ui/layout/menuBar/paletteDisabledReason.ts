@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import type { Layer } from '@/model/Layer';
 
 /**
@@ -36,7 +37,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
 
   const documentReason = 'Open or create a document first';
   const layerReason = 'Select a layer first';
-  const selectionReason = 'Make a selection first';
+  const selectionReason = FIRST_RUN_EMPTY_COPY.selectionHint;
   const currentStateReason = 'Unavailable in the current document state';
 
   if (title.startsWith('Undo') || title === 'Step Backward') {

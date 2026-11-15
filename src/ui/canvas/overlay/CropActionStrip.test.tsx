@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
 
+import { cropActionStripCopy } from './cropActionStripCopy';
 import { CropActionStrip } from './CropActionStrip';
 
 afterEach(cleanup);
@@ -29,6 +30,7 @@ function renderStrip() {
           onApply={onApply}
           onCancel={onCancel}
           onRectChange={vi.fn()}
+          onAngleChange={vi.fn()}
           rect={rect}
           viewport={{ panX: 0, panY: 0, zoom: 1 }}
         />
@@ -49,6 +51,13 @@ describe('CropActionStrip geometry shortcuts', () => {
 
     fireEvent.keyDown(x, { key: 'Escape' });
     expect(onCancel).toHaveBeenCalledOnce();
+    expect(onCanvasKeyDown).not.toHaveBeenCalled();
+  });
+
+  it('applies from the straighten slider without leaking its keys', () => {
+    const { onApply, onCanvasKeyDown } = renderStrip();
+    fireEvent.keyDown(screen.getByRole('slider', { name: cropActionStripCopy.straighten }), { key: 'Enter' });
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(rect);
     expect(onCanvasKeyDown).not.toHaveBeenCalled();
   });
 

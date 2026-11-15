@@ -145,8 +145,9 @@ export interface AgentToolSurfaceEntryV1 {
 /**
  * Exhaustive by construction: removing any tool's side effect, parser, copy,
  * class, or policy identity is a TypeScript error.
+ * The literal allocation is pure so builds without tool execution can omit the unused table.
  */
-export const AGENT_TOOL_SURFACE_V1: Readonly<Record<AgentToolNameV1, AgentToolSurfaceEntryV1>> = Object.freeze({
+export const AGENT_TOOL_SURFACE_V1: Readonly<Record<AgentToolNameV1, AgentToolSurfaceEntryV1>> = /* @__PURE__ */ Object.freeze({
   'gimpshop.get_status': { argsParser: 'empty', executionPolicyBranch: 'get-status', sideEffect: 'none', stepCapabilityClass: 'inspect-document', stepCopy: 'Read the current local document status.', providerSchema: EMPTY_AGENT_TOOL_SCHEMA },
   'gimpshop.inspect_image': { argsParser: 'inspect-image', executionPolicyBranch: 'inspect-image-or-rect', sideEffect: 'none', stepCapabilityClass: 'inspect-document', stepCopy: 'Take a bounded local numeric measurement of the image.', providerSchema: AGENT_INSPECT_IMAGE_SCHEMA },
   'gimpshop.inspect_rect': { argsParser: 'inspect-rect', executionPolicyBranch: 'inspect-image-or-rect', sideEffect: 'none', stepCapabilityClass: 'inspect-document', stepCopy: 'Take a bounded local numeric measurement inside one rectangle.', providerSchema: AGENT_INSPECT_RECT_SCHEMA },

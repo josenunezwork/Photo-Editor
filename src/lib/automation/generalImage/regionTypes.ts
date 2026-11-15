@@ -1,7 +1,7 @@
 import type { GeneralImageCurrentRegionInput } from './currentRegionInputTypes';
 
 /** Task-local segmentation resources remain outside immutable task assets and model text. */
-export const GENERAL_IMAGE_REGION_LIMITS = Object.freeze({ maxRegions: 12, maxRegionOperations: 8, maxRefinementsPerRegion: 2, maxAlphaBytes: 50 * 1024 * 1024, maxOverlayPreviews: 4 });
+export const GENERAL_IMAGE_REGION_LIMITS = /*#__PURE__*/ Object.freeze({ maxRegions: 12, maxRegionOperations: 8, maxRefinementsPerRegion: 2, maxAlphaBytes: 50 * 1024 * 1024, maxOverlayPreviews: 4 });
 
 export type GeneralImageRegionPrompt = Readonly<{
   kind: 'geometric';
@@ -75,5 +75,5 @@ export interface GeneralImageRegionOutcome {
 /** `evictedRegionIds` names least-recently-used handles the worker retired so this result could fit its task limits. */
 export interface GeneralImageRegionResult { readonly regions: readonly GeneralImageRegionResource[]; readonly outcome: GeneralImageRegionOutcome; readonly evictedRegionIds?: readonly string[] }
 /** Recoverable `region-unavailable` refusals; the planner receives them as feedback instead of a task failure. */
-export const GENERAL_IMAGE_REGION_REFUSAL_REASONS = Object.freeze(['capacity', 'unknown-region', 'empty-region'] as const);
+export const GENERAL_IMAGE_REGION_REFUSAL_REASONS = /*#__PURE__*/ Object.freeze(['capacity', 'unknown-region', 'empty-region'] as const);
 export type GeneralImageRegionRefusalReason = typeof GENERAL_IMAGE_REGION_REFUSAL_REASONS[number];

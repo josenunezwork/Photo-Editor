@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { censusCoverageFailures } from './ui-census-coverage.mjs';
+import { censusCoverageFailures, partitionCensusFindings, measureCensusContext } from './ui-census-coverage.mjs';
 
 const ROOT = resolve(__dirname, '..');
 const SCRIPT = resolve(ROOT, 'scripts/ui-census.mjs');
@@ -202,5 +202,39 @@ describe('ui-census --from-report', () => {
     expect(run(['--from-report', reportPath, '--update', '--out-baseline', resolve(dir, 'no2.json')], dir).out)
       .toContain('carries no "platform"');
     expect(run(['--from-report', reportPath], dir).out).toContain('only makes sense with --update');
+  });
+});
+
+
+describe('landing census scope', () => {
+  const findings = CONTEXTS.map(context => ({ context, line: 'regression or failed measurement' }));
+  it('gates all three desktop contexts and retains tablet and phone findings as information', () => {
+    const verdict = partitionCensusFindings(findings, true);
+    expect(verdict.gated.map(entry => entry.context)).toEqual(['desk1440', 'desk1280', 'short1280x560']);
+    expect(verdict.informational.map(entry => entry.context)).toEqual(['tablet1024touch', 'phone375']);
+    expect(partitionCensusFindings(findings.slice(2, 4), true).gated).toEqual([]);
+  });
+  it('keeps all five contexts strict outside the landing scope', () => {
+    expect(partitionCensusFindings(findings, false)).toEqual({ gated: findings, informational: [] });
+  });
+  it('records thrown viewport failures and continues, with only desktop failures gating landing', async () => {
+    const measured = report();
+    const visited: string[] = [];
+    for (const context of CONTEXTS) {
+      await measureCensusContext(measured, context, async () => {
+        visited.push(context);
+        if (context === 'phone375') throw new Error('viewport tour failed');
+      });
+    }
+    expect(visited).toEqual(CONTEXTS);
+    const failures = censusCoverageFailures(measured, CONTEXTS, null, MENUS, DIALOGS);
+    expect(partitionCensusFindings(failures, true).gated).toEqual([]);
+    expect(partitionCensusFindings(failures, false).gated).toContainEqual({ context: 'phone375', line: 'page errors were recorded during the tour' });
+    await measureCensusContext(measured, 'desk1280', async () => { throw new Error('desktop failed'); });
+    expect(partitionCensusFindings(censusCoverageFailures(measured, CONTEXTS, null, MENUS, DIALOGS), true).gated)
+      .toContainEqual({ context: 'desk1280', line: 'page errors were recorded during the tour' });
+  });
+  it('refuses desktop-only baseline updates', () => {
+    expect(run(['--desktop-only', '--update'], ROOT).out).toContain('--update requires gating all five contexts');
   });
 });

@@ -1,3 +1,4 @@
+import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
@@ -189,8 +190,8 @@ export function Toolbar() {
   const document = useEditorStore((state) => state.document);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
-  const foregroundColor = useEditorStore((state) => state.foregroundColor);
-  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const foregroundColor = useEditorStore(paintForegroundColor);
+  const backgroundColor = useEditorStore(paintBackgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const swapColors = useEditorStore((state) => state.swapColors);

@@ -88,15 +88,15 @@ void main() {
 `;
 
 // Exhaustive GPU texel-by-texel round-trip verification for async checked layer
-// installs. Each output fragment inspects an 8x8 block of source texels through
-// the canonical linear_to_srgb path so Keep never stalls on a document-sized
-// synchronous CPU readPixels + byte scan.
+// and mask installs. Each output fragment inspects an 8x8 block of source texels
+// so Keep never stalls on a document-sized synchronous CPU readPixels + byte scan.
 const rgba8MatchFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D uInstalled;
 uniform sampler2D uUpload;
 uniform vec2 uSize;
+uniform int uMaskAlpha8;
 out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
@@ -110,13 +110,22 @@ void main() {
     for (int dx = 0; dx < 8; dx += 1) {
       int x = base.x + dx;
       if (x >= size.x) continue;
-      vec4 expected = texelFetch(uUpload, ivec2(x, y), 0);
-      vec4 actualLin = texelFetch(uInstalled, ivec2(x, installedY), 0);
-      vec4 actualSrgb = vec4(linear_to_srgb(clamp(actualLin.rgb, 0.0, 1.0)), clamp(actualLin.a, 0.0, 1.0));
-      vec4 exp255 = floor(expected * 255.0 + 0.5);
-      vec4 diff = abs(actualSrgb * 255.0 - exp255);
-      if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
-        ok = 0.0;
+      if (uMaskAlpha8 == 1) {
+        float exp255 = floor(texelFetch(uUpload, ivec2(x, y), 0).r * 255.0 + 0.5);
+        vec4 act255 = floor(texelFetch(uInstalled, ivec2(x, installedY), 0) * 255.0 + 0.5);
+        vec4 diff = abs(act255 - vec4(exp255, exp255, exp255, 255.0));
+        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
+          ok = 0.0;
+        }
+      } else {
+        vec4 expected = texelFetch(uUpload, ivec2(x, y), 0);
+        vec4 actualLin = texelFetch(uInstalled, ivec2(x, installedY), 0);
+        vec4 actualSrgb = vec4(linear_to_srgb(clamp(actualLin.rgb, 0.0, 1.0)), clamp(actualLin.a, 0.0, 1.0));
+        vec4 exp255 = floor(expected * 255.0 + 0.5);
+        vec4 diff = abs(actualSrgb * 255.0 - exp255);
+        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
+          ok = 0.0;
+        }
       }
     }
   }
@@ -395,6 +404,32 @@ export class CompositorReadback {
     height: number,
     signal?: AbortSignal,
   ): Promise<boolean> {
+    return this.verifyInstalledMatchesUploadAsync(installed, upload, width, height, false, signal);
+  }
+
+  /**
+   * Exhaustively checks on the GPU that every texel of the bottom-up RGBA8 `installed`
+   * mask equals `(v, v, v, 255)` for the corresponding top-down R8 `upload` alpha8 byte,
+   * reusing the same 8x8 validity pyramid and PBO + fenceSync readback.
+   */
+  async verifyMaskMatchesUploadAlpha8Async(
+    installed: Texture,
+    upload: Texture,
+    width: number,
+    height: number,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    return this.verifyInstalledMatchesUploadAsync(installed, upload, width, height, true, signal);
+  }
+
+  private async verifyInstalledMatchesUploadAsync(
+    installed: Texture,
+    upload: Texture,
+    width: number,
+    height: number,
+    maskAlpha8: boolean,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
     const gl = this.gl;
     if (signal?.aborted || gl.isContextLost()
       || installed.width !== width || installed.height !== height
@@ -429,6 +464,7 @@ export class CompositorReadback {
           this.rgba8MatchProgram.setUniform('uInstalled', { kind: 'sampler2D', value: 0 });
           this.rgba8MatchProgram.setUniform('uUpload', { kind: 'sampler2D', value: 1 });
           this.rgba8MatchProgram.setUniform('uSize', [width, height]);
+          this.rgba8MatchProgram.setUniform('uMaskAlpha8', { kind: 'int', value: maskAlpha8 ? 1 : 0 });
           this.quad.drawFullscreen(this.rgba8MatchProgram);
 
           while (curW > 64 || curH > 64) {

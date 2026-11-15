@@ -39,9 +39,10 @@ import type { RecentFileKind } from '@/lib/recent/recent';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { awaitPendingFullResolutionUpgrade } from '@/lib/shell/hubOpenTransition';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, ToastAction, ToastTone, CompositeSnapshot } from '@/ui/canvas/CanvasActionsContext';
 import { createExactCompositeSnapshot } from '@/ui/canvas/snapshot/boundedCompositeSnapshot';
-import { scopedExportPixels, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions';
+import { scopedExportPixels, scopedExportPixelsAsync, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions';
 
 /** One prepared reviewed export, held only until its single download consumes it. */
 export interface ReviewedExportRecord {
@@ -170,7 +171,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
   } = ports;
 
   const runCompositeExport = useCallback(
-    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+    async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -183,6 +184,8 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         if (!delivery) showToast(failure.message, 'error');
         throw failure;
       }
+
+      await awaitPendingFullResolutionUpgrade(currentDocument.id);
 
       let captureStarted = false;
       try {
@@ -232,13 +235,17 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
           if (!exportSourceMatches(sourceExpectation, current.document, current.documentReplacementEpoch)) throw new ExportSourceChangedError();
         }
         captureStarted = true;
-        const pixels = scopedExportPixels(compositor, currentDocument, scope);
+        const capturedRevision = currentDocument.revision;
+        const pixels = await scopedExportPixelsAsync(compositor, currentDocument, scope, () => {
+          const current = useEditorStore.getState();
+          return current.document === currentDocument && currentDocument.revision === capturedRevision;
+        });
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
         const flattenAlpha = background === 'white' || background === 'black';
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
-        const blob = await encodePixelsToBlob(pixels, { format, metadata, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
+        const blob = await encodePixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha }, true);
         assertExportByteLimit(blob.size, maxBytes);
         const fileName = requestedFileName
           ? normalizeExportFileName(requestedFileName, format)

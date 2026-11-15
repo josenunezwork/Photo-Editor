@@ -12,7 +12,7 @@ import type {
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Select, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
   CURVE_EDIT_COPY,
@@ -268,12 +268,23 @@ function DualSlider({ createGesture, label, max, min, step, values }: DualSlider
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-[11px] text-muted">
-        <span>{label}</span>
+        <EffectParameterLabel createGesture={mapEffectGesture(createGesture, () => [min, max] as const)}
+          defaultValue={0} label={label} value={values[0] === min && values[1] === max ? 0 : 1} />
         <span className="numeric text-secondary">{formatNumber(values[0])} / {formatNumber(values[1])}</span>
       </div>
       <div className="space-y-1">
-        <EffectDraftSlider createGesture={mapEffectGesture(createGesture, (next: number) => [Math.min(next, values[1]), values[1]] as const)} constrain={(next) => Math.min(next, values[1])} label={label + ' black'} max={max} min={min} step={step} value={values[0]} />
-        <EffectDraftSlider createGesture={mapEffectGesture(createGesture, (next: number) => [values[0], Math.max(next, values[0])] as const)} constrain={(next) => Math.max(next, values[0])} label={label + ' white'} max={max} min={min} step={step} value={values[1]} />
+        <div className="grid grid-cols-[minmax(0,1fr)_68px] items-center gap-2">
+          <EffectDraftSlider createGesture={mapEffectGesture(createGesture, (next: number) => [Math.min(next, values[1]), values[1]] as const)} constrain={(next) => Math.min(next, values[1])} label={label + ' black'} max={max} min={min} step={step} value={values[0]} />
+          <EffectNumberInput createGesture={mapEffectGesture(createGesture, (next: number) => [Math.min(next, values[1]), values[1]] as const)}
+            label={label + ' black value'} max={values[1]} min={min} step={step} value={values[0]}
+            onSet={next => { const handle = createGesture(); if (handle?.preview([Math.min(next, values[1]), values[1]])) handle.commit(); }} />
+        </div>
+        <div className="grid grid-cols-[minmax(0,1fr)_68px] items-center gap-2">
+          <EffectDraftSlider createGesture={mapEffectGesture(createGesture, (next: number) => [values[0], Math.max(next, values[0])] as const)} constrain={(next) => Math.max(next, values[0])} label={label + ' white'} max={max} min={min} step={step} value={values[1]} />
+          <EffectNumberInput createGesture={mapEffectGesture(createGesture, (next: number) => [values[0], Math.max(next, values[0])] as const)}
+            label={label + ' white value'} max={max} min={values[0]} step={step} value={values[1]}
+            onSet={next => { const handle = createGesture(); if (handle?.preview([values[0], Math.max(next, values[0])])) handle.commit(); }} />
+        </div>
       </div>
     </div>
   );

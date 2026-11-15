@@ -3,14 +3,42 @@ import { createElement, lazy, type Attributes, type ComponentProps, type Compone
 
 /** A new lazy identity discards React's rejected promise without rewriting module URLs. */
 export function retryableLazy<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>) {
-  const makeLazy = () => lazy(async () => {
-    const module = await load().catch(async (error: unknown) => { throw await describeModuleFailure(error); });
-    if (!module?.default) throw new TypeError('Failed to fetch dynamically imported module: empty preload result');
-    return module;
-  });
+  let Resolved: ComponentType<Props> | null = null;
+  let inFlight: Promise<{ default: ComponentType<Props> }> | null = null;
+  let generation = 0;
+  const loadOnce = (): Promise<{ default: ComponentType<Props> }> => {
+    if (inFlight) return inFlight;
+    const token = generation;
+    const pending = (async () => {
+      const module = await load().catch(async (error: unknown) => { throw await describeModuleFailure(error); });
+      if (!module?.default) throw new TypeError('Failed to fetch dynamically imported module: empty preload result');
+      if (token === generation) Resolved = module.default;
+      return module;
+    })();
+    inFlight = pending;
+    return pending;
+  };
+  const makeLazy = () => lazy(loadOnce);
   let Current = makeLazy();
-  function Retryable(props: Props) { return createElement(Current, props as Attributes & ComponentProps<typeof Current>); }
-  Retryable.retry = () => { Current = makeLazy(); };
+  function Retryable(props: Props) {
+    if (Resolved) return createElement(Resolved, props as Attributes & Props);
+    return createElement(Current, props as Attributes & ComponentProps<typeof Current>);
+  }
+  Retryable.preload = (): Promise<void> => {
+    const token = generation;
+    return loadOnce().then(
+      () => undefined,
+      () => {
+        if (token === generation) inFlight = null;
+      },
+    );
+  };
+  Retryable.retry = () => {
+    generation += 1;
+    Resolved = null;
+    inFlight = null;
+    Current = makeLazy();
+  };
   return Retryable;
 }
 

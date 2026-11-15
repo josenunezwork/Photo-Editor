@@ -5,7 +5,7 @@ import type { CreativeAssignmentInputV1 } from './assignmentEvents';
 import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDemonstrationV1, CreativeAssignmentDraftV1,
   CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
-  CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
+  CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1,
   ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1, SeriesPreparationScopeV1, SeriesWorkBudgetV1, SeriesPreparationStateV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1, SeriesTargetColorIntentV1,
 } from './assignmentTypes';
 
@@ -25,8 +25,9 @@ function fields(value: unknown, keys: string, optionalKeys = ''): value is Data 
   if (!isExactDataRecord(value)) return false;
   const expected = keys.split(' ');
   const allowed = new Set([...expected, ...(optionalKeys ? optionalKeys.split(' ') : [])]);
-  return expected.every(key => Object.prototype.hasOwnProperty.call(value, key)) && Object.keys(value).every(key => allowed.has(key));
+  return expected.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => allowed.has(key));
 }
+const unique = (items: readonly unknown[]): boolean => new Set(items).size === items.length;
 function id(value: unknown): value is string { return typeof value === 'string' && ID.test(value); }
 function digest(value: unknown): value is string { return typeof value === 'string' && DIGEST.test(value); }
 function integer(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER - 1): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && !Object.is(value, -0) && value >= min && value <= max; }
@@ -34,7 +35,7 @@ function oneOf(value: unknown, values: string): boolean { return typeof value ==
 function text(value: unknown, max: number): value is string { return typeof value === 'string' && value.trim().length > 0 && value.length <= max; }
 function optionalId(value: unknown): boolean { return value === null || id(value); }
 function list(value: unknown, max: number, check: (item: unknown) => boolean): value is unknown[] { return Array.isArray(value) && value.length <= max && value.every(check); }
-function ids(value: unknown, max: number): value is string[] { return list(value, max, id) && new Set(value).size === value.length; }
+function ids(value: unknown, max: number): value is string[] { return list(value, max, id) && unique(value); }
 function freeze<T>(value: T): T {
   if (value !== null && typeof value === 'object') { for (const item of Object.values(value)) freeze(item); Object.freeze(value); }
   return value;
@@ -52,7 +53,7 @@ function parse<T>(value: unknown, check: (data: unknown) => boolean): T | null {
 }
 function source(value: unknown): boolean {
   return fields(value, 'documentId revision replacementEpoch historyEpoch resourceGeneration rendererGeneration width height sourceDigest sourceDigestAlgorithm sourceTier')
-    && id(value.documentId) && ['revision', 'replacementEpoch', 'historyEpoch', 'resourceGeneration', 'rendererGeneration'].every(key => integer(value[key]))
+    && id(value.documentId) && 'revision replacementEpoch historyEpoch resourceGeneration rendererGeneration'.split(' ').every(key => integer(value[key]))
     && integer(value.width, 1, 65536) && integer(value.height, 1, 65536) && digest(value.sourceDigest)
     && value.sourceDigestAlgorithm === 'sha256-native-source-v1' && oneOf(value.sourceTier, 'S0|S1|S2|S3|S4');
 }
@@ -81,22 +82,24 @@ const MODEL_PARAMS: FieldRanges = Object.freeze({
  * extremes (`nativeRanges.parity.browser.test.ts`); `treatmentMapping.ts` still checks every mapped
  * value against the live registry, so this table can never exceed what the effect accepts.
  */
+const pm = (field: string) => [field, -1000, 1000] as const;
 const OP_PARAMS: FieldRanges = Object.freeze({
   exposure: [['exposureMilliEv', -8000, 8000]],
-  'brightness-contrast': [['brightnessPermille', -1000, 1000], ['contrastPermille', -1000, 1000]],
-  temperature: [['temperaturePermille', -1000, 1000], ['tintPermille', -250, 250]],
-  vibrance: [['vibrancePermille', -1000, 1000], ['saturationPermille', -1000, 1000]],
-  clarity: [['amountPermille', -1000, 1000], ['radiusPixels', 1, 64]],
+  curves: 'blackPermille toePermille midPermille shoulderPermille whitePermille'.split(' ').map(pm),
+  'brightness-contrast': [pm('brightnessPermille'), pm('contrastPermille')],
+  temperature: [pm('temperaturePermille'), ['tintPermille', -250, 250]],
+  vibrance: [pm('vibrancePermille'), pm('saturationPermille')],
+  clarity: [pm('amountPermille'), ['radiusPixels', 1, 64]],
   'gaussian-blur': MODEL_PARAMS['gaussian-blur']!,
   sharpen: MODEL_PARAMS.sharpen!,
-  vignette: [['vignettePermille', -1000, 1000]],
+  vignette: [pm('vignettePermille')],
   'film-grain': [['grainPermille', 0, 1000]],
   sepia: [['sepiaPermille', 0, 1000]],
   glow: [['glowPermille', 0, 2000]],
   invert: [],
-  'shadows-highlights': [['shadowsPermille', -1000, 1000], ['highlightsPermille', -1000, 1000]],
-  'color-range': COLOR_FIELDS.map(field => [field, -1000, 1000] as const),
-  'split-tone': [['splitTonePermille', -1000, 1000]],
+  'shadows-highlights': [pm('shadowsPermille'), pm('highlightsPermille')],
+  'color-range': COLOR_FIELDS.map(pm),
+  'split-tone': [pm('splitTonePermille')],
 });
 /** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;
@@ -231,16 +234,17 @@ function inputContext(value: unknown): boolean {
 }
 function input(value: unknown): boolean {
   if (!isExactDataRecord(value)) return false;
+  const withDecision = (keys: string, key = 'decisionId'): boolean =>
+    fields(value, keys) && id(value[key]) && inputContext(value.context) && (value.context as Data).decisionId === value[key];
   switch (value.type) {
     case 'submit': return fields(value, 'type text context') && text(value.text, 2000) && (value.context === null || inputContext(value.context));
     case 'steer': return fields(value, 'type text context') && text(value.text, 2000) && inputContext(value.context);
-    case 'accept-demonstration': return fields(value, 'type reviewId context') && id(value.reviewId) && inputContext(value.context) && (value.context as Data).decisionId === value.reviewId;
-    case 'view-taste': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
-    case 'finish-taste': return fields(value, 'type decisionId context') && id(value.decisionId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
+    case 'accept-demonstration': return withDecision('type reviewId context', 'reviewId');
+    case 'view-taste': case 'choose-direction': return withDecision('type decisionId branchId context') && id(value.branchId);
+    case 'finish-taste': return withDecision('type decisionId context');
     case 'start-taste': return fields(value, 'type context', 'instanceId') && inputContext(value.context)
-      && (!Object.prototype.hasOwnProperty.call(value, 'instanceId') || id(value.instanceId));
-    case 'answer-taste': return fields(value, 'type decisionId answer context') && id(value.decisionId) && oneOf(value.answer, 'prefer-a|prefer-b|neither|too-similar') && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
-    case 'choose-direction': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
+      && (!Object.hasOwn(value, 'instanceId') || id(value.instanceId));
+    case 'answer-taste': return withDecision('type decisionId answer context') && oneOf(value.answer, 'prefer-a|prefer-b|neither|too-similar');
     case 'accept-region': return fields(value, 'type region context') && region(value.region) && inputContext(value.context);
     case 'set-scope': return fields(value, 'type scope context') && scope(value.scope) && inputContext(value.context);
     case 'set-involvement': return fields(value, 'type involvement') && oneOf(value.involvement, 'guide|collaborate|finish-draft');
@@ -253,6 +257,7 @@ function input(value: unknown): boolean {
 }
 
 const REFUSALS = 'invalid-input|unsupported|needs-source|needs-target|needs-clarification|stale-source|stale-attempt|stale-frame|stale-region|stale-context|ownership-changed|proof-unavailable|capacity|clause-budget|cancelled|busy|permission-required|allowance-exhausted|provider-unavailable|recovery-required|publication-refused';
+export const CREATIVE_ASSIGNMENT_REFUSALS_V1: readonly CreativeAssignmentRefusalV1[] = Object.freeze(REFUSALS.split('|') as CreativeAssignmentRefusalV1[]);
 
 function evidence(value: unknown): boolean {
   if (!isExactDataRecord(value)) return false;
@@ -323,7 +328,7 @@ function seriesBudget(value: unknown): boolean {
     && targets.reduce((sum, item) => sum + (item.activeMillisecondsSpent as number), 0) === value.activeMillisecondsSpent;
 }
 function seriesPreparedEvidence(value: unknown): boolean {
-  return fields(value, 'draftId graphDigest outputDigest proofDigest sourceDigest') && id(value.draftId) && ['graphDigest', 'outputDigest', 'proofDigest', 'sourceDigest'].every(key => digest(value[key]));
+  return fields(value, 'draftId graphDigest outputDigest proofDigest sourceDigest') && id(value.draftId) && 'graphDigest outputDigest proofDigest sourceDigest'.split(' ').every(key => digest(value[key]));
 }
 function seriesNoPublication(value: unknown): boolean {
   return fields(value, 'version seriesId scopeRevision documentRefId attemptId disposition') && value.version === 'series-no-publication-v1' && id(value.seriesId)
@@ -331,13 +336,14 @@ function seriesNoPublication(value: unknown): boolean {
 }
 function seriesTarget(value: unknown): boolean {
   if (!isExactDataRecord(value) || !id(value.documentRefId)) return false;
+  const base = 'documentRefId phase';
   switch (value.phase) {
-    case 'not-started': case 'excluded': return fields(value, 'documentRefId phase');
-    case 'preparing': return fields(value, 'documentRefId phase attemptId kind retainedEvidence') && id(value.attemptId)
+    case 'not-started': case 'excluded': return fields(value, base);
+    case 'preparing': return fields(value, `${base} attemptId kind retainedEvidence`) && id(value.attemptId)
       && (value.kind === 'initial' && value.retainedEvidence === null || value.kind === 'exact-rebuild' && seriesPreparedEvidence(value.retainedEvidence));
-    case 'ready': case 'unchanged': return fields(value, 'documentRefId phase evidence') && seriesPreparedEvidence(value.evidence);
-    case 'unavailable': case 'needs-decision': return fields(value, 'documentRefId phase reason') && oneOf(value.reason, REFUSALS);
-    case 'failed': return fields(value, 'documentRefId phase reason noPublication') && oneOf(value.reason, REFUSALS) && seriesNoPublication(value.noPublication) && (value.noPublication as Data).documentRefId === value.documentRefId;
+    case 'ready': case 'unchanged': return fields(value, `${base} evidence`) && seriesPreparedEvidence(value.evidence);
+    case 'unavailable': case 'needs-decision': return fields(value, `${base} reason`) && oneOf(value.reason, REFUSALS);
+    case 'failed': return fields(value, `${base} reason noPublication`) && oneOf(value.reason, REFUSALS) && seriesNoPublication(value.noPublication) && (value.noPublication as Data).documentRefId === value.documentRefId;
     default: return false;
   }
 }
@@ -390,7 +396,7 @@ function seriesManifest(value: unknown): boolean {
       if (oneOf(item.disposition, 'ready|unchanged')) {
         if (!seriesSourceHead(item.sourceHead) || !seriesPreparedEvidence(item.evidence)) return false;
         return intent?.kind !== 'neutral-patch' || intent.sourceDigest === (item.evidence as Data).sourceDigest
-          && ['documentRefId', 'headTileDocumentId', 'headRevisionAtAdd', 'versionCount'].every(key => (intent.sourceHead as Data)[key] === (item.sourceHead as Data)[key]);
+          && 'documentRefId headTileDocumentId headRevisionAtAdd versionCount'.split(' ').every(key => (intent.sourceHead as Data)[key] === (item.sourceHead as Data)[key]);
       }
       return oneOf(item.disposition, 'excluded|unavailable|needs-decision|failed|not-started') && (item.sourceHead === null || seriesSourceHead(item.sourceHead)) && item.evidence === null;
     })) return false;
@@ -474,7 +480,7 @@ function demonstration(value: unknown): boolean {
 
 function standingBrief(value: unknown): boolean {
   return fields(value, 'objective keep avoid successChecks updatedAt') && typeof value.objective === 'string' && value.objective.length <= 400 && integer(value.updatedAt)
-    && ['keep', 'avoid', 'successChecks'].every(key => list(value[key], 6, item => typeof item === 'string' && item.length <= 240));
+    && 'keep avoid successChecks'.split(' ').every(key => list(value[key], 6, item => typeof item === 'string' && item.length <= 240));
 }
 function contextMaterial(value: unknown, manifest: ProjectContextManifestV1): boolean {
   if (!fields(value, 'version manifestDigest standingBrief entries') || value.version !== 'project-context-material-v1' || value.manifestDigest !== manifest.manifestDigest
@@ -496,10 +502,11 @@ function contextMaterial(value: unknown, manifest: ProjectContextManifestV1): bo
     && covered.every(dependency => manifest.dependencies.some(member => dependencyMatches(dependency, member as unknown as Data)));
 }
 
-export function parseCreativeAssignmentSourceV1(value: unknown): CreativeAssignmentSourceV1 | null { return parse(value, source); }
-export function parseCreativeAssignmentOperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false)); }
+const parser = <T>(check: (data: unknown) => boolean) => (value: unknown): T | null => parse<T>(value, check);
+export const parseCreativeAssignmentSourceV1 = parser<CreativeAssignmentSourceV1>(source);
+export const parseCreativeAssignmentOperationValueV1 = parser<CreativeAssignmentOperationValueV1>(item => operation(item, false));
 /** ADR 0099: an operation value as a model-backed route may propose it — CP2 § 2's ranges, never the native ones. */
-export function parseCreativeAssignmentCp2OperationValueV1(value: unknown): CreativeAssignmentOperationValueV1 | null { return parse(value, item => operation(item, false, MODEL_PARAMS)); }
+export const parseCreativeAssignmentCp2OperationValueV1 = parser<CreativeAssignmentOperationValueV1>(item => operation(item, false, MODEL_PARAMS));
 /**
  * ADR 0099: whether a model-origin graph proposes only values inside CP2 § 2. A field is the model's
  * proposal unless it equals the same instance's value in `base`, the graph the request carried in — a
@@ -507,56 +514,47 @@ export function parseCreativeAssignmentCp2OperationValueV1(value: unknown): Crea
  * stays as it was. Both graphs must already be admitted by `parseCreativeAssignmentGraphV1`.
  */
 export function creativeAssignmentGraphWithinCp2BoundsV1(graph: CreativeAssignmentGraphV1, base: CreativeAssignmentGraphV1): boolean {
+  const canon = (v: unknown) => canonicalStableJson(v, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
   const newKinds = base.operations.filter(item => !Object.hasOwn(MODEL_PARAMS, item.kind));
   if (newKinds.some(item => {
     const index = base.operations.indexOf(item);
-    return !graph.operations[index] || canonicalStableJson(graph.operations[index], CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
-      !== canonicalStableJson(item, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+    return !graph.operations[index] || canon(graph.operations[index]) !== canon(item);
   })) return false;
   return graph.operations.every(item => {
-    if (!Object.hasOwn(MODEL_PARAMS, item.kind)) {
-      return newKinds.some(previous => canonicalStableJson(previous, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
-        === canonicalStableJson(item, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1));
-    }
+    if (!Object.hasOwn(MODEL_PARAMS, item.kind)) return newKinds.some(previous => canon(previous) === canon(item));
     const carried = base.operations.find(previous => previous.instanceId === item.instanceId && previous.kind === item.kind) as unknown as Data | undefined;
     const values = item as unknown as Data;
     return (MODEL_PARAMS[item.kind] ?? []).every(([key, min, max]) => integer(values[key], min, max) || carried !== undefined && carried[key] === values[key]);
   });
 }
-export function parseCreativeAssignmentRegionV1(value: unknown): CreativeAssignmentRegionV1 | null { return parse(value, region); }
-export function parseCreativeAssignmentGraphV1(value: unknown): CreativeAssignmentGraphV1 | null { return parse(value, graph); }
-export function parseProjectContextManifestV1(value: unknown): ProjectContextManifestV1 | null { return parse(value, contextManifest); }
-export function parseCreativeAssignmentBriefV1(value: unknown): CreativeAssignmentBriefV1 | null { return parse(value, brief); }
+export const parseCreativeAssignmentRegionV1 = parser<CreativeAssignmentRegionV1>(region);
+export const parseCreativeAssignmentGraphV1 = parser<CreativeAssignmentGraphV1>(graph);
+export const parseProjectContextManifestV1 = parser<ProjectContextManifestV1>(contextManifest);
+export const parseCreativeAssignmentBriefV1 = parser<CreativeAssignmentBriefV1>(brief);
 /** Shape and internal correlation only. Use verifyCreativeAssignmentDraftV1 for the graph digest. */
-export function parseCreativeAssignmentDraftV1(value: unknown): CreativeAssignmentDraftV1 | null { return parse(value, draft); }
-export function parseCreativeAssignmentAttemptV1(value: unknown): CreativeAssignmentAttemptV1 | null { return parse(value, attempt); }
-export function parseCreativeAssignmentFrameV1(value: unknown): CreativeAssignmentFrameV1 | null { return parse(value, frame); }
-export function parseCreativeAssignmentInputContextV1(value: unknown): CreativeAssignmentInputContextV1 | null { return parse(value, inputContext); }
-export function parseCreativeAssignmentInputV1(value: unknown): CreativeAssignmentInputV1 | null { return parse(value, input); }
-
+export const parseCreativeAssignmentDraftV1 = parser<CreativeAssignmentDraftV1>(draft);
+export const parseCreativeAssignmentAttemptV1 = parser<CreativeAssignmentAttemptV1>(attempt);
+export const parseCreativeAssignmentFrameV1 = parser<CreativeAssignmentFrameV1>(frame);
+export const parseCreativeAssignmentInputContextV1 = parser<CreativeAssignmentInputContextV1>(inputContext);
+export const parseCreativeAssignmentInputV1 = parser<CreativeAssignmentInputV1>(input);
 /** A parsed mechanical report still needs its private native proof ticket. */
-export function parseCreativeAssignmentEvidenceV1(value: unknown): CreativeAssignmentEvidenceV1 | null { return parse(value, evidence); }
-
-export function parseCreativeAssignmentPublicationReviewV1(value: unknown): CreativeAssignmentPublicationReviewV1 | null { return parse(value, review); }
-export function parseCreativeAssignmentEvaluationV1(value: unknown): CreativeAssignmentEvaluationV1 | null { return parse(value, evaluation); }
-
-export function parseProjectContextPayloadV1(value: unknown): ProjectContextPayloadV1 | null { return parse(value, contextPayload); }
-export function parseSeriesPreparationScopeV1(value: unknown): SeriesPreparationScopeV1 | null { return parse(value, seriesScope); }
-export function parseSeriesWorkBudgetV1(value: unknown): SeriesWorkBudgetV1 | null { return parse(value, seriesBudget); }
-export function parseSeriesPreparationStateV1(value: unknown): SeriesPreparationStateV1 | null { return parse(value, seriesState); }
-
+export const parseCreativeAssignmentEvidenceV1 = parser<CreativeAssignmentEvidenceV1>(evidence);
+export const parseCreativeAssignmentPublicationReviewV1 = parser<CreativeAssignmentPublicationReviewV1>(review);
+export const parseCreativeAssignmentEvaluationV1 = parser<CreativeAssignmentEvaluationV1>(evaluation);
+export const parseProjectContextPayloadV1 = parser<ProjectContextPayloadV1>(contextPayload);
+export const parseSeriesPreparationScopeV1 = parser<SeriesPreparationScopeV1>(seriesScope);
+export const parseSeriesWorkBudgetV1 = parser<SeriesWorkBudgetV1>(seriesBudget);
+export const parseSeriesPreparationStateV1 = parser<SeriesPreparationStateV1>(seriesState);
 /** Inert shape only; native admission checks the inspected head, pixels and actual rectangle extent. */
-export function parseSeriesTargetColorIntentV1(value: unknown): SeriesTargetColorIntentV1 | null { return parse(value, seriesTargetColorIntent); }
+export const parseSeriesTargetColorIntentV1 = parser<SeriesTargetColorIntentV1>(seriesTargetColorIntent);
 /** Structural correlation only; verifySeriesDraftManifestV1 also checks canonical digests. */
-export function parseSeriesDraftManifestV1(value: unknown): SeriesDraftManifestV1 | null { return parse(value, seriesManifest); }
+export const parseSeriesDraftManifestV1 = parser<SeriesDraftManifestV1>(seriesManifest);
 /** Shape only. verifySeriesKeepReviewV1 binds this exact subset to a verified manifest. */
-export function parseSeriesKeepReviewV1(value: unknown): SeriesKeepReviewV1 | null { return parse(value, seriesReview); }
-
+export const parseSeriesKeepReviewV1 = parser<SeriesKeepReviewV1>(seriesReview);
 /** Shape/factual correlation only. A restored dispatching row is not safe to resume. */
-export function parseSeriesPublicationJournalV1(value: unknown): SeriesPublicationJournalV1 | null { return parse(value, seriesJournal); }
-
+export const parseSeriesPublicationJournalV1 = parser<SeriesPublicationJournalV1>(seriesJournal);
 /** Parsing cannot replace the native manual-span witness or create an ownership-reconciliation grant. */
-export function parseCreativeAssignmentDemonstrationV1(value: unknown): CreativeAssignmentDemonstrationV1 | null { return parse(value, demonstration); }
+export const parseCreativeAssignmentDemonstrationV1 = parser<CreativeAssignmentDemonstrationV1>(demonstration);
 
 /** Exact membership and shape only. Live value provenance is checked by CP12, not this parser. */
 export function parseProjectContextMaterialV1(value: unknown, manifestValue: unknown): ProjectContextMaterialV1 | null {

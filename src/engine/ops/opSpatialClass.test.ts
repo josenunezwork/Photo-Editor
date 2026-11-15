@@ -112,11 +112,13 @@ describe('spatial pads are finite, positive, and param-derived', () => {
     expect(at(20)).toBeLessThanOrEqual(at(40));
   });
 
-  it('gaussian pad stays monotone across the pyramid crossover (sigma 40 -> 41)', () => {
-    const direct = gaussianReachPx(40, 40, LAYER_SIZE);
-    const pyramid = gaussianReachPx(41, 41, LAYER_SIZE);
-    expect(pyramid).toBeGreaterThanOrEqual(direct);
-    // sigma 300 (slider max) engages multiple pyramid levels and must stay finite.
+  it('gaussian pad stays monotone across every pyramid crossover up to 300', () => {
+    let prev = gaussianReachPx(0, 0, LAYER_SIZE);
+    for (let sigma = 0.25; sigma <= 300; sigma += 0.25) {
+      const cur = gaussianReachPx(sigma, sigma, LAYER_SIZE);
+      expect(cur).toBeGreaterThanOrEqual(prev);
+      prev = cur;
+    }
     expect(Number.isFinite(gaussianReachPx(300, 300, LAYER_SIZE))).toBe(true);
   });
 

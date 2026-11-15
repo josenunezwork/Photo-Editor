@@ -11,7 +11,16 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-import { curvePointCount, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
+import { curvePointCount, CURVE_EDIT_COPY, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+
+beforeEach(() => {
+  Object.defineProperties(HTMLElement.prototype, {
+    setPointerCapture: { configurable: true, value: vi.fn() },
+    hasPointerCapture: { configurable: true, value: vi.fn(() => false) },
+    releasePointerCapture: { configurable: true, value: vi.fn() },
+  });
+});
 
 afterEach(() => {
   cleanup();
@@ -284,6 +293,29 @@ describe('CurvesWidget point interaction', () => {
     expect(currentCurves()).toEqual(added);
   });
 
+  it('scrubs a selected curve coordinate through one native transaction', () => {
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+    });
+    const curves = defaultCurveMap();
+    curves.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
+    const preview = vi.fn((_value: unknown) => true);
+    const commit = vi.fn(() => true);
+    render(<TooltipProvider><CurvesWidget createGesture={() => ({ preview, commit, cancel: () => true })} curves={curves} histogram={null} /></TooltipProvider>);
+    fireEvent.click(screen.getByLabelText(/Curve point 2,/));
+    const input = screen.getByRole('textbox', { name: CURVE_EDIT_COPY.outputLabel });
+    fireEvent.pointerDown(input, { pointerId: 1, clientX: 30, button: 0 });
+    fireEvent.pointerMove(input, { pointerId: 1, clientX: 50, buttons: 1 });
+    fireEvent.pointerMove(input, { pointerId: 1, clientX: 70, buttons: 1 });
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(commit).not.toHaveBeenCalled();
+    fireEvent.pointerUp(input, { pointerId: 1 });
+    fireEvent.lostPointerCapture(input, { pointerId: 1 });
+    expect(commit).toHaveBeenCalledOnce();
+    expect(preview.mock.calls.at(-1)?.[0]).toMatchObject({ value: expect.arrayContaining([expect.objectContaining({ id: 'mid', y: 0.51 })]) });
+  });
+
   it('retains a stable selected point through keyboard edits after sorting', () => {
     const curves = defaultCurveMap();
     curves.value = [
@@ -417,5 +449,29 @@ describe('ToneWidgets coarse-pointer targets', () => {
     for (const group of groups) {
       expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
     }
+  });
+});
+
+
+describe('Levels endpoint numeric controls', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+    useEditorStore.getState().setDocument(null);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('types an endpoint and resets the pair with a single undoable label action', () => {
+    const editor = levelsFixture();
+    const input = screen.getByRole('spinbutton', { name: 'Input black value' });
+    fireEvent.change(input, { target: { value: '0.2' } });
+    fireEvent.blur(input);
+    expect(editor.levels().value.lowInput).toBe(0.2);
+    expect(historySize()).toBe(1);
+    fireEvent.doubleClick(screen.getByRole('button', { name: ADJUSTMENT_CONTROL_COPY.resetLabel('Input') }));
+    expect(editor.levels().value.lowInput).toBe(0);
+    expect(editor.levels().value.highInput).toBe(1);
+    expect(historySize()).toBe(2);
+    act(() => useEditorStore.getState().undo());
+    expect(editor.levels().value.lowInput).toBe(0.2);
   });
 });

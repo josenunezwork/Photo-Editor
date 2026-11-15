@@ -73,7 +73,12 @@ const AskSetSheet = retryableSurface(async () => ({ default: (await import('@/ui
 const SAVED_SERIES_PROJECT_LIMIT = 24;
 /** MAGIC1 A1: how long after Ask's own Undo the restored photo is admitted again (Continue From This Photo's path). */
 const UNDO_ADMISSION_DELAY_MS = 250;
-const generalImageTasksAvailable = typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__;
+const generalImageTasksAvailable = __AGENTIC_PROVIDERS__;
+const subscribeNoEngine = () => () => undefined;
+const absentEngineConnection = { phase: 'absent' as const, worker: null, working: false };
+const getAbsentEngineConnection = () => absentEngineConnection;
+const getNullEngineValue = () => null;
+const emptyEngineEstimate = { minutes: null, costMicros: null };
 
 type CancelledWrittenIntentionNotice = Readonly<{
   kind: 'cancelled-written-intention';
@@ -179,9 +184,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
   const preparationEnabled = !automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId;
   // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal.
   const currentDocumentRevision = useEditorStore(state => state.document);
-  const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
-  const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
-  const engineOffer = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.getOffer, generalImageSessionSetup.getOffer);
+  const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
+  const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
+  const engineOffer = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue);
   // A picture of the open photo for the empty panel: read once when Ask opens or the document changes, on this device only.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -543,10 +548,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
         && view.brief.clauses.every(clause => clause.support === 'already-satisfied'))
     ),
   );
+  const subjectBackgroundEligible = askSubjectStartersEligible(currentDocumentRevision);
   const { starterThumbnails, onMoreMoodsOpenChange } = useAskStarterThumbnails({
     active,
     startersVisible,
     area: areaStarters,
+    subjectBackgroundEligible,
     measuredEnhance,
     session,
   });
@@ -757,7 +764,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
   };
   const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
-  const estimate = engineEstimate(connection.worker);
+  const estimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
   const engineWordsPending = draft.text.trim().length > 0 && !onDeviceServes(draft.text);
   const engineOffered = generalImageTasksAvailable && !generalImageOpen && (engineSetup !== null || engineOffer !== null);
   const consumedContext = session?.context.getConsumed() ?? null;
@@ -845,7 +852,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
         onComposerCompositionChange={changeComposerComposition} draftFocusHandoff={draftFocusHandoff}
         progressive={progressive}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
-        subjectBackgroundEligible={askSubjectStartersEligible(currentDocumentRevision)}
+        subjectBackgroundEligible={subjectBackgroundEligible}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined}
         onKeep={async review => {
           const live = sessionRef.current;

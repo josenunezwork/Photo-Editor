@@ -21,7 +21,7 @@ function Preview({ label, source, preview, canvas, time }: {
       style={{ backgroundImage: 'conic-gradient(var(--checker-tint) 25%, transparent 0 50%, var(--checker-tint) 0 75%, transparent 0)', backgroundSize: '16px 16px' }}>
       <canvas aria-label={COPY.image(label, source.title, source.tileDocumentId, metadata)} className="max-h-full max-w-full object-contain"
         height={0} hidden={preview.status !== 'ready'} ref={canvas} role="img" width={0} />
-      {preview.status !== 'ready' ? <p className="p-3 text-[12px] leading-5 text-secondary">{versionReviewPreviewMessage(preview)}</p> : null}
+      {preview.status !== 'ready' ? <p className="p-3 text-[12px] leading-5 text-on-canvas">{versionReviewPreviewMessage(preview)}</p> : null}
     </div>
   </section>;
 }

@@ -35,11 +35,12 @@ it('seeds the largest centered preset frame, replaces it on an explicit preset c
   const { result } = renderHook(() => useCropPreviewEntry(ports));
   act(() => { expect(result.current.start('canvas', undefined, true)).toBe(true); });
   expect(interactionRef.current).toMatchObject({ type: 'crop', rect: { x: 200, y: 0, w: 800, h: 800 } });
+  (interactionRef.current as { angle?: number }).angle = .1;
   act(() => {
     useEditorStore.getState().updateToolOptions({ cropAspectRatio: '4:5' });
     expect(result.current.start('canvas', undefined, true)).toBe(true);
   });
-  expect(interactionRef.current).toMatchObject({ rect: { x: 280, y: 0, w: 640, h: 800 } });
+  expect(interactionRef.current).toMatchObject({ angle: .1, rect: { x: 280, y: 0, w: 640, h: 800 } });
   const frame = interactionRef.current;
   act(() => { result.current.start('canvas'); });
   expect(interactionRef.current).toBe(frame);

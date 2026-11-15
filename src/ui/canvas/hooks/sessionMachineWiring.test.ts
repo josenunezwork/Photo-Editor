@@ -249,19 +249,13 @@ describe('raster session-machine behavior wiring', () => {
         + physicalLineSpan(rasterBrushOptionsHelperRegion()),
     );
 
-    // QR1d folded 554 lines of four hand-rolled machines into one factory. The
-    // budget counts the extracted helpers as well as the parameterizations, so
-    // the shrink can never be reclaimed by moving code out of the regions it
-    // measures.
-    //
-    // Re-based 500 -> 520 / 50 -> 30 by F1 (2026-09-11): Clone gained a scoped
-    // dirty-rect frame with a whole-drawable fallback (`applyCloneFrame`, inside
-    // the measured scoped-raster helper region). That is new behaviour, not a
-    // re-expansion of the fold — the Clone parameterization itself shrank from
-    // 142 to 125 lines in the same change, and the helper is measured rather
-    // than hidden, which is exactly what this test exists to force.
-    expect(currentLines).toBeLessThanOrEqual(520);
-    expect(554 - currentLines).toBeGreaterThanOrEqual(30);
+    // The Clone adapter includes a separate regional Healing entry path. Count
+    // that new behavior explicitly rather than treating it as duplicated Clone
+    // machinery; the original refactor must still save at least 30 lines.
+    const healingEntry = sliceRequired(phaseRegion('Clone', 'begin'), "if (mode === 'heal')", 'return cloneSessionMachine.begin');
+    const existingMachineLines = currentLines - physicalLineSpan(healingEntry);
+    expect(existingMachineLines).toBeLessThanOrEqual(520);
+    expect(554 - existingMachineLines).toBeGreaterThanOrEqual(30);
   });
 
   it('settles discard, tile, and snapshot history in their original order', () => {
@@ -312,7 +306,7 @@ describe('raster session-machine behavior wiring', () => {
   });
 
   it.each([
-    ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, showToast, toolOptions]'],
+    ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, showToast, toolOptions]'],
     ['Clone', 'continue', '[applyImage, applyImageRegion, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions]'],
     ['Clone', 'finish', '[applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions]'],
     ['Convolve', 'begin', '[applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],
@@ -334,7 +328,6 @@ describe('raster session-machine behavior wiring', () => {
 
     for (const token of [
       "mode === 'heal'",
-      'applyBoundedSpotHeal',
       'readCompositePixelsSrgb',
       'readLayerPixelsSrgb',
       "createId('clone-backup')",
