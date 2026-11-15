@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1b773c52e865e1393189022b525fdc93990767e9",
-  "editorRevision": "1b773c52e865e1393189022b525fdc93990767e9",
+  "qualifiedBase": "189eede416a34895ce4e33d51adb45b2d1957a1a",
+  "editorRevision": "189eede416a34895ce4e33d51adb45b2d1957a1a",
   "files": [
     {
       "path": "index.html",
@@ -2496,8 +2496,8 @@
     },
     {
       "path": "scripts/ui-census-coverage.d.mts",
-      "sha256": "82e166a8be87800a8ee7a6eb9f0cf6b588809dd96731fbd77089845782e1ee40",
-      "bytes": 299
+      "sha256": "7cf31a1c3e2eab4837867a3d0085b73ba20e72b3bf21591eafcd2176bbfbee4f",
+      "bytes": 690
     },
     {
       "path": "scripts/ui-census-coverage.mjs",
