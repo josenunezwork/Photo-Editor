@@ -1665,6 +1665,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         rects,
         target.width,
         target.height,
+        target.kind,
       );
     },
     [],

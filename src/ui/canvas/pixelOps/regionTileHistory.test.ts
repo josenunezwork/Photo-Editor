@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { normalizeMaskHistoryTiles } from '@/engine/ResourceManager';
 import { captureRawTextureTiles, rawTileGlY, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 
 import {
   clampRegionRect,
   coverageBytesDirtyRect,
+  createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
   imagePixelsRegion,
   planRegionTileHistory,
@@ -303,5 +305,129 @@ describe('region geometry helpers', () => {
       20, 21, 22, 23, 24, 25, 26, 27,
       36, 37, 38, 39, 40, 41, 42, 43,
     ]);
+  });
+
+  it('normalizes float mask backups to RGBA8 and stores compressed 8-bit touched mask tiles', () => {
+    const docWidth = 5184;
+    const docHeight = 3456;
+    const rects = regionTileRects({ x: 1200, y: 900, w: 300, h: 280 }, docWidth, docHeight);
+    expect(rects).toHaveLength(4);
+
+    // Full-canvas mask edits also remain cheaper than two RGBA16F full-layer backups.
+    const allMaskRects = regionTileRects({ x: 0, y: 0, w: docWidth, h: docHeight }, docWidth, docHeight);
+    expect(regionTilesAreCheaper(allMaskRects, docWidth, docHeight, 'mask')).toBe(true);
+
+    const makeFloatBackupTile = (rect: { x: number; y: number; width: number; height: number }): RawTextureTileSnapshot => {
+      const data = new Float32Array(rect.width * rect.height * 4);
+      for (let pixel = 0; pixel < rect.width * rect.height; pixel += 1) {
+        data[pixel * 4] = 1;
+        data[pixel * 4 + 1] = 1;
+        data[pixel * 4 + 2] = 1;
+        data[pixel * 4 + 3] = 1;
+      }
+      return {
+        role: 'resource-mask',
+        storage: 'rgba16f-float32',
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        glY: rawTileGlY(docHeight, rect.y, rect.height),
+        data,
+      };
+    };
+
+    const makeLiveMaskTile = (rect: { x: number; y: number; width: number; height: number }): RawTextureTileSnapshot => {
+      const data = new Uint8Array(rect.width * rect.height * 4);
+      for (let row = 0; row < rect.height; row += 1) {
+        for (let col = 0; col < rect.width; col += 1) {
+          const dx = rect.x + col - 1350;
+          const dy = rect.y + row - 1040;
+          const dist = Math.hypot(dx, dy);
+          const maskByte = dist >= 120 ? 255 : dist <= 40 ? 0 : Math.round(((dist - 40) / 80) * 255);
+          const offset = (row * rect.width + col) * 4;
+          data[offset] = maskByte;
+          data[offset + 1] = maskByte;
+          data[offset + 2] = maskByte;
+          data[offset + 3] = 255;
+        }
+      }
+      return {
+        role: 'resource-mask',
+        storage: 'rgba8',
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        glY: rawTileGlY(docHeight, rect.y, rect.height),
+        data,
+      };
+    };
+
+    const plan = planRegionTileHistoryFromRects(
+      {
+        captureTiles: (sourceId, captureRects) => normalizeMaskHistoryTiles(
+          captureRects.map((rect) => (sourceId === 'backup' ? makeFloatBackupTile(rect) : makeLiveMaskTile(rect))),
+        ),
+      },
+      'backup',
+      'mask-layer',
+      rects,
+      docWidth,
+      docHeight,
+      'mask',
+    );
+
+    expect(plan.status).toBe('tiles');
+    if (plan.status !== 'tiles') return;
+
+    const restoreDrawableTilesChecked = vi.fn();
+    const parts = createCompatibleRegionTileDiffCommandParts(
+      { layerId: 'mask-layer', kind: 'mask' },
+      plan.diff,
+      () => ({ restoreDrawableTilesChecked }),
+    );
+
+    expect(parts.memoryBytes).toBe(plan.diff.bytes);
+    // 4 touched 256x256 mask tiles compress well below 32 KB (vs 286,654,464 bytes before).
+    expect(parts.memoryBytes).toBeLessThan(32 * 1024);
+    expect(fullLayerHistoryBytes(docWidth, docHeight)).toBe(286_654_464);
+
+    parts.undo();
+    expect(restoreDrawableTilesChecked).toHaveBeenCalledTimes(1);
+    const [, , restoredBefore, expectedAfter] = restoreDrawableTilesChecked.mock.calls[0]!;
+    expect(restoredBefore).toEqual(plan.diff.before);
+    expect(expectedAfter).toEqual(plan.diff.after);
+  });
+
+  it('round-trips every 8-bit mask value [0..255] bit-identically through float backup normalization', () => {
+    const floatData = new Float32Array(256 * 4);
+    const expectedRgba8 = new Uint8Array(256 * 4);
+    for (let value = 0; value < 256; value += 1) {
+      // Simulate IEEE-754 binary16 quantization on the GPU backup texture.
+      const f16 = new Float16Array([value / 255])[0]!;
+      floatData[value * 4] = f16;
+      floatData[value * 4 + 1] = f16;
+      floatData[value * 4 + 2] = f16;
+      floatData[value * 4 + 3] = 1;
+      expectedRgba8[value * 4] = value;
+      expectedRgba8[value * 4 + 1] = value;
+      expectedRgba8[value * 4 + 2] = value;
+      expectedRgba8[value * 4 + 3] = 255;
+    }
+
+    const [normalized] = normalizeMaskHistoryTiles([{
+      role: 'resource-mask',
+      storage: 'rgba16f-float32',
+      x: 0,
+      y: 0,
+      width: 16,
+      height: 16,
+      glY: 0,
+      data: floatData,
+    }]);
+
+    expect(normalized?.storage).toBe('rgba8');
+    expect(normalized?.data).toEqual(expectedRgba8);
   });
 });
