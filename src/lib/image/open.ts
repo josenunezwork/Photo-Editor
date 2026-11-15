@@ -9,6 +9,7 @@ import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { PNG_SIGNATURE } from './encodedDimensions';
+import { probeImageDimensionsFast } from './fastHeaderProbe';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
@@ -28,6 +29,40 @@ export interface OpenedImage {
 }
 
 export type LayerUploader = (layerId: string, source: TexImageSource) => void;
+export type ScaledLayerUploader = (
+  layerId: string,
+  source: TexImageSource,
+  targetWidth: number,
+  targetHeight: number,
+) => void;
+
+export interface OpenedFullResolutionImage {
+  readonly layerId: string;
+  readonly bitmap: TexImageSource;
+  readonly width: number;
+  readonly height: number;
+  close(): void;
+}
+
+const PROGRESSIVE_PREVIEW_MAX_EDGE = 2_048;
+const warmedOpens = new WeakMap<File, Promise<OpenedImage>>();
+
+interface BrowserImageDecoderInstance {
+  decode(): Promise<{ image: VideoFrame }>;
+  close(): void;
+}
+
+interface BrowserImageDecoderConstructor {
+  new (init: {
+    data: ReadableStream<Uint8Array>;
+    type: string;
+    desiredWidth: number;
+    desiredHeight: number;
+    colorSpaceConversion?: 'default' | 'none';
+    preferAnimation?: boolean;
+  }): BrowserImageDecoderInstance;
+  isTypeSupported?(type: string): Promise<boolean>;
+}
 
 /**
  * The result of {@link probePlacedImageSourceSize}, bound to the exact `File`
@@ -53,6 +88,12 @@ export interface OpenImageOptions {
    * dimensions — the texture fit is always re-derived from `maxTextureSize`.
    */
   probe?: PlacedImageProbe;
+  /**
+   * Uploads a screen-resolution preview first for large JPEGs/WebPs and resolves
+   * `fullResolutionReady` after the next paint so the editor opens without blocking on full decode.
+   */
+  progressive?: boolean;
+  uploadPreviewToLayer?: ScaledLayerUploader;
 }
 
 export interface ImportedLayer {
@@ -71,7 +112,49 @@ export function isSupportedImageFile(file: File): boolean {
   );
 }
 
+/** Starts decoding a hub sample or hovered file once so clicking consumes the ready bitmap. */
+export function warmImageOpen(file: File): void {
+  if (warmedOpens.has(file)) return;
+  const pending = openImageFileInternal(file, {}, 'open');
+  warmedOpens.set(file, pending);
+  void pending.catch(() => {
+    if (warmedOpens.get(file) === pending) {
+      warmedOpens.delete(file);
+    }
+  });
+}
+
 export async function openImageFile(
+  file: File,
+  options: OpenImageOptions = {},
+  sourceImportMode: RasterSourceImportMode = 'open',
+): Promise<OpenedImage> {
+  if (sourceImportMode === 'open' && !options.probe) {
+    const cached = warmedOpens.get(file);
+    if (cached) {
+      warmedOpens.delete(file);
+      const warmed = await cached;
+      if (!options.maxTextureSize || (warmed.originalWidth <= options.maxTextureSize && warmed.originalHeight <= options.maxTextureSize)) {
+        return warmed;
+      }
+      closeBitmap(warmed.bitmap);
+    }
+  }
+  return openImageFileInternal(file, options, sourceImportMode);
+}
+
+async function probeDimensionsForImport(
+  file: File,
+  sourceImportMode: RasterSourceImportMode,
+): Promise<{ width: number; height: number }> {
+  if (sourceImportMode === 'open') {
+    const fast = await probeImageDimensionsFast(file);
+    if (fast) return fast;
+  }
+  return probeImageDimensions(file);
+}
+
+async function openImageFileInternal(
   file: File,
   options: OpenImageOptions = {},
   sourceImportMode: RasterSourceImportMode = 'open',
@@ -82,7 +165,7 @@ export async function openImageFile(
   // other source could silently mis-scale the layer.
   const probedDimensions = options.probe?.file === file ? options.probe.source : null;
   const [dimensions, content] = await Promise.all([
-    probedDimensions ?? probeImageDimensions(file),
+    probedDimensions ?? probeDimensionsForImport(file, sourceImportMode),
     file.arrayBuffer(),
   ]);
   const sourceBytes = new Uint8Array(content);
@@ -114,25 +197,10 @@ export async function openImageFile(
   }
 
   if (typeof createImageBitmap === 'function') {
-    const [decodedBitmap, sourceProvenance] = await Promise.all([
-      createImageBitmap(file, {
-        colorSpaceConversion: 'default',
-        imageOrientation: 'from-image',
-        premultiplyAlpha: 'none',
-        resizeHeight: target.height,
-        resizeQuality: 'high',
-        resizeWidth: target.width,
-      }),
+    const [bitmap, sourceProvenance] = await Promise.all([
+      decodeFullResolutionBitmap(file, target, sourceBytes),
       sourceProvenancePromise,
     ]);
-    // An unscaled source that declares no colour transform was decoded without
-    // one, so the Canvas2D normalization below would change nothing but the
-    // backing storage — to premultiplied 8-bit, which destroys RGB beneath
-    // zero alpha. Upload the straight-alpha bitmap instead. A resized source
-    // has already been resampled by `createImageBitmap` and stays on the
-    // existing path: resampling loss is a separate, acknowledged case.
-    const exactAlpha = !target.resized && declaresNoColorTransform(sourceBytes);
-    const bitmap = exactAlpha ? decodedBitmap : normalizeBitmapToSrgbSurface(decodedBitmap, target.width, target.height);
 
     return {
       bitmap,
@@ -150,6 +218,33 @@ export async function openImageFile(
   }
 
   return loadWithImageElement(file, target, extractedProfile, dpi, await sourceProvenancePromise);
+}
+
+async function decodeFullResolutionBitmap(
+  file: File,
+  target: { width: number; height: number; resized: boolean },
+  sourceBytes: Uint8Array,
+): Promise<TexImageSource> {
+  const decodedBitmap = await createImageBitmap(file, {
+    colorSpaceConversion: 'default',
+    imageOrientation: 'from-image',
+    premultiplyAlpha: 'none',
+    ...(target.resized
+      ? {
+          resizeHeight: target.height,
+          resizeQuality: 'high' as const,
+          resizeWidth: target.width,
+        }
+      : {}),
+  });
+  // An unscaled source that declares no colour transform was decoded without
+  // one, so the Canvas2D normalization below would change nothing but the
+  // backing storage — to premultiplied 8-bit, which destroys RGB beneath
+  // zero alpha. Upload the straight-alpha bitmap instead. A resized source
+  // has already been resampled by `createImageBitmap` and stays on the
+  // existing path: resampling loss is a separate, acknowledged case.
+  const exactAlpha = !target.resized && declaresNoColorTransform(sourceBytes);
+  return exactAlpha ? decodedBitmap : normalizeBitmapToSrgbSurface(decodedBitmap, target.width, target.height);
 }
 
 /**
@@ -250,12 +345,187 @@ function normalizeBitmapToSrgbSurface(bitmap: ImageBitmap, width: number, height
   return canvas;
 }
 
+function drawCanvasSourceToSrgbSurface(source: CanvasImageSource, width: number, height: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { alpha: true, colorSpace: 'srgb' });
+  if (!context) {
+    throw new Error('An sRGB decode surface is unavailable in this browser.');
+  }
+  context.drawImage(source, 0, 0, width, height);
+  return canvas;
+}
+
+function progressiveDecoderMime(file: File): string | null {
+  const lower = file.name.toLowerCase();
+  if (file.type === 'image/jpeg' || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (file.type === 'image/webp' || lower.endsWith('.webp')) return 'image/webp';
+  return null;
+}
+
+async function decodePreviewSurface(file: File, width: number, height: number): Promise<TexImageSource> {
+  const Decoder = (globalThis as { ImageDecoder?: BrowserImageDecoderConstructor }).ImageDecoder;
+  const mime = progressiveDecoderMime(file);
+  if (typeof Decoder === 'function' && typeof document !== 'undefined' && typeof file.stream === 'function' && mime) {
+    try {
+      const supported = typeof Decoder.isTypeSupported === 'function'
+        ? await Decoder.isTypeSupported(mime)
+        : true;
+      if (supported) {
+        const decoder = new Decoder({
+          data: file.stream(),
+          type: mime,
+          desiredWidth: width,
+          desiredHeight: height,
+          colorSpaceConversion: 'default',
+          preferAnimation: false,
+        });
+        try {
+          const { image } = await decoder.decode();
+          try {
+            return drawCanvasSourceToSrgbSurface(image, width, height);
+          } finally {
+            image.close();
+          }
+        } finally {
+          decoder.close();
+        }
+      }
+    } catch {
+      // Fall back to createImageBitmap when a stream cannot be DCT-scaled by ImageDecoder.
+    }
+  }
+
+  const decoded = await createImageBitmap(file, {
+    colorSpaceConversion: 'default',
+    imageOrientation: 'from-image',
+    premultiplyAlpha: 'none',
+    resizeWidth: width,
+    resizeHeight: height,
+    resizeQuality: 'low',
+  });
+  return normalizeBitmapToSrgbSurface(decoded, width, height);
+}
+
+function yieldUntilAfterNextPaint(): Promise<void> {
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.setTimeout(resolve, 0);
+    };
+    window.requestAnimationFrame(finish);
+    window.setTimeout(finish, 50);
+  });
+}
+
 export async function decodeToDocument(
   file: File,
   resources: ResourceManager,
   uploadToLayer: LayerUploader,
   options: OpenImageOptions = {},
-) {
+): Promise<{
+  document: ReturnType<typeof createDocument>;
+  warning: string | null;
+  fullResolutionReady?: Promise<OpenedFullResolutionImage | null>;
+}> {
+  const decoderMime = progressiveDecoderMime(file);
+  if (
+    options.progressive &&
+    options.uploadPreviewToLayer &&
+    !warmedOpens.has(file) &&
+    decoderMime !== null &&
+    typeof createImageBitmap === 'function'
+  ) {
+    const probedDimensions = options.probe?.file === file ? options.probe.source : null;
+    const dimensions = probedDimensions ?? await probeDimensionsForImport(file, 'open');
+    const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize);
+    const maxEdge = Math.max(target.width, target.height);
+
+    if (maxEdge > PROGRESSIVE_PREVIEW_MAX_EDGE) {
+      const scale = PROGRESSIVE_PREVIEW_MAX_EDGE / maxEdge;
+      const previewWidth = Math.max(1, Math.round(target.width * scale));
+      const previewHeight = Math.max(1, Math.round(target.height * scale));
+      const [previewBitmap, content] = await Promise.all([
+        decodePreviewSurface(file, previewWidth, previewHeight),
+        file.arrayBuffer(),
+      ]);
+      const sourceBytes = new Uint8Array(content);
+      const extractedProfile = extractColorProfileFromBytes(sourceBytes);
+      const dpi = extractImageDensityFromBytes(sourceBytes);
+      const sourceProvenance = await createRasterSourceProvenance(file, 'open', content);
+      const name = file.name.replace(/\.[^.]+$/, '') || 'Imported image';
+      const layer = createRasterLayer({
+        name,
+        width: target.width,
+        height: target.height,
+        sourceProvenance,
+      });
+      const document = createDocument({
+        name,
+        width: target.width,
+        height: target.height,
+        dpi: dpi ?? undefined,
+        colorSettings: createDocumentColorSettings(extractedProfile.summary),
+        embeddedColorProfile: extractedProfile.data,
+        layers: [layer],
+        activeLayerId: layer.id,
+      });
+
+      try {
+        if (!options.preserveExistingResources) {
+          resources.disposeAll();
+        }
+        resources.createLayerSourceTexture(layer);
+        options.uploadPreviewToLayer(layer.id, previewBitmap, target.width, target.height);
+      } catch (error) {
+        resources.dispose(layer.id);
+        throw error;
+      } finally {
+        closeBitmap(previewBitmap);
+      }
+
+      const fullResolutionReady: Promise<OpenedFullResolutionImage | null> = (async () => {
+        try {
+          await yieldUntilAfterNextPaint();
+          const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes);
+          return {
+            layerId: layer.id,
+            bitmap: fullBitmap,
+            width: target.width,
+            height: target.height,
+            close: () => closeBitmap(fullBitmap),
+          };
+        } catch {
+          return null;
+        }
+      })();
+
+      return {
+        document,
+        warning: joinedImageWarnings({
+          bitmap: previewBitmap,
+          width: target.width,
+          height: target.height,
+          originalWidth: dimensions.width,
+          originalHeight: dimensions.height,
+          name,
+          resized: target.resized,
+          colorProfile: extractedProfile.summary,
+          embeddedColorProfile: extractedProfile.data,
+          dpi,
+          sourceProvenance,
+        }),
+        fullResolutionReady,
+      };
+    }
+  }
+
   const opened = await openImageFile(file, options, 'open');
   const layer = createRasterLayer({
     name: opened.name,

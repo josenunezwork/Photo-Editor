@@ -833,14 +833,20 @@ export class Compositor {
 
   uploadImageToLayer(layerId: string, source: TexImageSource): void {
     const sourceSize = getTexImageSourceSize(source);
-    const destination = this.resources.ensureLayerTexture(layerId, sourceSize.width, sourceSize.height);
+    this.uploadScaledImageToLayer(layerId, source, sourceSize.width, sourceSize.height);
+  }
+
+  uploadScaledImageToLayer(layerId: string, source: TexImageSource, targetWidth: number, targetHeight: number): void {
+    const sourceSize = getTexImageSourceSize(source);
+    const destination = this.resources.ensureLayerTexture(layerId, targetWidth, targetHeight);
+    const exactMatch = sourceSize.width === targetWidth && sourceSize.height === targetHeight;
     const temp = new Texture(this.gl, {
       width: sourceSize.width,
       height: sourceSize.height,
       internalFormat: this.gl.RGBA8,
       format: this.gl.RGBA,
       type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
+      filter: exactMatch ? this.gl.NEAREST : this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     temp.uploadImage(source);
