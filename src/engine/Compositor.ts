@@ -1149,7 +1149,7 @@ export class Compositor {
       child.ops.setDocumentCoordFrame(null);
       child.resources.disposeAll();
       child.ops.invalidateAll();
-      child.pool.retireIdle(0);
+      child.pool.releaseIdle();
       child.accumulatorA?.destroy();
       child.accumulatorB?.destroy();
       child.accumulatorA = null;
