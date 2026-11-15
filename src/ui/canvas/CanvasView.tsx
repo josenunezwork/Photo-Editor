@@ -1106,6 +1106,12 @@ export interface OverlayLiveSignature {
   readonly surfaceWidth: number;
   /** `overlay.height` — likewise. */
   readonly surfaceHeight: number;
+  /** `viewportRef.current.panX` — pan/zoom reads from ref so the rAF loop stays mounted. */
+  readonly viewportPanX: number;
+  /** `viewportRef.current.panY`. */
+  readonly viewportPanY: number;
+  /** `viewportRef.current.zoom`. */
+  readonly viewportZoom: number;
   /** `brushCursorRef.current`. */
   readonly cursor: unknown;
   /** `cloneSourceRef.current`. */
@@ -1155,12 +1161,52 @@ export function overlayRepaintIsRedundant(
   return painted.reducedMotion === live.reducedMotion
     && painted.surfaceWidth === live.surfaceWidth
     && painted.surfaceHeight === live.surfaceHeight
+    && painted.viewportPanX === live.viewportPanX
+    && painted.viewportPanY === live.viewportPanY
+    && painted.viewportZoom === live.viewportZoom
     && painted.cursor === live.cursor
     && painted.cloneSource === live.cloneSource
     && painted.cloneAlignedOffset === live.cloneAlignedOffset
     && painted.canvasMarks === live.canvasMarks
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision;
+}
+
+function CanvasZoomReadout({
+  controllerRef,
+}: {
+  controllerRef: { current: ((zoom: number) => void) | null };
+}) {
+  const [zoomReadout, setZoomReadout] = useState<number | null>(null);
+  const timeoutRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    controllerRef.current = (zoom: number) => {
+      setZoomReadout(zoom);
+      if (timeoutRef.current !== null) {
+        window.clearTimeout(timeoutRef.current);
+      }
+      timeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
+    };
+
+    return () => {
+      controllerRef.current = null;
+      if (timeoutRef.current !== null) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+    };
+  }, [controllerRef]);
+
+  if (zoomReadout === null) {
+    return null;
+  }
+
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded border border-border bg-panel px-3 py-1.5 text-[12px] text-primary shadow-xl shadow-black/30">
+      {Math.round(zoomReadout * 100)}%
+    </div>
+  );
 }
 
 export interface RectMeasurementBox {
@@ -1560,7 +1606,9 @@ export function CanvasView() {
   const [cullMode, setCullMode] = useState<OptionalCanvasSurface | null>(null);
   const [cullModeUnavailable, setCullModeUnavailable] = useState(false);
   const [cullModeAttempt, setCullModeAttempt] = useState(0);
-  const zoomReadoutTimeoutRef = useRef<number | null>(null);
+  const zoomReadoutControllerRef = useRef<((zoom: number) => void) | null>(null);
+  const lastViewportActivityAtRef = useRef(-Infinity);
+  const previousViewportRef = useRef<{ panX: number; panY: number; zoom: number } | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
   // Committed-selection quick-mask tint, cached per (selection identity,
@@ -1803,7 +1851,6 @@ export function CanvasView() {
     [commitCompletedResourceCommand],
   );
   const [dragActive, setDragActive] = useState(false);
-  const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<EngineErrorState | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
   // The store routes menu actions through this Canvas-owned transaction without
@@ -3536,6 +3583,19 @@ export function CanvasView() {
   const prefersReducedMotion = usePrefersReducedMotion();
   const prefersReducedMotionRef = useRef(prefersReducedMotion);
   prefersReducedMotionRef.current = prefersReducedMotion;
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+  if (
+    previousViewportRef.current
+    && (
+      previousViewportRef.current.panX !== viewport.panX
+      || previousViewportRef.current.panY !== viewport.panY
+      || previousViewportRef.current.zoom !== viewport.zoom
+    )
+  ) {
+    lastViewportActivityAtRef.current = Date.now();
+  }
+  previousViewportRef.current = viewport;
 
   useEffect(() => {
     let frame = 0;
@@ -3545,6 +3605,9 @@ export function CanvasView() {
     if (!overlay || !context) {
       return undefined;
     }
+
+    let viewport = viewportRef.current;
+    let boundaryViewport = viewport;
 
     /** Dash offset for the ants; pinned rather than animated under reduced motion. */
     const antsPhase = (periodMs: number): number => (
@@ -3558,13 +3621,13 @@ export function CanvasView() {
     // While quick mask is active the committed selection renders as the red
     // tint instead of marching ants, so the boundary extraction is skipped
     // outright; wand/overlay *preview* boundaries keep drawing.
-    const committedSelectionBoundary = !quickMaskActive && document?.selection?.bounds
+    let committedSelectionBoundary = !quickMaskActive && document?.selection?.bounds
       ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
       : null;
-    const wandPreviewBoundary = wandPreviewSelection?.bounds
+    let wandPreviewBoundary = wandPreviewSelection?.bounds
       ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
       : null;
-    const overlayPreviewBoundary = overlayPreviewSelection?.bounds
+    let overlayPreviewBoundary = overlayPreviewSelection?.bounds
       ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
       : null;
 
@@ -4194,11 +4257,15 @@ export function CanvasView() {
         above `setTransform`/`clearRect`: clearing and then skipping the painters
         would blank the overlay instead of preserving it.
       */
+      viewport = viewportRef.current;
       const quickMaskSession = quickMaskStrokeRef.current;
       const liveSignature: OverlayLiveSignature = {
         reducedMotion: prefersReducedMotionRef.current,
         surfaceWidth: overlay.width,
         surfaceHeight: overlay.height,
+        viewportPanX: viewport.panX,
+        viewportPanY: viewport.panY,
+        viewportZoom: viewport.zoom,
         cursor: brushCursorRef.current,
         cloneSource: cloneSourceRef.current,
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
@@ -4210,6 +4277,23 @@ export function CanvasView() {
       if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature, antsPresent)) {
         frame = window.requestAnimationFrame(draw);
         return;
+      }
+
+      if (
+        boundaryViewport.panX !== viewport.panX
+        || boundaryViewport.panY !== viewport.panY
+        || boundaryViewport.zoom !== viewport.zoom
+      ) {
+        boundaryViewport = viewport;
+        committedSelectionBoundary = !quickMaskActive && document?.selection?.bounds
+          ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
+          : null;
+        wandPreviewBoundary = wandPreviewSelection?.bounds
+          ? selectionBoundary(wandPreviewSelection, viewport, canvasSize, 'preview')
+          : null;
+        overlayPreviewBoundary = overlayPreviewSelection?.bounds
+          ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
+          : null;
       }
 
       paintedOverlaySignature = liveSignature;
@@ -4599,7 +4683,7 @@ export function CanvasView() {
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, viewport, wandPreviewSelection]);
+  }, [activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -4696,13 +4780,7 @@ export function CanvasView() {
   }, [thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
 
   const showZoomReadout = useCallback((zoom: number) => {
-    setZoomReadout(zoom);
-
-    if (zoomReadoutTimeoutRef.current !== null) {
-      window.clearTimeout(zoomReadoutTimeoutRef.current);
-    }
-
-    zoomReadoutTimeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
+    zoomReadoutControllerRef.current?.(zoom);
   }, []);
 
   const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction, details?: readonly NotificationDetail[]) => {
@@ -5423,18 +5501,31 @@ export function CanvasView() {
   }, [observeRecoveryHandled]);
 
   // Re-arm the debounced snapshot on every document revision. IndexedDB writes
-  // remain dirty-only inside autosaveRecovery.
+  // remain dirty-only inside autosaveRecovery. Defer while a pan, pinch, wheel
+  // zoom, or paint/transform gesture is active so synchronous GPU readback
+  // never stalls an in-flight interaction.
   useEffect(() => {
     if (!document) {
       return;
     }
 
-    const timer = window.setTimeout(() => {
+    let timer = 0;
+    const runOrDefer = () => {
+      if (
+        canvasInteractionState.panRef.current !== null
+        || pinchRef.current !== null
+        || sourceDocumentEditIsActive()
+        || Date.now() - lastViewportActivityAtRef.current < 1200
+      ) {
+        timer = window.setTimeout(runOrDefer, 1000);
+        return;
+      }
       void autosaveRecovery();
-    }, 2500);
+    };
+    timer = window.setTimeout(runOrDefer, 2500);
 
     return () => window.clearTimeout(timer);
-  }, [document, dirty, history, autosaveRecovery]);
+  }, [autosaveRecovery, canvasInteractionState.panRef, dirty, document, history, pinchRef, sourceDocumentEditIsActive]);
 
   const {
     copyCompositeToClipboard,
@@ -10064,7 +10155,15 @@ export function CanvasView() {
         ref={fileInputRef}
         type="file"
       />
-      {document && showRulers ? <RulerOverlay horizontalTicks={horizontalRulerTicks} verticalTicks={verticalRulerTicks} /> : null}
+      {document && showRulers ? (
+        <RulerOverlay
+          canvasHeight={canvasSize.height}
+          canvasWidth={canvasSize.width}
+          dpr={canvasSize.dpr}
+          horizontalTicks={horizontalRulerTicks}
+          verticalTicks={verticalRulerTicks}
+        />
+      ) : null}
       {hubOpen ? (
         <ProjectHub
           activeTabId={activeDocumentTabId}
@@ -10311,11 +10410,7 @@ export function CanvasView() {
           </div>
         </div>
       ) : null}
-      {zoomReadout !== null ? (
-        <div className="pointer-events-none absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded border border-border bg-panel px-3 py-1.5 text-[12px] text-primary shadow-xl shadow-black/30">
-          {Math.round(zoomReadout * 100)}%
-        </div>
-      ) : null}
+      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
           className={experienceMode === 'essentials'

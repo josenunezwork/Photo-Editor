@@ -81,3 +81,34 @@ it('shares one measured bottom inset across portal strips and pills and releases
   act(() => { vi.advanceTimersByTime(20); });
   expect(state.canvasSize.fitInsets?.bottom).toBe(0);
 });
+
+it('skips layout reads on viewport and cursor store updates when no draft bar is mounted', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  let subscriber: ((next: unknown) => void) | null = null;
+  store.subscribe.mockImplementation(((listener: (next: unknown) => void) => {
+    subscriber = listener;
+    return () => { subscriber = null; };
+  }) as unknown as typeof store.subscribe);
+  const host = document.createElement('section');
+  document.body.append(host);
+  const rectSpy = vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 800, top: 0, bottom: 800, width: 800, height: 800 } as DOMRect);
+  const state: ViewportSliceState & { setCanvasSize: (size: InsetCanvasSize) => void } = {
+    document: { width: 800, height: 1200 } as ViewportSliceState['document'],
+    canvasSize: { width: 800, height: 800, dpr: 1 }, viewport: { zoom: 1, panX: 0, panY: 0 },
+    viewportFollowsCanvas: false, pendingInitialFit: false, measuredCanvasSize: null,
+    setCanvasSize: vi.fn(),
+  };
+  store.getState.mockReturnValue(state);
+  renderHook(() => useCanvasFitInsets({ current: host }));
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(rectSpy).not.toHaveBeenCalled();
+
+  state.viewport = { zoom: 2, panX: -120, panY: -80 };
+  act(() => {
+    subscriber?.(state);
+    vi.advanceTimersByTime(20);
+  });
+  expect(rectSpy).not.toHaveBeenCalled();
+});
