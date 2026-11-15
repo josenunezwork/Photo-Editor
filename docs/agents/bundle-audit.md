@@ -146,6 +146,23 @@ ships every piece:
    measured so far (13 = 13, 0 extra) — that equality is what makes the reported BOOT number complete
    for static edges, and arm 4 of `evaluateStartupResidency` fails if it ever stops holding.
 
+### 1.2 Production module evaluation
+
+Byte and import-shape checks do not evaluate JavaScript. A top-level read of an imported
+constant can pass them and still throw before that constant initializes in a chunk cycle.
+After building, run `npx vite-node scripts/check-chunk-evaluation.ts` (or pass `dist-agentic`
+for the engine artifact). The bundle gate and build-backed engine browser suite run it
+against their existing build; it does not rebuild.
+
+Vite's manifest supplies every application JavaScript chunk, including shared chunks. Each
+is imported first on a fresh Chromium page and again after the application entry on another
+fresh page. Preload links and service workers cannot warm the module registry; browser
+contexts isolate local data, and requests outside the probe's origin are blocked. Import
+rejections and page errors fail the check, including temporal-dead-zone errors in cycles.
+The script prints elapsed time and import-order count. This checks module evaluation,
+not rendered behavior, separate worker builds, or every permutation of feature interactions.
+Browser journeys remain necessary for those paths.
+
 ## 2. Attribution method (where do the bytes come from?)
 
 Parse the entry chunk's sourcemap and group its `sources[]` by path prefix to

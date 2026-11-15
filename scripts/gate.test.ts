@@ -350,6 +350,7 @@ it('pins mandatory safety families independently of the production table', () =>
   expect(UNIT_GUARDS.map(([file]) => file)).toEqual(expect.arrayContaining([
     'scripts/gate.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
     'scripts/check-bundle-budget.startupResidency.test.ts', 'scripts/chunk-policy.test.ts',
+    'scripts/check-chunk-evaluation.test.ts',
     'scripts/vite.config.chunk-policy.test.ts', 'scripts/check-ui-contract.test.ts',
     'scripts/check-comment-conventions.test.ts', 'scripts/check-docs.test.ts',
     'scripts/check-docs-indexes.test.ts', 'scripts/check-section-maps.test.ts',

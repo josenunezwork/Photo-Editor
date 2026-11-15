@@ -184,27 +184,33 @@ async function expectReadyActionBarFullyUsable(page: Page, panel: Locator) {
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
   if (!viewport) return;
-  for (const control of [
-    page.getByRole('button', { name: COPY.keep, exact: true }),
-    page.getByRole('button', { name: CANVAS_RESULT_COPY.discard, exact: true }),
-  ]) {
-    await expect(control).toBeVisible();
-    const box = await control.boundingBox();
-    expect(box, 'ready action control needs a measurable box').not.toBeNull();
-    if (box) {
-      const minimum = await control.evaluate(element => element.closest('[data-general-image-canvas-result-bar]') ? 32 : 44);
-      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(minimum);
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-      expect(await control.evaluate(element => {
-        const bounds = element.getBoundingClientRect();
-        const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
-        return hit === element || element.contains(hit);
-      })).toBe(true);
+  // The media-query callback moves the result controls between the photo and panel after resize.
+  const onPhoto = viewport.width >= 1024;
+  await expect(page.locator('[data-general-image-canvas-result-bar]')).toHaveCount(onPhoto ? 1 : 0);
+  const row = onPhoto ? page.locator('[data-general-image-canvas-result-bar]') : panel.locator('[data-general-image-action-bar]');
+  await expect(async () => {
+    for (const control of [
+      row.getByRole('button', { name: COPY.keep, exact: true }),
+      row.getByRole('button', { name: CANVAS_RESULT_COPY.discard, exact: true }),
+    ]) {
+      await expect(control).toBeVisible();
+      const box = await control.boundingBox();
+      expect(box, 'ready action control needs a measurable box').not.toBeNull();
+      if (box) {
+        const minimum = await control.evaluate(element => element.closest('[data-general-image-canvas-result-bar]') ? 32 : 44);
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(minimum);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+        expect(await control.evaluate(element => {
+          const bounds = element.getBoundingClientRect();
+          const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+          return hit === element || element.contains(hit);
+        })).toBe(true);
+      }
     }
-  }
+  }).toPass({ timeout: 15_000 });
   if (viewport.width === 720 && viewport.height === 400) {
     const body = panel.locator('[data-general-image-body="true"]');
     const bodyBox = await body.boundingBox();
