@@ -26,18 +26,23 @@ const base = { initialGoal: 'Draft words', actions: null, projectId: null, proje
 afterEach(() => { cleanup(); generalImageSessionSetup.clear(); });
 
 describe('GeneralImageTaskEntry (ASK2)', () => {
+  it('requires a first-request confirmation when only discovery offered a connection, even for express ingress', async () => {
+    act(() => generalImageSessionSetup.offer('e'.repeat(64)));
+    render(<GeneralImageTaskEntry {...base} expressRequest={{ id: 1, goal: 'Add a shadow' }} />);
+    const host = await screen.findByTestId('task-host');
+    expect(host.dataset.express).toBe('false');
+    expect(host.dataset.confirm).toBe('true');
+    expect(host.dataset.reviewBeforeSend).toBe('true');
+    expect(generalImageSessionSetup.get()).toBeNull();
+  });
+
   it('says whether the engine is connected and lets the person disconnect', () => {
     const view = render(<GeneralImageTaskEntry {...base} />);
-    // ASK6 change 2: with nothing kept or offered, one line says the engine is not running and how to start it.
-    const line = view.container.querySelector('[data-general-image-engine="none"]')!;
-    expect(line.textContent).toContain(SETUP_COPY.engineNotRunning);
-    expect(line.querySelector('code')?.textContent).toBe(SETUP_COPY.engineStart.command);
-    expect(line.textContent).toContain(SETUP_COPY.engineStart.after);
+    expect(view.container.querySelector('[data-general-image-engine]')).toBeNull();
     expect(screen.getByRole('button', { name: SETUP_COPY.enterAddress })).toBeTruthy();
     expect(screen.queryByRole('button', { name: COPY.launch })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.engineDisconnect })).toBeNull();
     act(() => generalImageSessionSetup.set(setup));
-    expect(screen.getByText(COPY.engineReady)).toBeTruthy();
     // How long and how much, from the limits chosen at setup, before anything is sent.
     expect(screen.getByText(COPY.engineBounds(20, '$0.90'))).toBeTruthy();
     expect(screen.getByText(/on the model\. You can stop/)).toBeTruthy();
@@ -55,7 +60,6 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     window.history.replaceState(null, '', '/#engine=' + 'ab'.repeat(32));
     act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
     render(<GeneralImageTaskEntry {...base} />);
-    expect(screen.getByText(COPY.engineOffered)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.launch })).toBeTruthy();
     expect(screen.queryByRole('button', { name: SETUP_COPY.enterAddress })).toBeNull();
   });
@@ -72,6 +76,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'close' }));
     await waitFor(() => expect(screen.queryByTestId('task-host')).toBeNull());
 
+    act(() => generalImageSessionSetup.set(setup));
     view.rerender(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} expressRequest={{ id: 1, goal: 'Add a shadow' }} />);
     const first = await screen.findByTestId('task-host');
     expect(first.dataset.express).toBe('true');

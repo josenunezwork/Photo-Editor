@@ -1,3 +1,4 @@
+import { generalImageConnection } from './generalImageConnection';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -71,7 +72,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   useEffect(() => {
     if (!expressRequest || servedRequest.current === expressRequest.id) return;
     servedRequest.current = expressRequest.id;
-    open({ key: `express-${expressRequest.id}`, goal: expressRequest.goal, express: true });
+    open({ key: `express-${expressRequest.id}`, goal: expressRequest.goal, express: setup !== null, confirm: setup === null });
   // The request id is the trigger; `open` reads only refs and setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expressRequest]);
@@ -111,16 +112,13 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} onComplete={complete} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<Suspense fallback={null}>{setup && actions?.generalImage ? <PhotoWarmup pairingAddress={setup.pairingAddress} enabled={!opening.current}
     capture={signal => actions.generalImage!.capture(signal, { selection: 'ignore' })} /> : null}</Suspense><section className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
-    {setup || offered ? <p className="text-[12px] leading-5 text-secondary" data-general-image-engine={setup ? 'ready' : 'offered'}>{setup ? COPY.engineReady : COPY.engineOffered}</p>
-      // ADR 0097: without a kept connection or an offered link, one line says how to start the engine; its link opens Ask connected.
-      : <p className="flex items-start gap-2 text-[12px] leading-5 text-secondary" data-general-image-engine="none"><span aria-hidden="true" className="mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full bg-muted" /><span><span className="text-primary">{SETUP_COPY.engineNotRunning}</span> <span>{SETUP_COPY.engineStart.before}<code className="rounded bg-panel-raised px-1 font-mono text-[11px] text-primary">{SETUP_COPY.engineStart.command}</code>{SETUP_COPY.engineStart.after}</span></span></p>}
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), dollars(setup.maxModelCostMicros), setup.allowImageServices ? dollars(setup.maxImageCostMicros) : null)}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.unavailable}</p> : null}
     <div className="flex flex-wrap gap-2">
       {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
         : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null, true)}>{SETUP_COPY.enterAddress}</button>}
-      {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => generalImageSessionSetup.clear()}>{COPY.engineDisconnect}</button> : null}
+      {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => { generalImageSessionSetup.clear(); void generalImageConnection.discover(); }}>{COPY.engineDisconnect}</button> : null}
     </div>
   </section></> : null}</>;
 }

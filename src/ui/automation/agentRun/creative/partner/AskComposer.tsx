@@ -1,5 +1,5 @@
 import { ArrowUp, X } from 'lucide-react';
-import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref, type ReactNode } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount, askComposerLabel } from './askCopy';
@@ -21,11 +21,12 @@ export interface AskComposerProps {
   readonly onCompositionChange: (composing: boolean) => void;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   readonly primary?: boolean;
+  readonly estimate?: ReactNode;
 }
 
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
-  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true }: AskComposerProps) {
+  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -111,6 +112,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       <ArrowUp size={18} aria-hidden="true" />
     </button>
     </div>
+    {estimate}
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     <div className="flex h-8 items-center gap-2">
       <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}

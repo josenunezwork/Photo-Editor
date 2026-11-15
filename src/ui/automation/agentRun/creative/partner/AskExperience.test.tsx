@@ -175,23 +175,23 @@ describe('Ask controlled continuity and admission', () => {
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine, onOpenEngineStarter: vi.fn() })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent)).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''))).toEqual([...ASK_STARTERS.filter(starter => starter.group === 'fixes'), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS, ...ASK_STARTERS.filter(starter => starter.group !== 'fixes')].map(starter => starter.label));
   });
 
-  it('adds Place in a Scene and Remove only while the engine is connected and the image service is allowed (GIA-ASK)', () => {
+  it('shows image starting points without enabling an image service or requiring a connection', () => {
     const onDraftChange = vi.fn();
     const onOpenEngineStarter = vi.fn();
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
-    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent);
-    const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, engineImageServiceAllowed: true, onDraftChange })} />);
-    expect(labels()).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''));
+    const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, onDraftChange })} />);
+    expect(labels()).toEqual([...ASK_STARTERS.filter(starter => starter.group === 'fixes'), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS, ...ASK_STARTERS.filter(starter => starter.group !== 'fixes')].map(starter => starter.label));
     fireEvent.click(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label }));
     expect(onOpenEngineStarter).toHaveBeenCalledExactlyOnceWith(ASK_IMAGE_STARTERS[0]!.text);
     expect(onDraftChange).not.toHaveBeenCalled();
-    view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), engineImageServiceAllowed: false, onDraftChange })} />);
-    expect(labels()).toEqual([...ASK_STARTERS, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
-    // Not connected: the allowance alone offers nothing.
-    view.rerender(<AskExperience {...props({ view: empty, engineImageServiceAllowed: true, onDraftChange })} />);
+    view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange })} />);
+    expect(labels()).toEqual([...ASK_STARTERS.filter(starter => starter.group === 'fixes'), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS, ...ASK_STARTERS.filter(starter => starter.group !== 'fixes')].map(starter => starter.label));
+    // Without an engine handoff, this surface offers only on-device starting points.
+    view.rerender(<AskExperience {...props({ view: empty, onDraftChange })} />);
     expect(labels()).toEqual(ASK_STARTERS.map(starter => starter.label));
   });
 
@@ -332,7 +332,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     // MAGIC1 A1: a starting point acts — one click sends its words through Show Me's own submit; the box stays empty.
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent)).toEqual(ASK_STARTERS.map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''))).toEqual(ASK_STARTERS.map(starter => starter.label));
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[1]!.label }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[1]!.text, context: view.inputContext });
     expect(onDraftChange).not.toHaveBeenCalled();
@@ -1052,7 +1052,7 @@ it('drafts subject requests on click but never auditions or prepares them on hov
   } finally { vi.useRealTimers(); }
 });
 
-it('opens every engine starter for review without sending or keeping, and removes the row when disconnected', () => {
+it('opens engine starting points without sending or keeping, and retains them while disconnected', () => {
   const onOpenEngineStarter = vi.fn(), onSendToEngine = vi.fn(), onInput = vi.fn(), onKeep = vi.fn();
   const input = props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onOpenEngineStarter, onSendToEngine, onInput, onKeep });
   const mounted = render(<AskExperience {...input} />);
@@ -1065,7 +1065,7 @@ it('opens every engine starter for review without sending or keeping, and remove
   expect(onInput).not.toHaveBeenCalled();
   expect(onKeep).not.toHaveBeenCalled();
   mounted.rerender(<AskExperience {...input} onSendToEngine={undefined} />);
-  expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
+  expect(screen.getByRole('group', { name: ASK_COPY.withEngine })).toBeTruthy();
   mounted.rerender(<AskExperience {...input} onOpenEngineStarter={undefined} />);
   expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
 });
@@ -1119,9 +1119,10 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   const cinematicThumb = cinematic.querySelector('[data-ask-starter-thumb="placeholder"]')!;
   expect(cinematicThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,PLAIN');
 
-  // Engine starters stay quiet text actions with no thumbnail.
+  // Engine starters use the same tile and decorative photo as other starting points.
   const whiteBg = screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label });
-  expect(whiteBg.querySelector('[data-ask-starter-thumb]')).toBeNull();
+  expect(whiteBg.querySelector('[data-ask-starter-thumb]')?.getAttribute('data-ask-starter-thumb')).toBe('placeholder');
+  expect(whiteBg.getAttribute('data-ask-starter')).toBe('engine');
 
   // Clicking a tile still drafts that exact look.
   fireEvent.click(goldenHour);

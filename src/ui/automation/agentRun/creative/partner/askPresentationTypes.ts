@@ -104,6 +104,8 @@ export interface AskPhotoPorts {
 }
 
 export interface AskSlots {
+  readonly engineStatus?: ReactNode;
+  readonly engineEstimate?: ReactNode;
   readonly selectedAreaAction?: ReactNode;
   /** Standing state about the photo that must stay in view above the box (a held protection and its prompts). */
   readonly sourceActions?: ReactNode;
@@ -154,8 +156,6 @@ export interface AskExperienceProps {
    * its request box. It starts nothing; a first engine request still needs the person's own Start (ADR 0097).
    */
   readonly onOpenEngine?: (text: string) => void;
-  /** With `onSendToEngine`: the remembered engine setup lets the image service edit the photo, so its starters are offered. */
-  readonly engineImageServiceAllowed?: boolean;
   /** A small on-device picture of the open photo, shown before a first request. */
   readonly photoPreviewUrl?: string | null;
   /** Opens the bundled sample so a first-time visitor can try a request without a photo of their own. */

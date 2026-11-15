@@ -1,0 +1,87 @@
+import { expect, test, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
+import { ASK_COPY, ASK_ENGINE_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ENGINE_CONNECTION_COPY as COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY as SEND } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
+import { GENERAL_IMAGE_COPY as TASK } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
+
+// The agentic suite enables the worker transport; standalone Ask intentionally has none.
+const origin = 'http://127.0.0.1:48732';
+const policy = { policyId: 'd'.repeat(64), plannerProvider: 'openai', plannerAdapterRevision: 'openai-responses-v1', routine: { model: 'fixture', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
+const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: policy, imageService: null, modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true } };
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
+  const png = new PNG({ width: 64, height: 48 }); png.data.fill(180);
+  for (let i = 3; i < png.data.length; i += 4) png.data[i] = 255;
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: 'engine-connect.png', mimeType: 'image/png', buffer: PNG.sync.write(png) });
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().structure.layerCount)).toBe(1);
+  await page.locator('[data-agent-run-topbar-shortcut]').click();
+  return page.locator('[data-creative-partner-host="true"]');
+}
+
+test('discovers a fake worker, connects once, confirms the first send and sends later requests directly', async ({ page }) => {
+  let connects = 0, turns = 0;
+  let release = () => {};
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`${origin}/**`, async route => {
+    const url = new URL(route.request().url());
+    const json = (body: unknown) => route.fulfill({ json: body, headers: { 'Access-Control-Allow-Origin': '*' } });
+    if (url.pathname === '/v1/discover') return json({ version: 'engine-connect-v1', challenge: 'b'.repeat(64) });
+    if (url.pathname === '/v1/connect') { connects++; return json({ version: 'engine-connect-v1', token: 'c'.repeat(64) }); }
+    if (url.pathname === '/v1/status') return json(status);
+    if (url.pathname === '/v1/delivery-gate/status') return json({ version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, ready: false, segmentation: null, gateVersion: 1 });
+    if (url.pathname === '/v1/turn') {
+      turns++;
+      await hold;
+      const request = route.request().postDataJSON();
+      return json({ proposal: { kind: 'question', question: 'Which shade of green?', options: [] }, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route as 'routine'].model, reservedMicros: policy[request.routing.route as 'routine'].maxCostMicrosPerCall, usage: null } });
+    }
+    if (url.pathname === '/v1/cancel') return json({ cancelled: true });
+    return route.fulfill({ status: 404, json: { code: 'unavailable' } });
+  });
+  const host = await open(page);
+  await expect(host.locator('[data-engine-connection="found"]')).toBeVisible();
+  expect(connects).toBe(0); expect(turns).toBe(0);
+  await host.getByRole('button', { name: COPY.connect, exact: true }).click();
+  await expect(host.locator('[data-engine-connection="connected"]')).toContainText(COPY.connected);
+  expect(connects).toBe(1);
+  await expect(host.getByRole('group', { name: ASK_COPY.withEngine }).locator('[data-engine-estimate]')).toContainText(COPY.estimate(null, null));
+  await expect(host.locator('[data-ask-starter="engine"]').first()).toHaveAttribute('data-ask-starter-tile', 'compact');
+  const composer = host.locator('[data-ask-composer]');
+  await composer.fill('Make the tote forest green');
+  await expect(host.locator('[data-engine-estimate]')).toContainText(COPY.estimate(null, null));
+  await composer.press('Enter');
+  const card = host.locator('[data-general-image-send-card]');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText(SEND.sendWithPhotoMeaning('openai'));
+  expect(turns).toBe(0);
+  await card.getByRole('button', { name: SEND.sendWithPhoto, exact: true }).click();
+  await expect.poll(() => turns).toBe(1);
+  await expect(host.locator('[data-engine-connection="working"]')).toContainText(COPY.working);
+  release();
+  await expect(host.locator('[data-general-image-phase="needs-input"]')).toBeVisible();
+  await host.getByRole('button', { name: TASK.close, exact: true }).click();
+  await composer.fill('Add a shadow under the tote');
+  await composer.press('Enter');
+  await expect.poll(() => turns).toBe(2);
+  await expect(card).toHaveCount(0);
+  expect(connects).toBe(1);
+});
+
+test('shows the command when absent and retains engine starting points and a typed request', async ({ page }) => {
+  await page.route(`${origin}/**`, route => route.abort());
+  const host = await open(page);
+  await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
+  await expect(host.getByRole('button', { name: COPY.copy })).toContainText(COPY.command);
+  await host.getByRole('button', { name: ASK_ENGINE_STARTERS[1]!.label, exact: true }).click();
+  const composer = host.locator('[data-ask-composer]');
+  await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);
+  await composer.press('Enter');
+  await expect(host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true })).toBeVisible();
+  await expect(host.locator('[data-engine-connection="absent"]')).toBeVisible();
+  await expect(page.locator('[data-general-image-task]')).toHaveCount(0);
+});

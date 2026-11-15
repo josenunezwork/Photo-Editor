@@ -1,3 +1,5 @@
+import { engineEstimate } from './generalImageEstimate';
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { useId } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -30,6 +32,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   const id = useId();
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
   const disabled = !connected || sending || blockedReason !== null;
+  const estimate = engineEstimate(worker);
   const routing = generalImageRoutingSummary(worker);
   return <section aria-label={COPY.region} data-general-image-send-card="true" className="grid gap-3 rounded border border-border bg-panel-raised p-3 animate-pop-in">
     <p data-general-image-request="ask" className="break-words text-[13px] leading-5 text-primary">{SETUP_COPY.requestQuote(goal)}</p>
@@ -38,6 +41,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         : <div aria-hidden="true" className="h-14 w-20 rounded border border-dashed border-border" />}
       <p className="text-[12px] leading-4 text-secondary">{COPY.photoMeaning}</p>
     </div>
+    <p data-engine-estimate="true" className="w-fit rounded-full border border-border px-2 py-1 text-[11px] text-secondary">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, imageServiceDisclosure ? null : estimate.costMicros)}</p>
     {connected ? <p data-general-image-send-recipient="true" className="text-[12px] leading-5 text-primary">{COPY.recipient(`${worker.provider} / ${worker.model}`, generalImageModelMoney(maxModelCostMicros))}</p>
       : <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.connecting}</p>}
     {imageServiceDisclosure ? <p className="text-[12px] leading-5 text-primary">{imageServiceDisclosure}</p> : null}

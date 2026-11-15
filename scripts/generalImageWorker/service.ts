@@ -1,3 +1,4 @@
+import { createEnginePairing } from './pairing';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
 // 2. Service state and lifecycle — task ownership and operation preparation
@@ -443,6 +444,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const source=preparationCapability(status);
     return{version:GENERAL_IMAGE_METHOD_SUPPORT_SET_SCHEMA,executionRevision:GENERAL_IMAGE_METHOD_SUPPORT_SET_REVISION,ready:source.ready,models:source.models};
   };
+  const pairing = createEnginePairing();
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => send(response, 500, { code: 'worker-failed' }, origin));
   });
@@ -454,8 +456,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     if (request.method === 'OPTIONS' && exactOrigin) {
       response.writeHead(204, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;
     }
+    if (exactOrigin && !closing && await pairing.handle(request, response, origin)) return;
     const credential = Buffer.from(request.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${token}`);
-    if (!exactOrigin || credential.length !== expected.length || !timingSafeEqual(credential, expected)) { send(response, 403, { code: 'forbidden' }); return; }
+    if (!exactOrigin || !pairing.authorizes(request.headers.authorization ?? '') && (credential.length !== expected.length || !timingSafeEqual(credential, expected))) { send(response, 403, { code: 'forbidden' }); return; }
     if (closing) { send(response, 503, { code: 'worker-closing' }, origin); return; }
     let operation: Operation | null = null; let control: 'status' | 'cancel' | null = null; let timer: ReturnType<typeof setTimeout> | null = null;
     let releaseTask: (() => void) | null = null; let releaseSlot: (() => void) | null = null;
