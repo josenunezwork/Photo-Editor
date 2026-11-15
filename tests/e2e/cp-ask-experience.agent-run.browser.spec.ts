@@ -539,6 +539,24 @@ async function importAskRamp(page: Page, balanced: boolean, shadows = false) {
   await expect.poll(async () => (await readCcDocument(page))?.width).toBe(image.width);
 }
 
+test('Ask look tile labels remain complete at phone widths', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openFreshEditor(page);
+  await importAskRamp(page, false);
+  const host = await openPublicAsk(page);
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    const tiles = host.locator('[data-ask-starter-tile]');
+    await expect(tiles.first()).toBeVisible();
+    await expect.poll(() => tiles.evaluateAll(elements => elements.flatMap(element => {
+      const caption = element.lastElementChild as HTMLElement;
+      return caption.scrollWidth > caption.clientWidth || caption.scrollHeight > caption.clientHeight
+        ? [caption.textContent] : [];
+    }))).toEqual([]);
+    await expect(host.getByRole('textbox')).toBeInViewport({ ratio: 1 });
+  }
+});
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
   test(`Ask starting points fit and Enhance drafts on one click at ${viewport.width} × ${viewport.height}`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);

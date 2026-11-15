@@ -20,6 +20,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- Ask look tile labels wrap at phone widths so the complete look name stays readable.
 - **Pro controls stay reachable.** Rounded panel cards preserve sticky headers and the Layers footer; tool rail targets retain their 36px size and two-column Pro layout.
 
 - **Graphite structure.** Filled fields and quiet secondary actions replace bright outlines in dark mode; increased contrast restores them. Continuous top chrome, inset layer selection and calmer panel cards keep attention on the photo. Shared compact controls follow a 28px rhythm.
