@@ -33,3 +33,8 @@ ai-treatment-runs/
 supabase/.temp/
 dist-agentic
 __pycache__/
+
+# Local photo library for judging looks on real photographs. Images are other people's work:
+# never committed. Only the README is tracked.
+tests/fixtures/photos/*
+!tests/fixtures/photos/README.md
