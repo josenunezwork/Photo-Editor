@@ -1,3 +1,4 @@
+import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
@@ -183,11 +184,13 @@ import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySu
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import {
+  appendActiveNotification,
   appendNotificationHistory,
   notificationAutoDismissDelay,
   snapshotNotificationDetails,
   type EditorNotification,
   type NotificationDetail,
+  type NotificationLifetime,
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
@@ -1393,7 +1396,7 @@ export function CanvasView() {
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineTextActionsRef = useRef<HTMLDivElement | null>(null);
   const inlineTextLockNoticeRef = useRef<string | null>(null);
-  const inlineTextToastRef = useRef<(message: string, tone: ToastTone) => void>(() => undefined);
+  const inlineTextToastRef = useRef<(message: string, tone: ToastTone, lifetime?: NotificationLifetime) => void>(() => undefined);
   const inlineTextComposingRef = useRef(false);
   const inlineTextCommitQueuedRef = useRef(false);
   const inlineTextDraftSessionRef = useRef<TextDraftSession | null>(null);
@@ -2077,7 +2080,7 @@ export function CanvasView() {
       const noticeKey = `${document?.id ?? 'none'}:${layer.id}`;
       if (inlineTextLockNoticeRef.current !== noticeKey) {
         inlineTextLockNoticeRef.current = noticeKey;
-        inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name), 'info');
+        inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name), 'info', 'inline-text-locked-draft');
       }
       return;
     }
@@ -4698,13 +4701,10 @@ export function CanvasView() {
     zoomReadoutTimeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
   }, []);
 
-  const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction, details?: readonly NotificationDetail[]) => {
+  const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction, details?: readonly NotificationDetail[], lifetime?: NotificationLifetime) => {
     toastIdRef.current += 1;
     const id = toastIdRef.current;
-    const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone };
-    const historyNotification: EditorNotification = details?.length
-      ? { ...notification, details: snapshotNotificationDetails(details) }
-      : notification;
+    const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone, lifetime, ...(details?.length ? { details: snapshotNotificationDetails(details) } : {}) };
     // Mirror error-tone toasts into the local diagnostic ring buffer so an
     // exported bug report counts surfaced failures as well as uncaught throws.
     // Display text can name private files; only a fixed code enters diagnostics.
@@ -4712,8 +4712,8 @@ export function CanvasView() {
     if (tone === 'error') {
       recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
     }
-    setToasts((current) => [...current, notification]);
-    setNotificationHistory((current) => appendNotificationHistory(current, historyNotification));
+    setToasts((current) => appendActiveNotification(current, notification));
+    setNotificationHistory((current) => appendNotificationHistory(current, notification));
     const delay = notificationAutoDismissDelay(tone);
 
     if (delay !== null) {
@@ -4722,7 +4722,17 @@ export function CanvasView() {
       }, delay);
     }
   }, []);
-  inlineTextToastRef.current = showToast;
+  const showInlineTextToast = useCallback((message: string, tone: ToastTone, lifetime: NotificationLifetime = 'inline-text-draft') => {
+    showToast(message, tone, undefined, undefined, lifetime);
+  }, [showToast]);
+  inlineTextToastRef.current = showInlineTextToast;
+
+  useNotificationLifetimes({
+    inlineTextDraft: inlineTextEdit !== null,
+    inlineTextDraftLocked: inlineTextEdit !== null && findLayerById(document?.layers, inlineTextEdit.layerId)?.locked === true,
+    annotationPlacement: annotationPlacementActive,
+    pixelProvenancePlacement: pixelProvenancePlacementActive,
+  }, setToasts);
 
   const beginAnnotationPlacement = useCallback(() => {
     if (!useEditorStore.getState().document) {
@@ -4731,7 +4741,7 @@ export function CanvasView() {
 
     setOpenAnnotationId(null);
     setAnnotationPlacementActive(true);
-    showToast('Click the image to place an annotation.', 'info');
+    showToast('Click the image to place an annotation.', 'info', undefined, undefined, 'annotation-placement');
   }, [showToast]);
 
   const beginPixelProvenanceInspection = useCallback(() => {
@@ -4743,7 +4753,7 @@ export function CanvasView() {
     setPixelProvenanceResult(null);
     setPixelProvenanceInspectorUnavailable(false);
     setPixelProvenancePlacementActive(true);
-    showToast('Click the image to inspect its pixel provenance.', 'info');
+    showToast('Click the image to inspect its pixel provenance.', 'info', undefined, undefined, 'pixel-provenance-placement');
   }, [showToast]);
 
   const inspectPixelProvenanceAt = useCallback((
@@ -4964,7 +4974,7 @@ export function CanvasView() {
     const storeDocument = useEditorStore.getState().document;
     const layer = findLayerById(storeDocument?.layers, edit.layerId) ?? null;
     if (!layer?.text || layer.locked) {
-      showToast(textCommitRefusalMessage('target-unavailable'), 'error');
+      showInlineTextToast(textCommitRefusalMessage('target-unavailable'), 'error');
       return { kind: 'retained', status: 'target-unavailable' };
     }
 
@@ -4977,13 +4987,13 @@ export function CanvasView() {
       splices: (inlineTextDraftSessionRef.current?.splices ?? edit.splices).slice(0, inlineTextDraftSessionRef.current?.current.spliceCount ?? edit.splices.length),
     });
     if (status !== 'committed' && status !== 'unchanged') {
-      showToast(textCommitRefusalMessage(status), 'error');
+      showInlineTextToast(textCommitRefusalMessage(status), 'error');
       return { kind: 'retained', status };
     }
     setInlineTextEdit(null);
     showToast(textEditUpdatedMessage(layer.name), 'success');
     return { kind: 'settled', status };
-  }, [setInlineTextEdit, showToast]);
+  }, [setInlineTextEdit, showToast, showInlineTextToast]);
 
   const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
     const current = inlineTextEditRef.current;
@@ -5018,7 +5028,7 @@ export function CanvasView() {
       setInlineTextEdit({ ...current, currentText: finished.current.currentText, draft: finished.current.currentText.content, splices: finished.splices.slice(0, finished.current.spliceCount) });
       if (liveDocument !== current.expectedDocument) {
         inlineTextCommitQueuedRef.current = false;
-        showToast(textCommitRefusalMessage('document-stale'), 'error');
+        showInlineTextToast(textCommitRefusalMessage('document-stale'), 'error');
         return;
       }
     }
@@ -5026,7 +5036,7 @@ export function CanvasView() {
       inlineTextCommitQueuedRef.current = false;
       queueMicrotask(commitInlineTextEdit);
     }
-  }, [commitInlineTextEdit, setInlineTextEdit, showToast]);
+  }, [commitInlineTextEdit, setInlineTextEdit, showInlineTextToast]);
 
   const handleInlineTextHistoryIntent = useCallback((intent: 'undo' | 'redo') => {
     const current = inlineTextEditRef.current;
