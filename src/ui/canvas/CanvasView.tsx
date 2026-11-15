@@ -47,7 +47,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
-import { busyWorkAnnouncement, cancelBusyWorkLabel } from './busyOverlayCopy';
+import { busyWorkAnnouncement, cancelBusyWorkLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
   geometryEditCanvasLimitMessage,
@@ -235,6 +235,11 @@ import type { EditorCommandParameters } from '@/lib/automation/recipe/editorComm
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
+import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
+import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
+import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
+import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
+import { colorRangeSelectionFromPixels } from '@/ui/dialogs/colorRangeDialogStore';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
@@ -5087,6 +5092,9 @@ export function CanvasView() {
   const contentAwareScaleOperationRef = useRef<AbortController | null>(null);
   /** Set once the view is tearing down, so a host constructed across an await is not retained. */
   const wholeLayerWorkerClosedRef = useRef(false);
+  const selectionSourceCacheRef = useRef(new SelectionSourceCache());
+  const wandWorkerHostRef = useRef<WandSelectWorkerHost | null>(null);
+  const wandWorkerClosedRef = useRef(false);
   /**
    * The Cancel affordance for the busy overlay, present only while a job that can actually be
    * cancelled is in flight. Every other `deferHeavyWork` caller runs a synchronous kernel on this
@@ -5815,12 +5823,17 @@ export function CanvasView() {
         : before.lastPickedColor?.hex ?? null;
     if (!humanColor) return null;
     try {
-      const pixels = readPixelOnlyDocumentOutput(
+      const source = await readPixelOnlyDocumentOutput(
         'agent-observation-preview',
         document,
-        (target) => compositor.readCompositePixelsSrgb(target),
+        (target) => selectionSourceCacheRef.current.readCompositeAsync(compositor, target),
       );
-      const selection = computeAgentColorRangeSelectionV1(pixels, request, humanColor);
+      if (!source) return null;
+      const selection = computeAgentColorRangeSelectionV1(source.pixels, request, humanColor);
+      attachSelectionBlockSummary(
+        selection,
+        buildSelectionBlockSummary(selection.width, selection.height, selection.data, selection.bounds),
+      );
       // The readback is valid only for the precise document/revision it began
       // with. A tab switch or ABA replacement refuses rather than applying it.
       const current = useEditorStore.getState().document;
@@ -6696,6 +6709,17 @@ export function CanvasView() {
   }, [document]);
 
   useEffect(() => {
+    const wandHost = wandWorkerHostRef.current;
+    if (wandHost?.busy) wandHost.cancel('The active document changed.');
+  }, [document]);
+
+  useEffect(() => {
+    selectionSourceCacheRef.current.clear();
+    const wandHost = wandWorkerHostRef.current;
+    if (wandHost?.busy) wandHost.cancel('The active document changed.');
+  }, [document?.id]);
+
+  useEffect(() => {
     const cancelOnUnhandledEscape = (event: KeyboardEvent) => {
       const controller = contentAwareScaleOperationRef.current;
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || !controller || isEditableTarget(event.target)) return;
@@ -6715,6 +6739,7 @@ export function CanvasView() {
   }, [cancelContentAwareScale]);
 
   useEffect(() => {
+    wandWorkerClosedRef.current = false;
     // Cleared on EVERY mount, not just the first. React 18 StrictMode mounts, unmounts and mounts
     // again in development, so a closed flag that is only ever set would stay set for the life of
     // the second tree and refuse every filter with "the active document changed" — a defect that
@@ -6750,6 +6775,10 @@ export function CanvasView() {
       wholeLayerWorkerHostRef.current = null;
       contentAwareScaleOperationRef.current?.abort();
       contentAwareScaleOperationRef.current = null;
+      wandWorkerClosedRef.current = true;
+      wandWorkerHostRef.current?.dispose();
+      wandWorkerHostRef.current = null;
+      selectionSourceCacheRef.current.clear();
     };
   }, []);
 
@@ -8377,10 +8406,119 @@ export function CanvasView() {
         currentDocument,
         (target) => maxEdge !== undefined
           ? compositor.captureCompositeSample(target, maxEdge)
-          : compositor.readCompositePixelsSrgb(target),
+          : selectionSourceCacheRef.current.readCompositeSync(compositor, target).pixels,
       )
       : null;
   }, []);
+
+  const resolveWandWorkerHost = useCallback(async (): Promise<WandSelectWorkerHost | null> => {
+    const existing = wandWorkerHostRef.current;
+    if (existing) {
+      return existing;
+    }
+    try {
+      const { createWandSelectWorkerHost } = await import('@/tools/select/wandSelectWorkerFactory');
+      const host = createWandSelectWorkerHost();
+      if (wandWorkerClosedRef.current) {
+        host.dispose();
+        return null;
+      }
+      wandWorkerHostRef.current ??= host;
+      if (wandWorkerHostRef.current !== host) {
+        host.dispose();
+      }
+      return wandWorkerHostRef.current;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const beginWandBusyOverlay = useCallback((onCancel: () => void): (() => void) => {
+    const entry = {
+      firstFrame: null as number | null,
+      label: wandSelectionBusyLabel,
+      reject: onCancel,
+      resolve: () => { /* settled by caller */ },
+      secondFrame: null as number | null,
+      settled: false,
+      timer: null as number | null,
+    };
+    deferHeavyWorkRef.current.add(entry);
+    setBusyLabel(wandSelectionBusyLabel);
+    setCancellableBusyWork({
+      cancel: onCancel,
+      label: wandSelectionBusyLabel,
+      owner: entry,
+    });
+    return () => {
+      if (entry.settled) {
+        return;
+      }
+      entry.settled = true;
+      deferHeavyWorkRef.current.delete(entry);
+      const remaining = Array.from(deferHeavyWorkRef.current);
+      setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
+      setCancellableBusyWork((current) => current?.owner === entry ? null : current);
+    };
+  }, []);
+
+  const computeColorRangeSelectionAsync = useCallback(async (
+    settings: ColorRangeSettings,
+    signal: AbortSignal,
+  ): Promise<Selection | null> => {
+    const compositor = compositorRef.current;
+    const expectedDocument = useEditorStore.getState().document;
+    if (!compositor || !expectedDocument || signal.aborted) {
+      return null;
+    }
+
+    const source = await readPixelOnlyDocumentOutput(
+      'editor-composite-readback',
+      expectedDocument,
+      (target) => selectionSourceCacheRef.current.readCompositeAsync(compositor, target, signal),
+    );
+    if (!source || signal.aborted || useEditorStore.getState().document !== expectedDocument) {
+      return null;
+    }
+
+    const host = await resolveWandWorkerHost();
+    if (signal.aborted || useEditorStore.getState().document !== expectedDocument) {
+      return null;
+    }
+
+    if (host) {
+      const identity = host.nextIdentity(expectedDocument.id, expectedDocument.revision);
+      const outcome = await host.run({
+        identity,
+        sourceKey: source.sourceKey,
+        sourcePixels: source.pixels,
+        expectedWidth: expectedDocument.width,
+        expectedHeight: expectedDocument.height,
+        operation: {
+          kind: 'color-range',
+          reference: colorRangeReference(settings.color),
+          antialias: settings.antialias,
+          criterion: settings.criterion,
+          threshold: clampColorRangeThreshold(settings.threshold),
+          featherRadius: clampColorRangeFeather(settings.feather),
+          buildBlockSummary: true,
+        },
+      }, signal);
+      if (outcome.kind === 'ok') {
+        return useEditorStore.getState().document === expectedDocument ? outcome.selection : null;
+      }
+      if (outcome.kind === 'cancelled') {
+        return null;
+      }
+    }
+
+    const fallback = colorRangeSelectionFromPixels(source.pixels, settings);
+    attachSelectionBlockSummary(
+      fallback,
+      buildSelectionBlockSummary(fallback.width, fallback.height, fallback.data, fallback.bounds),
+    );
+    return useEditorStore.getState().document === expectedDocument && !signal.aborted ? fallback : null;
+  }, [resolveWandWorkerHost]);
 
   const openLocalSegmentationSelection = useCallback((initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject') => {
     const compositor = compositorRef.current;
@@ -9120,6 +9258,7 @@ export function CanvasView() {
       awaitDisplayedTransientFrame,
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
+      computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openSamSelection,
       requestLocalSelectionCandidatePreview,
@@ -9164,6 +9303,7 @@ export function CanvasView() {
     applySelection,
     backgroundColor,
     beginInlineTextEdit,
+    beginWandBusyOverlay,
     circleItRing,
     commitCompletedResourceCommand,
     commitDocumentChange,
@@ -9180,7 +9320,10 @@ export function CanvasView() {
     moveGuide,
     openImageInDocumentTab,
     previewDocument,
+    previewSelectionOverlay,
     recordPickedColor,
+    resolveWandWorkerHost,
+    selectionSourceCacheRef,
     setBackgroundColor,
     setCursor,
     setForegroundColor,
@@ -10179,7 +10322,7 @@ export function CanvasView() {
             */}
             {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
               <button
-                aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel ? 'Escape' : undefined}
+                aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
                 aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
                 className="focus-ring pointer-events-auto h-8 rounded border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary"
                 onClick={cancellableBusyWork.cancel}

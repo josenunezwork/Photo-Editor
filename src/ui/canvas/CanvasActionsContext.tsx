@@ -12,6 +12,7 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
+import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type {
   TransientComparisonCheckpointHandleV1,
   TransientComparisonCheckpointRequestV1,
@@ -610,6 +611,14 @@ export interface CanvasActions extends AutomationCanvasActions {
    * AutomationCanvasActions.
    */
   sampleMergedPixels: (maxEdge?: number) => PixelBuffer | null;
+  /**
+   * Off-main-thread Select ▸ Color Range evaluation over the GPU-witnessed
+   * composite readback cache. Human/UI only; absent from AutomationCanvasActions.
+   */
+  computeColorRangeSelectionAsync?: (
+    settings: ColorRangeSettings,
+    signal: AbortSignal,
+  ) => Promise<Selection | null>;
   /** Opens the human-reviewed, local-only segmentation selection workflow. */
   openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate') => void;
   /** Opens the paired, human-reviewed SAM 3.1 selection workflow. */
