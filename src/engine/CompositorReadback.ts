@@ -222,6 +222,139 @@ export class CompositorReadback {
   }
 
   /**
+   * Asynchronous banded PBO + fenceSync sibling of {@link readTextureSrgb}.
+   * Submits bounded-height sRGB strips into PIXEL_PACK_BUFFERs with a single GPU
+   * completion fence, then copies completed strips on budgeted slices so reading
+   * 24–50 MP layers or composites never stalls the main thread.
+   */
+  async readTextureSrgbAsync(
+    texture: Texture,
+    width: number,
+    height: number,
+    maskOnly: boolean,
+    signal?: AbortSignal,
+  ): Promise<ReadbackPixels | null> {
+    if (signal?.aborted) return null;
+    const byteLength = checkedRgba8BufferByteLength(width, height, 'Readback image');
+    const gl = this.gl;
+    if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+      return this.readTextureSrgb(texture, width, height, maskOnly);
+    }
+
+    const pbos: Array<{ pbo: WebGLBuffer | null; byteOffset: number; byteLength: number }> = [];
+    let sync: WebGLSync | null = null;
+    try {
+      const exactSize = width === texture.width && height === texture.height;
+      const rowBytes = width * 4;
+      const maxStripRows = exactSize
+        ? Math.max(1, Math.min(height, Math.floor(33_554_432 / Math.max(4, rowBytes))))
+        : height;
+
+      this.withGlState(() => {
+        this.assertNoGlError('before async texture readback');
+        gl.disable(gl.SCISSOR_TEST);
+        const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+        const target = Framebuffer.create(gl, {
+          width,
+          height: maxStripRows,
+          internalFormat: gl.RGBA8,
+          format: gl.RGBA,
+          type: gl.UNSIGNED_BYTE,
+          filter: gl.NEAREST,
+          wrap: gl.CLAMP_TO_EDGE,
+        });
+        try {
+          if (exactSize) {
+            for (let stripY = 0; stripY < height; stripY += maxStripRows) {
+              const rows = Math.min(maxStripRows, height - stripY);
+              const stripBytes = rows * rowBytes;
+              target.bind();
+              gl.viewport(0, 0, width, rows);
+              this.renderRegionSample(texture, 0, stripY, width, rows, width, height, maskOnly);
+              const pbo = gl.createBuffer();
+              if (!pbo) throw new Error('Unable to create PIXEL_PACK_BUFFER.');
+              pbos.push({ pbo, byteOffset: stripY * rowBytes, byteLength: stripBytes });
+              gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+              gl.bufferData(gl.PIXEL_PACK_BUFFER, stripBytes, gl.STREAM_READ);
+              gl.readPixels(0, 0, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+            }
+          } else {
+            target.bind();
+            this.renderThumbnail(texture, maskOnly, false);
+            const pbo = gl.createBuffer();
+            if (!pbo) throw new Error('Unable to create PIXEL_PACK_BUFFER.');
+            pbos.push({ pbo, byteOffset: 0, byteLength });
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+            gl.bufferData(gl.PIXEL_PACK_BUFFER, byteLength, gl.STREAM_READ);
+            gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+          }
+
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+          sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+          if (!sync) throw new Error('Unable to create GPU fence sync.');
+          gl.flush();
+          this.assertNoGlError('during async texture readback submission');
+        } finally {
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+          target.destroy();
+        }
+      });
+
+      const signaled = await waitGpuFenceAsync(gl, sync!, signal);
+      if (!signaled || signal?.aborted || gl.isContextLost()) {
+        return null;
+      }
+
+      const data = new Uint8Array(byteLength);
+      let sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
+
+      for (let index = 0; index < pbos.length; index += 1) {
+        const entry = pbos[index]!;
+        if (!entry.pbo) continue;
+        const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+        try {
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, entry.pbo);
+          gl.getBufferSubData(
+            gl.PIXEL_PACK_BUFFER,
+            0,
+            data.subarray(entry.byteOffset, entry.byteOffset + entry.byteLength),
+          );
+        } finally {
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+          try { gl.deleteBuffer(entry.pbo); } catch { /* Ignore cleanup on lost context. */ }
+          entry.pbo = null;
+        }
+
+        const now = typeof performance !== 'undefined' ? performance.now() : 0;
+        if (index + 1 < pbos.length && now - sliceStart > 24) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (signal?.aborted || gl.isContextLost()) {
+            return null;
+          }
+          sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
+        }
+      }
+
+      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+        return null;
+      }
+      return { width, height, data };
+    } catch {
+      return null;
+    } finally {
+      if (sync) {
+        try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
+      }
+      for (const entry of pbos) {
+        if (entry.pbo) {
+          try { gl.deleteBuffer(entry.pbo); } catch { /* Ignore cleanup on lost context. */ }
+          entry.pbo = null;
+        }
+      }
+    }
+  }
+
+  /**
    * Reads an in-bounds top-left source region through the same sRGB path as a
    * full readback. The output is tightly packed and allocation-bounded by
    * `rect.w × rect.h`; callers cannot accidentally obtain a whole document.
