@@ -20,6 +20,8 @@ const fixtures: string[] = [];
  */
 const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
+  '../../src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts',
+  '../../src/lib/selection/subjectSelection.ts',
   '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
   '../../src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
   '../../src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx',

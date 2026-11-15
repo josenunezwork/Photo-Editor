@@ -33,6 +33,18 @@ describe('one-click local subject selection', () => {
     expect(f.publish.mock.calls[1]!.slice(2)).toEqual(['add', SUBJECT_SELECTION_COPY.background]);
     command.dispose();
   });
+  it('reuses an immutable normalized plane while giving every acceptance its own selection identity', async () => {
+    const f = fixture(), service = createSubjectSelection(f.ports);
+    await service.select('subject', 'replace');
+    f.change({ identity: {}, revision: 1 });
+    await service.select('subject', 'replace');
+    const first = f.publish.mock.calls[0]![1], second = f.publish.mock.calls[1]![1];
+    expect(first.data).toBe(second.data); expect(first.id).not.toBe(second.id);
+    f.change({ versionKey: 'different-photo', identity: {}, revision: 2 });
+    await service.select('subject', 'replace');
+    expect(f.publish.mock.calls[2]![1].data).not.toBe(first.data);
+    expect(f.cutout).toHaveBeenCalledTimes(2); service.dispose();
+  });
   it('refines an oversized photo before publishing, then reuses the full-size mask', async () => {
     const f = fixture(); f.change({ width: 2001, height: 1500, sourceTier: 'S1' });
     const refined = new Uint8Array(2001 * 1500); refined.fill(255, 10_000, 30_000);

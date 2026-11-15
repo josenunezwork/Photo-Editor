@@ -26,3 +26,8 @@ The closed run-editor-command automation transport can invoke these existing ids
 Large photos use bounded working inference followed by full-resolution refinement. Selection commands do not need
 Ask open. Local model assets still load on first use; cold and warm latency and edge quality require measurement
 on real photographs, rather than being implied by the shared cache or the model's presence.
+
+The ordinary selection coordinator stays in the existing segmentation first-use chunk. The shared preparation
+cache stays with the existing marketplace cutout chunk, outside the Agent aggregate, and retains a single module
+instance for Ask and the editor. These explicit source assignments prevent Rollup from promoting the shared
+coordinator into install-precached assets through its cross-workspace imports. No bundle limit increases.

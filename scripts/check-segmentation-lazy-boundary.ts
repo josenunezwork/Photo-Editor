@@ -15,6 +15,8 @@ function sourcesFor(distPath: string, file: string): string[] | null {
 
 const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
+  'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts',
+  'src/lib/selection/subjectSelection.ts',
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
   'src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx',

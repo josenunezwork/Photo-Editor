@@ -1,4 +1,4 @@
-import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
@@ -8386,29 +8386,9 @@ export function CanvasView() {
       : null;
   }, []);
 
-  const subjectSelectionRef = useRef<ReturnType<typeof import('./segmentation-lazy/LocalSegmentationSelectionHost')['createCanvasSubjectSelection']> | null>(null);
-  const subjectSelectionLoadingRef = useRef<Promise<void> | null>(null);
-  const subjectSelectionMountedRef = useRef(true);
-  useEffect(() => {
-    subjectSelectionMountedRef.current = true;
-    return () => { subjectSelectionMountedRef.current = false; subjectSelectionRef.current?.dispose(); subjectSelectionRef.current = null; };
-  }, []);
+  const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; });
   const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode) => {
-    if (initialKind !== 'sky-estimate') {
-      const selectionMode = mode ?? useEditorStore.getState().toolOptions.selectionMode;
-      const document = useEditorStore.getState().document;
-      if (guideWorkflowEditIsActive()) { showToast(SUBJECT_SELECTION_COPY.busy, 'info'); return { status: 'no-op', reason: SUBJECT_SELECTION_COPY.busy }; }
-      try {
-        if (!subjectSelectionRef.current) {
-          const loading = subjectSelectionLoadingRef.current ??= import('./segmentation-lazy/LocalSegmentationSelectionHost').then(({ createCanvasSubjectSelection }) => {
-            if (subjectSelectionMountedRef.current) subjectSelectionRef.current = createCanvasSubjectSelection(() => compositorRef.current, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; });
-          });
-          try { await loading; } finally { if (subjectSelectionLoadingRef.current === loading) subjectSelectionLoadingRef.current = null; }
-        }
-        if (useEditorStore.getState().document !== document || !subjectSelectionRef.current) return { status: 'no-op', reason: SUBJECT_SELECTION_COPY.stale };
-        return await subjectSelectionRef.current.select(initialKind, selectionMode);
-      } catch { showToast(SUBJECT_SELECTION_COPY.unavailable, 'info'); return { status: 'no-op', reason: SUBJECT_SELECTION_COPY.unavailable }; }
-    }
+    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode);
     const currentDocument = useEditorStore.getState().document;
     if (!compositorRef.current || !currentDocument) return;
     if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {
@@ -8416,7 +8396,7 @@ export function CanvasView() {
       return;
     }
     setLocalSegmentationSelection(initialKind);
-  }, [guideWorkflowEditIsActive, showToast]);
+  }, [selectSubject, showToast]);
 
   const openSamSelection = useCallback(() => {
     if (!__AGENTIC_PROVIDERS__) return;

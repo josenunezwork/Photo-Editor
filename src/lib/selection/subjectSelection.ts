@@ -5,14 +5,19 @@ import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
 
 /** Converts trusted alpha coverage and measures its bounds in one pass at document size. */
 export function subjectAlphaSelection(width: number, height: number, alpha: Uint8Array): Selection {
+  return selectionFromCoverage(width, height, alpha, 1 / 255, false);
+}
+
+function selectionFromCoverage(width: number, height: number, alpha: Uint8Array | Float32Array, scale: number, invert: boolean): Selection {
   if (alpha.length !== width * height) throw new Error('Subject mask size does not match the photo.');
   const data = new Float32Array(alpha.length);
   let minX = width, minY = height, maxX = -1, maxY = -1;
   for (let y = 0; y < height; y++) {
     const row = y * width;
     for (let x = 0; x < width; x++) {
-      const a = alpha[row + x]!;
-      data[row + x] = a / 255;
+      const value = alpha[row + x]! * scale;
+      const a = invert ? 1 - value : value;
+      data[row + x] = a;
       if (a === 0) continue;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
@@ -34,6 +39,7 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
   const preparation = createSubjectBackgroundPreparation(ports);
   let active: AbortController | null = null;
   let disposed = false;
+  let cached: { key: string; scope: object; width: number; height: number; masks: Partial<Record<'subject' | 'background', WeakRef<Selection>>> } | null = null;
   return {
     async select(target: 'subject' | 'background', mode: SelectionCombineMode) {
       const refused = (reason: string) => { ports.notify(reason); return { status: 'no-op' as const, reason }; };
@@ -42,17 +48,28 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
       if (!source) return refused(SUBJECT_SELECTION_COPY.unavailable);
       const abort = new AbortController(); active = abort;
       try {
-        const alpha = await preparation.getRefined(target, abort.signal);
+        const matching = cached && source.versionKey !== undefined && cached.key === source.versionKey
+          && cached.scope === source.cacheScope && cached.width === source.width && cached.height === source.height ? cached : null;
+        const retained = matching?.masks[target]?.deref();
+        const opposite = matching?.masks[target === 'subject' ? 'background' : 'subject']?.deref();
+        const alpha = retained || opposite ? null : await preparation.getRefined(target, abort.signal);
         if (disposed || abort.signal.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.stale };
         const live = ports.read();
         if (!live || live.identity !== source.identity || live.revision !== source.revision) return refused(SUBJECT_SELECTION_COPY.stale);
-        if (!alpha) return refused(preparation.getStatus() === 'no-subject' ? SUBJECT_SELECTION_COPY.noSubject : SUBJECT_SELECTION_COPY.unavailable);
-        const selection = subjectAlphaSelection(source.width, source.height, alpha);
+        if (!retained && !opposite && !alpha) return refused(preparation.getStatus() === 'no-subject' ? SUBJECT_SELECTION_COPY.noSubject : SUBJECT_SELECTION_COPY.unavailable);
+        // History owns immutable selection planes; weak references reuse them without retaining old photos.
+        const selection = retained ? { ...retained, id: createId('selection') } : opposite
+          ? selectionFromCoverage(source.width, source.height, opposite.data, 1, true)
+          : subjectAlphaSelection(source.width, source.height, alpha!);
         if (!ports.publish(source, selection, mode, SUBJECT_SELECTION_COPY[target])) return refused(SUBJECT_SELECTION_COPY.stale);
+        if (source.versionKey !== undefined && source.cacheScope) {
+          if (!matching) cached = { key: source.versionKey, scope: source.cacheScope, width: source.width, height: source.height, masks: {} };
+          cached!.masks[target] = new WeakRef(selection);
+        }
         return { status: 'applied' as const };
       } catch { return refused(SUBJECT_SELECTION_COPY.unavailable); }
       finally { if (active === abort) active = null; }
     },
-    dispose() { disposed = true; active?.abort(); preparation.dispose(); },
+    dispose() { disposed = true; cached = null; active?.abort(); preparation.dispose(); },
   };
 }
