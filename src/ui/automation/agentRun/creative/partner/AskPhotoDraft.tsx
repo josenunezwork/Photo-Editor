@@ -19,7 +19,6 @@ function useCanvasArea(): HTMLElement | null {
 export function askDraftBarLayout(width: number) {
   return {
     stacked: width < 760,
-    secondary: width >= 1000,
     shortBefore: width < 800,
     percent: width >= 740,
     slider: width >= 700 ? 128 : 96,
@@ -120,7 +119,7 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
         <span aria-hidden={nameOverflow || undefined}>{askDraftBarReply(name, nameOverflow)}</span>
         {nameOverflow ? <span className="sr-only">{name}</span> : null}
       </p>
-      <p id={statusId} className={layout.secondary || statusKind !== 'draft' || keep.pending ? 'truncate text-[11px] text-secondary' : 'sr-only'} data-ask-draft-status={statusKind}>{status}</p>
+      <p id={statusId} className={statusKind === 'draft' && !keep.pending ? 'w-fit rounded border border-ask bg-ask-muted px-1 text-[11px] text-primary' : 'truncate text-[11px] text-secondary'} data-ask-draft-status={statusKind}>{status}</p>
     </div>
     <div className="flex shrink-0 items-center gap-2" data-ask-draft-controls="true">
     <div data-ask-strength-seat="true" className="flex h-11 shrink-0 items-center" style={{ width: layout.slider + 82 + (layout.percent ? 50 : 0) }}>{strength}</div>

@@ -16,6 +16,12 @@
   --accent: #0a84ff;
   --accent-hover: #54a7ff;
   --accent-muted: #0d447c;
+  --ask: #ff8599;
+  --ask-hover: #ff9eae;
+  --ask-muted: #503039;
+  --ask-action: #ff8599;
+  --ask-action-hover: #ff9eae;
+  --on-ask-action: #26171b;
   /* Primary actions stay contrast-safe even when the personalized accent changes. */
   --action: #0071e3;
   --action-hover: #0072e4;
@@ -64,6 +70,9 @@
 /* The existing light palette overrides semantic roles independently; Graphite changes dark only. */
 :root[data-theme='light'] {
   --bg-floating: var(--bg-panel-raised);
+  --ask: #a82a50;
+  --ask-hover: #922044;
+  --ask-muted: #f9e2e8;
   --ruler-ink: #63666e;
   --bg-canvas: #aeb2b9;
   --bg-app: #e6e7ea;

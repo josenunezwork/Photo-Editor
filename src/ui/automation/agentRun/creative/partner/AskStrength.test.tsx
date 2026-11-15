@@ -184,7 +184,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     const rendered = render(<AskExperience {...props(view, { onKeep })} />);
     const keeps = [...document.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.textContent === ASK_COPY.keep);
     expect(keeps.map(button => button.dataset.askKeep).sort()).toEqual(['bar', 'panel']);
-    const primary = keeps.filter(button => button.className.includes('bg-action'));
+    const primary = keeps.filter(button => button.className.includes('bg-ask-action'));
     expect(primary.map(button => button.dataset.askKeep)).toEqual(['bar']);
     const panel = document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
     // On the reply row, right after Ask's line (reading and keyboard order), never inside the decision slot.
@@ -198,7 +198,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(workspace.querySelector('[data-ask-draft-bar]')).toBeNull();
     const sheetKeep = document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
     expect(sheetKeep.closest('[data-ask-decision]')).not.toBeNull();
-    expect(sheetKeep.className).toContain('bg-action');
+    expect(sheetKeep.className).toContain('bg-ask-action');
   });
 
   it('after Keep the thread says "Kept." with the change and Undo beside it, and no "What Changed" heading', async () => {

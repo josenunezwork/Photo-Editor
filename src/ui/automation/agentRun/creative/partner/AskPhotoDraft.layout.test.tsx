@@ -9,7 +9,6 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); docume
 
 describe('canvas width steps', () => {
   it.each([
-    ['secondary', 1000, false, true],
     ['stacked', 760, true, false],
     ['shortBefore', 800, true, false],
     ['percent', 740, false, true],
@@ -21,8 +20,8 @@ describe('canvas width steps', () => {
   });
 
   it('gives narrow canvases a full reply row and keeps wide controls beside it', () => {
-    expect(askDraftBarLayout(639)).toEqual({ stacked: true, secondary: false, shortBefore: true, percent: false, slider: 96 });
-    expect(askDraftBarLayout(1100)).toEqual({ stacked: false, secondary: true, shortBefore: false, percent: true, slider: 128 });
+    expect(askDraftBarLayout(639)).toEqual({ stacked: true, shortBefore: true, percent: false, slider: 96 });
+    expect(askDraftBarLayout(1100)).toEqual({ stacked: false, shortBefore: false, percent: true, slider: 128 });
   });
 });
 
@@ -57,7 +56,7 @@ it('measures the portal container, restores labels as it grows, and retains acce
   expect(before.textContent).toBe(ASK_COPY.before);
   expect(within(bar).getByRole('slider').getAttribute('aria-valuetext')).toBe(ASK_COPY.strengthValue(100));
   expect(bar.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('A long name that must stay available in full');
-  expect(bar.querySelector('[data-ask-draft-status]')?.className).toBe('sr-only');
+  expect(bar.querySelector('[data-ask-draft-status]')?.className).toContain('border-ask');
   expect(bar.querySelector('[data-ask-draft-name]')?.className).toContain('line-clamp-2');
   expect(bar.querySelector('[data-ask-draft-name]')?.querySelector('.sr-only')).toBeNull();
   const keep = within(bar).getByRole('button', { name: ASK_COPY.keep });
@@ -108,7 +107,7 @@ it('retains checking, before and no-change explanations when the draft subtitle 
     expect(bar.querySelector('[data-ask-draft-status]')?.className).not.toBe('sr-only');
   }
   rendered.rerender(<AskDraftBar {...props} />);
-  expect(bar.querySelector('[data-ask-draft-status]')?.className).toBe('sr-only');
+  expect(bar.querySelector('[data-ask-draft-status]')?.className).toContain('border-ask');
 });
 
 it('shortens only overflowing multi-clause replies, at a clause boundary', () => {

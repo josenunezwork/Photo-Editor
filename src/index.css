@@ -508,3 +508,51 @@
     background-color: var(--accent-muted);
   }
 }
+
+/* Ask owns its focus hue; manual tools retain the personalized system accent. */
+.ask-focus-ring:focus-visible,
+[data-creative-partner-host] .focus-ring:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--ask-hover),
+    0 0 0 3px color-mix(in srgb, var(--ask-hover) 45%, transparent);
+}
+
+.ask-send-quiet {
+  background: var(--ask-muted);
+  border-color: var(--ask);
+}
+
+[data-ask-strength-seat] .bg-accent {
+  background: var(--ask);
+}
+
+.ask-focus-ring.bg-ask-action:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--on-ask-action),
+    0 0 0 3px var(--ask-hover);
+}
+
+@media (forced-colors: active) {
+  .ask-focus-ring:focus-visible,
+  [data-creative-partner-host] .focus-ring:focus-visible {
+    outline: 2px solid Highlight;
+    box-shadow: none;
+  }
+}
+
+/* The draft bar persists through Before and a closed Ask, so chrome follows the visible draft. */
+@media not all and (prefers-contrast: more) {
+  :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]) {
+    transition: opacity 150ms ease;
+  }
+
+  .app-chrome:has(:is([data-ask-draft-bar], #canvas-workspace[data-effect-comparison-mode='peek'])) :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]):not(:hover):not(:focus-within) {
+    opacity: 0.6;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]) {
+      transition: none;
+    }
+  }
+}
