@@ -258,6 +258,32 @@ async function digestDomainBytes(domain: string, payload: Uint8Array): Promise<s
   return hasher.finish();
 }
 
+async function waitForGpuFence(
+  gl: WebGL2RenderingContext,
+  sync: WebGLSync | null,
+  stillValid: () => boolean,
+): Promise<boolean> {
+  if (!sync) return stillValid();
+  try {
+    const deadline = performance.now() + 10_000;
+    for (;;) {
+      if (!stillValid()) return false;
+      const status = gl.clientWaitSync(sync, 0, 0);
+      if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
+        return stillValid();
+      }
+      if (status === gl.WAIT_FAILED || performance.now() >= deadline) {
+        return false;
+      }
+      await new Promise<void>(resolve => setTimeout(resolve, 4));
+    }
+  } finally {
+    if (!gl.isContextLost()) {
+      gl.deleteSync(sync);
+    }
+  }
+}
+
 export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
   let vao: WebGLVertexArrayObject | null = null;
   let reduceProg: CompiledReduceProgram | null = null;
@@ -301,15 +327,19 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     return complementProg;
   };
 
-  const reduceTextureSync = (
+  const submitReduceTexture = (
     texture: CapturableTexture,
     isCurrent: () => boolean,
   ): {
-    readonly width: number;
-    readonly height: number;
+    readonly sourceWidth: number;
+    readonly sourceHeight: number;
+    readonly target: ScratchTarget;
+    readonly sync: WebGLSync | null;
+    readonly readType: number;
     readonly storage: 'rgba8' | 'rgba16f-float32';
     readonly passCount: number;
-    readonly pixels: Uint8Array | Float32Array;
+    readonly stillValid: () => boolean;
+    dispose(): void;
   } | null => {
     if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
     const srcWidth = texture.width;
@@ -348,6 +378,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
 
       let prevTarget: ScratchTarget | null = null;
       let nextTarget: ScratchTarget | null = null;
+      let handedOff = false;
       try {
         const readType = storage === 'rgba8' ? gl.UNSIGNED_BYTE : gl.FLOAT;
         const targetFormats = storage === 'rgba8'
@@ -395,81 +426,117 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           passCount += 1;
         }
 
-        if (!prevTarget) return null;
-        const pixels = storage === 'rgba8'
-          ? new Uint8Array(prevTarget.width * prevTarget.height * 4)
-          : new Float32Array(prevTarget.width * prevTarget.height * 4);
-        readScratchPixels(gl, prevTarget, readType, pixels);
-        if (gl.getError() !== gl.NO_ERROR || !stillValid()) {
-          pixels.fill(0);
-          return null;
-        }
-
-        if (pixels instanceof Float32Array) {
-          for (let i = 0; i < pixels.length; i += 4) {
-            if (
-              !Number.isFinite(pixels[i]!)
-              || !Number.isFinite(pixels[i + 1]!)
-              || !Number.isFinite(pixels[i + 2]!)
-              || pixels[i + 3] !== 1
-            ) {
-              pixels.fill(0);
-              return null;
-            }
-          }
-        } else {
-          for (let i = 3; i < pixels.length; i += 4) {
-            if (pixels[i] !== 255) {
-              pixels.fill(0);
-              return null;
-            }
-          }
-        }
-
+        if (!prevTarget || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+        const sync = typeof gl.fenceSync === 'function'
+          ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+          : null;
+        gl.flush();
+        const retainedTarget = prevTarget;
+        let cleaned = false;
+        handedOff = true;
         return {
-          width: prevTarget.width,
-          height: prevTarget.height,
+          sourceWidth: srcWidth,
+          sourceHeight: srcHeight,
+          target: retainedTarget,
+          sync,
+          readType,
           storage,
           passCount,
-          pixels,
+          stillValid,
+          dispose() {
+            if (cleaned) return;
+            cleaned = true;
+            if (!gl.isContextLost()) {
+              destroyScratchTarget(gl, retainedTarget);
+            }
+          },
         };
       } catch {
         return null;
       } finally {
         destroyScratchTarget(gl, nextTarget);
-        destroyScratchTarget(gl, prevTarget);
+        if (!handedOff) {
+          destroyScratchTarget(gl, prevTarget);
+        }
       }
     });
   };
 
+  const finishReduceSubmission = async (
+    pending: NonNullable<ReturnType<typeof submitReduceTexture>>,
+  ): Promise<{
+    readonly sourceWidth: number;
+    readonly sourceHeight: number;
+    readonly width: number;
+    readonly height: number;
+    readonly storage: 'rgba8' | 'rgba16f-float32';
+    readonly passCount: number;
+    readonly pixels: Uint8Array | Float32Array;
+  } | null> => {
+    try {
+      const ready = await waitForGpuFence(gl, pending.sync, pending.stillValid);
+      if (!ready || gl.getError() !== gl.NO_ERROR || !pending.stillValid()) return null;
+      const pixels = pending.storage === 'rgba8'
+        ? new Uint8Array(pending.target.width * pending.target.height * 4)
+        : new Float32Array(pending.target.width * pending.target.height * 4);
+      withCreativePartnerCaptureGlStateV1(gl, () => {
+        readScratchPixels(gl, pending.target, pending.readType, pixels);
+      });
+      if (gl.getError() !== gl.NO_ERROR || !pending.stillValid()) {
+        pixels.fill(0);
+        return null;
+      }
+      if (pixels instanceof Float32Array) {
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (
+            !Number.isFinite(pixels[i]!)
+            || !Number.isFinite(pixels[i + 1]!)
+            || !Number.isFinite(pixels[i + 2]!)
+            || pixels[i + 3] !== 1
+          ) {
+            pixels.fill(0);
+            return null;
+          }
+        }
+      } else {
+        for (let i = 3; i < pixels.length; i += 4) {
+          if (pixels[i] !== 255) {
+            pixels.fill(0);
+            return null;
+          }
+        }
+      }
+      return Object.freeze({
+        sourceWidth: pending.sourceWidth,
+        sourceHeight: pending.sourceHeight,
+        width: pending.target.width,
+        height: pending.target.height,
+        storage: pending.storage,
+        passCount: pending.passCount,
+        pixels,
+      });
+    } catch {
+      return null;
+    } finally {
+      pending.dispose();
+    }
+  };
+
   return Object.freeze({
-    reduceCapturePixels(
+    submitReduceCapture(
       texture: CapturableTexture,
       input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
     ) {
       const check = () => !input.signal.aborted && input.isCurrent();
-      const reduced = reduceTextureSync(texture, check);
-      return reduced
-        ? Object.freeze({
-            sourceWidth: texture.width,
-            sourceHeight: texture.height,
-            ...reduced,
-          })
-        : null;
+      return submitReduceTexture(texture, check);
     },
 
-    async hashReducedCapture(
-      reduced: Readonly<{
-        sourceWidth: number;
-        sourceHeight: number;
-        width: number;
-        height: number;
-        storage: 'rgba8' | 'rgba16f-float32';
-        passCount: number;
-        pixels: Uint8Array | Float32Array;
-      }>,
+    async finishReducedCapture(
+      pending: NonNullable<ReturnType<typeof submitReduceTexture>>,
       input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
     ): Promise<CreativePartnerGpuReducedNativeCaptureV1 | null> {
+      const reduced = await finishReduceSubmission(pending);
+      if (!reduced) return null;
       const check = () => !input.signal.aborted && input.isCurrent();
       if (!check()) return null;
       const rawBytes = new Uint8Array(reduced.pixels.buffer, reduced.pixels.byteOffset, reduced.pixels.byteLength);
@@ -486,17 +553,19 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       });
     },
 
-    isTextureOpaque(texture: CapturableTexture, isCurrent: () => boolean): boolean {
-      return reduceTextureSync(texture, isCurrent) !== null;
+    async isTextureOpaque(texture: CapturableTexture, isCurrent: () => boolean): Promise<boolean> {
+      const pending = submitReduceTexture(texture, isCurrent);
+      if (!pending) return false;
+      return (await finishReduceSubmission(pending)) !== null;
     },
 
-    verifyComplement(
+    submitComplement(
       before: CapturableTexture,
       after: CapturableTexture,
       coverageValues: Uint8Array | Float32Array,
       input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean }>,
-    ): boolean {
-      if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return false;
+    ) {
+      if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
       const width = before.width;
       const height = before.height;
       if (
@@ -518,7 +587,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
         || input.signal.aborted
         || !input.isCurrent()
       ) {
-        return false;
+        return null;
       }
 
       const beforeHandle = before.handle;
@@ -545,14 +614,15 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
         const quadVao = ensureVao();
         const pass0Prog = ensureComplementProgram();
         const reduce = ensureReduceProgram();
-        if (!quadVao || !pass0Prog || !reduce || gl.getError() !== gl.NO_ERROR || !stillValid()) return false;
+        if (!quadVao || !pass0Prog || !reduce || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
 
         let coverageTex: WebGLTexture | null = null;
         let prevTarget: ScratchTarget | null = null;
         let nextTarget: ScratchTarget | null = null;
+        let handedOff = false;
         try {
           coverageTex = gl.createTexture();
-          if (!coverageTex) return false;
+          if (!coverageTex) return null;
           gl.activeTexture(gl.TEXTURE2);
           gl.bindTexture(gl.TEXTURE_2D, coverageTex);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -564,7 +634,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           } else {
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, width, height, 0, gl.RED, gl.FLOAT, coverageValues);
           }
-          if (gl.getError() !== gl.NO_ERROR) return false;
+          if (gl.getError() !== gl.NO_ERROR) return null;
 
           const strideX0 = width > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
           const strideY0 = height > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
@@ -572,7 +642,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           let curH = Math.max(1, Math.ceil(height / strideY0));
 
           prevTarget = createScratchTarget(gl, curW, curH, gl.RGBA8, gl.UNSIGNED_BYTE);
-          if (!prevTarget) return false;
+          if (!prevTarget) return null;
 
           gl.bindVertexArray(quadVao);
           gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevTarget.framebuffer);
@@ -590,6 +660,12 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           gl.uniform2i(pass0Prog.uSrcSize, width, height);
           gl.uniform2i(pass0Prog.uStride, strideX0, strideY0);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, null);
 
           while (curW > MAX_REDUCED_EDGE || curH > MAX_REDUCED_EDGE) {
             const strideX = curW > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
@@ -597,7 +673,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
             const dstW = Math.max(1, Math.ceil(curW / strideX));
             const dstH = Math.max(1, Math.ceil(curH / strideY));
             nextTarget = createScratchTarget(gl, dstW, dstH, gl.RGBA8, gl.UNSIGNED_BYTE);
-            if (!nextTarget) return false;
+            if (!nextTarget) return null;
 
             gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, nextTarget.framebuffer);
             gl.viewport(0, 0, dstW, dstH);
@@ -609,6 +685,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
             gl.uniform2i(reduce.uStride, strideX, strideY);
             gl.uniform1i(reduce.uCheckHalfRange, 0);
             gl.drawArrays(gl.TRIANGLES, 0, 3);
+            gl.bindTexture(gl.TEXTURE_2D, null);
 
             destroyScratchTarget(gl, prevTarget);
             prevTarget = nextTarget;
@@ -617,21 +694,63 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
             curH = dstH;
           }
 
-          const pixels = new Uint8Array(prevTarget.width * prevTarget.height * 4);
-          readScratchPixels(gl, prevTarget, gl.UNSIGNED_BYTE, pixels);
-          if (gl.getError() !== gl.NO_ERROR || !stillValid()) return false;
-          for (let i = 0; i < pixels.length; i += 4) {
-            if (pixels[i] !== 255 || pixels[i + 3] !== 255) return false;
-          }
-          return true;
+          if (!prevTarget || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+          const sync = typeof gl.fenceSync === 'function'
+            ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+            : null;
+          gl.flush();
+          const retainedTarget = prevTarget;
+          let cleaned = false;
+          handedOff = true;
+          return {
+            target: retainedTarget,
+            sync,
+            stillValid,
+            dispose() {
+              if (cleaned) return;
+              cleaned = true;
+              if (!gl.isContextLost()) {
+                destroyScratchTarget(gl, retainedTarget);
+              }
+            },
+          };
         } catch {
-          return false;
+          return null;
         } finally {
           destroyScratchTarget(gl, nextTarget);
-          destroyScratchTarget(gl, prevTarget);
+          if (!handedOff) {
+            destroyScratchTarget(gl, prevTarget);
+          }
           if (coverageTex) gl.deleteTexture(coverageTex);
         }
       });
+    },
+
+    async finishComplement(
+      pending: Readonly<{
+        target: ScratchTarget;
+        sync: WebGLSync | null;
+        stillValid: () => boolean;
+        dispose(): void;
+      }>,
+    ): Promise<boolean> {
+      try {
+        const ready = await waitForGpuFence(gl, pending.sync, pending.stillValid);
+        if (!ready || gl.getError() !== gl.NO_ERROR || !pending.stillValid()) return false;
+        const pixels = new Uint8Array(pending.target.width * pending.target.height * 4);
+        withCreativePartnerCaptureGlStateV1(gl, () => {
+          readScratchPixels(gl, pending.target, gl.UNSIGNED_BYTE, pixels);
+        });
+        if (gl.getError() !== gl.NO_ERROR || !pending.stillValid()) return false;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] !== 255 || pixels[i + 3] !== 255) return false;
+        }
+        return true;
+      } catch {
+        return false;
+      } finally {
+        pending.dispose();
+      }
     },
 
     dispose(): void {

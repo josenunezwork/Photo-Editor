@@ -28,6 +28,7 @@ describe('Creative Partner GPU native proof above 3 MP', () => {
         const liveVaos = new Set<WebGLVertexArrayObject>();
         const liveTextures = new Set<WebGLTexture>();
         const liveFbos = new Set<WebGLFramebuffer>();
+        const liveSyncs = new Set<WebGLSync>();
 
         const origCreateProgram = gl.createProgram.bind(gl);
         const origDeleteProgram = gl.deleteProgram.bind(gl);
@@ -37,6 +38,8 @@ describe('Creative Partner GPU native proof above 3 MP', () => {
         const origDeleteTexture = gl.deleteTexture.bind(gl);
         const origCreateFbo = gl.createFramebuffer.bind(gl);
         const origDeleteFbo = gl.deleteFramebuffer.bind(gl);
+        const origFenceSync = gl.fenceSync.bind(gl);
+        const origDeleteSync = gl.deleteSync.bind(gl);
 
         gl.createProgram = () => { const p = origCreateProgram(); if (p) livePrograms.add(p); return p; };
         gl.deleteProgram = p => { if (p) livePrograms.delete(p); origDeleteProgram(p); };
@@ -46,6 +49,8 @@ describe('Creative Partner GPU native proof above 3 MP', () => {
         gl.deleteTexture = t => { if (t) liveTextures.delete(t); origDeleteTexture(t); };
         gl.createFramebuffer = () => { const f = origCreateFbo(); if (f) liveFbos.add(f); return f; };
         gl.deleteFramebuffer = f => { if (f) liveFbos.delete(f); origDeleteFbo(f); };
+        gl.fenceSync = (condition, flags) => { const s = origFenceSync(condition, flags); if (s) liveSyncs.add(s); return s; };
+        gl.deleteSync = s => { if (s) liveSyncs.delete(s); origDeleteSync(s); };
 
         const renderer = new engine.Compositor(canvas);
         const width = 2400;
@@ -130,6 +135,7 @@ describe('Creative Partner GPU native proof above 3 MP', () => {
           leakedVaos: liveVaos.size,
           leakedTextures: liveTextures.size,
           leakedFbos: liveFbos.size,
+          leakedSyncs: liveSyncs.size,
         };
       });
 
@@ -147,6 +153,7 @@ describe('Creative Partner GPU native proof above 3 MP', () => {
       expect(result.leakedVaos).toBe(0);
       expect(result.leakedTextures).toBe(0);
       expect(result.leakedFbos).toBe(0);
+      expect(result.leakedSyncs).toBe(0);
     } finally {
       await page.close();
     }

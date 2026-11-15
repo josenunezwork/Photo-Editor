@@ -2274,14 +2274,18 @@ export class Compositor {
     }
     this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
     const gpuProof = this.creativeGpuProof;
-    let reduced: ReturnType<CreativePartnerGpuProofV1['reduceCapturePixels']> = null;
+    const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitReduceCapture']> } = { current: null };
     const current = () => !this.disposed && !input.signal.aborted && input.isCurrent() && this.creativeNativeCaptureIsCurrent(ticket);
     const accepted = this.creativeCaptures?.withTexture(ticket, texture => {
-      reduced = gpuProof.reduceCapturePixels(texture, { signal: input.signal, isCurrent: current });
-      return reduced !== null;
+      holder.current = gpuProof.submitReduceCapture(texture, { signal: input.signal, isCurrent: current });
+      return holder.current !== null;
     }) ?? false;
-    if (!accepted || !reduced || !current()) return null;
-    const hashed = await gpuProof.hashReducedCapture(reduced, { signal: input.signal, isCurrent: current });
+    const pending = holder.current;
+    if (!accepted || !pending) {
+      pending?.dispose();
+      return null;
+    }
+    const hashed = await gpuProof.finishReducedCapture(pending, { signal: input.signal, isCurrent: current });
     return hashed && current() ? hashed : null;
   }
 
@@ -2302,7 +2306,7 @@ export class Compositor {
     const texture = this.resources.getTexture(layerId);
     if (!texture) return false;
     this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
-    return this.creativeGpuProof.isTextureOpaque(texture, check) && check();
+    return (await this.creativeGpuProof.isTextureOpaque(texture, check)) && check();
   }
 
   async verifyCreativeNativeComplementGpu(
@@ -2327,12 +2331,19 @@ export class Compositor {
     if (!check()) return false;
     this.creativeGpuProof ??= createCreativePartnerGpuProofV1(this.gl);
     const gpuProof = this.creativeGpuProof;
-    const verified = this.creativeCaptures?.withTexture(beforeTicket, beforeTex =>
-      this.creativeCaptures?.withTexture(afterTicket, afterTex =>
-        gpuProof.verifyComplement(beforeTex, afterTex, coverageValues, { signal: input.signal, isCurrent: check }),
-      ) ?? false,
+    const holder: { current: ReturnType<CreativePartnerGpuProofV1['submitComplement']> } = { current: null };
+    const submitted = this.creativeCaptures?.withTexture(beforeTicket, beforeTex =>
+      this.creativeCaptures?.withTexture(afterTicket, afterTex => {
+        holder.current = gpuProof.submitComplement(beforeTex, afterTex, coverageValues, { signal: input.signal, isCurrent: check });
+        return holder.current !== null;
+      }) ?? false,
     ) ?? false;
-    return verified && check();
+    const pending = holder.current;
+    if (!submitted || !pending) {
+      pending?.dispose();
+      return false;
+    }
+    return (await gpuProof.finishComplement(pending)) && check();
   }
 
   /** Main native pixel allocations. Driver/shader overhead and incidental presentation owners are separate. */
