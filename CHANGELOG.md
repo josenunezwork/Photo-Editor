@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Changed
+- Editing Gradient Map stops preserves the photograph beneath the color ramp, including on the first preview.
 - Adjustment drags preview at display resolution and settle at full resolution on release; opening their recovery controls no longer moves the sliders. Double-click a parameter label to reset it, scrub its numeric field, or type a value; Levels endpoints now have numeric entry. Hold `\\` to compare all effects, or `Shift+\\` to compare the selected adjustment. [Measurements and acceptance limits](docs/plan/24-adjustment-feel-measurements.md).
 - Ask chooses a stable row of visibly different starting points for each photo, balancing quick fixes, moods and finishing touches; similar and already-satisfied looks disappear. Background choices stay beside the row when supported, and more starting points open on demand.
 - Project edit and open times read naturally within their sentences, including “Edited just now”.
