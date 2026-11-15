@@ -536,7 +536,7 @@ export async function main(argv = process.argv.slice(2)) {
       ...step, env: { ...step.env, GATE_UNIT_FILES: related ? JSON.stringify(selectedUnits) : '', GATE_SCOPE: options.full ? 'full' : 'scoped' },
     }),
     ...(!options.only ? [
-      { name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', '10900'], env: {}, overlapGroup: 'ask-census' },
+      { name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', '10900', ...(!options.full ? ['--desktop-only'] : [])], env: {}, overlapGroup: 'ask-census' },
       { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts'], env: {}, needsBuild: true },
       { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true },
     ] : []),

@@ -461,3 +461,11 @@ it('reruns an overlapped step alone before counting it red, and keeps a repeated
   const real = await runSteps(pair as never, false, async step => ({ code: step.name === 'b' ? 1 : 0, output: '' }));
   expect(real.results.map(result => result.code)).toEqual([0, 1]);
 });
+
+it('measures all census contexts but gates only desktop contexts on landing', () => {
+  const landing = gateCli([]);
+  expect(landing.stdout).toContain('ui:census -- --port 10900 --desktop-only');
+  const full = gateCli(['--full']);
+  expect(full.stdout).toContain('ui:census -- --port 10900 ===');
+  expect(full.stdout).not.toContain('--desktop-only');
+});

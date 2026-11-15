@@ -85,3 +85,23 @@ export function censusCoverageFailures(report, contexts, baseline, menus, dialog
   }
   return failures;
 }
+
+/** Landing proof gates desktop findings; every finding remains available for reporting. */
+export function partitionCensusFindings(findings, desktopOnly) {
+  const desktop = new Set(['desk1440', 'desk1280', 'short1280x560']);
+  return {
+    gated: findings.filter(({ context }) => !desktopOnly || desktop.has(context)),
+    informational: findings.filter(({ context }) => desktopOnly && !desktop.has(context)),
+  };
+}
+
+/** A failed viewport remains a reported measurement while the other tours finish. */
+export async function measureCensusContext(report, key, measure) {
+  try {
+    await measure();
+  } catch (error) {
+    const context = report.contexts[key] ?? { hub: {}, editor: {}, errors: [] };
+    context.errors.push(String(error));
+    report.contexts[key] = context;
+  }
+}
