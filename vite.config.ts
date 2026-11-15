@@ -1284,6 +1284,9 @@ export default defineConfig(({ command }) => {
         // Worker builds use a separate Rollup pass, so they must independently
         // exclude application source from their hidden sourcemaps.
         sourcemapExcludeSources: true,
+        // Vite's separate worker pass does not infer this from IIFE output.
+        // Keep optional codec imports inside the one on-demand worker asset.
+        inlineDynamicImports: true,
         entryFileNames: workerOutputFileName('entry'),
         chunkFileNames: workerOutputFileName('chunk'),
         assetFileNames: workerOutputFileName('asset'),

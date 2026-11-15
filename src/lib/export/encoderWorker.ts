@@ -1,10 +1,11 @@
-import type { EncodeOptions, PixelBuffer } from './encode';
+import type { DeepEncodeOptions, EncodeOptions, PixelBuffer, PixelBuffer16 } from './encode';
 
 export type EncoderRequest = {
   id: number;
   pixels?: PixelBuffer;
   blob?: Blob;
   options: EncodeOptions;
+  deep?: { pixels: PixelBuffer16; options: DeepEncodeOptions };
 };
 export type EncoderResponse = { id: number; blob: Blob } | { id: number; error: string };
 
@@ -33,6 +34,41 @@ function encoderWorker(): Worker {
 
 export function encodeInWorker(pixels: PixelBuffer, options: EncodeOptions, transfer = false): Promise<Blob> {
   return send({ pixels, options }, transfer ? [pixels.data.buffer as ArrayBuffer] : []);
+}
+
+export function encodeDeepInWorker(pixels: PixelBuffer16, options: DeepEncodeOptions): Promise<Blob> {
+  return send({ options: { format: 'tiff' }, deep: { pixels, options } });
+}
+
+let sampleWorker: Worker | null = null;
+let sampleId = 0;
+const samples = new Map<number, { resolve: (blob: Blob) => void; reject: (error: Error) => void }>();
+export function warmExportSampleEncoder(): void {
+  if (sampleWorker) return;
+  sampleWorker = new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
+  sampleWorker.onmessage = ({ data }: MessageEvent<EncoderResponse>) => {
+    const sample = samples.get(data.id);
+    if (!sample) return;
+    samples.delete(data.id);
+    if ('error' in data) sample.reject(new Error(data.error)); else sample.resolve(data.blob);
+  };
+  sampleWorker.onerror = () => {
+    for (const sample of samples.values()) sample.reject(new Error('The size estimate is unavailable.'));
+    samples.clear(); sampleWorker?.terminate(); sampleWorker = null;
+  };
+}
+
+export function encodeSampleInWorker(blob: Blob, options: EncodeOptions, signal: AbortSignal): Promise<Blob> {
+  if (signal.aborted) return Promise.reject(new Error('Preview canceled.'));
+  warmExportSampleEncoder();
+  const id = ++sampleId;
+  return new Promise((resolve, reject) => {
+    const abort = () => { samples.delete(id); reject(new Error('Preview canceled.')); };
+    const finish = () => signal.removeEventListener('abort', abort);
+    samples.set(id, { resolve: (result) => { finish(); resolve(result); }, reject: (error) => { finish(); reject(error); } });
+    signal.addEventListener('abort', abort, { once: true });
+    sampleWorker!.postMessage({ id, blob, options } satisfies EncoderRequest);
+  });
 }
 
 export function encodeBlobInWorker(blob: Blob, options: EncodeOptions, signal?: AbortSignal): Promise<Blob> {

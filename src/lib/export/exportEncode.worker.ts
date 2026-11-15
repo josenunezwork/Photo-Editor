@@ -1,4 +1,5 @@
-import { encodePixelsToBlob } from './encoding';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './encoding';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 
 const scope = globalThis as unknown as {
@@ -8,7 +9,14 @@ const scope = globalThis as unknown as {
 scope.onmessage = ({ data: request }) => {
   void (async () => {
     try {
+      if (request.deep) {
+        scope.postMessage({ id: request.id, blob: await encodeDeepPixelsToBlob(request.deep.pixels, request.deep.options) });
+        return;
+      }
       let pixels = request.pixels;
+      if (!pixels && request.blob?.type === 'image/png') {
+        pixels = await decodePngPixels(new Uint8Array(await request.blob.arrayBuffer()));
+      }
       if (!pixels && request.blob) {
         const bitmap = await createImageBitmap(request.blob, { colorSpaceConversion: 'none' });
         try {

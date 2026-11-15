@@ -136,3 +136,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0127 | [Non-Blocking Full-Size Publication and GPU Residency Proof for Engine Keep](0127-non-blocking-full-size-engine-keep.md) — amends 0123 § 3 for parallel strip composition, async PBO readback, GPU residency proof and delayed photo progress |
 | 0128 | [Perceptual Clipping Diagnostics and Mood Tonal Roll-Off](0128-perceptual-clipping-diagnostics-and-mood-rolloff.md) — amends 0103, 0113 and 0125 |
 | 0129 | [Per-Version Working Subject Cutouts and Edge-Aware Full-Size Keep](0129-working-cutout-cache-and-edge-upsampling.md) — amends 0106 and extends 0124 for cached subject/background cutouts and halo-free full-size Keep |
+| 0130 | [Responsive Raster Export and Honest Encoded Previews](0130-responsive-raster-export.md) |

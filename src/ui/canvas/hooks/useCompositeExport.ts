@@ -170,7 +170,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
   } = ports;
 
   const runCompositeExport = useCallback(
-    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+    async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -242,7 +242,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         const flattenAlpha = background === 'white' || background === 'black';
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
-        const blob = await encodeOwnedPixelsToBlob(pixels, { format, metadata, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
+        const blob = await encodeOwnedPixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
         assertExportByteLimit(blob.size, maxBytes);
         const fileName = requestedFileName
           ? normalizeExportFileName(requestedFileName, format)

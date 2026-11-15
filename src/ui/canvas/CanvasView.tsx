@@ -5682,7 +5682,7 @@ export function CanvasView() {
         const scale = Math.min(1, Math.max(64, Math.floor(maxEdge ?? 768)) / Math.max(pixels.width, pixels.height));
         const width = Math.max(1, Math.round(pixels.width * scale));
         const height = Math.max(1, Math.round(pixels.height * scale));
-        const blob = await encodePixelsToBlob(pixels, { format: 'png', scale, matte, flattenAlpha });
+        const blob = await encodePixelsToBlob(pixels, { format: 'png', scale, matte, flattenAlpha, resolution: capturedDocument.dpi });
         const dataUrl = includeDataUrl ? await blobToDataUrl(blob) : '';
         return documentIsCurrent() ? attachSourceRawDigest(createExactCompositeSnapshot(blob, dataUrl, height, pixels.height, pixels.width, width), sourceRawDigest) : null;
       } catch { return null; }

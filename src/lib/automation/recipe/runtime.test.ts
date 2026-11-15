@@ -1190,3 +1190,13 @@ describe('automation runtime', () => {
     }, [new File(['pixels'], 'identity.png', { type: 'image/png' })], runtime)).rejects.toThrow('lost its leased document tab');
   });
 });
+
+it('passes closed delivery options through the recipe export boundary and receipt', async () => {
+  const runtime = makeRuntime([]);
+  const exportComposite = vi.fn(async () => undefined);
+  runtime.actions!.exportComposite = exportComposite;
+  const options = { format: 'webp', fileSuffix: 'web', preset: 'web', metadataPolicy: 'strip-all', resize: { mode: 'long-edge', value: 1600 } } as const;
+  const result = await runAutomationRecipe({ id: 'export-options', name: 'Export Options', description: 'Export locally.', loop: 'product-cleanup', tags: [], steps: [{ type: 'export', export: options }] }, runtime);
+  expect(exportComposite).toHaveBeenCalledWith(expect.objectContaining({ preset: 'web', metadataPolicy: 'strip-all', resize: { mode: 'long-edge', value: 1600 }, quality: .82 }));
+  expect(result.steps[0]!.artifact).toMatchObject({ preset: 'web', metadataPolicy: 'strip-all', resize: { mode: 'long-edge', value: 1600 } });
+});

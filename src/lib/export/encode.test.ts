@@ -275,9 +275,10 @@ describe('encodePixelsToBlob PDF browser integration', () => {
     expect(Array.from(pdfObjectStream(bytes, 5))).toEqual(Array.from(TEST_JPEG));
     const sourcePut = mocks.records[0]?.context.putImageData as ReturnType<typeof vi.fn> | undefined;
     const prepared = sourcePut?.mock.calls[0]?.[0] as ImageData | undefined;
-    expect(Array.from(prepared?.data ?? [])).toEqual([100, 50, 25, 255, 20, 40, 60, 255]);
-    expect(mocks.records.map((record) => record.alpha)).toEqual([false, false]);
-    expect(mocks.records.map((record) => [record.canvas.width, record.canvas.height])).toEqual([[2, 1], [4, 2]]);
+    expect(Array.from(prepared?.data ?? []).slice(0, 4)).toEqual([100, 50, 25, 255]);
+    expect(Array.from(prepared?.data ?? []).slice(-4)).toEqual([20, 40, 60, 255]);
+    expect(mocks.records.map((record) => record.alpha)).toEqual([false]);
+    expect(mocks.records.map((record) => [record.canvas.width, record.canvas.height])).toEqual([[4, 2]]);
   });
 
   it('scales transparent PDF pixels while preserving the exact soft-mask alpha bytes', async () => {
@@ -297,10 +298,9 @@ describe('encodePixelsToBlob PDF browser integration', () => {
     expect(text).toContain('/MediaBox [0 0 4 2]');
     expect(text).toContain('/SMask 6 0 R');
     expect(text).not.toContain('/FlateDecode');
-    expect(Array.from(pdfObjectStream(bytes, 6))).toEqual([255, 192, 128, 64, 32, 16, 8, 0]);
+    expect(Array.from(pdfObjectStream(bytes, 6))).toEqual([255, 191, 64, 0, 255, 191, 64, 0]);
     expect(mocks.convertCalls).toEqual([]);
-    expect(mocks.records.map((record) => record.alpha)).toEqual([true, true]);
-    expect(mocks.records.map((record) => [record.canvas.width, record.canvas.height])).toEqual([[2, 1], [4, 2]]);
+    expect(mocks.records).toEqual([]);
   });
 });
 

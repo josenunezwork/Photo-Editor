@@ -1,6 +1,8 @@
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { ExportMetadata } from './metadata';
+import type { ExportMetadataPolicy } from './exportFlowSettings';
+import type { ExportPreset, ExportResize } from './exportOptions';
 
 export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff' | 'bmp' | 'pdf';
 
@@ -12,6 +14,9 @@ export interface PixelBuffer {
 
 export interface EncodeOptions {
   format: ExportFormat;
+  resize?: ExportResize;
+  preset?: ExportPreset;
+  metadataPolicy?: ExportMetadataPolicy;
   /** Explicit authoring metadata. Empty fields emit no metadata container. */
   metadata?: ExportMetadata;
   quality?: number;
@@ -164,6 +169,9 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   const matte = options.matte;
   const capturedOptions: EncodeOptions = {
     format: options.format,
+    resize: options.resize,
+    preset: options.preset,
+    metadataPolicy: options.metadataPolicy,
     metadata: options.metadata,
     flattenAlpha: options.flattenAlpha,
     quality: options.quality,
@@ -207,6 +215,10 @@ export async function encodeDeepPixelsToBlob(
     metadata: options.metadata,
     resolution: options.resolution,
   };
+  if (typeof Worker !== 'undefined' && typeof window !== 'undefined') {
+    const { encodeDeepInWorker } = await import('./encoderWorker');
+    return encodeDeepInWorker({ width, height, data }, capturedOptions);
+  }
   const encoding = await import('./encoding');
   return encoding.encodeDeepPixelsToBlob(
     { width, height, data },
@@ -315,7 +327,8 @@ export function imageDataToMask(imageData: ImageData): Float32Array {
 
 /** Transfers a fresh readback buffer; the caller must never reuse its pixels. */
 export async function encodeOwnedPixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
-  checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
+  const expected = checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
+  if (pixels.data.byteLength !== expected) throw new Error('Pixel buffer size does not match export dimensions.');
   if (typeof Worker === 'undefined') return encodePixelsToBlob(pixels, options);
   const { encodeInWorker } = await import('./encoderWorker');
   return encodeInWorker(pixels, options, true);
