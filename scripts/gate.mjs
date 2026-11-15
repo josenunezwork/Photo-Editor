@@ -388,13 +388,17 @@ export function scopeLine(scope, units, ran) {
   return `scope=${scope} unit=${units.proven === false ? 'unproven' : units.related ? `related(${units.selected}/${units.total} files)+guards` : `all(${units.selected}/${units.total} files)`} browser=${browsers.join(',') || 'none'}${ran.includes('ui-census') ? ' census' : ''}${ran.includes('bundle-budget') ? ' bundle' : ''}`;
 }
 
-/** Keep the existing verify command intact; the gate exposes each check so one failure cannot hide another. */
-export function staticSteps() {
+/** The build follows typecheck so their incremental cache writers cannot race.
+ * Other source checks retain their order while the independent build releases its readers.
+ * @param {boolean} [parallel]
+ */
+export function staticSteps(parallel = false) {
   const scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts;
   return scripts.verify.split(' && ').map((/** @type {string} */ command) => {
     const match = /^npm run ([\w:-]+)$/.exec(command);
     if (!match) throw new Error(`Unsupported verify step: ${command}`);
-    return { name: match[1], command: NPM, args: ['run', match[1]], env: {} };
+    return { name: match[1], command: NPM, args: ['run', match[1]], env: {},
+      ...(parallel && match[1] === 'build' ? { after: ['typecheck'] } : { serialGroup: 'static' }) };
   });
 }
 
@@ -601,7 +605,7 @@ export async function main(argv = process.argv.slice(2)) {
     after: !parallelUnits && !options.only ? [staticSteps().at(-1).name] : parallelUnits && shard.browser ? [...(selected.includes('default-browser') ? ['default-browser'] : []), ...(!options.only ? ['chunk-evaluation'] : []), ...shards.filter(row => !row.browser).map(row => `unit:${row.id}`)] : [],
     browser: shard.browser && parallelUnits,
   }));
-  const checks = options.only ? [] : staticSteps().map(step => ({ ...step, serialGroup: 'static' }));
+  const checks = options.only ? [] : staticSteps(parallelUnits);
   const browserSteps = testSteps(selected).filter(step => step.env.GATE_UNIT_GROUPS === undefined).map(step => ({
     ...step,
     after: step.name === 'default-browser' ? [...(checks.some(check => check.name === 'build') ? ['build'] : []), ...(!parallelUnits ? unitSteps.map(row => row.name) : [])]

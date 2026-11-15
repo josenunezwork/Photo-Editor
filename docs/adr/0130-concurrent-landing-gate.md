@@ -4,7 +4,8 @@ Status: Accepted — decided by the planning session under the owner's delegatio
 
 ## Decision
 
-The landing gate schedules independent proof concurrently. Static checks retain their order;
+The landing gate schedules independent proof concurrently. The production build follows the
+first typecheck, avoiding concurrent writes to its incremental cache. Other static checks retain their order;
 CPU-only unit files run in separately sized controllers alongside them and the default browser.
 Bundle and chunk checks read the single completed production build. Browser-owning unit files
 and socket-reservation tests retain one ordered controller, after the default browser and chunk

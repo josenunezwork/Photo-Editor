@@ -7,7 +7,7 @@ import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, browserWorkers, TEST_GROUPS, AGENT_SPEC_PATTERN, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
-  listFiles, parseOptions, planGroups, testSteps, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, discoverUnitFiles, relatedCoversCorpus,
+  listFiles, parseOptions, planGroups, testSteps, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
 } from './gate.mjs';
 
 // A landing gate started with a named base exports it to this process; the fixtures below test the default base.
@@ -422,8 +422,13 @@ it('does not turn an empty change set into full dependency discovery', () => {
 it('uses the installed Vitest changed-file CLI through the qualified config', () => {
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) return;
-  const files = discoverUnitFiles(['editor-unit'], 'HEAD');
-  expect(files.every(file => classifyUnitTest(file) === 'editor-unit')).toBe(true);
+  const selectedFile = 'src/engine/blendModes.test.ts';
+  const output = execFileSync(process.execPath, [
+    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
+    '--file-parallelism', '--filesOnly', '--json', '--changed', 'HEAD',
+  ], { encoding: 'utf8', env: { ...process.env, GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([selectedFile]) } });
+  const files = (JSON.parse(output) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, ''));
+  expect(files.every(file => file === selectedFile && classifyUnitTest(file) === 'editor-unit')).toBe(true);
 });
 
 
@@ -560,4 +565,13 @@ it('collects thrown execution errors and rejects ambiguous or forward dependenci
   await expect(runSteps([steps[0], steps[0]], false, execute)).rejects.toThrow('Duplicate');
   await expect(runSteps([{ ...steps[0], after: ['b'] }, steps[1]], false, execute)).rejects.toThrow('precede');
   expect(calls).toBe(0);
+});
+
+it('releases the single production build after typecheck while source checks retain their order', () => {
+  const parallel = staticSteps(true);
+  expect(parallel.find(step => step.name === 'build')).toMatchObject({ after: ['typecheck'] });
+  expect(parallel.find(step => step.name === 'build')?.serialGroup).toBeUndefined();
+  expect(parallel.filter(step => step.name !== 'build').every(step => step.serialGroup === 'static')).toBe(true);
+  expect(staticSteps(false).every(step => step.serialGroup === 'static')).toBe(true);
+  expect(parallel.map(step => step.name)).toEqual(staticSteps(false).map(step => step.name));
 });
