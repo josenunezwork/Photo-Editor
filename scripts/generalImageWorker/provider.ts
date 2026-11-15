@@ -28,6 +28,7 @@ import {
   GENERAL_IMAGE_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageModelRequest,
+  type GeneralImagePartialPreviewListener,
   type GeneralImageProposal,
   type GeneralImageModelReceipt,
   type GeneralImageModelRoutingPolicy,
@@ -42,6 +43,8 @@ const OPENAI_IMAGES_EDITS_ENDPOINT = 'https://api.openai.com/v1/images/edits';
 const DEFAULT_IMAGE_MODEL = 'gpt-image-2.5-sunburst';
 const MAX_PROVIDER_RESPONSE_BYTES = 512 * 1024;
 const MAX_IMAGE_PROVIDER_RESPONSE_BYTES = GENERAL_IMAGE_MAX_WIRE_BYTES;
+const OPENAI_PARTIAL_IMAGE_COUNT = 2;
+const OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS = 220_000;
 const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const OPENAI_IMAGE_MAX_WIDTH = 3840;
 const OPENAI_IMAGE_MAX_HEIGHT = 2160;
@@ -49,7 +52,7 @@ const OPENAI_IMAGE_MAX_HEIGHT = 2160;
 export interface GeneralImageProviderBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
-  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
+  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
 }
 
 export interface GeneralImageProviderEnvironment {
@@ -469,7 +472,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new GeneralImageModelTurnError('provider-refused', receipt);
       return { proposal: decision, receipt };
     },
-    async imageEdit(request, signal) {
+    async imageEdit(request, signal, onPartial) {
       if (!key || imageService === null) throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
       const configuredCap = imageService.maxCostMicrosPerCall;
       if (!finiteInteger(request.maxCostMicros, configuredCap, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
@@ -478,12 +481,17 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
       if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.');
       const paddedSource = paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
+      const streamPartials = Boolean(onPartial) && configuredCap >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
       const form = new FormData();
       form.set('model', imageService.model?.trim() || DEFAULT_IMAGE_MODEL);
       form.set('prompt', `The photo is centered in a transparent padded canvas. Keep the photo at its original size and position; do not zoom, crop, rotate, or reframe it. Apply this edit to the original photo: ${request.prompt}`);
       form.set('n', '1');
       form.set('output_format', 'png');
       form.set('size', geometry.width + 'x' + geometry.height);
+      if (streamPartials) {
+        form.set('stream', 'true');
+        form.set('partial_images', String(OPENAI_PARTIAL_IMAGE_COUNT));
+      }
       form.append('image[]', pngBlob(geometry.width, geometry.height, paddedSource), 'source.png');
       if (localMask !== null) form.set('mask', pngBlob(geometry.width, geometry.height, externalMask(localMask, request.source.width, request.source.height, geometry)), 'mask.png');
       if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
@@ -491,11 +499,71 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }
       catch { throw new ImageServiceFailure('unknown', 'unknown'); }
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
-      const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES);
-      const data = isRecord(payload) && Array.isArray(payload.data) ? payload.data[0] : null;
-      const imageBytes = isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
-        ? providerPngBytes(data.b64_json, geometry.width, geometry.height)
-        : null;
+      let imageBytes: Uint8Array | null = null;
+      const isEventStream = streamPartials && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/event-stream');
+      if (isEventStream) {
+        const reader = response.body?.getReader();
+        if (!reader) throw new ImageServiceFailure('invalid', 'sent', 'The image service stream was unavailable.');
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const maxStreamBytes = MAX_IMAGE_PROVIDER_RESPONSE_BYTES * (OPENAI_PARTIAL_IMAGE_COUNT + 2);
+        let totalBytes = 0; let buffer = ''; let lastPartialIndex = -1; let completedB64: string | null = null;
+        const handleEventBlock = async (block: string): Promise<void> => {
+          const dataLines = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart());
+          const rawData = dataLines.join('\n').trim();
+          if (!rawData || rawData === '[DONE]') return;
+          if (rawData.length > MAX_IMAGE_PROVIDER_RESPONSE_BYTES * 2) throw new ImageServiceFailure('invalid', 'sent', 'The image service stream event exceeded the configured size limit.');
+          let event: unknown;
+          try { event = JSON.parse(rawData) as unknown; }
+          catch { throw new ImageServiceFailure('invalid', 'sent', 'The image service returned an invalid stream event.'); }
+          if (!isRecord(event) || typeof event.type !== 'string') return;
+          if (event.type === 'error') throw new ImageServiceFailure('unknown', 'sent', 'The image service stream failed.');
+          if (event.type === 'image_edit.partial_image') {
+            if (!finiteInteger(event.partial_image_index, 0, OPENAI_PARTIAL_IMAGE_COUNT - 1) || event.partial_image_index <= lastPartialIndex) return;
+            if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) return;
+            const partialBytes = providerPngBytes(event.b64_json, geometry.width, geometry.height);
+            if (!partialBytes || signal.aborted) return;
+            try {
+              const partialDecoded = await decodePngPixels(partialBytes);
+              const cropped = cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry);
+              const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, cropped);
+              if (partialPixels && !signal.aborted) {
+                lastPartialIndex = event.partial_image_index;
+                onPartial!({ index: event.partial_image_index, total: OPENAI_PARTIAL_IMAGE_COUNT, pixels: partialPixels });
+              }
+            } catch { /* Malformed partial frames are ignored; only the completed frame settles the candidate. */ }
+            return;
+          }
+          if (event.type === 'image_edit.completed') {
+            if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
+            completedB64 = event.b64_json;
+          }
+        };
+        try {
+          for (;;) {
+            const next = await reader.read();
+            if (next.done) break;
+            totalBytes += next.value.byteLength;
+            if (totalBytes > maxStreamBytes) throw new ImageServiceFailure('invalid', 'sent', 'Provider response exceeded the configured size limit.');
+            buffer += decoder.decode(next.value, { stream: true }).replace(/\r\n/g, '\n');
+            let sep = buffer.indexOf('\n\n');
+            while (sep >= 0) {
+              const block = buffer.slice(0, sep);
+              buffer = buffer.slice(sep + 2);
+              await handleEventBlock(block);
+              sep = buffer.indexOf('\n\n');
+            }
+          }
+          buffer += decoder.decode().replace(/\r\n/g, '\n');
+          if (buffer.trim()) await handleEventBlock(buffer);
+        } finally { await reader.cancel().catch(() => undefined); }
+        imageBytes = completedB64 ? providerPngBytes(completedB64, geometry.width, geometry.height) : null;
+      } else {
+        const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES);
+        const data = isRecord(payload) && Array.isArray(payload.data) ? payload.data[0] : null;
+        imageBytes = isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
+          ? providerPngBytes(data.b64_json, geometry.width, geometry.height)
+          : null;
+      }
       if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
       const decoded = await decodePngPixels(imageBytes);
       // Every carrier re-renders through the model; structurally unedited areas regain source detail.
