@@ -22,6 +22,7 @@ import { createRegionReviewControllerV1, type RegionReviewControllerV1 } from '@
 import { applyCreativePartnerProtectionV1, creativePartnerNativeStrategyV1, creativePartnerProtectionAdmittedV1,
   creativePartnerRegionBindingLimitV1, CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1 } from '@/lib/automation/agent/creativePartner/regions/regionProtection';
 import { creativeSourcePixelsAreTranslucentV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
+import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
@@ -431,21 +432,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async interpret(request, signal) {
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
-      const sample = request.attempt.origin === 'local' ? await photoStatistics.get(signal) : null;
-      if (signal.aborted) return refused('cancelled');
-      let regionStatistics = null;
-      if (sample && request.scope.kind === 'region' && native) {
-        const regionId = request.scope.regionId;
-        const region = request.graph.regions.find(item => item.regionId === regionId);
-        if (region) regionStatistics = photoStatistics.region(sample, region.acceptanceId, () => {
-          const inspection = native?.inspectAcceptedRegion(region, request.attempt.source);
-          if (!inspection || 'code' in inspection) return null;
-          try {
-            const mask = inspection.copyCoverage();
-            return mask.code === 'coverage' && inspection.isCurrent() ? mask : null;
-          } finally { inspection.release(); }
-        });
-      }
       const targets = readSubjectBackgroundRequest(request.text, request.attempt.origin);
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
       if (targets && native) {
@@ -493,9 +479,26 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
         interpreted = interpretSubjectBackgroundRequestV1({ ...request, subjectBackgroundCapability: adapter.getSubjectBackgroundCapability() }, bindings);
-      } else interpreted = interpretCreativeAssignmentLocallyV1({ ...request,
-        photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
-        regionPhotoStatistics: regionStatistics });
+      } else {
+        const sample = request.attempt.origin === 'local' ? await photoStatistics.get(signal) : null;
+        if (signal.aborted) return refused('cancelled');
+        let regionStatistics = null;
+        if (sample && request.scope.kind === 'region' && native) {
+          const regionId = request.scope.regionId;
+          const region = request.graph.regions.find(item => item.regionId === regionId);
+          if (region) regionStatistics = photoStatistics.region(sample, region.acceptanceId, () => {
+            const inspection = native?.inspectAcceptedRegion(region, request.attempt.source);
+            if (!inspection || 'code' in inspection) return null;
+            try {
+              const mask = inspection.copyCoverage();
+              return mask.code === 'coverage' && inspection.isCurrent() ? mask : null;
+            } finally { inspection.release(); }
+          });
+        }
+        interpreted = interpretCreativeAssignmentLocallyV1({ ...request,
+          photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
+          regionPhotoStatistics: regionStatistics });
+      }
       if (interpreted.code !== 'interpreted') return interpreted;
       const contextual = applyCreativeAssignmentContextV1({ ...request, brief: interpreted.brief, graph: interpreted.graph });
       if (contextual.code !== 'interpreted' || !heldProtection) return contextual.code === 'interpreted'
@@ -899,42 +902,86 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
   });
 
+  const isAdmittedSubjectSource = () => !!native && !!bound && environmentCurrent() && native.sourceIsCurrent();
+  const activeSubjectEnv = (identity: object): Environment | null => {
+    if (isAdmittedSubjectSource() && bound?.document === identity) return bound;
+    if (disposed || recovering || publishing) return null;
+    const live = read();
+    return live && live.document === identity ? live : null;
+  };
   const loadSubjectBackground = () => subjectBackgroundLoading ??= import('./creativePartnerSubjectBackground').then(({ createCreativePartnerSubjectBackground }) => {
     subjectBackground = createCreativePartnerSubjectBackground({
       isLocal: () => !disposed && provider.controls.getView().route === 'local',
+      isAdmitted: isAdmittedSubjectSource,
       read: () => {
-        if (!native || !bound || !environmentCurrent() || !native.sourceIsCurrent()) return null;
-        const source = native.getSource();
-        const plain = creativePartnerDocumentWithoutSelectionV1(bound.document);
-        const versionKey = typeof bound.renderer.getSourceRevision === 'function' && typeof bound.renderer.resources?.getMaskGeneration === 'function'
-          ? askStarterPhotoContentKey(plain, bound.renderer)
+        if (isAdmittedSubjectSource()) {
+          const source = native!.getSource();
+          const plain = creativePartnerDocumentWithoutSelectionV1(bound!.document);
+          const versionKey = typeof bound!.renderer.getSourceRevision === 'function' && typeof bound!.renderer.resources?.getMaskGeneration === 'function'
+            ? askStarterPhotoContentKey(plain, bound!.renderer)
+            : `${plain.revision}#${askStarterModelKey(plain)}`;
+          return { identity: bound!.document, width: source.width, height: source.height, revision: source.revision, sourceTier: source.sourceTier, versionKey, cacheScope: bound!.renderer };
+        }
+        if (disposed || recovering || publishing) return null;
+        const live = read();
+        if (!live) return null;
+        const plain = creativePartnerDocumentWithoutSelectionV1(live.document);
+        const simpleSource = creativeInitialSourceShapeIsEligibleV1(plain);
+        const topology = simpleSource ? null : classifyCreativePartnerExistingGraphV1(plain);
+        if (
+          !simpleSource
+          && (!topology || topology.code !== 'topology-supported' || topology.tier === 'S4' || (topology.tier === 'S2' && live.document.layers[0]!.locked))
+        ) {
+          return null;
+        }
+        const streamedOnly = live.document.width * live.document.height > CREATIVE_MAX_SOURCE_PIXELS_V1;
+        const streamedSourceShape = streamedOnly
+          && topology?.code === 'topology-supported'
+          && topology.tier === 'S2'
+          && topology.existingEffectCount === 0
+          && topology.requiredMaskLayerIds.length === 0
+          && live.document.layers.length === 1;
+        const sourceTier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0' as const;
+        const versionKey = typeof live.renderer.getSourceRevision === 'function' && typeof live.renderer.resources?.getMaskGeneration === 'function'
+          ? askStarterPhotoContentKey(plain, live.renderer)
           : `${plain.revision}#${askStarterModelKey(plain)}`;
-        return { identity: bound.document, width: source.width, height: source.height, revision: source.revision, sourceTier: source.sourceTier, versionKey, cacheScope: bound.renderer };
+        return {
+          identity: live.document,
+          width: live.document.width,
+          height: live.document.height,
+          revision: live.document.revision,
+          sourceTier,
+          versionKey,
+          cacheScope: live.renderer,
+        };
       },
       capture: source => {
-        if (!bound || !environmentCurrent() || bound.document !== source.identity) return null;
-        const storage = bound.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
+        const env = activeSubjectEnv(source.identity);
+        if (!env) return null;
+        const storage = env.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
         if (source.width * source.height <= CREATIVE_MAX_SOURCE_PIXELS_V1 && !creativePreservationAllocationBudgetV1(source.width, source.height, storage, 32 * 1024 * 1024, 'bounded-sample-capture').allowed) return null;
-        const sample = bound.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(bound.document), Math.max(source.width, source.height));
+        const sample = env.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), Math.max(source.width, source.height));
         ports.markDirty();
         return sample.width === source.width && sample.height === source.height ? sample.data : null;
       },
       capturePreview: source => {
-        if (!bound || !environmentCurrent() || bound.document !== source.identity) return null;
-        const sample = bound.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(bound.document), 1500);
-        bound.renderer.warmSubjectCutoutGpuRefiner?.();
+        const env = activeSubjectEnv(source.identity);
+        if (!env) return null;
+        const sample = env.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(env.document), 1500);
+        env.renderer.warmSubjectCutoutGpuRefiner?.();
         ports.markDirty();
         return sample;
       },
       refineFullFromSource: async (source, seed, grid, signal) => {
-        if (signal.aborted || !bound || !environmentCurrent() || bound.document !== source.identity) return null;
-        if (typeof bound.renderer.refineSubjectCutoutGpu !== 'function') return null;
-        const refined = await bound.renderer.refineSubjectCutoutGpu(creativePartnerDocumentWithoutSelectionV1(bound.document), seed, grid, signal);
+        if (signal.aborted) return null;
+        const env = activeSubjectEnv(source.identity);
+        if (!env || typeof env.renderer.refineSubjectCutoutGpu !== 'function') return null;
+        const refined = await env.renderer.refineSubjectCutoutGpu(creativePartnerDocumentWithoutSelectionV1(env.document), seed, grid, signal);
         ports.markDirty();
         return refined;
       },
       cutout: async (source, rgba, signal) => {
-        const documentId = bound?.document.id ?? '';
+        const documentId = (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '';
         const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
         return await computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, { retainRuntime: true });
       },
@@ -1075,9 +1122,17 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       await renderAskStarterThumbnailsBatchV1({
         source: { document: initial.document, renderer: initial.renderer, contentKey },
         starters: job.starters,
+        subjectStarters: job.subjectStarters,
         dpr: job.dpr,
         signal: job.signal,
         peekPhotoStatistics: () => session.peekPhotoStatistics?.() ?? null,
+        peekSubjectCutout: () => subjectBackground?.peekWorking() ?? null,
+        prepareSubjectCutout: async signal => {
+          if (disposed || recovering || publishing || signal.aborted || provider.controls.getView().route !== 'local') {
+            return null;
+          }
+          return (await loadSubjectBackground()).prepareWorking(signal);
+        },
         isCurrent: () => {
           const now = read();
           return !disposed && !recovering && !publishing && !!now && sameEnvironment(now, initial)

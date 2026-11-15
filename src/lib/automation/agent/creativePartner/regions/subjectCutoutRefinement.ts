@@ -236,3 +236,146 @@ export function featherSubjectCutout(alpha: Uint8Array, width: number, height: n
   }
   return output;
 }
+
+/**
+ * Measures whether blurring the background region would leave the photograph visually unchanged.
+ * Both seamless studio backdrops and smooth gradient sweeps produce near-zero local variation
+ * across background pixels once eroded away from the subject silhouette.
+ */
+export function isBackgroundFeaturelessV1(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array): boolean {
+  if (width < 1 || height < 1 || rgba.length !== width * height * 4 || subjectAlpha.length !== width * height) return false;
+  const scale = Math.min(1, 200 / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  const gridRgba = new Uint8Array(w * h * 4);
+  const gridAlpha = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const sy = Math.min(height - 1, Math.floor((y + 0.5) / scale));
+    for (let x = 0; x < w; x += 1) {
+      const sx = Math.min(width - 1, Math.floor((x + 0.5) * scale));
+      const si = sy * width + sx, di = y * w + x;
+      gridAlpha[di] = subjectAlpha[si]!;
+      gridRgba[di * 4] = rgba[si * 4]!;
+      gridRgba[di * 4 + 1] = rgba[si * 4 + 1]!;
+      gridRgba[di * 4 + 2] = rgba[si * 4 + 2]!;
+      gridRgba[di * 4 + 3] = 255;
+    }
+  }
+  const measureSmoothness = (bg: Uint8Array): boolean => {
+    const erode = w >= 12 && h >= 12 ? Math.max(1, Math.round(Math.max(w, h) * 0.015)) : 0;
+    const interior = new Uint8Array(w * h);
+    let interiorCount = 0;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (!bg[y * w + x]) continue;
+        let clear = true;
+        for (let dy = -erode; dy <= erode && clear; dy += 1) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -erode; dx <= erode; dx += 1) {
+            const nx = x + dx;
+            if (nx >= 0 && nx < w && !bg[ny * w + nx]) { clear = false; break; }
+          }
+        }
+        if (clear) { interior[y * w + x] = 1; interiorCount += 1; }
+      }
+    }
+    const domain = interiorCount >= Math.max(8, Math.floor(w * h * 0.04)) ? interior : bg;
+    const radius = Math.max(1, Math.round(Math.max(w, h) * 0.025));
+    const step = Math.max(1, Math.floor(radius / 2));
+    const diffs: number[] = [];
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (!domain[y * w + x]) continue;
+        let sr = 0, sg = 0, sb = 0, count = 0;
+        const y0 = Math.max(0, y - radius), y1 = Math.min(h - 1, y + radius);
+        const x0 = Math.max(0, x - radius), x1 = Math.min(w - 1, x + radius);
+        for (let ny = y0; ny <= y1; ny += step) {
+          for (let nx = x0; nx <= x1; nx += step) {
+            const ni = ny * w + nx;
+            if (!bg[ni]) continue;
+            sr += gridRgba[ni * 4]!;
+            sg += gridRgba[ni * 4 + 1]!;
+            sb += gridRgba[ni * 4 + 2]!;
+            count += 1;
+          }
+        }
+        if (count < 2) continue;
+        const o = (y * w + x) * 4;
+        diffs.push((Math.abs(gridRgba[o]! - sr / count) + Math.abs(gridRgba[o + 1]! - sg / count) + Math.abs(gridRgba[o + 2]! - sb / count)) / 3);
+      }
+    }
+    if (diffs.length < 4) return false;
+    diffs.sort((a, b) => a - b);
+    const median = diffs[Math.floor(diffs.length * 0.5)]!;
+    const p85 = diffs[Math.floor(diffs.length * 0.85)]!;
+    return median <= 1.2 && p85 <= 2.5;
+  };
+  if (w >= 8 && h >= 8) {
+    const edge: number[] = [];
+    for (let x = 0; x < w; x += 1) edge.push(x, (h - 1) * w + x);
+    for (let y = 1; y < h - 1; y += 1) edge.push(y * w, y * w + w - 1);
+    let mr = 0, mg = 0, mb = 0;
+    for (const i of edge) {
+      mr += gridRgba[i * 4]! / edge.length;
+      mg += gridRgba[i * 4 + 1]! / edge.length;
+      mb += gridRgba[i * 4 + 2]! / edge.length;
+    }
+    let vr = 0, vg = 0, vb = 0, maxDev = 0;
+    for (const i of edge) {
+      const dr = Math.abs(gridRgba[i * 4]! - mr), dg = Math.abs(gridRgba[i * 4 + 1]! - mg), db = Math.abs(gridRgba[i * 4 + 2]! - mb);
+      vr += (dr * dr) / edge.length; vg += (dg * dg) / edge.length; vb += (db * db) / edge.length;
+      maxDev = Math.max(maxDev, dr, dg, db);
+    }
+    const sigma = Math.sqrt(Math.max(vr, vg, vb));
+    if (sigma <= 8 && maxDev <= 24) {
+      const thr = Math.min(48, Math.max(12, 6 * sigma));
+      const flooded = new Uint8Array(w * h);
+      const queue = [...edge];
+      for (const i of edge) flooded[i] = 1;
+      for (let head = 0; head < queue.length; head += 1) {
+        const cur = queue[head]!;
+        const cx = cur % w, cy = Math.floor(cur / w);
+        for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]] as const) {
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          const ni = ny * w + nx;
+          if (flooded[ni]) continue;
+          if (Math.max(Math.abs(gridRgba[ni * 4]! - mr), Math.abs(gridRgba[ni * 4 + 1]! - mg), Math.abs(gridRgba[ni * 4 + 2]! - mb)) <= thr) {
+            flooded[ni] = 1; queue.push(ni);
+          }
+        }
+      }
+      const share = queue.length / (w * h);
+      if (share >= 0.2 && share <= 0.99 && measureSmoothness(flooded)) return true;
+    }
+  }
+  const maskBg = new Uint8Array(gridAlpha.length);
+  for (let i = 0; i < gridAlpha.length; i += 1) if (gridAlpha[i]! <= 15) maskBg[i] = 1;
+  if (measureSmoothness(maskBg)) return true;
+  // Shallow-depth-of-field portraits can have broad out-of-focus colour transitions whose macro drift
+  // exceeds the eroded-window threshold even though another Gaussian blur pass changes pixels by < 1/255.
+  const blurRadius = Math.max(1, Math.round(Math.max(w, h) * 0.008));
+  let blurDeltaSum = 0;
+  for (let y = 0; y < h; y += 1) {
+    const y0 = Math.max(0, y - blurRadius), y1 = Math.min(h - 1, y + blurRadius);
+    for (let x = 0; x < w; x += 1) {
+      const i = y * w + x;
+      const bgWeight = (255 - gridAlpha[i]!) / 255;
+      if (bgWeight <= 0) continue;
+      const x0 = Math.max(0, x - blurRadius), x1 = Math.min(w - 1, x + blurRadius);
+      let sr = 0, sg = 0, sb = 0, count = 0;
+      for (let ny = y0; ny <= y1; ny += 1) {
+        for (let nx = x0; nx <= x1; nx += 1) {
+          const no = (ny * w + nx) * 4;
+          sr += gridRgba[no]!;
+          sg += gridRgba[no + 1]!;
+          sb += gridRgba[no + 2]!;
+          count += 1;
+        }
+      }
+      if (count < 2) continue;
+      const o = i * 4;
+      blurDeltaSum += bgWeight * (Math.abs(gridRgba[o]! - sr / count) + Math.abs(gridRgba[o + 1]! - sg / count) + Math.abs(gridRgba[o + 2]! - sb / count)) / 3;
+    }
+  }
+  return blurDeltaSum / (w * h) <= 1.35;
+}

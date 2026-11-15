@@ -449,7 +449,8 @@ export class OpExecutor {
     this.layerCache.clear();
   }
 
-  dispose(): void {
+  /** Frees cached layer results and curve and colour lookup textures; compiled programs stay for the next document. */
+  releaseDocumentResources(): void {
     this.invalidateAll();
 
     for (const entry of this.lutCache.values()) {
@@ -462,7 +463,10 @@ export class OpExecutor {
       entry.texture.destroy();
     }
     this.lut3dCache.clear();
+  }
 
+  dispose(): void {
+    this.releaseDocumentResources();
     this.programCache.clear();
   }
 

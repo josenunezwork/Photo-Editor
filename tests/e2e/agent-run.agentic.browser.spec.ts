@@ -66,10 +66,16 @@ interface BrowserErrorCollector {
   assertClean: () => void;
 }
 
+function isKnownLiteRtBackendDiagnostic(text: string): boolean {
+  return /^INFO: \[(?:environment|accelerator_registry|gpu_registry|cpu_registry|gpu_environment|compiled_model)\.(?:cc|h):\d+\] /u.test(text)
+    || text === 'INFO: Created TensorFlow Lite XNNPACK delegate for CPU.'
+    || /^WARNING: \[npu_registry\.cc:\d+\] NPU accelerator could not be loaded and registered: kLiteRtStatusErrorInvalidArgument\.$/u.test(text);
+}
+
 function collectBrowserErrors(page: Page): BrowserErrorCollector {
   const errors: string[] = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push('console: ' + message.text());
+    if (message.type() === 'error' && !isKnownLiteRtBackendDiagnostic(message.text())) errors.push('console: ' + message.text());
   });
   page.on('pageerror', (error) => {
     errors.push('pageerror: ' + error.message);

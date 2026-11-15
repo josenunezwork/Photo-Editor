@@ -146,4 +146,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0138 | [Responsive Raster Export and Honest Encoded Previews](0138-responsive-raster-export.md) |
 | 0137 | [Photo Entry Before Unavailable Looks](0137-photo-entry-before-unavailable-looks.md) |
 | 0139 | [Tone Curves and Split Toning for Cinematic and Moody](0139-mood-curves-for-cinematic-and-moody.md) — amends 0102 and 0128 for filmic shoulder/toe curves, teal-amber split toning and moody vignette |
+| 0140 | [Background Starting Points Preview as Tiles on Any Size of Photo](0140-background-starter-tiles-at-any-photo-size.md) — amends 0121 and 0126; retires 0104's residual 3 MP UI starter cap |
 | 0141 | [One-Click Local Subject and Background Selection](0141-one-click-local-subject-selection.md) |
