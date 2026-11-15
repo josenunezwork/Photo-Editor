@@ -257,6 +257,18 @@ first; the released-source assertion runs in `gate:full` only; Ask journeys over
 gate after an infrastructure change still takes about 18 minutes; a gate for an ordinary change has not been timed yet.
 Open: background blur has no real-portrait evidence; the engine's one-sentence description still says "candidate".
 
+**MAGIC6 — Graphite theme, Ask on the stage, a real-photo library and six engine features (2026-11-15).** The chrome
+is neutral Graphite with a coral signature reserved for Ask (ADR 0112); Ask gives the photo the stage (ADR 0111) and its
+suggestions carry live thumbnails; the Pro dock keeps layer room (ADR 0110). A git-ignored library of 279 real
+photographs (`tests/fixtures/photos/`) and `npm run photos:judge` (ADR 0113) audit Ask's drafts; a first round of
+planner fixes cut added clipping from 612 to 351 on the 1,674 requests both runs completed. A kept Ask look applies to
+a set of open photos (ADR 0114). The image engine gained pairing and send estimates (0115), follow-ups that continue
+(0116), three candidates (0117), wait and reveal on the photo (0118) and area edits that preserve the rest (0119). One
+gate on the combined tree: 2,037 unit files, default and Ask/engine browser suites and bundle green; census red on one
+truncated composer hint, shortened and re-run green. Open: the engine refuses whole-photo requests above 4.2 MP; no real
+paid engine request has exercised the new features; the engine result bar covers the photo; drafts take 2.6 s at 12–24
+MP and 6.3 s above; 351 drafts still add clipping; set apply stops at the 1 GiB session limit; light theme not started.
+
 **MAGIC5 — large photos, engine Keep on arrival and the command-line catalogue path (2026-11-14).** Ask drafts preview
 at screen size and Keep applies at full size, lifting the 3 MP limit (ADR 0106; drafts measured at 12, 24 and 48 MP); an
 engine result can be kept when it arrives (ADR 0107); parameterised commands report exact outcomes; `catalogue:prepare`,

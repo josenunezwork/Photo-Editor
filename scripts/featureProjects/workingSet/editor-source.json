@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3d8ee6be5da3fbd8c1df20312c7319187d605878",
-  "editorRevision": "3d8ee6be5da3fbd8c1df20312c7319187d605878",
+  "qualifiedBase": "55f25313e34a339907cd3df91efa3e72270b0196",
+  "editorRevision": "55f25313e34a339907cd3df91efa3e72270b0196",
   "files": [
     {
       "path": "index.html",
@@ -2516,7 +2516,7 @@
     },
     {
       "path": "scripts/ui-census.baseline.darwin.json",
-      "sha256": "ec61edac96c7d4e1a0114ab0b8aad8c550c65c347baecc76ebea2ecb84bb4b7a",
+      "sha256": "252a12ded859cabafddeb4ca452b6a0f23ebc48989ae25229e4bbea7ad449488",
       "bytes": 30627
     },
     {
@@ -8811,8 +8811,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "a0de6f828d6daaf5ec7c5a8d7754f154a843289c814cee8e830c7c37f906f72b",
-      "bytes": 23667
+      "sha256": "47a86c4cd409a209aa9b64f4592e95fd9983d9703b74ef905fd45d9dedff5ca5",
+      "bytes": 23650
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOnDevice.ts",
