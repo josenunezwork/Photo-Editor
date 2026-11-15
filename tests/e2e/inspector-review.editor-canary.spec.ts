@@ -95,7 +95,13 @@ for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
       expect((await getStatus(page)).activeLayer?.blendMode).toBe('normal');
       await blend.click();
       await page.getByRole('option', { name: 'Multiply', exact: true }).click();
-      await expect(page.getByRole('note')).toHaveText(BLEND.backdrop('Multiply'));
+      const guidance = page.getByRole('note').getByRole('button', { name: BLEND.backdrop('Multiply'), exact: true });
+      await expect(guidance).toContainText(BLEND.backdropSummary);
+      await guidance.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('tooltip')).toHaveText(BLEND.backdrop('Multiply'));
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
       await settleRender(page);
       await page.screenshot({ path: testInfo.outputPath('blend-explanation.png') });
       await blend.click();
@@ -106,7 +112,12 @@ for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
         const mode = getBlendModeDefinition(id);
         await blend.click();
         await page.getByRole('option', { name: mode.label, exact: true }).click();
-        await expect(page.getByRole('note')).toHaveText(BLEND.removesBackdrop(mode.label));
+        const removalGuidance = page.getByRole('note').getByRole('button', { name: BLEND.removesBackdrop(mode.label), exact: true });
+        await expect(removalGuidance).toContainText(BLEND.removesBackdropSummary);
+        await removalGuidance.click();
+        await expect(page.getByRole('tooltip')).toHaveText(BLEND.removesBackdrop(mode.label));
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('tooltip')).toHaveCount(0);
         await blend.click();
         await page.getByRole('option', { name: 'Normal', exact: true }).click();
         await expect(page.getByRole('note')).toHaveCount(0);

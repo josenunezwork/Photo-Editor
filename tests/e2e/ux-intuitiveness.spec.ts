@@ -290,20 +290,8 @@ test.describe('menu bar row at 375 x 812', () => {
   });
 });
 
-/**
- * Two Pro-dock repairs that only a browser can see.
- *
- * D7-1 — the Tailwind key for `--border-control` disagreed with the property's
- * own name, so 57 of the 68 fields, selects and segmented controls in the
- * product emitted no rule at all and drew the Preflight fallback `#e5e7eb`
- * hairline. jsdom reports the class either way; the computed colour is the only
- * thing that distinguishes a painted token from a dead one.
- *
- * D2-4 — a Pro group stacks several panels in one scroll viewport, and a header
- * used to scroll away with its own body, so the collapsed headers below an
- * expanded Inspector were unreachable without scrolling all the way back up.
- */
-test('the Pro dock paints its field-border token and keeps a panel header reachable', async ({ page }) => {
+/** ADR 0112 fills ordinary fields and restores outlines under increased contrast. */
+test('the Pro dock distinguishes filled fields, restores contrast outlines and keeps a panel header reachable', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -322,9 +310,14 @@ test('the Pro dock paints its field-border token and keeps a panel header reacha
   await positionSection.getByRole('button', { name: /^Position & transform/ }).click();
   const offsetX = positionSection.getByRole('spinbutton', { exact: true, name: 'X' });
   await expect(offsetX).toBeVisible();
-  await expect
-    .poll(() => offsetX.evaluate((element) => globalThis.getComputedStyle(element).borderTopColor))
-    .toBe('rgb(128, 129, 140)');
+  await expect(offsetX).toHaveCSS('background-color', 'rgb(21, 21, 23)');
+  await expect(offsetX).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+  const panelFill = await offsetX.evaluate(element => getComputedStyle(element.closest('.bg-panel')!).backgroundColor);
+  await expect(offsetX).not.toHaveCSS('background-color', panelFill);
+  await page.emulateMedia({ contrast: 'more' });
+  await expect(offsetX).toHaveCSS('border-top-color', 'rgb(150, 150, 155)');
+  await page.emulateMedia({ contrast: 'no-preference' });
+  await expect(offsetX).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
 
   const inspectorScroll = inspectorGroup.locator('[data-pro-dock-scroll="inspector"]');
   await expect(inspectorScroll).toBeVisible();

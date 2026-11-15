@@ -20,6 +20,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Pro controls stay reachable.** Rounded panel cards preserve sticky headers and the Layers footer; tool rail targets retain their 36px size and two-column Pro layout.
+
 - **Graphite structure.** Filled fields and quiet secondary actions replace bright outlines in dark mode; increased contrast restores them. Continuous top chrome, inset layer selection and calmer panel cards keep attention on the photo. Shared compact controls follow a 28px rhythm.
 
 - Opening Ask folds the right dock to reachable panel icons, enlarges and refits the photo, and gives the canvas controls one quiet row. Panels you open stay open for that Ask session; closing Ask restores the dock.

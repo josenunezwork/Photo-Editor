@@ -442,6 +442,12 @@
       width: 28px;
     }
 
+    /* Tool targets retain the rail's 36px floor and its measured two-column fit. */
+    :root:not([data-theme='light']) #editor-tool-rail .graphite-icon-button.h-9 {
+      height: 36px;
+      width: 36px;
+    }
+
     /* Panel icon rows keep their breathing room as their buttons follow the compact rhythm. */
     :root:not([data-theme='light']) #editor-panel-dock .graphite-icon-button.h-9 {
       margin-block: 4px;
