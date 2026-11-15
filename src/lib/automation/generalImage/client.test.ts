@@ -10,6 +10,9 @@ import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
+import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureService } from '@/test/generalImageCandidateFixture';
+import { encodeGeneralImagePixels } from './pixels';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
@@ -173,5 +176,54 @@ describe('paired image worker transport', () => {
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toBe(GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('applies the streaming NDJSON byte bound to Content-Length for 3-candidate variant batches while keeping non-streamed caps fail-closed', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array([40, 60, 80, 255, 50, 70, 90, 255, 60, 80, 100, 255, 70, 90, 110, 255]))!;
+    const variantsRequest = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-variants',
+      intentEpoch: 0,
+      requestId: 'req-variants',
+      humanSelection: true as const,
+      source: { id: 'source', name: 'Photo', role: 'source' as const, ...sourcePixels },
+      mask: null,
+      variants: [
+        { prompt: 'Warm option 1', explanation: 'First option' },
+        { prompt: 'Warm option 2', explanation: 'Second option' },
+        { prompt: 'Warm option 3', explanation: 'Third option' },
+      ],
+      imageService: candidateFixtureService,
+      maxCostMicrosPerCall: candidateFixtureService.maxCostMicrosPerCall,
+      reviewCeilingMicros: 210_000,
+      selectorCeilingMicros: 210_000,
+    };
+    const planner = { goal: 'Warm the photo', userDirections: [], requirements: [{ id: 'req-1', text: 'Warm the photo' }] } as unknown as GeneralImageModelRequest;
+    const outcomes = await candidateFixtureOutcomes(variantsRequest, planner);
+    const ndjsonBody = [...outcomes.map(outcome => JSON.stringify({ outcome })), JSON.stringify({ result: candidateFixtureResult(variantsRequest, outcomes) })].join('\n') + '\n';
+    const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 2);
+    const largeStreamLength = String(GENERAL_IMAGE_MAX_WIRE_BYTES + 16 * 1024 * 1024);
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(ndjsonBody, {
+      status: 200,
+      headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Content-Length': largeStreamLength },
+    })));
+    const streamed: number[] = [];
+    const client = createGeneralImageWorkerClient(uri);
+    const result = await client.imageVariants!(variantsRequest, new AbortController().signal, async arm => { streamed.push(arm.receipt.ordinal); });
+    expect(streamed).toEqual([0, 1, 2]);
+    expect(result.outcomes).toHaveLength(3);
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(ndjsonBody, {
+      status: 200,
+      headers: { 'Content-Type': 'application/x-ndjson', 'Content-Length': String(maxStreamBytes + 1) },
+    })));
+    await expect(client.imageVariants!(variantsRequest, new AbortController().signal)).rejects.toThrow('The image worker response exceeds the limit.');
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': String(GENERAL_IMAGE_MAX_WIRE_BYTES + 1) },
+    })));
+    await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toThrow('The image worker response exceeds the limit.');
   });
 });

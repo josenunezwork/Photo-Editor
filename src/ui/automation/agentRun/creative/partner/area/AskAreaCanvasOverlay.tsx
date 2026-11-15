@@ -56,7 +56,7 @@ function readAskSignatureRgb(): readonly [number, number, number] {
 export interface AskAreaCanvasOverlayProps {
   readonly active: boolean;
   readonly suppressed?: boolean;
-  readonly sampleMergedPixels?: (() => PixelBuffer | null) | undefined;
+  readonly sampleMergedPixels?: ((maxEdge?: number) => PixelBuffer | null) | undefined;
   readonly composerRef?: RefObject<HTMLTextAreaElement | null>;
   readonly computeCutout?: (
     source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly documentId: string },
@@ -207,7 +207,7 @@ export function AskAreaCanvasOverlay({
     setCursorDoc(pt);
 
     if (area.toolMode === 'point') {
-      const sample = sampleMergedPixels?.() ?? null;
+      const sample = sampleMergedPixels?.(1024) ?? null;
       const binding = {
         documentId: openDocument.id,
         revision: openDocument.revision,

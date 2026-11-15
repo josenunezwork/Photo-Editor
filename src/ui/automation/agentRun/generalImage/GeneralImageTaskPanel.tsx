@@ -7,6 +7,11 @@ import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './Ge
 import { GeneralImageCandidateOptions, useGeneralImageCandidateCount } from './GeneralImageCandidateOptions';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import { MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS } from '@/lib/automation/generalImage/areaEdit';
+import {
+  MAX_MULTI_CANDIDATE_MASKED_WHOLE_PHOTO_REQUEST_PIXELS,
+  MAX_MULTI_CANDIDATE_WHOLE_PHOTO_REQUEST_PIXELS,
+  planWholePhotoScale,
+} from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
@@ -428,18 +433,50 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       }
     }
   }
-  const recapturedForThreeRef = useRef<GeneralImageCapture | null>(null);
+  const recapturedTargetRef = useRef<{ capture: GeneralImageCapture; key: string } | null>(null);
   useEffect(() => {
+    if (locked || starting || loadingAsset || sourceSeed || !sourceCapture) {
+      return;
+    }
+    const workerTarget = state.worker?.imageService
+      ? { ...state.worker.imageService, candidateCount }
+      : state.worker
+        ? { provider: state.worker.provider, candidateCount }
+        : { candidateCount };
+    const targetKey = `${String(candidateCount)}:${workerTarget.provider ?? ''}:${'executionRevision' in workerTarget ? (workerTarget.executionRevision ?? '') : ''}`;
     if (
-      locked || starting || loadingAsset || sourceSeed
-      || candidateCount !== 3
-      || !sourceCapture?.areaEdit
-      || recapturedForThreeRef.current === sourceCapture
-      || sourceCapture.areaEdit.requestWidth * sourceCapture.areaEdit.requestHeight <= MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS
+      recapturedTargetRef.current?.capture === sourceCapture
+      && recapturedTargetRef.current.key === targetKey
     ) {
       return;
     }
-    recapturedForThreeRef.current = sourceCapture;
+    const capturePixels = sourceCapture.asset.width * sourceCapture.asset.height;
+    const oversizedThreeCandidateArea = candidateCount === 3
+      && Boolean(sourceCapture.areaEdit)
+      && sourceCapture.areaEdit!.requestWidth * sourceCapture.areaEdit!.requestHeight > MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS;
+    const oversizedThreeCandidateWholePhoto = candidateCount === 3
+      && !sourceCapture.areaEdit
+      && capturePixels > (
+        sourceCapture.selectionMask
+          ? MAX_MULTI_CANDIDATE_MASKED_WHOLE_PHOTO_REQUEST_PIXELS
+          : MAX_MULTI_CANDIDATE_WHOLE_PHOTO_REQUEST_PIXELS
+      );
+    const mismatchedScaledProvider = !sourceCapture.areaEdit
+      && Boolean(sourceCapture.scaledPhoto?.downscaled)
+      && state.worker !== null
+      && (() => {
+        const expected = planWholePhotoScale(
+          sourceCapture.scaledPhoto!.documentWidth,
+          sourceCapture.scaledPhoto!.documentHeight,
+          { providerTarget: workerTarget, hasSelectionMask: Boolean(sourceCapture.selectionMask) },
+        );
+        return expected !== null
+          && (expected.requestWidth !== sourceCapture.asset.width || expected.requestHeight !== sourceCapture.asset.height);
+      })();
+    if (!oversizedThreeCandidateArea && !oversizedThreeCandidateWholePhoto && !mismatchedScaledProvider) {
+      return;
+    }
+    recapturedTargetRef.current = { capture: sourceCapture, key: targetKey };
     void capturePhoto(selectionChoice);
   }); // eslint-disable-line react-hooks/exhaustive-deps -- recaptures oversized 1-candidate area crops once when 3 options are chosen
   /** True once paired, false when pairing failed, null when it did not run or was cancelled. */
@@ -821,6 +858,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
   const areaScopedResult = Boolean(sourceCapture?.areaEdit || sourceCapture?.selectionMask || mask !== null);
+  const scaledRasterResult = Boolean(
+    sourceCapture?.scaledPhoto?.downscaled
+      && selected
+      && !selected.composition
+      && !selected.nativeAdjustmentStep
+      && !selected.stagedCompositionId
+      && selected.measurement.changedPixels > 0,
+  );
   const taskError = state.error ?? view?.error ?? null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
@@ -925,11 +970,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? CANDIDATE_COPY.choose : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary)}</p> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && areaScopedResult ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {resultAdvice && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{undoneStep !== null && undoneStep === view.steps.length ? COPY.keptUndone : COPY.kept}</p>
                 {areaScopedResult && !(undoneStep !== null && undoneStep === view.steps.length) ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
+                {scaledRasterResult && !(undoneStep !== null && undoneStep === view.steps.length) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
                   {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
                   {onEditCollection ? <button type="button" data-general-image-repeat="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending || !!view.imageVariantsPending || starting || pairing || loadingAsset}
@@ -1031,7 +1078,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         regions={view.regions ?? []} sourceSize={view.source} /> : null}
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing'].includes(view.phase)) ? <GeneralImageCanvasResult key={`${view.taskId}-${String(followups?.snapshot().selected ?? 0)}`}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={!ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
-        candidateId={selected.id} pixels={(sourceCapture.areaEdit ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
+        candidateId={selected.id} pixels={(sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
         holdReveal={holdReveal}
         onPresentedChange={setResultLayerId}

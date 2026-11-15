@@ -19,6 +19,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   uncertain: 'Check your photo and History before trying again; the last edit may already be there.',
   resultReady: 'Your edit is ready.',
   onlyMarkedAreaChanged: 'Only the marked area changed',
+  lowerResolutionChangedAreas: 'New areas are lower resolution than your photo.',
   slider: 'Drag to compare before and after',
   tryAgain: 'Try Again',
   discard: 'Discard',

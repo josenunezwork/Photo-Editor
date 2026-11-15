@@ -615,7 +615,7 @@ export interface CanvasActions extends AutomationCanvasActions {
    * never leave the device and this is deliberately absent from
    * AutomationCanvasActions.
    */
-  sampleMergedPixels: () => PixelBuffer | null;
+  sampleMergedPixels: (maxEdge?: number) => PixelBuffer | null;
   /** Opens the human-reviewed, local-only segmentation selection workflow. */
   openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate') => void;
   /** Opens the paired, human-reviewed SAM 3.1 selection workflow. */

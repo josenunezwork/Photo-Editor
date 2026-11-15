@@ -347,3 +347,38 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
     }
   });
 });
+
+it('matches a scaled whole-photo result to its full-size document when request dimensions were rounded', () => {
+  const doc = createBlankDocument(300, 101, 'Panorama');
+  act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 0, panY: 0 } }));
+  const fourByOnePixels = { width: 4, height: 1, rgbaBase64: btoa(String.fromCharCode(...new Uint8Array(4 * 1 * 4).fill(255))) };
+  render(
+    <GeneralImageCanvasResult
+      candidateId="candidate-scaled"
+      pixels={fourByOnePixels}
+      documentId={doc.id}
+      sourceCapture={{
+        binding: { documentId: doc.id, revision: 0, generation: 1 },
+        asset: { id: 'source-1', name: doc.name, role: 'source', ...fourByOnePixels },
+        sourceKey: 'scaled-source',
+        scaledPhoto: {
+          documentWidth: 300,
+          documentHeight: 101,
+          requestWidth: 4,
+          requestHeight: 1,
+          scaleX: 75,
+          scaleY: 101,
+          linearScale: 1 / 75,
+          pixelRetention: 4 / (300 * 101),
+          downscaled: true,
+        },
+      }}
+      keepLabel="Keep This Result"
+      busy={false}
+      onKeep={vi.fn()}
+      onTryAgain={vi.fn()}
+      onDiscard={vi.fn()}
+    />,
+  );
+  expect(workspace.querySelector('[data-general-image-canvas-result="candidate-scaled"]')).not.toBeNull();
+});

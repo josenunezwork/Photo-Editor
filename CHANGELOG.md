@@ -33,6 +33,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Changed
 
 - Ask suggestions compare the original and fix in a split thumbnail cropped to the most changed area. Ineffective suggestions disappear, and hovering or focusing previews immediately on the photo without History.
+- **Whole-photo image engine requests work on full-resolution photographs.** Sending a whole-photo request on a 12–50 MP photo (or any document size the editor opens) scales a bounded working copy for the engine without increasing what is shared or spent, previews on the photo with a brief `"New areas are lower resolution than your photo."` note, and composites changed areas back at full document size off the main thread on **Keep** while keeping untouched native-resolution detail intact and **Undo** exact.
 
 - **Image engine progress and reveal live on the photo.** While the image engine works, the photo shows a soft Ask-signature sheen (or over the chosen area when masked) and a compact pill with plain step words and elapsed / measured expected time, sharpens streamed partial previews in place without making them keepable, wipes the finished result in across the photo, marks the tab title (and notifies only if browser permission was already granted) when you are away, and ends refused, failed or timed-out runs with one plain sentence and one next action.
 

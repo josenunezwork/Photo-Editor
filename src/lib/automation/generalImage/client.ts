@@ -91,19 +91,21 @@ function createTransport(pairingUri: string) {
         headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
         signal: requestSignal,
       });
+      const contentType = (response.headers.get('Content-Type') ?? '').toLowerCase();
+      const streaming = response.ok && contentType.startsWith('application/x-ndjson');
+      const maxResponseBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (streaming ? GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 2 : 1);
       const length = response.headers.get('Content-Length');
-      if (length !== null && (!/^\d+$/.test(length) || Number(length) > GENERAL_IMAGE_MAX_WIRE_BYTES)) throw new Error('The image worker response exceeds the limit.');
+      if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxResponseBytes)) throw new Error('The image worker response exceeds the limit.');
       const reader = response.body?.getReader();
       if (!reader) throw new Error('The image worker returned an empty response.');
       const decoder = new TextDecoder('utf-8', { fatal: true });
       let size = 0; let content = ''; let value: unknown;
-      const streaming = response.ok && response.headers.get('Content-Type')?.startsWith('application/x-ndjson');
       try {
         for (;;) {
           const part = await reader.read();
           if (part.done) break;
           size += part.value.byteLength;
-          if (size > GENERAL_IMAGE_MAX_WIRE_BYTES * (streaming ? GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 2 : 1)) throw new Error('The image worker response exceeds the limit.');
+          if (size > maxResponseBytes) throw new Error('The image worker response exceeds the limit.');
           content += decoder.decode(part.value, { stream: true });
           if (streaming) {
             let newline: number;

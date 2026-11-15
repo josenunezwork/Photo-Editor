@@ -12,7 +12,10 @@ import {
   generalImageAreaClipPath,
   generalImageAreaRegionFrame,
   generalImageResultMatchesAreaDocument,
+  generalImageResultMatchesScaledDocument,
+  generalImageScaledRegionFrame,
   useGeneralImageAreaPreview,
+  useGeneralImageScaledPreview,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 
@@ -156,9 +159,10 @@ export function GeneralImageCanvasProgress({
   const [host, setHost] = useState<HTMLElement | null>(null);
   const areaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment ? latest?.pixels ?? null : null);
   const partialAreaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment && partialPreview ? partialPreview.pixels : null);
-  const fullUrl = useResultUrl(!suppressWaitTreatment && !areaPreview.areaEdit ? latest?.pixels ?? null : null);
+  const scaledProgressPreview = useGeneralImageScaledPreview(sourceCapture, !suppressWaitTreatment && !areaPreview.areaEdit ? latest?.pixels ?? null : null);
+  const fullUrl = useResultUrl(!suppressWaitTreatment && !areaPreview.areaEdit && !scaledProgressPreview.previewUrl ? latest?.pixels ?? null : null);
   const fallbackAreaUrl = useResultUrl(!suppressWaitTreatment && areaPreview.areaEdit && !areaPreview.patchUrl ? latest?.pixels ?? null : null);
-  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : fullUrl;
+  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : (scaledProgressPreview.previewUrl ?? fullUrl);
   const fullPartialUrl = useResultUrl(!suppressWaitTreatment && !partialAreaPreview.areaEdit && partialPreview ? partialPreview.pixels : null);
   const fallbackAreaPartialUrl = useResultUrl(!suppressWaitTreatment && partialAreaPreview.areaEdit && !partialAreaPreview.patchUrl && partialPreview ? partialPreview.pixels : null);
   const partialUrl = partialAreaPreview.areaEdit ? (partialAreaPreview.patchUrl ?? fallbackAreaPartialUrl) : fullPartialUrl;
@@ -171,19 +175,24 @@ export function GeneralImageCanvasProgress({
   useDraftPresence(presented);
   if (!host || openDocument === null || openDocument.id !== documentId) return null;
   const photoFrame = generalImageCanvasResultFrame(viewport, openDocument);
+  const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
+  const matchesWholeOrScaled = (candidatePixels: Readonly<{ width: number; height: number }>) => (
+    (scaledPhoto !== null && generalImageResultMatchesScaledDocument(openDocument, documentId, scaledPhoto, candidatePixels))
+    || resultMatchesDocument(openDocument, documentId, candidatePixels)
+  );
   const matches = latest !== null && (areaPreview.areaEdit
     ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, latest.pixels) && areaPreview.frameStyle !== null
-    : resultMatchesDocument(openDocument, documentId, latest.pixels));
+    : matchesWholeOrScaled(latest.pixels));
   const drawn = !suppressWaitTreatment && latest !== null && url !== null && matches;
   const partialMatches = partialPreview !== null && (partialAreaPreview.areaEdit
     ? generalImageResultMatchesAreaDocument(openDocument, documentId, partialAreaPreview.areaEdit, partialPreview.pixels) && partialAreaPreview.frameStyle !== null
-    : resultMatchesDocument(openDocument, documentId, partialPreview.pixels));
+    : matchesWholeOrScaled(partialPreview.pixels));
   const partialDrawn = !suppressWaitTreatment && partialPreview !== null && partialUrl !== null && partialMatches;
   const showWait = !suppressWaitTreatment && photoStep !== null;
   const partialOpacity = partialPreview ? (partialPreview.index === 0 ? 0.84 : partialPreview.index === 1 ? 0.91 : 0.96) : 0;
   const maskValid = editableMask !== null && maskUrl !== null && (areaPreview.areaEdit
     ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, editableMask) && areaPreview.frameStyle !== null
-    : resultMatchesDocument(openDocument, documentId, editableMask));
+    : matchesWholeOrScaled(editableMask));
   const hostW = host.clientWidth;
   const hostH = host.clientHeight;
   const rawPillX = photoFrame.left + photoFrame.width / 2;
@@ -196,10 +205,15 @@ export function GeneralImageCanvasProgress({
         const frame = generalImageAreaRegionFrame(region.bounds, areaPreview.areaEdit!);
         return frame ? [{ id: region.id, number: index + 1, frame }] : [];
       })
-    : sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
-        const frame = generalImageRegionFrame(region.bounds, sourceSize);
-        return frame ? [{ id: region.id, number: index + 1, frame }] : [];
-      }) : [];
+    : scaledPhoto !== null
+      ? regions.flatMap((region, index) => {
+          const frame = generalImageScaledRegionFrame(region.bounds, scaledPhoto);
+          return frame ? [{ id: region.id, number: index + 1, frame }] : [];
+        })
+      : sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
+          const frame = generalImageRegionFrame(region.bounds, sourceSize);
+          return frame ? [{ id: region.id, number: index + 1, frame }] : [];
+        }) : [];
   return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     {drawn ? <div className="absolute" style={photoFrame}>
       <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : 'absolute inset-0 h-full w-full select-none checkerboard'} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
@@ -258,9 +272,10 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   const reducedMotion = useReducedMotion();
   const [host, setHost] = useState<HTMLElement | null>(null);
   const areaPreview = useGeneralImageAreaPreview(sourceCapture, pixels);
-  const fullUrl = useResultUrl(areaPreview.areaEdit ? null : pixels);
+  const scaledPreview = useGeneralImageScaledPreview(sourceCapture, areaPreview.areaEdit ? null : pixels);
+  const fullUrl = useResultUrl(areaPreview.areaEdit || scaledPreview.previewUrl ? null : pixels);
   const fallbackAreaUrl = useResultUrl(areaPreview.areaEdit && !areaPreview.patchUrl ? pixels : null);
-  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : fullUrl;
+  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : (scaledPreview.previewUrl ?? fullUrl);
   const [split, setSplit] = useState(0);
   const [comparing, setComparing] = useState(false);
   const [before, setBefore] = useState(false);
@@ -310,7 +325,8 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
   }, [candidateId, holdReveal, reducedMotion, revealState]);
   const matches = areaPreview.areaEdit
     ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, pixels) && areaPreview.frameStyle !== null
-    : resultMatchesDocument(openDocument, documentId, pixels);
+    : (scaledPreview.scaledPhoto !== null && generalImageResultMatchesScaledDocument(openDocument, documentId, scaledPreview.scaledPhoto, pixels))
+      || resultMatchesDocument(openDocument, documentId, pixels);
   const presented = host !== null && url !== null && matches;
   usePresentedReport(presented && controlsOnPhoto ? candidateId : null, null, onPresentedChange);
   useDraftPresence(presented);
