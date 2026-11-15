@@ -14,7 +14,7 @@ import { readGeneralImageCandidateCount } from '@/lib/automation/generalImage/ca
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
 import { COLLECTION_COPY } from './collection/collectionCopy';
-import { createAskPhotoPreviewUrl } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
+import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -78,7 +78,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
     {!collection || handoff ? <GeneralImageTaskPanel key={handoff?.kind ?? 'single'} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={handoff?.source.context.projectId ?? projectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
-    previewPhoto={() => createAskPhotoPreviewUrl(actions?.sampleMergedPixels?.(240) ?? null, 240)}
+    previewPhoto={() => createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actions?.sampleMergedPixels, 240), 240)}
     captureCurrentPhoto={async (selection, signal) => {
       if (!actions?.generalImage) return null;
       const workerStatus = lastWorkerStatus.current;

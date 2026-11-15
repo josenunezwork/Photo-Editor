@@ -1,9 +1,11 @@
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
+import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 
 /** Inspect raw layers in bounded carriers: a composite could hide invalid source alpha. */
 export async function creativePartnerRawSourceIsOpaqueV1(input: Readonly<{
-  renderer: Pick<Compositor, 'captureDrawableTiles' | 'layerResourceWitnessMatches'>;
+  renderer: Pick<Compositor, 'captureDrawableTiles' | 'layerResourceWitnessMatches'>
+    & Partial<Pick<Compositor, 'isLayerResourceOpaqueGpu'>>;
   witness: LayerResourceResidencyWitnessV1; layerId: string; width: number; height: number;
   isCurrent: () => boolean;
 }>): Promise<boolean> {
@@ -11,6 +13,9 @@ export async function creativePartnerRawSourceIsOpaqueV1(input: Readonly<{
   const current = () => input.isCurrent() && renderer.layerResourceWitnessMatches(witness);
   try {
     if (![width, height, width * height].every(value => Number.isSafeInteger(value) && value > 0) || !current()) return false;
+    if (width * height > CREATIVE_MAX_SOURCE_PIXELS_V1 && typeof renderer.isLayerResourceOpaqueGpu === 'function') {
+      return (await renderer.isLayerResourceOpaqueGpu(layerId, witness, current)) && current();
+    }
     let deadline = performance.now() + 8;
     for (let y = 0; y < height; y += 1024) for (let x = 0; x < width; x += 1024) {
       if (!current()) return false;

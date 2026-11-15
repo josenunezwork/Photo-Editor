@@ -195,9 +195,16 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             seed[y * seedGrid.width + x] = result[py * working.width + px]!;
           }
           mask = new Uint8Array(held.width * held.height);
-          for (let y = 0; y < held.height; y++) for (let x = 0; x < held.width; x++) {
-            mask[y * held.width + x] = alpha[Math.min(working.height - 1, Math.floor(y * working.height / held.height)) * working.width
-              + Math.min(working.width - 1, Math.floor(x * working.width / held.width))]!;
+          const xMap = new Int32Array(held.width);
+          for (let x = 0; x < held.width; x++) {
+            xMap[x] = Math.min(working.width - 1, Math.floor(x * working.width / held.width));
+          }
+          for (let y = 0; y < held.height; y++) {
+            const srcRow = Math.min(working.height - 1, Math.floor(y * working.height / held.height)) * working.width;
+            const dstRow = y * held.width;
+            for (let x = 0; x < held.width; x++) {
+              mask[dstRow + x] = alpha[srcRow + xMap[x]!]!;
+            }
           }
         } else { mask = alpha; fullMask = alpha; }
         status = 'ready';

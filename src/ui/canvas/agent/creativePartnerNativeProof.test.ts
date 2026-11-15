@@ -189,6 +189,72 @@ describe('Creative Partner streamed native frame', () => {
   it('refuses before opening a lease when the caller is already stale', async () => {
     const h = harness(); expect(await h.run(() => false)).toBeNull(); expect(h.state.opened).toBe(0);
   });
+  it('uses GPU capture reduction with zero CPU tile readbacks above 3 MP for local previews, while keeping model-path streaming intact', async () => {
+    const bigW = 2000, bigH = 1600;
+    let cpuTileReads = 0, gpuReductions = 0, released = 0;
+    const live = new Set<object>();
+    const gpuDigest = '9'.repeat(64);
+    const renderer = {
+      invalidate: () => undefined,
+      openCreativeNativeCapture: async () => {
+        const ticket = { token: Object.freeze({}), width: bigW, height: bigH, storage: 'rgba16f-float32' as const, retainedBytes: bigW * bigH * 8 };
+        live.add(ticket);
+        return ticket;
+      },
+      reduceCreativeNativeCapture: async (ticket: object) => {
+        gpuReductions += 1;
+        if (!live.has(ticket)) return null;
+        return {
+          nativeDigest: gpuDigest,
+          examinedBytes: bigW * bigH * 16,
+          examinedChannels: bigW * bigH * 4,
+          tileCount: 2,
+          reservedWorkingBytes: 32_768,
+        };
+      },
+      readCreativeNativeCaptureTileInto: async () => { cpuTileReads += 1; return false; },
+      readCreativeNativeCaptureTilesInto: async () => { cpuTileReads += 1; return false; },
+      creativeNativeCaptureIsCurrent: (ticket: object) => live.has(ticket),
+      releaseCreativeNativeCapture: (ticket: object) => { if (live.delete(ticket)) released += 1; },
+    } as unknown as Compositor;
+    const document = createDocument({
+      id: 'big-local',
+      name: 'Big Local',
+      width: bigW,
+      height: bigH,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: bigW, height: bigH })],
+      activeLayerId: 'base',
+    });
+
+    const local = await digestCreativePartnerNativeFrameV1({
+      renderer,
+      document,
+      width: bigW,
+      height: bigH,
+      storage: 'rgba16f-float32',
+      localPreview: true,
+      isCurrent: () => true,
+    });
+    expect(local?.nativeDigest).toBe(gpuDigest);
+    expect(gpuReductions).toBe(1);
+    expect(cpuTileReads).toBe(0);
+    expect(released).toBe(1);
+    expect(live.size).toBe(0);
+
+    // Without localPreview, model-path frames still go through the tile readback path.
+    const nonLocal = await digestCreativePartnerNativeFrameV1({
+      renderer,
+      document,
+      width: bigW,
+      height: bigH,
+      storage: 'rgba16f-float32',
+      isCurrent: () => true,
+    });
+    expect(nonLocal).toBeNull();
+    expect(gpuReductions).toBe(1);
+    expect(cpuTileReads).toBeGreaterThan(0);
+    expect(released).toBe(2);
+  });
 });
 
 /**

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
-import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
+import { createCreativePartnerPhotoStatistics, PHOTO_STATISTICS_MAX_EDGE } from './creativePartnerPhotoStatistics';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -105,4 +105,74 @@ it('notifies subscribers when preparation settles and stops notifying after unsu
   expect(counts).toEqual([null, 100, null]);
   unsubscribe(); f.cache.prepare(); await vi.runAllTimersAsync();
   expect(counts).toEqual([null, 100, null]);
+});
+
+it('samples a reduced copy of a 48 MP photo and reuses the cached analysis per document version across requests, pauses, clones, sessions, and undo', async () => {
+  const v0 = createBlankDocument(8000, 6000, 'Landscape');
+  let document = v0;
+  let sourceRev = 1;
+  const capture = vi.fn((_target: unknown, maxEdge?: number) => {
+    expect(maxEdge).toBe(PHOTO_STATISTICS_MAX_EDGE);
+    return {
+      width: 256,
+      height: 192,
+      data: Uint8Array.from({ length: 256 * 192 * 4 }, (_, index) => (index % 4 === 3 ? 255 : 118)),
+    };
+  });
+  const renderer = {
+    captureCompositeSample: capture,
+    getSourceRevision: () => sourceRev,
+    resources: {
+      getTexture: () => ({ width: 8000, height: 6000 }),
+      getMaskGeneration: () => 0,
+    },
+  } as unknown as Compositor;
+
+  const firstSession = createCreativePartnerPhotoStatistics(() => ({ document, renderer }));
+  const firstPending = firstSession.get(new AbortController().signal);
+  await vi.runAllTimersAsync();
+  const first = await firstPending;
+  expect(first?.whole?.sampleCount).toBe(256 * 192);
+  expect(capture).toHaveBeenCalledTimes(1);
+
+  // Second request on the same document version pays zero readbacks and zero timers even after non-visual store updates or pause/resume.
+  document = {
+    ...document,
+    name: 'Renamed without pixel change',
+    layers: document.layers.map(layer => ({ ...layer, name: 'Renamed Layer' })),
+  };
+  const second = await firstSession.get(new AbortController().signal);
+  expect(second?.source.document).toBe(document);
+  expect(second?.whole).toBe(first?.whole);
+  expect(capture).toHaveBeenCalledTimes(1);
+
+  firstSession.invalidate();
+  expect(firstSession.peek()).toBeNull();
+  const afterPause = await firstSession.get(new AbortController().signal);
+  expect(afterPause?.whole).toBe(first?.whole);
+  expect(capture).toHaveBeenCalledTimes(1);
+
+  const secondSession = createCreativePartnerPhotoStatistics(() => ({ document, renderer }));
+  const fromSecondSession = await secondSession.get(new AbortController().signal);
+  expect(fromSecondSession?.whole).toBe(first?.whole);
+  expect(capture).toHaveBeenCalledTimes(1);
+
+  // Advancing to a new document version analyses once; undoing back to v0 reuses the cached v0 analysis immediately.
+  document = { ...v0, revision: v0.revision + 1 };
+  const nextPending = secondSession.get(new AbortController().signal);
+  await vi.runAllTimersAsync();
+  await nextPending;
+  expect(capture).toHaveBeenCalledTimes(2);
+
+  document = v0;
+  const afterUndo = await secondSession.get(new AbortController().signal);
+  expect(afterUndo?.whole).toBe(first?.whole);
+  expect(capture).toHaveBeenCalledTimes(2);
+
+  // In-place GPU drawable mutation bumps sourceRevision and invalidates the cached entry.
+  sourceRev += 1;
+  const mutatedPending = secondSession.get(new AbortController().signal);
+  await vi.runAllTimersAsync();
+  await mutatedPending;
+  expect(capture).toHaveBeenCalledTimes(3);
 });

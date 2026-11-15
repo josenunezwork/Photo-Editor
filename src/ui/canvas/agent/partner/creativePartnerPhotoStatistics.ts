@@ -1,51 +1,158 @@
 import type { Document } from '@/model/Document';
 import type { Compositor } from '@/engine/Compositor';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { askStarterModelKey } from './askStarterThumbnails';
 
 type Source = Readonly<{ document: Document; renderer: Compositor }>;
 type Sample = ReturnType<Compositor['captureCompositeSample']>;
 type Snapshot = Readonly<{ source: Source; sample: Sample; whole: PhotoStatistics | null; selected: PhotoStatistics | null }>;
+type CachedVersionEntry = Readonly<{
+  sample: Sample;
+  whole: PhotoStatistics | null;
+  selected: PhotoStatistics | null;
+  regions: Map<string, PhotoStatistics | null>;
+}>;
+
+export const PHOTO_STATISTICS_MAX_EDGE = 256;
 export const PHOTO_STATISTICS_WAIT_MS = 250;
+const MAX_CACHED_VERSIONS_PER_RENDERER = 16;
+
+const versionCacheByRenderer = new WeakMap<object, Map<string, CachedVersionEntry>>();
+
+/**
+ * Identifies the rendered pixel state of `document` on `renderer` so repeated
+ * requests, non-visual store updates, and session pauses reuse one reduced-copy
+ * photo analysis until the document version actually changes.
+ */
+export function photoStatisticsDocumentVersionKey(document: Document, renderer: Compositor): string {
+  const hasResourceTracking = typeof renderer.getSourceRevision === 'function'
+    && typeof renderer.resources?.getMaskGeneration === 'function';
+  const layerRevisions = hasResourceTracking
+    ? document.layers
+        .map(layer => `${layer.id}:${renderer.resources.getTexture?.(layer.id) ? 1 : 0}:${renderer.getSourceRevision(layer.id)}:${renderer.resources.getMaskGeneration(layer.id)}`)
+        .join('|')
+    : '';
+  return `${document.revision}#${askStarterModelKey(document)}#${layerRevisions}`;
+}
+
+function readVersionCache(renderer: Compositor, key: string): CachedVersionEntry | null {
+  const map = versionCacheByRenderer.get(renderer);
+  const entry = map?.get(key);
+  if (!map || !entry) return null;
+  // Refresh LRU recency so active Undo/Redo versions stay resident.
+  map.delete(key);
+  map.set(key, entry);
+  return entry;
+}
+
+function writeVersionCache(renderer: Compositor, key: string, entry: CachedVersionEntry): void {
+  let map = versionCacheByRenderer.get(renderer);
+  if (!map) {
+    map = new Map();
+    versionCacheByRenderer.set(renderer, map);
+  } else if (map.has(key)) {
+    map.delete(key);
+  }
+  map.set(key, entry);
+  while (map.size > MAX_CACHED_VERSIONS_PER_RENDERER) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
 
 /** A private revision cache. Scheduled sampling never runs in the composer's event handler. */
 export function createCreativePartnerPhotoStatistics(read: () => Source | null) {
   let snapshot: Snapshot | null = null;
+  let snapshotKey: string | null = null;
   const listeners = new Set<() => void>();
   const notify = () => { for (const listener of listeners) listener(); };
   let pending: Promise<Snapshot | null> | null = null;
   let pendingSource: Source | null = null;
+  let pendingKey: string | null = null;
   let generation = 0;
-  let completedSource: Source | null = null;
   const regions = new WeakMap<Snapshot, Map<string, PhotoStatistics | null>>();
-  const matches = (a: Source | null, b: Source | null) => !!a && !!b && a.document === b.document && a.renderer === b.renderer;
-  const invalidate = () => { generation++; completedSource = null; snapshot = null; pending = null; pendingSource = null; notify(); };
+  const matchesVersion = (a: Source | null, b: Source | null) =>
+    !!a && !!b && a.renderer === b.renderer
+    && (a.document === b.document || photoStatisticsDocumentVersionKey(a.document, a.renderer) === photoStatisticsDocumentVersionKey(b.document, b.renderer));
+  const rebindSnapshot = (held: Snapshot, live: Source): Snapshot => {
+    if (held.source.document === live.document && held.source.renderer === live.renderer) return held;
+    const rebound: Snapshot = { ...held, source: live };
+    const regionMap = regions.get(held);
+    if (regionMap) regions.set(rebound, regionMap);
+    return rebound;
+  };
+  const invalidate = () => {
+    generation++;
+    snapshot = null;
+    snapshotKey = null;
+    pending = null;
+    pendingSource = null;
+    pendingKey = null;
+    notify();
+  };
   function prepare() {
     const source = read();
     if (!source || typeof source.renderer?.captureCompositeSample !== 'function') { invalidate(); return; }
-    if (matches(source, completedSource) || matches(source, pendingSource)) return;
+    const key = photoStatisticsDocumentVersionKey(source.document, source.renderer);
+    if (snapshot && snapshotKey === key && snapshot.source.renderer === source.renderer) {
+      snapshot = rebindSnapshot(snapshot, source);
+      return;
+    }
+    if (pending && pendingKey === key && pendingSource?.renderer === source.renderer) return;
     const token = ++generation;
-    snapshot = null; pendingSource = source; notify();
+    snapshot = null;
+    snapshotKey = null;
+    pendingSource = source;
+    pendingKey = key;
+    notify();
     pending = new Promise(resolve => {
       setTimeout(() => {
         let result: Snapshot | null = null;
         try {
-          if (token === generation && matches(source, read())) {
-            const sample = source.renderer.captureCompositeSample(source.document, 256);
-            const selection = source.document.selection;
-            let coverage: Uint8Array | undefined;
-            if (selection) {
-              coverage = new Uint8Array(sample.width * sample.height);
-              for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
-                const sx = Math.min(selection.width - 1, Math.floor((x + 0.5) * selection.width / sample.width));
-                const sy = Math.min(selection.height - 1, Math.floor((y + 0.5) * selection.height / sample.height));
-                coverage[y * sample.width + x] = Math.round((selection.data[sy * selection.width + sx] ?? 0) * 255);
+          const live = read();
+          if (token === generation && live && live.renderer === source.renderer
+            && photoStatisticsDocumentVersionKey(live.document, live.renderer) === key) {
+            const cached = readVersionCache(live.renderer, key);
+            if (cached) {
+              result = { source: live, sample: cached.sample, whole: cached.whole, selected: cached.selected };
+              regions.set(result, cached.regions);
+            } else {
+              const sample = live.renderer.captureCompositeSample(live.document, PHOTO_STATISTICS_MAX_EDGE);
+              const selection = live.document.selection;
+              let coverage: Uint8Array | undefined;
+              if (selection) {
+                coverage = new Uint8Array(sample.width * sample.height);
+                for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
+                  const sx = Math.min(selection.width - 1, Math.floor((x + 0.5) * selection.width / sample.width));
+                  const sy = Math.min(selection.height - 1, Math.floor((y + 0.5) * selection.height / sample.height));
+                  coverage[y * sample.width + x] = Math.round((selection.data[sy * selection.width + sx] ?? 0) * 255);
+                }
+              }
+              const after = read();
+              if (after && after.renderer === live.renderer
+                && photoStatisticsDocumentVersionKey(after.document, after.renderer) === key) {
+                const entry: CachedVersionEntry = {
+                  sample,
+                  whole: analysePhotoStatistics(sample.data, undefined, { width: sample.width, height: sample.height }),
+                  selected: coverage ? analysePhotoStatistics(sample.data, coverage) : null,
+                  regions: new Map(),
+                };
+                writeVersionCache(after.renderer, key, entry);
+                result = { source: after, sample: entry.sample, whole: entry.whole, selected: entry.selected };
+                regions.set(result, entry.regions);
               }
             }
-            if (matches(source, read())) result = { source, sample, whole: analysePhotoStatistics(sample.data, undefined, { width: sample.width, height: sample.height }),
-              selected: coverage ? analysePhotoStatistics(sample.data, coverage) : null };
           }
         } catch { /* Unreadable pixels leave the ordinary unserved path available. */ }
-        if (token === generation) { completedSource = source; snapshot = result; pending = null; pendingSource = null; notify(); }
+        if (token === generation) {
+          snapshot = result;
+          snapshotKey = result ? key : null;
+          pending = null;
+          pendingSource = null;
+          pendingKey = null;
+          notify();
+        }
         resolve(result);
       }, 0);
     });
@@ -54,7 +161,10 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
     prepare,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     peek(): Snapshot | null {
-      return snapshot && matches(snapshot.source, read()) ? snapshot : null;
+      const live = read();
+      if (!snapshot || !live || !matchesVersion(snapshot.source, live)) return null;
+      snapshot = rebindSnapshot(snapshot, live);
+      return snapshot;
     },
     region(sample: Snapshot, key: string, readCoverage: () => Readonly<{ width: number; height: number; alpha8: Uint8Array }> | null): PhotoStatistics | null {
       const cached = regions.get(sample) ?? new Map<string, PhotoStatistics | null>();
@@ -76,6 +186,23 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
     invalidate,
     async get(signal: AbortSignal): Promise<Snapshot | null> {
       if (signal.aborted) return null;
+      const live = read();
+      if (live && typeof live.renderer?.captureCompositeSample === 'function') {
+        const key = photoStatisticsDocumentVersionKey(live.document, live.renderer);
+        if (snapshot && snapshotKey === key && snapshot.source.renderer === live.renderer) {
+          snapshot = rebindSnapshot(snapshot, live);
+          return snapshot;
+        }
+        const cached = readVersionCache(live.renderer, key);
+        if (cached && !pending) {
+          const restored: Snapshot = { source: live, sample: cached.sample, whole: cached.whole, selected: cached.selected };
+          regions.set(restored, cached.regions);
+          snapshot = restored;
+          snapshotKey = key;
+          notify();
+          return restored;
+        }
+      }
       prepare();
       if (!snapshot && !pending) return null;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -88,7 +215,10 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
       });
       try {
         const result = snapshot ?? await Promise.race([pending ?? Promise.resolve(null), abort]);
-        return !signal.aborted && result && matches(result.source, read()) ? result : null;
+        const current = read();
+        return !signal.aborted && result && current && matchesVersion(result.source, current)
+          ? rebindSnapshot(result, current)
+          : null;
       } finally { clearTimeout(timer); cleanup(); }
     },
   };

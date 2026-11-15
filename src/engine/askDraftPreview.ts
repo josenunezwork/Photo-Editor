@@ -1,8 +1,12 @@
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
-import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { layerSourceSize } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
+
+import { effectStackSpatialPadPx } from './ops/opSpatialClass';
 import { getOpDefinition } from './ops/registry';
+import { shadowsHighlightsRadius } from './ops/shadowsHighlights';
 
 const PIXEL_PARAMS: Partial<Record<AdjustmentNode['type'], readonly string[]>> = {
   'gaussian-blur': ['stdDevX', 'stdDevY'],
@@ -25,7 +29,40 @@ const PIXEL_PARAMS: Partial<Record<AdjustmentNode['type'], readonly string[]>> =
   'tilt-shift': ['blur'],
 };
 
+/**
+ * Ops whose fragment shaders evaluate normalized `vUv` directly without `uGlOrigin`/`uDocSize`.
+ * When any of these is enabled on a pre-edited document, draft preview renders the full scaled frame.
+ */
+const NON_WINDOWABLE_UV_OPS = new Set<AdjustmentNode['type']>([
+  'halftone',
+  'dither',
+  'clouds',
+  'lens-flare',
+  'light-leak',
+  'noise-rgb',
+  'noise-hsv',
+  'tilt-shift',
+]);
+
 export const ASK_STARTER_THUMBNAIL_CSS_PX = 160;
+const MIN_WINDOWING_SCALED_PIXELS = 1_500_000;
+
+export interface AskDraftPreviewWindow {
+  readonly scale: number;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly fullWidth: number;
+  readonly fullHeight: number;
+  readonly cropped: boolean;
+}
+
+export interface AskDraftSelectionCache {
+  source: Selection;
+  key: string;
+  scaled: Selection;
+}
 
 /** The preview grid tracks physical display pixels, up to the original image and device limit. */
 export function askDraftPreviewScale(document: Pick<Document, 'width' | 'height'>, viewport: Viewport, canvas: CanvasSize, maxTextureSize: number): number {
@@ -48,40 +85,213 @@ export function askStarterThumbnailScale(
   return Math.min(1, Math.max(1 / shortest, safeEdge / longest), maxTextureSize / longest);
 }
 
-export function scaleAskDraftDocument(document: Document, scale: number): Document {
-  const width = Math.max(1, Math.round(document.width * scale));
-  const height = Math.max(1, Math.round(document.height * scale));
-  const selection = document.selection;
-  let scaledSelection = null;
-  if (selection) {
-    const data = new Float32Array(width * height);
-    for (let y = 0; y < height; y += 1) {
-      const sourceY = Math.min(selection.height - 1, Math.floor((y + 0.5) * selection.height / height));
-      for (let x = 0; x < width; x += 1) {
-        const sourceX = Math.min(selection.width - 1, Math.floor((x + 0.5) * selection.width / width));
-        data[y * width + x] = selection.data[sourceY * selection.width + sourceX] ?? 0;
+function scaleAdjustmentEffects(
+  effects: readonly AdjustmentNode[],
+  scale: number,
+  croppedFullSize: { readonly width: number; readonly height: number } | null,
+): AdjustmentNode[] {
+  return effects.map(effect => {
+    const params = { ...effect.params };
+    for (const key of PIXEL_PARAMS[effect.type] ?? []) {
+      const value = params[key] ?? getOpDefinition(effect.type).params.find(spec => spec.name === key)?.defaultValue;
+      if (typeof value === 'number') params[key] = value * scale;
+    }
+    // `shadows-highlights` with `radius <= 0` derives its blur sigma from image dimensions;
+    // preserve the full scaled document sigma when rendering a cropped viewport window.
+    if (croppedFullSize && effect.type === 'shadows-highlights') {
+      const explicit = typeof params.radius === 'number' ? params.radius : 0;
+      if (explicit <= 0) {
+        params.radius = shadowsHighlightsRadius({ ...effect, params }, croppedFullSize.width, croppedFullSize.height);
       }
     }
-    scaledSelection = { ...selection, id: `${selection.id}:${width}:${height}`, width, height, data,
-      bounds: selection.bounds ? { x: selection.bounds.x * scale, y: selection.bounds.y * scale, w: selection.bounds.w * scale, h: selection.bounds.h * scale } : null,
-      feather: selection.feather * scale };
+    return { ...effect, params };
+  });
+}
+
+function documentWindowSpatialPadPx(
+  document: Document,
+  scale: number,
+  fullWidth: number,
+  fullHeight: number,
+): number | null {
+  let totalPad = 0;
+  const fullSize = { w: fullWidth, h: fullHeight };
+  for (const layer of document.layers) {
+    if ((layer.rotation ?? 0) !== 0 || layer.quad) return null;
+    if (
+      layer.offset.x !== 0
+      || layer.offset.y !== 0
+      || layer.size.w !== document.width
+      || layer.size.h !== document.height
+    ) {
+      return null;
+    }
+    if (layer.type === 'raster') {
+      const src = layerSourceSize(layer);
+      if (src.w !== document.width || src.h !== document.height) return null;
+    }
+    if (!layer.visible) continue;
+    for (const effect of layer.effects) {
+      if (effect.enabled && NON_WINDOWABLE_UV_OPS.has(effect.type)) return null;
+    }
+    const scaledEffects = scaleAdjustmentEffects(layer.effects, scale, { width: fullWidth, height: fullHeight });
+    const pad = effectStackSpatialPadPx(scaledEffects, fullSize);
+    if (pad === null) return null;
+    totalPad += pad;
+    for (const style of layer.styles) {
+      if (!style.enabled) continue;
+      const size = typeof style.params.size === 'number' ? Math.max(0, style.params.size * scale) : 0;
+      const distance = typeof style.params.distance === 'number' ? Math.max(0, style.params.distance * scale) : 0;
+      const width = typeof style.params.width === 'number' ? Math.max(0, style.params.width * scale) : 0;
+      totalPad += Math.ceil(size + distance + width) + 2;
+    }
   }
+  return totalPad;
+}
+
+/**
+ * Resolves the scaled preview window for `(document, viewport, canvas)`.
+ * At fit zoom the whole scaled frame is small and rendered intact; when zoomed in on a large
+ * photo so the scaled frame would exceed the screen, only the visible viewport plus spatial-filter
+ * halo and a pan-overscan margin is rendered at native screen resolution.
+ */
+export function resolveAskDraftPreviewWindow(
+  document: Document,
+  scale: number,
+  viewport: Viewport,
+  canvas: CanvasSize,
+  previous: AskDraftPreviewWindow | null = null,
+): AskDraftPreviewWindow {
+  const fullWidth = Math.max(1, Math.round(document.width * scale));
+  const fullHeight = Math.max(1, Math.round(document.height * scale));
+  const whole: AskDraftPreviewWindow = {
+    scale,
+    x: 0,
+    y: 0,
+    width: fullWidth,
+    height: fullHeight,
+    fullWidth,
+    fullHeight,
+    cropped: false,
+  };
+  const dpr = Number.isFinite(canvas.dpr) && canvas.dpr > 0 ? canvas.dpr : 1;
+  const canvasPixels = Math.max(1, canvas.width * dpr) * Math.max(1, canvas.height * dpr);
+  if (fullWidth * fullHeight <= Math.max(MIN_WINDOWING_SCALED_PIXELS, canvasPixels * 2)) {
+    return whole;
+  }
+  const previewZoom = scale > 0 ? viewport.zoom / scale : 0;
+  if (!(previewZoom > 1e-6) || !Number.isFinite(viewport.panX) || !Number.isFinite(viewport.panY)) {
+    return whole;
+  }
+  const spatialPad = documentWindowSpatialPadPx(document, scale, fullWidth, fullHeight);
+  if (spatialPad === null) {
+    return whole;
+  }
+
+  const halo = spatialPad + 4;
+  const visMinX = -viewport.panX / previewZoom;
+  const visMinY = -viewport.panY / previewZoom;
+  const visMaxX = (canvas.width - viewport.panX) / previewZoom;
+  const visMaxY = (canvas.height - viewport.panY) / previewZoom;
+
+  const reqX0 = Math.max(0, Math.min(fullWidth - 1, Math.floor(visMinX - halo)));
+  const reqY0 = Math.max(0, Math.min(fullHeight - 1, Math.floor(visMinY - halo)));
+  const reqX1 = Math.max(reqX0 + 1, Math.min(fullWidth, Math.ceil(visMaxX + halo)));
+  const reqY1 = Math.max(reqY0 + 1, Math.min(fullHeight, Math.ceil(visMaxY + halo)));
+
+  if (
+    previous
+    && previous.cropped
+    && previous.scale === scale
+    && previous.fullWidth === fullWidth
+    && previous.fullHeight === fullHeight
+    && previous.x <= reqX0
+    && previous.y <= reqY0
+    && previous.x + previous.width >= reqX1
+    && previous.y + previous.height >= reqY1
+  ) {
+    return previous;
+  }
+
+  const overscan = Math.min(256, Math.max(64, Math.round(160 / Math.max(0.25, previewZoom))));
+  const x = Math.max(0, reqX0 - overscan);
+  const y = Math.max(0, reqY0 - overscan);
+  const x1 = Math.min(fullWidth, reqX1 + overscan);
+  const y1 = Math.min(fullHeight, reqY1 + overscan);
+  const width = Math.max(1, x1 - x);
+  const height = Math.max(1, y1 - y);
+
+  if (width * height >= fullWidth * fullHeight * 0.75) {
+    return whole;
+  }
+  return { scale, x, y, width, height, fullWidth, fullHeight, cropped: true };
+}
+
+function buildWindowedSelection(
+  selection: Selection,
+  window: AskDraftPreviewWindow,
+  cache?: { current: AskDraftSelectionCache | null },
+): Selection {
+  const { scale, x: winX, y: winY, width, height, fullWidth, fullHeight } = window;
+  const key = `${selection.id}:${scale}:${winX},${winY},${width}x${height}:${fullWidth}x${fullHeight}`;
+  if (cache?.current && cache.current.source === selection && cache.current.key === key) {
+    return cache.current.scaled;
+  }
+  const data = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const sourceY = Math.min(selection.height - 1, Math.floor(((winY + y + 0.5) * selection.height) / fullHeight));
+    const srcRow = sourceY * selection.width;
+    const dstRow = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const sourceX = Math.min(selection.width - 1, Math.floor(((winX + x + 0.5) * selection.width) / fullWidth));
+      data[dstRow + x] = selection.data[srcRow + sourceX] ?? 0;
+    }
+  }
+  const scaled: Selection = {
+    ...selection,
+    id: window.cropped ? `${selection.id}:${winX}:${winY}:${width}:${height}:${fullWidth}:${fullHeight}` : `${selection.id}:${width}:${height}`,
+    width,
+    height,
+    data,
+    bounds: selection.bounds
+      ? {
+          x: selection.bounds.x * scale - winX,
+          y: selection.bounds.y * scale - winY,
+          w: selection.bounds.w * scale,
+          h: selection.bounds.h * scale,
+        }
+      : null,
+    feather: selection.feather * scale,
+  };
+  if (cache) {
+    cache.current = { source: selection, key, scaled };
+  }
+  return scaled;
+}
+
+export function windowAskDraftDocument(
+  document: Document,
+  window: AskDraftPreviewWindow,
+  selectionCache?: { current: AskDraftSelectionCache | null },
+): Document {
+  const { scale, width, height, fullWidth, fullHeight, cropped } = window;
+  const scaledSelection = document.selection ? buildWindowedSelection(document.selection, window, selectionCache) : null;
+  const croppedFullSize = cropped ? { width: fullWidth, height: fullHeight } : null;
+
   return {
-    ...document, width, height, selection: scaledSelection,
+    ...document,
+    width,
+    height,
+    selection: scaledSelection,
     layers: document.layers.map(layer => ({
       ...layer,
-      offset: { x: layer.offset.x * scale, y: layer.offset.y * scale },
-      sourceSize: { w: Math.max(1, Math.round(layerSourceSize(layer).w * scale)), h: Math.max(1, Math.round(layerSourceSize(layer).h * scale)) },
-      size: { w: layer.size.w * scale, h: layer.size.h * scale },
+      offset: cropped ? { x: 0, y: 0 } : { x: layer.offset.x * scale, y: layer.offset.y * scale },
+      sourceSize: cropped
+        ? { w: width, h: height }
+        : { w: Math.max(1, Math.round(layerSourceSize(layer).w * scale)), h: Math.max(1, Math.round(layerSourceSize(layer).h * scale)) },
+      size: cropped ? { w: width, h: height } : { w: layer.size.w * scale, h: layer.size.h * scale },
       ...(layer.quad ? { quad: { corners: layer.quad.corners.map(point => ({ x: point.x * scale, y: point.y * scale })) as unknown as typeof layer.quad.corners } } : {}),
-      effects: layer.effects.map(effect => {
-        const params = { ...effect.params };
-        for (const key of PIXEL_PARAMS[effect.type] ?? []) {
-          const value = params[key] ?? getOpDefinition(effect.type).params.find(spec => spec.name === key)?.defaultValue;
-          if (typeof value === 'number') params[key] = value * scale;
-        }
-        return { ...effect, params };
-      }),
+      effects: scaleAdjustmentEffects(layer.effects, scale, croppedFullSize),
       styles: layer.styles.map(style => {
         const params = { ...style.params };
         for (const key of ['size', 'distance', 'width']) if (typeof params[key] === 'number') params[key] *= scale;
@@ -89,4 +299,19 @@ export function scaleAskDraftDocument(document: Document, scale: number): Docume
       }),
     })),
   };
+}
+
+export function scaleAskDraftDocument(document: Document, scale: number): Document {
+  const width = Math.max(1, Math.round(document.width * scale));
+  const height = Math.max(1, Math.round(document.height * scale));
+  return windowAskDraftDocument(document, {
+    scale,
+    x: 0,
+    y: 0,
+    width,
+    height,
+    fullWidth: width,
+    fullHeight: height,
+    cropped: false,
+  });
 }

@@ -65,4 +65,70 @@ describe('kept regional complement proof', () => {
     expect(await run()).toBe(false);
     expect(h.state.released).toBe(4);
   });
+  it('uses GPU complement verification with zero CPU tile readbacks above 3 MP and fails closed on refusal', async () => {
+    const width = 2000, height = 1600;
+    const source = createRasterLayer({ id: 'source', name: 'source', width, height });
+    const adjustment = createAdjustmentLayer({ id: 'region-layer', name: 'region', width, height, effects: [] });
+    adjustment.hasMask = true;
+    const document = createDocument({ name: 'big-region', width, height, layers: [source, adjustment] });
+    const region = { ...creativeAssignmentRegionFixtureV1(), regionId: 'area', width, height, polarity: 'edit-inside' as const };
+    const alpha8 = new Uint8Array(width * height);
+    alpha8[0] = 255;
+    const masks = [{ region, alpha8 }];
+    const compiled = {
+      code: 'compiled',
+      document,
+      strategy: 'masked-adjustment-v1',
+      resourcePlan: [{ kind: 'mask-only', targetLayerId: adjustment.id, regionId: region.regionId }],
+      proofStages: [{ adjustmentLayerId: adjustment.id, regionId: region.regionId }],
+      affectedLayerIds: [],
+      affectedEffectIds: [],
+      nativeNodeCount: 0,
+      proofRequirements: [],
+    } as CreativeAssignmentCompiledV1;
+
+    let cpuTileReads = 0, gpuChecks = 0, released = 0, gpuAccept = true;
+    const live = new Set<object>();
+    const renderer = {
+      resources: { getMask: () => ({ width, height }) },
+      deepColorReadbackSupported: () => true,
+      invalidate: () => { live.clear(); },
+      openCreativeNativeCapture: async () => {
+        const ticket = { width, height, storage: 'rgba16f-float32' as const, retainedBytes: width * height * 8 };
+        live.add(ticket);
+        return ticket;
+      },
+      creativeNativeCaptureIsCurrent: (ticket: object) => live.has(ticket),
+      verifyCreativeNativeComplementGpu: async (before: object, after: object, cov: Uint8Array | Float32Array) => {
+        gpuChecks += 1;
+        return gpuAccept && live.has(before) && live.has(after) && cov === alpha8;
+      },
+      readCreativeNativeCaptureTileInto: async () => { cpuTileReads += 1; return false; },
+      releaseCreativeNativeCapture: (ticket: object) => { if (live.delete(ticket)) released += 1; },
+    } as unknown as Compositor;
+
+    const controller = new AbortController();
+    expect(await proveCreativePartnerKeptComplementV1({
+      renderer,
+      compiled,
+      masks,
+      signal: controller.signal,
+      isCurrent: () => true,
+    })).toBe(true);
+    expect(gpuChecks).toBe(1);
+    expect(cpuTileReads).toBe(0);
+    expect(released).toBe(2);
+
+    gpuAccept = false;
+    expect(await proveCreativePartnerKeptComplementV1({
+      renderer,
+      compiled,
+      masks,
+      signal: controller.signal,
+      isCurrent: () => true,
+    })).toBe(false);
+    expect(gpuChecks).toBe(2);
+    expect(cpuTileReads).toBe(0);
+    expect(released).toBe(4);
+  });
 });
