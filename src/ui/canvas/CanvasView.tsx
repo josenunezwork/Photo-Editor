@@ -9054,6 +9054,22 @@ export function CanvasView() {
       publishCreativeStudioSelection,
       prepareAgentAutopilotOutputV1,
       releaseCreativeStudioReview,
+      previewAskSetLook: async (document, look, mode) => {
+        const renderer = compositorRef.current;
+        if (!renderer) throw new Error('Renderer unavailable');
+        const { previewAskSetLook } = await import('./agent/partner/askSetPreview');
+        const result = previewAskSetLook(renderer, document, look, mode);
+        if (!('before' in result)) throw new Error('Preview unavailable');
+        return result;
+      },
+      captureAskSetReference: async document => {
+        const renderer = compositorRef.current;
+        if (!renderer) throw new Error('Renderer unavailable');
+        const { previewAskSetLook } = await import('./agent/partner/askSetPreview');
+        const result = previewAskSetLook(renderer, document);
+        if ('before' in result) throw new Error('Statistics unavailable');
+        return result;
+      },
       switchDocumentTab,
       closeDocumentTab,
       reviewRecoveryCheckpoints: recoveryReview.review,

@@ -1,3 +1,4 @@
+import { ASK_SET_COPY } from './askSetCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { AskEditorTools } from './AskEditorTools';
@@ -386,8 +387,8 @@ export function AskExperience(props: AskExperienceProps) {
     <span id={`${id}-keep-reason`} className="sr-only">{view.decision?.kind === 'partial' && keepControl.canKeep ? ASK_COPY.keepPartialDetail : keepControl.reason}</span>
     {keepControl.failure ? <span className="text-[12px] leading-5 text-primary">{keepControl.failure}</span> : null}
   </> : null;
-  const keptAction = kept && !undone && keptUndo?.available
-    ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : null;
+  const keptAction = kept && !undone && (keptUndo?.available || props.onApplyToOtherPhotos)
+    ? <>{keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={keptUndo.onUndo}>{ASK_COPY.undoKeep}</button> : null}{props.onApplyToOtherPhotos ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null}</> : null;
   const replyAction = disconnectedEngineReply ? <>{keptAction}{requestDrafted ? panelKeep : null}{requestDrafted ? <p className="text-[12px] text-secondary">{ASK_COPY.engineDisconnected}</p> : null}<button type="button" className={`${requestDrafted ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} w-fit`}
     onClick={() => onConnectEngine?.(engineWords)}>{ASK_COPY.connectEngine}</button></> : keptAction ?? panelKeep;
   // MAGIC1 A2 item 3: the likely next words while a draft is unkept. Each sends through the box's own path; a chip the
