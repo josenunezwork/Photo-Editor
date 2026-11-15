@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "48a0c590c287d8b18a98721aaacca688fb6cc5d1",
-  "editorRevision": "48a0c590c287d8b18a98721aaacca688fb6cc5d1",
+  "qualifiedBase": "df62ddbdca5aa1381f40aa9a8a18edbd654beb8e",
+  "editorRevision": "df62ddbdca5aa1381f40aa9a8a18edbd654beb8e",
   "files": [
     {
       "path": "index.html",
@@ -7911,8 +7911,8 @@
     },
     {
       "path": "src/lib/shell/panelDock.ts",
-      "sha256": "e89c8afb42e3fb0aab0ed9a53ec086b9712cdc2d8371ea9d6db08be4df03f4db",
-      "bytes": 21261
+      "sha256": "5be8d6191f5afc5c1d61c6bc23966af451485de35c2b129800103c34d9e2c77a",
+      "bytes": 21264
     },
     {
       "path": "src/lib/shell/penDraft.ts",
@@ -11856,8 +11856,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "cb0d26d6abe94994657dd22ce549b29ea3758283d01dc0eafb31cde4a0312395",
-      "bytes": 39762
+      "sha256": "72a913780b3a7c3664706cc792252c071cb002305560d1e9ddc0f13025b9a7d1",
+      "bytes": 39841
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -12111,8 +12111,8 @@
     },
     {
       "path": "src/ui/panels/LayerBlendModeExplanation.tsx",
-      "sha256": "96394325d38eba66f33f640015febdaf1d6eccafc4881f74bd06424a4eecb741",
-      "bytes": 766
+      "sha256": "47a21b5de3f005b7cea8e01463d6b086631c226d35a2ccdbd2d88d0253f1c9f3",
+      "bytes": 1445
     },
     {
       "path": "src/ui/panels/LayerMoveDialog.tsx",
@@ -12531,8 +12531,8 @@
     },
     {
       "path": "src/ui/panels/layerBlendModeWorkflowCopy.ts",
-      "sha256": "8191dfcfb275d99099532e063da5ad3679afde3dbf9bd1bfdbb7e8550b6105e8",
-      "bytes": 1343
+      "sha256": "108a507f722a5ac58ed190eb0d05f33c788f42f092c5c53e1a8ba77ed19ac5b1",
+      "bytes": 1436
     },
     {
       "path": "src/ui/panels/layerClippingWorkflowCopy.ts",
