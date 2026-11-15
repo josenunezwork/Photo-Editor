@@ -139,3 +139,42 @@ export function preserveAttachedCutoutParts(source: PixelBuffer, alpha: Uint8Arr
   }
   return output ?? alpha;
 }
+
+export interface CutoutDetailMask { readonly width: number; readonly height: number; readonly alpha: Int16Array }
+
+export function cutoutDetailMask(width: number, height: number, before: Uint8Array, after: Uint8Array): CutoutDetailMask | null {
+  let alpha: Int16Array | null = null;
+  for (let i = 0; i < before.length; i += 1) {
+    if (before[i] === after[i]) continue;
+    alpha ??= new Int16Array(before.length);
+    alpha[i] = after[i]! > before[i]! ? after[i]! : after[i]! - 255;
+  }
+  return alpha ? { width, height, alpha } : null;
+}
+
+/** Apply only recovered details over the original full-size refinement; untouched contours remain byte-identical. */
+export function applyCutoutDetailMask(output: Uint8Array, width: number, height: number, detail: CutoutDetailMask): void {
+  const { width: gw, height: gh, alpha } = detail;
+  if (output.length !== width * height || alpha.length !== gw * gh || gw < 1 || gh < 1) throw new Error('Invalid cutout detail mask');
+  const sx = width / gw, sy = height / gh;
+  for (let y = 0; y < height; y += 1) {
+    const gy = Math.max(0, Math.min(gh - 1, (y + 0.5) / sy - 0.5));
+    const y0 = Math.floor(gy), y1 = Math.min(gh - 1, y0 + 1), fy = gy - y0;
+    for (let cx = 0; cx < gw; cx += 1) {
+      const x1 = Math.min(gw - 1, cx + 1);
+      const a = alpha[y0 * gw + cx]!, b = alpha[y0 * gw + x1]!, c = alpha[y1 * gw + cx]!, d = alpha[y1 * gw + x1]!;
+      if (a === 0 && b === 0 && c === 0 && d === 0) continue;
+      const start = cx === 0 ? 0 : Math.max(0, Math.ceil((cx + 0.5) * sx - 0.5));
+      const end = cx === gw - 1 ? width : Math.min(width, Math.ceil((cx + 1.5) * sx - 0.5));
+      for (let x = start; x < end; x += 1) {
+        const fx = Math.max(0, Math.min(1, (x + 0.5) / sx - 0.5 - cx));
+        const add = (Math.max(0, a) * (1 - fx) + Math.max(0, b) * fx) * (1 - fy)
+          + (Math.max(0, c) * (1 - fx) + Math.max(0, d) * fx) * fy;
+        const remove = (Math.max(0, -a) * (1 - fx) + Math.max(0, -b) * fx) * (1 - fy)
+          + (Math.max(0, -c) * (1 - fx) + Math.max(0, -d) * fx) * fy;
+        const i = y * width + x;
+        output[i] = Math.round(Math.min(255 - remove, Math.max(output[i]!, add)));
+      }
+    }
+  }
+}

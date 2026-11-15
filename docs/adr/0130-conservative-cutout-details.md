@@ -18,10 +18,12 @@ original confident subject and have a high-contrast exposed contour. Recovery is
 in area; detached objects, low-contrast patches and broad background regions stay out.
 The original mask determines contact, so recovery cannot chain through newly added parts.
 
-An explicit working-resolution detail seed is retained for full-size Keep regardless of
-cutout method. Portraits without a recovered detail retain the compact portrait seed in
-0129. This prevents resampling a recovered small attachment or hole away on a 256-pixel
-grid. The existing preview, Keep, History, Undo and source-admission contracts remain.
+Plain-background cutouts retain their explicit working-resolution seed. Portrait cutouts
+retain the original compact portrait seed and localized signed detail corrections at working
+resolution. Full-size Keep refines the original seed, then bilinearly applies only the recovered
+foreground and background corrections. Unchanged contours stay byte-identical; promoting an
+entire detailed working mask would alter unrelated edges. The existing preview, Keep, History,
+Undo and source-admission contracts remain.
 
 Cutout compactness measures the outside contour when the total perimeter would reject
 an enclosed hole. Eight-connected exterior traversal preserves rejection of diagonal

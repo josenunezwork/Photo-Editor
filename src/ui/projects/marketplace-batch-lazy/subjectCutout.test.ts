@@ -43,7 +43,8 @@ describe('shared subject inference outcomes', () => {
     const selected = await computeSubjectCutout({ documentId: 'tag', width, height, rgba }, new AbortController().signal);
     expect(selected?.method).toBe('portrait');
     expect(selected?.alpha[45 * width + 73]).toBe(255);
-    expect(selected?.seedAlpha).toEqual(selected?.alpha);
+    expect(selected?.seedAlpha?.[45 * width + 73]).toBe(0);
+    expect(selected?.details?.alpha[45 * width + 73]).toBe(255);
     expect(alpha[45 * width + 73]).toBe(0);
   });
   it('retains the plain-background fallback when model edge refinement is inadmissible', async () => {

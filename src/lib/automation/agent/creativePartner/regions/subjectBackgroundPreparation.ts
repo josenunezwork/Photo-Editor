@@ -1,3 +1,4 @@
+import { applyCutoutDetailMask, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
 import { regionMaskIsAdmittedV1 } from './regionAdmission';
@@ -19,6 +20,7 @@ export interface SubjectBackgroundCutoutResult {
   readonly alpha: Uint8Array;
   readonly method?: 'portrait' | 'plain-background';
   readonly seedAlpha?: Uint8Array;
+  readonly details?: CutoutDetailMask;
 }
 export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
@@ -38,6 +40,7 @@ interface CachedCutoutVersion {
   readonly workingAlpha: Uint8Array;
   readonly seed: Uint8Array | null;
   readonly seedGrid: SubjectCutoutGrid | null;
+  readonly details: CutoutDetailMask | null;
   readonly backgroundFeatureless: boolean;
   expandedSubjectMask: Uint8Array | null;
   fullSubjectMask: Uint8Array | null;
@@ -253,6 +256,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let mask: Uint8Array | null = null;
   let seed: Uint8Array | null = null;
   let seedGrid: SubjectCutoutGrid | null = null;
+  let details: CutoutDetailMask | null = null;
   let fullMask: Uint8Array | null = null;
   let fullPending: Promise<void> | null = null;
   let backgroundFeatureless = false;
@@ -266,7 +270,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       : a.identity === b.identity && a.revision === b.revision);
 
   function invalidate() {
-    controller?.abort(); controller = null; source = null; mask = null; seed = null; seedGrid = null; fullMask = null; fullPending = null; pending = null; backgroundFeatureless = false; status = 'idle';
+    controller?.abort(); controller = null; source = null; mask = null; details = null; seed = null; seedGrid = null; fullMask = null; fullPending = null; pending = null; backgroundFeatureless = false; status = 'idle';
   }
 
   function prepare() {
@@ -290,6 +294,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     if (cached && cached.width === current.width && cached.height === current.height && cached.sourceTier === current.sourceTier) {
       controller = new AbortController();
       backgroundFeatureless = cached.backgroundFeatureless;
+      details = cached.details;
       seed = cached.seed;
       seedGrid = cached.seedGrid;
       fullMask = cached.fullSubjectMask;
@@ -322,6 +327,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (!isCurrent()) return;
         const result = rawOutcome instanceof Uint8Array ? rawOutcome : rawOutcome?.alpha ?? null;
         const cutoutMethod = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.method;
+        details = rawOutcome instanceof Uint8Array ? null : rawOutcome?.details ?? null;
         const rawSeed = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.seedAlpha;
         if (!result || !regionMaskIsAdmittedV1(result, working.width, working.height)) { status = 'no-subject'; return; }
         let alpha: Uint8Array;
@@ -346,7 +352,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             for (let y = 0; y < seedGrid.height; y += 1) for (let x = 0; x < seedGrid.width; x += 1) {
               const px = Math.min(working.width - 1, Math.floor((x + 0.5) * working.width / seedGrid.width));
               const py = Math.min(working.height - 1, Math.floor((y + 0.5) * working.height / seedGrid.height));
-              seed[y * seedGrid.width + x] = result[py * working.width + px]!;
+              seed[y * seedGrid.width + x] = rawSeed?.length === seed.length ? rawSeed[y * seedGrid.width + x]! : result[py * working.width + px]!;
             }
           }
           mask = expandWorkingMask(alpha, working.width, working.height, held.width, held.height);
@@ -364,6 +370,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             workingAlpha: alpha,
             seed,
             seedGrid,
+            details,
             backgroundFeatureless,
             expandedSubjectMask: fullMask ? null : mask,
             fullSubjectMask: fullMask,
@@ -413,6 +420,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
             result = await refine(expected.width, expected.height, rgba, heldSeed, grid, abort.signal);
           }
           if (abort.signal.aborted || !matches(expected, ports.read()) || !result || result.length !== expected.width * expected.height) return;
+          if (details) applyCutoutDetailMask(result, expected.width, expected.height, details);
           let hasInside = false, hasOutside = false;
           for (let i = 0; i < result.length; i += 1) {
             if (result[i]! > 0) hasInside = true;

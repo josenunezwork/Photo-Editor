@@ -1,5 +1,6 @@
 import { createSelectionFromNormalizedMask, featherSelection, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
+import type { CutoutDetailMask } from './cutoutDetails';
 import { cutoutBorderStatistics, removeEnclosedBackground } from './cutoutDetails';
 import { labelComponents } from './morphology';
 
@@ -110,7 +111,7 @@ export function plainBackgroundCutout(source: PixelBuffer): Uint8Array | null {
 export function chooseMarketplaceCutout(
   source: PixelBuffer,
   portraitAlpha: Uint8Array | null,
-): { alpha: Uint8Array; method: 'portrait' | 'plain-background'; seedAlpha?: Uint8Array } | null {
+): { alpha: Uint8Array; method: 'portrait' | 'plain-background'; seedAlpha?: Uint8Array; details?: CutoutDetailMask } | null {
   if (portraitAlpha && assessCutout(portraitAlpha, source.width, source.height).valid) {
     return { alpha: portraitAlpha, method: 'portrait' };
   }

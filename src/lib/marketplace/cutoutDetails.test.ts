@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cutoutBorderStatistics, preserveAttachedCutoutParts, removeEnclosedBackground } from './cutoutDetails';
+import { applyCutoutDetailMask, cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, removeEnclosedBackground } from './cutoutDetails';
 import { plainBackgroundCutout } from './plainBackgroundCutout';
 
 function photo(size = 100) {
@@ -13,6 +13,22 @@ function photo(size = 100) {
 }
 
 describe('conservative cutout details', () => {
+  it('applies signed detail corrections without changing any unrelated full-size mask byte', () => {
+    const before = new Uint8Array(64).fill(80), after = before.slice();
+    after[3 * 8 + 3] = 255; after[5 * 8 + 5] = 0;
+    const details = cutoutDetailMask(8, 8, before, after)!;
+    const full = new Uint8Array(16 * 16).fill(80);
+    full[11 * 16 + 11] = 255;
+    applyCutoutDetailMask(full, 16, 16, details);
+    expect(full[7 * 16 + 7]).toBeGreaterThan(80);
+    expect(full[11 * 16 + 11]).toBeLessThan(255);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      if (x < 4 || x > 12 || y < 4 || y > 12) expect(full[y * 16 + x]).toBe(80);
+    }
+    const native = before.slice(); applyCutoutDetailMask(native, 8, 8, details);
+    expect(native).toEqual(after);
+    expect(cutoutDetailMask(8, 8, before, before)).toBeNull();
+  });
   it.each(['ring', 'lace triangle'] as const)('opens an enclosed %s with the border colour and a strong contour', shape => {
     const source = photo();
     for (let y = 34; y <= 60; y += 1) for (let x = 32; x <= 58; x += 1) {

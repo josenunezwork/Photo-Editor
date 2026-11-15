@@ -1,6 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { assessCutout, chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
-import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { refineSubjectCutout, subjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 export interface SubjectCutoutSource {
@@ -63,7 +63,7 @@ export async function computeSubjectCutout(
   const chosen = chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, alpha);
   if (!chosen && unavailable) throw new Error('subject-cutout-unavailable');
   if (chosen?.method === 'portrait') {
-    const { cutoutBorderStatistics, preserveAttachedCutoutParts, removeEnclosedBackground } = await import('@/lib/marketplace/cutoutDetails');
+    const { cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, removeEnclosedBackground } = await import('@/lib/marketplace/cutoutDetails');
     const source = { width: pixels.width, height: pixels.height, data: pixels.rgba };
     const refined = refineSubjectCutout(pixels, chosen.alpha);
     let detailed = preserveAttachedCutoutParts(source, refined);
@@ -80,7 +80,15 @@ export async function computeSubjectCutout(
       return assessCutout(refined, pixels.width, pixels.height).valid
         ? { alpha: refined, method: 'portrait' } : chooseMarketplaceCutout(source, null);
     }
-    return { alpha: detailed, method: 'portrait', ...(detailed !== refined ? { seedAlpha: detailed } : {}) };
+    const details = cutoutDetailMask(pixels.width, pixels.height, refined, detailed);
+    if (!details) return { alpha: detailed, method: 'portrait' };
+    const grid = subjectCutoutGrid(pixels.width, pixels.height), seedAlpha = new Uint8Array(grid.width * grid.height);
+    for (let y = 0; y < grid.height; y += 1) for (let x = 0; x < grid.width; x += 1) {
+      const px = Math.min(pixels.width - 1, Math.floor((x + 0.5) * pixels.width / grid.width));
+      const py = Math.min(pixels.height - 1, Math.floor((y + 0.5) * pixels.height / grid.height));
+      seedAlpha[y * grid.width + x] = refined[py * pixels.width + px]!;
+    }
+    return { alpha: detailed, method: 'portrait', seedAlpha, details };
   }
   return chosen;
 }
