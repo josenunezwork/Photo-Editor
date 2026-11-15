@@ -36,7 +36,7 @@ import {
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
-import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
+import { isGimpshopProjectFile } from '@/lib/project/projectFileKinds';
 import { isOpenRasterFile } from '@/lib/project/openRaster';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';

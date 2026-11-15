@@ -697,6 +697,14 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     expect(output.manualChunks('\0vite/preload-helper-extra.js', context)).toBeUndefined();
   });
 
+  it('keeps startup file-name helpers outside the archive codec module', () => {
+    for (const path of ['src/ui/panels/LayersPanel.tsx', 'src/ui/dialogs/SaveProjectAsDialog.tsx']) {
+      const source = readFileSync(resolve(process.cwd(), path), 'utf8');
+      expect(source).toContain("from '@/lib/project/projectFileKinds'");
+      expect(source).not.toContain("from '@/lib/project/gimpshop'");
+    }
+  });
+
   it('keeps compression out of the eager vendor chunk without matching another package', () => {
     if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
     const resolved = config({ command: 'build', mode: 'production' });
