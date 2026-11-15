@@ -278,6 +278,7 @@ The local listing-folder conductor is documented in [catalogue preparation](../d
 | `photoJudge/cli.ts` | `photos:judge` | Runs the real Ask UI in private local Chromium against a local library; saves reply/timing JSONL, before/after thumbnails, labelled contact sheets and a flagged HTML index. |
 | `photoJudge/pipeline.ts` | *(module)* | Independent request contexts, trial lifecycle and incremental report persistence. |
 | `photoJudge/browser.ts` | *(module)* | Owns loopback Vite, imports through the automation bridge and drives the real Ask controls without Keep. |
+| `photoJudge/observation.ts` | *(module)* | Reads settled conversation replies and visible source-admission refusals without mistaking hidden stage announcements for results. |
 | `photoJudge/library.ts` | *(module)* | Sorted recursive local PNG/JPEG/WebP/AVIF discovery, glob filtering and empty-library skip. |
 | `photoJudge/metrics.ts` | *(module)* | Pure MAD, newly clipped pixels, neutral-border cast heuristics and megapixel timing summaries. |
 | `photoJudge/images.ts` | *(module)* | Downscales diagnostic screen captures, never editor pixels. |

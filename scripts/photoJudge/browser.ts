@@ -2,6 +2,7 @@ import { createServer } from 'vite';
 import { chromium, type Page } from '@playwright/test';
 import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { thumbnail } from './images';
+import { requireReply } from './observation';
 export const REQUESTS = [...ASK_STARTERS, ...ASK_MORE_MOODS].map(s => ({ id: s.id, label: s.label, text: s.text, starter: true }))
   .concat(['too dark', 'make the colours pop', 'blur the background', 'warmer', 'fix the white balance', 'make it look like the others']
     .map((text, i) => ({ id: `typed-${i + 1}`, label: text, text, starter: false })));
@@ -72,9 +73,11 @@ export async function requestLook(page: Page, request: typeof REQUESTS[number]) 
     if (!await details.evaluate(e => (e as HTMLDetailsElement).open)) await details.locator('summary').click();
   }
   if (!request.starter) await composer.fill(request.text);
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    const { readAskResponse } = await (0, eval)('import("/scripts/photoJudge/observation.ts")') as typeof import('./observation');
     type Observation = { started: number | null; draftAt: number | null; observer: MutationObserver };
-    const target = window as Window & { __photoJudge?: Observation };
+    const target = window as Window & { __photoJudge?: Observation; __photoJudgeReadReply?: () => string | null };
+    target.__photoJudgeReadReply = () => readAskResponse(document);
     const observation: Observation = { started: null, draftAt: null, observer: new MutationObserver(() => {
       if (observation.started !== null && observation.draftAt === null && document.querySelector('[data-ask-draft-bar="true"], [data-ask-draft-label="true"]')) {
         observation.observer.disconnect();
@@ -89,13 +92,13 @@ export async function requestLook(page: Page, request: typeof REQUESTS[number]) 
   const started = performance.now();
   if (request.starter) await page.locator('[data-ask-starters]').getByRole('button', { name: request.label, exact: true }).click({ timeout: 15000 });
   else await composer.press('Enter');
-  await page.waitForFunction(() => {
-    const host = document.querySelector('[data-creative-partner-host="true"]');
-    return !!host?.querySelector('[data-ask-reply="true"]')?.textContent?.trim()
-      && !host.querySelector('[data-ask-draft-label="true"]');
-  }, undefined, { timeout: 90000 });
+  // A promise is truthy to waitForFunction; the asynchronous module load stays before input.
+  const response = await page.waitForFunction(() =>
+    (window as Window & { __photoJudgeReadReply?: () => string | null }).__photoJudgeReadReply?.() ?? null,
+  undefined, { timeout: 90000 });
   const elapsed = performance.now() - started;
-  const reply = await page.locator('[data-creative-partner-host="true"] [data-ask-reply="true"]').last().textContent() ?? '';
+  const value = await response.jsonValue(); await response.dispose();
+  const reply = requireReply(value);
   const draft = await page.locator('[data-ask-draft-bar="true"]').count() > 0;
   const observed = await page.evaluate(() => {
     const value = (window as Window & { __photoJudge?: { started: number | null; draftAt: number | null; observer: MutationObserver } }).__photoJudge;
