@@ -92,6 +92,18 @@ export function safeNegativeExposureMilliEv(safeShadowByte: number | undefined, 
   return Math.min(0, Math.max(wantedMilliEv, Math.ceil(Math.log2(SAFE_FLOOR_LIN / inLin) * 1000)));
 }
 
+/** Caps tint gain so magenta (+tint) and green (-tint) roll off before pushing sRGB highlights to 255. */
+export function safeTintPermille(stats: PhotoStatistics, wantedTintPermille: number): number {
+  let ti = wantedTintPermille / 1000;
+  if (ti > 0) {
+    const peak = Math.max(stats.safeRedHighlightByte ?? 0, stats.safeBlueHighlightByte ?? 0);
+    if (peak > 0) ti = Math.max(0, Math.min(ti, (254.2 / peak - 1) / 0.06));
+  } else if (ti < 0 && (stats.safeHighlightByte ?? 0) > 0) {
+    ti = Math.min(0, Math.max(ti, (1 - 254.2 / stats.safeHighlightByte!) / 0.12));
+  }
+  return Math.trunc(ti * 1000) || 0;
+}
+
 /** Caps temperature gain so bright red or blue highlights roll off before hitting 255. */
 export function safeTemperaturePermille(stats: PhotoStatistics, wantedTemperaturePermille: number, wantedTintPermille = 0): number {
   let t = wantedTemperaturePermille / 1000;
@@ -108,7 +120,8 @@ export function safeTemperaturePermille(stats: PhotoStatistics, wantedTemperatur
 
 /**
  * Finds a brightness-contrast pair that maximises effective midtone slope while keeping the
- * sampled shadow and highlight tails inside [1, 254]. Studio high-key photos never pull white down.
+ * sampled shadow and highlight tails inside [1, 254]. Studio high-key photos allow only a gentle
+ * pre-pull so near-white paper stays crisp while midtone ceramics and products gain contrast.
  */
 export function solveSafeContrast(
   stats: PhotoStatistics,
@@ -122,12 +135,13 @@ export function solveSafeContrast(
   if ((lo - 0.5) * wantedSlant + 0.5 >= yMin && (hi - 0.5) * wantedSlant + 0.5 <= yMax) {
     return { brightnessPermille: 0, contrastPermille: wantedContrastPermille, gain: wantedSlant };
   }
-  const minBrightness = isStudioLightBackground(stats) ? 0 : -450;
+  const minBrightness = isStudioLightBackground(stats) ? -180 : -450;
   let best = { brightnessPermille: 0, contrastPermille: 0, gain: 1 };
   for (let bPermille = minBrightness; bPermille <= 450; bPermille += 10) {
     const b = (bPermille / 1000) * 0.5;
     const gLo = b < 0 ? lo * (1 + b) : lo + (1 - lo) * b;
     const gHi = b < 0 ? hi * (1 + b) : hi + (1 - hi) * b;
+    if (gLo < yMin - 1e-7 || gHi > yMax + 1e-7) continue;
     let maxSlant = 4;
     if (gHi > 0.5) maxSlant = Math.min(maxSlant, (yMax - 0.5) / (gHi - 0.5));
     if (gLo < 0.5) maxSlant = Math.min(maxSlant, (0.5 - yMin) / (0.5 - gLo));
@@ -136,7 +150,8 @@ export function solveSafeContrast(
     if (cMax < 20) continue;
     const slant = Math.tan(((cMax / 1000) + 1) * Math.PI / 4);
     const effectiveGain = (1 - Math.abs(b)) * slant;
-    if (effectiveGain > best.gain + 1e-4) {
+    if (effectiveGain > best.gain + 1e-4
+      || (Math.abs(effectiveGain - best.gain) <= 1e-4 && Math.abs(bPermille) < Math.abs(best.brightnessPermille))) {
       best = { brightnessPermille: bPermille, contrastPermille: cMax, gain: effectiveGain };
     }
   }
@@ -303,9 +318,17 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const studioShadowLift = studioHighKey && kind === 'all'
       && (stats.darkFraction ?? 0) >= 0.14 && (1 - (stats.nearWhiteNeutralFraction ?? 0)) >= 0.15;
     const toneCorrection = liftShadows || recoverHighlights || studioShadowLift;
-    if (toneCorrection) operations.push({ kind: 'shadows-highlights',
-      shadowsPermille: liftShadows ? 350 : studioShadowLift ? 300 : stats.lowLuminance <= 0.03 ? 250 : 0,
-      highlightsPermille: recoverHighlights ? -350 : 0 });
+    if (toneCorrection) {
+      const gamutShadow = stats.gamutEdgeShadowFraction ?? 0;
+      if (gamutShadow >= 0.02 && !recoverHighlights) {
+        operations.push({ kind: 'brightness-contrast', brightnessPermille: studioShadowLift ? 120 : 155, contrastPermille: 0 });
+      } else {
+        const rawShadow = liftShadows ? 350 : studioShadowLift ? 300 : stats.lowLuminance <= 0.03 ? 250 : 0;
+        operations.push({ kind: 'shadows-highlights',
+          shadowsPermille: gamutShadow >= 0.01 ? Math.round(rawShadow * 0.55) : rawShadow,
+          highlightsPermille: recoverHighlights ? -350 : 0 });
+      }
+    }
     const appliedExposure = !toneCorrection && Math.abs(exposure) >= 130 ? exposure : 0;
     if (appliedExposure !== 0) operations.push({ kind: 'exposure', exposureMilliEv: appliedExposure });
     const gain = 2 ** (appliedExposure / 1000);
@@ -344,7 +367,8 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const warmthThreshold = cleanRef ? 0.065 : 0.025;
     const tintThreshold = cleanRef ? 0.055 : 0.025;
     const rawTemperature = Math.abs(warmth) >= warmthThreshold ? Math.round(warmth * 1000) : 0;
-    const tintPermille = Math.abs(tint) >= tintThreshold ? Math.round(tint * 1000) : 0;
+    const rawTint = Math.abs(tint) >= tintThreshold ? Math.round(tint * 1000) : 0;
+    const tintPermille = safeTintPermille(stats, rawTint);
     const temperaturePermille = safeTemperaturePermille(stats, rawTemperature, tintPermille);
     const minVisible = cleanRef ? 65 : 25;
     if (Math.abs(temperaturePermille) >= minVisible || Math.abs(tintPermille) >= (cleanRef ? 55 : 25)) {

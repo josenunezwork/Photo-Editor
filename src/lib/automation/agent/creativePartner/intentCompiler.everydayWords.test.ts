@@ -527,11 +527,56 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
       return newly / n;
     }
 
-    for (const phrase of ['enhance', 'Make it brighter', 'Make it warmer', 'Increase contrast', 'too dark', 'make the colours pop', 'warmer', 'golden hour', 'autumn']) {
+    for (const phrase of ['enhance', 'Make it brighter', 'Make it warmer', 'Increase contrast', 'too dark', 'make the colours pop', 'warmer', 'golden hour', 'autumn', 'pink tint']) {
       const result = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: stats });
       expect(result.code).toBe('interpreted');
       if (result.code !== 'interpreted') continue;
       expect(newlyClippedShare(result.graph.operations)).toBeLessThan(0.02);
+    }
+
+    // Saturated dark underwater blues omit Lab chroma-expanding shadow lift on Brighter / too dark.
+    const underwaterRgba = makeSyntheticImage(30, 30, (x, y) =>
+      x < 5 && y < 5 ? [246, 250, 252] : [2, 24, 92]);
+    const underwaterStats = analysePhotoStatistics(underwaterRgba, undefined, { width: 30, height: 30 })!;
+    for (const phrase of ['Make it brighter', 'too dark']) {
+      const result = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: underwaterStats });
+      expect(result.code).toBe('interpreted');
+      if (result.code === 'interpreted') {
+        expect(result.graph.operations.some(op => op.kind === 'shadows-highlights')).toBe(false);
+      }
+    }
+
+    // Sodium-lit night scene with B=2 shadows does not crush shadows on Warmer or Golden hour.
+    const sodiumRgba = makeSyntheticImage(30, 30, (x, y) =>
+      x < 6 && y < 6 ? [252, 234, 188] : [42, 22, 2]);
+    const sodiumStats = analysePhotoStatistics(sodiumRgba, undefined, { width: 30, height: 30 })!;
+    const warmerSodium = interpretCreativeAssignmentLocallyV1({ ...request('Make it warmer'), photoStatistics: sodiumStats });
+    expect(warmerSodium.code === 'interpreted' && warmerSodium.graph.operations.some(op => op.kind === 'shadows-highlights')).toBe(false);
+    const goldenSodium = interpretCreativeAssignmentLocallyV1({ ...request('golden hour'), photoStatistics: sodiumStats });
+    if (goldenSodium.code === 'interpreted') {
+      const vibOp = goldenSodium.graph.operations.find(op => op.kind === 'vibrance');
+      expect(vibOp?.kind === 'vibrance' ? vibOp.vibrancePermille : 0).toBeLessThanOrEqual(40);
+    }
+
+    // A dull, flat midtone photograph still receives a visibly strong contrast stretch (mean change >= 5/255).
+    const dullRgba = makeSyntheticImage(40, 25, (x, y) => {
+      const v = Math.round(80 + 95 * ((x + y * 40) / 999));
+      return [v, Math.max(0, v - 3), Math.max(0, v - 6)];
+    });
+    const dullStats = analysePhotoStatistics(dullRgba, undefined, { width: 40, height: 25 })!;
+    const dullContrast = interpretCreativeAssignmentLocallyV1({ ...request('Increase contrast'), photoStatistics: dullStats });
+    expect(dullContrast.code).toBe('interpreted');
+    if (dullContrast.code === 'interpreted') {
+      const bc = dullContrast.graph.operations.find(op => op.kind === 'brightness-contrast');
+      expect(bc?.kind === 'brightness-contrast' && bc.contrastPermille).toBeGreaterThanOrEqual(140);
+      const slant = Math.tan((((bc?.kind === 'brightness-contrast' ? bc.contrastPermille : 0) / 1000) + 1) * Math.PI / 4);
+      let diffSum = 0;
+      for (let i = 0; i < 1000; i++) {
+        const v = dullRgba[i * 4]! / 255;
+        const out = Math.round(clamp01((v - 0.5) * slant + 0.5) * 255);
+        diffSum += Math.abs(out - dullRgba[i * 4]!);
+      }
+      expect(diffSum / 1000).toBeGreaterThanOrEqual(5);
     }
   });
 });

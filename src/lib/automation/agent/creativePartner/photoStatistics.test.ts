@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection, autoCorrectionKind } from './photoStatistics';
+import {
+  analysePhotoStatistics, analysePhotoRegionStatistics, autoCorrection, autoCorrectionKind,
+  safeTintPermille, solveSafeContrast,
+} from './photoStatistics';
 
 const image = (pixel: (index: number) => readonly number[], count = 1000) => {
   const data = new Uint8Array(count * 4);
@@ -190,5 +193,22 @@ describe('studio product backgrounds and neutral white-balance references', () =
     const wb = autoCorrection(coolBackdrop, 'colour');
     expect(wb).toHaveLength(1);
     expect(wb[0]?.kind === 'temperature' && wb[0].temperaturePermille).toBeGreaterThan(0);
+
+    // Near-white backdrop with slight green cast caps positive tint before pushing R/B = 254 to 255.
+    const greenNearWhite = studioProduct([252, 254, 252], [85, 110, 88]);
+    expect(safeTintPermille(greenNearWhite, 120)).toBeLessThanOrEqual(150);
+    const nearCeiling = studioProduct([254, 254, 254], [70, 95, 72]);
+    expect(safeTintPermille(nearCeiling, 120)).toBeLessThan(25);
+    expect(safeTintPermille(nearCeiling, -120)).toBeGreaterThan(-15);
+
+    // Studio midtone plate on near-white paper achieves real midtone contrast without clipping 253 to 255.
+    const studioPlate = studioProduct([253, 253, 252], [155, 148, 140]);
+    const contrastSol = solveSafeContrast(studioPlate, 150);
+    expect(contrastSol.contrastPermille).toBeGreaterThanOrEqual(100);
+    expect(contrastSol.gain).toBeGreaterThanOrEqual(1.1);
+    const b = (contrastSol.brightnessPermille / 1000) * 0.5;
+    const slant = Math.tan(((contrastSol.contrastPermille / 1000) + 1) * Math.PI / 4);
+    const gHi = (253 / 255) * (1 + b);
+    expect(Math.round(((gHi - 0.5) * slant + 0.5) * 255)).toBeLessThan(255);
   });
 });

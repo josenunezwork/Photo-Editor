@@ -3,7 +3,7 @@ import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackground
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import {
   autoCorrection, autoCorrectionKind, isStudioLightBackground, safeNegativeExposureMilliEv, safePositiveExposureMilliEv,
-  safeTemperaturePermille, solveSafeContrast, type PhotoStatistics,
+  safeTemperaturePermille, safeTintPermille, solveSafeContrast, type PhotoStatistics,
 } from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
@@ -508,8 +508,9 @@ function planPhotoAwareValues(
 
   if (complaint && !large && singleClause) {
     if (property === 'exposure' && direction > 0 && (stats.medianLuminance > 0.42 || studio)) {
-      const out: [OperationKind, Values][] = [['brightness-contrast', { brightnessPermille: 185, contrastPermille: 0 }]];
-      if ((stats.darkFraction ?? 0) >= 0.01 || studio) out.push(['shadows-highlights', { shadowsPermille: 220, highlightsPermille: 0 }]);
+      const canLiftShadows = ((stats.darkFraction ?? 0) >= 0.01 || studio) && (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
+      const out: [OperationKind, Values][] = [['brightness-contrast', { brightnessPermille: canLiftShadows ? 185 : 215, contrastPermille: 0 }]];
+      if (canLiftShadows) out.push(['shadows-highlights', { shadowsPermille: 200, highlightsPermille: 0 }]);
       return out;
     }
     if (property === 'exposure' && direction < 0 && stats.medianLuminance < 0.08) {
@@ -535,8 +536,11 @@ function planPhotoAwareValues(
     const out: [OperationKind, Values][] = [];
     if (ev >= 60) out.push(['exposure', { exposureMilliEv: ev }]);
     const rem = wanted - (ev >= 60 ? ev : 0);
-    out.push(['brightness-contrast', { brightnessPermille: Math.max(small ? 80 : 160, Math.min(235, Math.round(rem * 0.65))), contrastPermille: 0 }]);
-    if (!small && (stats.lowLuminance < 0.12 || studio)) out.push(['shadows-highlights', { shadowsPermille: 220, highlightsPermille: 0 }]);
+    const canLiftShadows = !small && (stats.lowLuminance < 0.12 || studio) && (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
+    const bCap = canLiftShadows ? 225 : 280;
+    const bScale = canLiftShadows ? 0.65 : 0.8;
+    out.push(['brightness-contrast', { brightnessPermille: Math.max(small ? 80 : 160, Math.min(bCap, Math.round(rem * bScale))), contrastPermille: 0 }]);
+    if (canLiftShadows) out.push(['shadows-highlights', { shadowsPermille: 200, highlightsPermille: 0 }]);
     return out;
   }
 
@@ -558,16 +562,36 @@ function planPhotoAwareValues(
       return safeT === wanted && !alreadyOpposite ? null : [['temperature', { temperaturePermille: safeT, tintPermille: 0 }]];
     }
     if (!singleClause) return [['temperature', { temperaturePermille: Math.abs(safeT) >= 40 ? safeT : 40 * direction, tintPermille: 0 }]];
-    const targetMag = Math.min(Math.abs(wanted), studio ? 140 : 280);
+    const targetMag = Math.min(Math.abs(wanted), studio ? 140 : 260);
     const targetT = targetMag * Math.sign(wanted);
     const peakByte = wanted > 0 ? (stats.safeRedHighlightByte ?? 0) : (stats.safeBlueHighlightByte ?? 0);
     const maxGain = peakByte > 0 ? 253.8 / peakByte : 2;
     const k = maxGain / (1 + 0.3 * (targetMag / 1000));
-    const bPerm = k < 1 ? Math.floor((k - 1) * 2000) : 0;
+    const bPerm = k < 1 ? Math.max(-350, Math.floor((k - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [];
     if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
     out.push(['temperature', { temperaturePermille: targetT, tintPermille: 0 }]);
-    if (!studio && bPerm < -40) out.push(['shadows-highlights', { shadowsPermille: Math.min(280, Math.round(-bPerm * 1.1)), highlightsPermille: 0 }]);
+    return out;
+  }
+
+  if (property === 'tint' && direction !== 0) {
+    const wanted = (small ? 50 : 150 * boost) * direction;
+    const safeTi = safeTintPermille(stats, wanted);
+    if (Math.abs(safeTi) >= Math.abs(wanted)) return null;
+    if (Math.abs(safeTi) >= 45 || !singleClause) {
+      return [['temperature', { temperaturePermille: 0, tintPermille: Math.abs(safeTi) >= 30 ? safeTi : 30 * direction }]];
+    }
+    const targetMag = Math.min(Math.abs(wanted), studio ? 90 : 120);
+    const targetTi = targetMag * direction;
+    const peakByte = direction > 0
+      ? Math.max(stats.safeRedHighlightByte ?? 0, stats.safeBlueHighlightByte ?? 0)
+      : (stats.safeHighlightByte ?? 0);
+    const channelGain = 1 + (direction > 0 ? 0.06 : 0.12) * (targetMag / 1000);
+    const k = peakByte > 0 ? (253.8 / peakByte) / channelGain : 1;
+    const bPerm = k < 1 ? Math.max(-260, Math.floor((k - 1) * 2000)) : 0;
+    const out: [OperationKind, Values][] = [];
+    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    out.push(['temperature', { temperaturePermille: 0, tintPermille: targetTi }]);
     return out;
   }
 
@@ -614,15 +638,36 @@ function planPhotoAwareValues(
 
   if ((property === 'vibrance' || property === 'vivid') && direction > 0) {
     const safeCeil = Math.floor((stats.safeVibrancePermille ?? 1000) * 0.88);
+    const safeFloor = Math.floor((stats.safeVibranceFloorPermille ?? 1000) * 0.82);
     if (property === 'vibrance') {
       const wanted = small ? 80 : 250 * boost;
-      return safeCeil >= wanted ? null : [['vibrance', { vibrancePermille: Math.max(30, safeCeil), saturationPermille: 0 }]];
+      if (safeCeil >= wanted) return null;
+      if (!singleClause) return [['vibrance', { vibrancePermille: Math.max(30, safeCeil), saturationPermille: 0 }]];
+      const vibUse = Math.max(safeCeil, Math.min(wanted, safeFloor));
+      const out: [OperationKind, Values][] = [];
+      if (vibUse > safeCeil && (stats.safeHighlightByte ?? 0) > 0) {
+        const k = (253.6 / stats.safeHighlightByte!) / (1 + 0.28 * (vibUse / 1000));
+        const bPerm = k < 1 ? Math.max(-220, Math.floor((k - 1) * 2000)) : 0;
+        if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+      }
+      out.push(['vibrance', { vibrancePermille: Math.max(35, vibUse), saturationPermille: 0 }]);
+      return out;
     }
     const wantedVib = small ? 100 : 300 * boost;
     const wantedSat = small ? 40 : 120 * boost;
     if (safeCeil >= wantedVib + wantedSat) return null;
-    const scale = Math.max(0.15, safeCeil / (wantedVib + wantedSat));
-    return [['vibrance', { vibrancePermille: Math.floor(wantedVib * scale), saturationPermille: Math.floor(wantedSat * scale) }]];
+    const cap = singleClause ? Math.max(safeCeil, Math.min(wantedVib + wantedSat, safeFloor)) : safeCeil;
+    const scale = Math.max(0.15, Math.min(1, cap / (wantedVib + wantedSat)));
+    const vibUse = Math.floor(wantedVib * scale);
+    const satUse = Math.floor(wantedSat * scale);
+    const out: [OperationKind, Values][] = [];
+    if (singleClause && vibUse + satUse > safeCeil && (stats.safeHighlightByte ?? 0) > 0) {
+      const k = (253.6 / stats.safeHighlightByte!) / (1 + 0.28 * ((vibUse + satUse) / 1000));
+      const bPerm = k < 1 ? Math.max(-220, Math.floor((k - 1) * 2000)) : 0;
+      if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    }
+    out.push(['vibrance', { vibrancePermille: vibUse, saturationPermille: satUse }]);
+    return out;
   }
 
   if (property === 'pop' && direction > 0) {
@@ -645,14 +690,16 @@ function planPhotoAwareValues(
     const targetT = studio ? Math.min(wantedT, 160) : Math.min(wantedT, 300);
     const finalT = safeT >= Math.min(260, wantedT) ? Math.min(wantedT, Math.floor(safeT * 0.88)) : targetT;
     const ti = Math.round(wantedTi * (finalT / wantedT));
-    const vib = Math.min(small ? 50 : 150, Math.floor((stats.safeVibrancePermille ?? 1000) * 0.55));
-    if (ev === (small ? 50 : 150) && finalT === wantedT && vib === (small ? 50 : 150)) return null;
+    let vib = Math.min(small ? 50 : 150, Math.floor((stats.safeVibranceFloorPermille ?? stats.safeVibrancePermille ?? 1000) * 0.45));
+    if ((stats.safeBlueShadowByte ?? 255) <= 4) vib = Math.min(vib, 40);
+    if (ev === (small ? 50 : 150) && finalT === wantedT && vib === (small ? 50 : 150)
+      && (stats.safeVibrancePermille ?? 1000) >= 300) return null;
     const evGain = 2 ** (ev / 1000);
     const peak = Math.max(stats.safeRedHighlightByte ?? 0, (stats.safeHighlightByte ?? 0) * 0.98);
     const postEvRed = peak > 0 ? linearToSrgbUnit(Math.min(1, srgbByteToLinear(peak) * evGain)) * 255 : 0;
     const tempVibGain = (1 + 0.3 * (finalT / 1000) + 0.06 * (ti / 1000)) * (1 + 0.32 * (vib / 1000));
     const neededK = postEvRed > 0 ? (253.0 / postEvRed) / tempVibGain : 1;
-    const bPerm = neededK < 1 ? Math.floor((neededK - 1) * 2000) : 0;
+    const bPerm = neededK < 1 ? Math.max(-340, Math.floor((neededK - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [['exposure', { exposureMilliEv: ev }]];
     if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
     out.push(['temperature', { temperaturePermille: finalT, tintPermille: ti }]);
@@ -664,12 +711,13 @@ function planPhotoAwareValues(
     const wantedT = small ? 115 : 350;
     const safeT = safeTemperaturePermille(stats, wantedT, 0);
     const finalT = safeT >= Math.min(240, wantedT) ? Math.min(wantedT, Math.floor(safeT * 0.88)) : Math.min(wantedT, studio ? 150 : 260);
-    const vib = Math.min(small ? 65 : 200, Math.floor((stats.safeVibrancePermille ?? 1000) * 0.55));
-    if (finalT === wantedT && vib === (small ? 65 : 200)) return null;
+    let vib = Math.min(small ? 65 : 200, Math.floor((stats.safeVibranceFloorPermille ?? stats.safeVibrancePermille ?? 1000) * 0.45));
+    if ((stats.safeBlueShadowByte ?? 255) <= 4) vib = Math.min(vib, 45);
+    if (finalT === wantedT && vib === (small ? 65 : 200) && (stats.safeVibrancePermille ?? 1000) >= 400) return null;
     const peak = Math.max(stats.safeRedHighlightByte ?? 0, (stats.safeHighlightByte ?? 0) * 0.98);
     const tempVibGain = (1 + 0.3 * (finalT / 1000)) * (1 + 0.32 * (vib / 1000));
     const neededK = peak > 0 ? (253.0 / peak) / tempVibGain : 1;
-    const bPerm = neededK < 1 ? Math.floor((neededK - 1) * 2000) : 0;
+    const bPerm = neededK < 1 ? Math.max(-340, Math.floor((neededK - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [];
     if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
     out.push(['temperature', { temperaturePermille: finalT, tintPermille: 0 }]);
@@ -687,7 +735,7 @@ function planPhotoAwareValues(
     const peak = Math.max(stats.safeBlueHighlightByte ?? 0, (stats.safeHighlightByte ?? 0) * 0.98);
     const postEvBlue = peak > 0 ? linearToSrgbUnit(Math.min(1, srgbByteToLinear(peak) * evGain)) * 255 : 0;
     const neededK = postEvBlue > 0 ? (253.2 / postEvBlue) / (1 - 0.3 * (finalT / 1000)) : 1;
-    const bPerm = neededK < 1 ? Math.floor((neededK - 1) * 2000) : 0;
+    const bPerm = neededK < 1 ? Math.max(-340, Math.floor((neededK - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [['exposure', { exposureMilliEv: ev }]];
     if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
     out.push(['temperature', { temperaturePermille: finalT, tintPermille: 0 }]);
