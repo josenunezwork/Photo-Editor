@@ -126,3 +126,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0117 | [A Person Chooses Their Image Options](0117-human-engine-candidates.md) — optional human candidates, multiplied spending and one Keep |
 | 0118 | [The Engine’s Wait Happens on the Photo, and the Result Arrives Like a Reveal](0118-engine-wait-and-reveal-on-photo.md) — on-photo progress, display-only partial previews, reveal, away notice and plain failure actions |
 | 0119 | [Area Edits Send a Padded Crop and Composite Back Through a Feathered Mask](0119-engine-area-edits-preserve-outside.md) — amends 0091 for padded area crops and full-resolution feathered Keep |
+| 0120 | [On-Device Already-Satisfied Replies, Category Roll-Off and Cast Diagnostics](0120-on-device-already-satisfied-and-cast-diagnostics.md) — amends 0103 and 0113 |

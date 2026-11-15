@@ -28,6 +28,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Ask quick fixes protect highlights, shadows and clean studio borders.** On-device tone, colour and background-blur requests reply in one plain sentence when a photo already has what you asked for instead of staging an invisible draft, roll off highlight and shadow clipping by edit category while keeping full contrast on flat photos, and keep neutral white borders untinted on Enhance, white balance and Matte Fade.
 - **Image engine progress and reveal live on the photo.** While the image engine works, the photo shows a soft Ask-signature sheen (or over the chosen area when masked) and a compact pill with plain step words and elapsed / measured expected time, sharpens streamed partial previews in place without making them keepable, wipes the finished result in across the photo, marks the tab title (and notifies only if browser permission was already granted) when you are away, and ends refused, failed or timed-out runs with one plain sentence and one next action.
 
 - Ask has a warm coral signature, a quieter top-bar pill and labelled photo drafts. Manual tools recede while reviewing a draft, returning on hover or keyboard focus; increased contrast keeps them fully visible. Workspace controls stay neutral and manual actions keep blue.
