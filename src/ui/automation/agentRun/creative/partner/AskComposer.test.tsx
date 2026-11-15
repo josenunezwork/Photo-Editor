@@ -315,6 +315,19 @@ describe('AskComposer compact presentation', () => {
     render(<AskComposer {...props({ continuation: true })} />);
     expect(screen.queryByText(ASK_COPY.shortcut)).toBeNull();
   });
+
+  it('offers image-engine candidate options only when agentic providers are built in', () => {
+    render(<AskComposer {...props()} />);
+    expect(screen.getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeTruthy();
+    cleanup();
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
+    try {
+      render(<AskComposer {...props()} />);
+      expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
+    } finally {
+      vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    }
+  });
 });
 
 /**

@@ -5531,8 +5531,10 @@ export function CanvasView() {
   }, [documentTabsRef]);
 
   const generalImage = useMemo(() => createLazyGeneralImageCanvasPort(
-    () => import('./agent/generalImage/generalImageCanvasHost')
-      .then(({ createGeneralImageCanvasPort }) => createGeneralImageCanvasPort({ compositor: () => compositorRef.current, generation: () => canvasGenerationRef.current })),
+    () => __AGENTIC_PROVIDERS__
+      ? import('./agent/generalImage/generalImageCanvasHost')
+        .then(({ createGeneralImageCanvasPort }) => createGeneralImageCanvasPort({ compositor: () => compositorRef.current, generation: () => canvasGenerationRef.current }))
+      : Promise.resolve({ capture: async () => null, publish: async () => ({ status: 'stale' as const }) }),
     () => {
       const document = useEditorStore.getState().document;
       const revision = document?.revision;

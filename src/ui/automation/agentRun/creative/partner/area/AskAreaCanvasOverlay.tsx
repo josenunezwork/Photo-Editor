@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
-import { generalImageCanvasResultFrame } from '@/ui/automation/agentRun/generalImage/GeneralImageCanvasResult';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
   pickObjectAtPoint,
@@ -180,7 +179,12 @@ export function AskAreaCanvasOverlay({
 
   if (!visible || !host || !openDocument) return null;
 
-  const frame = generalImageCanvasResultFrame(viewport, openDocument);
+  const frame = {
+    left: viewport.panX,
+    top: viewport.panY,
+    width: openDocument.width * viewport.zoom,
+    height: openDocument.height * viewport.zoom,
+  };
   const interactive = area.toolMode !== 'idle';
   const brushRadiusDocPx = Math.max(6, Math.round(22 / Math.max(0.05, viewport.zoom)));
 

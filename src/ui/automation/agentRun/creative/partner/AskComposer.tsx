@@ -117,7 +117,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </button>
     </div>
     {estimate}
-    <GeneralImageCandidateOptions disabled={compositionActive} />
+    {typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={compositionActive} /> : null}
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     <div className="flex h-8 min-w-0 items-center gap-2">
       <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
