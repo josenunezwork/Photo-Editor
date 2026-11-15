@@ -118,7 +118,7 @@ import {
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { constrainRotatedCrop, documentForCropRotation } from '@/tools/cropGeometry';
+import { cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
 import { useCropSession } from '@/tools/cropSession';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { selectionRetainedBytes } from '@/model/Selection';
@@ -4384,7 +4384,7 @@ export function CanvasView() {
         context.fillRect(start.x - 3, start.y - 3, 6, 6);
         context.fillRect(end.x - 3, end.y - 3, 6, 6);
       } else if (interaction?.type === 'crop') {
-        const cropRect = document ? clampRectToDocument(interaction.constrain !== false ? constrainRotatedCrop(interaction.rect, document, interaction.angle ?? 0) : interaction.rect, document) : interaction.rect;
+        const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
         if (rectHasArea(cropRect)) {
           drawCropShield(cropRect);
@@ -9517,7 +9517,7 @@ export function CanvasView() {
   useEffect(() => { dirtyRef.current = true; }, [interaction]);
   const cropPreview = interaction?.type === 'crop' && document
     ? (() => {
-        const rect = clampRectToDocument(interaction.constrain !== false ? constrainRotatedCrop(interaction.rect, document, interaction.angle ?? 0) : interaction.rect, document);
+        const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
         return rectHasArea(rect) ? { ...interaction, rect } : null;
       })()
     : null;

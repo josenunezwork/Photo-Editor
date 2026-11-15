@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openFreshEditor, getStatus, collectBrowserErrors } from './helpers';
 import { documentPointOnScreen } from './editor-canary-fixtures';
-import { toolOptionsBarCopy } from '../../src/ui/layout/toolOptionsBarCopy';
-import { cropActionStripCopy as COPY } from '../../src/ui/canvas/overlay/cropActionStripCopy';
+import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
+import { cropActionStripCopy as COPY } from '@/ui/canvas/overlay/cropActionStripCopy';
 
 async function enterCrop(page: Page) {
   await page.getByRole('button', { name: 'Crop tool, shortcut C', exact: true }).click();

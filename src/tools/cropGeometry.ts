@@ -25,11 +25,27 @@ export function constrainRotatedCrop(rect: RectShape, size: { width: number; hei
   return { x: cropCenter.x - w / 2, y: cropCenter.y - h / 2, w, h };
 }
 
+/** Integer edges keep the visible pixel readout identical to the eventual History command. */
+export function cropOutputRect(rect: RectShape, size: { width: number; height: number }, angle = 0, constrain = true): RectShape {
+  if (![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) || rect.w <= 0 || rect.h <= 0) return { x: 0, y: 0, w: 0, h: 0 };
+  const fitted = constrain ? constrainRotatedCrop(rect, size, angle) : rect;
+  const inward = constrain && angle !== 0;
+  const x = Math.max(0, Math.min(size.width - 1, inward ? Math.ceil(fitted.x) : Math.round(fitted.x)));
+  const y = Math.max(0, Math.min(size.height - 1, inward ? Math.ceil(fitted.y) : Math.round(fitted.y)));
+  const right = Math.max(x + 1, Math.min(size.width, inward ? Math.floor(fitted.x + fitted.w) : Math.round(fitted.x + fitted.w)));
+  const bottom = Math.max(y + 1, Math.min(size.height, inward ? Math.floor(fitted.y + fitted.h) : Math.round(fitted.y + fitted.h)));
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+const rotationPreviews = new WeakMap<Document, { angle: number; preview: Document }>();
+
 /** Layer transforms retain native resources; the same metadata renders a preview and the kept crop. */
 export function documentForCropRotation(document: Document, angle: number): Document {
   if (!angle) return document;
+  const cached = rotationPreviews.get(document);
+  if (cached?.angle === angle) return cached.preview;
   const center = { x: document.width / 2, y: document.height / 2 };
-  return {
+  const preview = {
     ...document,
     layers: document.layers.map(layer => {
       if (layer.type !== 'raster') return layer;
@@ -42,4 +58,6 @@ export function documentForCropRotation(document: Document, angle: number): Docu
     }),
     annotations: document.annotations.map(point => ({ ...point, ...rotatePointAround(point, center, angle) })),
   };
+  rotationPreviews.set(document, { angle, preview });
+  return preview;
 }

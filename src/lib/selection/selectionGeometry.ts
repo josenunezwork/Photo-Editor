@@ -1,3 +1,4 @@
+import { sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   createSelectionFromNormalizedMask,
   type Selection,
@@ -173,20 +174,6 @@ function materializeTranslation(plan: SelectionGeometryPlan, offsetX: number, of
   return output;
 }
 
-function materializeRotatedCrop(plan: SelectionGeometryPlan, angle: number, offset: { x: number; y: number }): Float32Array {
-  const { source, width, height } = plan;
-  const output = new Float32Array(width * height);
-  const c = Math.cos(angle), s = Math.sin(angle);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const dx = x + .5 - offset.x - source.width / 2;
-    const dy = y + .5 - offset.y - source.height / 2;
-    const sx = c * dx + s * dy + source.width / 2 - .5;
-    const sy = -s * dx + c * dy + source.height / 2 - .5;
-    if (sx >= -.5 && sy >= -.5 && sx < source.width - .5 && sy < source.height - .5) output[y * width + x] = sampleBilinear(source.data, source.width, source.height, sx, sy);
-  }
-  return output;
-}
-
 function materializeScale(plan: SelectionGeometryPlan, sampling: 'bilinear' | 'nearest'): Float32Array {
   const { source, width, height } = plan;
   const output = new Float32Array(width * height);
@@ -236,15 +223,16 @@ export function materializeSelectionGeometry(plan: SelectionGeometryPlan): Selec
   const expectedBytes = outputByteLength(plan.width, plan.height);
   if (expectedBytes !== plan.outputBytes) throw new Error('Selection geometry plan byte length is inconsistent.');
 
+  if (plan.operation.kind === 'crop' && plan.operation.angle) {
+    const size = { w: plan.source.width, h: plan.source.height };
+    return sourceSelectionToDocument(plan.source, { size, sourceSize: size, offset: plan.operation.offset, rotation: plan.operation.angle }, plan);
+  }
   const shift = translation(plan.operation);
-  const rotated = plan.operation.kind === 'crop' && plan.operation.angle;
-  const output = rotated && plan.operation.kind === 'crop'
-    ? materializeRotatedCrop(plan, plan.operation.angle ?? 0, plan.operation.offset)
-    : shift
-      ? materializeTranslation(plan, shift.offsetX, shift.offsetY)
-      : plan.operation.kind === 'scale'
-        ? materializeScale(plan, plan.operation.sampling ?? 'bilinear')
-        : materializePermutation(plan);
+  const output = shift
+    ? materializeTranslation(plan, shift.offsetX, shift.offsetY)
+    : plan.operation.kind === 'scale'
+      ? materializeScale(plan, plan.operation.sampling ?? 'bilinear')
+      : materializePermutation(plan);
 
   return createSelectionFromNormalizedMask(plan.width, plan.height, output, plan.source.feather);
 }

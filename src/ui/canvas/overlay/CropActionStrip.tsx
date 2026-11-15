@@ -232,10 +232,10 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         </div>
       </div>
       {onAngleChange ? <div className="flex flex-wrap items-center gap-2 border-t border-border px-1 pt-1 text-[11px]">
-        <label className="flex min-w-0 flex-1 items-center gap-2">
+        <label className="flex w-full items-center gap-2">
           {cropActionStripCopy.straighten}
           <input aria-label={cropActionStripCopy.straighten} className="min-w-12 flex-1 accent-accent" disabled={straightenDisabled} max="45" min="-45" onChange={event => onAngleChange(Number(event.target.value) * Math.PI / 180)} step="0.1" type="range" value={angle * 180 / Math.PI} />
-          <output className="w-10 tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
+          <output className="w-12 shrink-0 text-right tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
         </label>
         <button className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={analysing || straightenDisabled} onClick={() => {
           setAnalysing(true);

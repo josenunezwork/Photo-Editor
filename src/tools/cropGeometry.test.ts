@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { constrainRotatedCrop, documentForCropRotation, horizonCorrection } from './cropGeometry';
+import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, horizonCorrection } from './cropGeometry';
 import { rotatePointAround, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 
 describe('constrained crop rotation', () => {
@@ -20,11 +20,27 @@ describe('constrained crop rotation', () => {
       }
     }
   });
+  it('uses inward integer edges for both the readout and commit without shrinking twice', () => {
+    const size = { width: 4592, height: 3064 }, angle = -.02618;
+    expect(cropOutputRect({ x: 0, y: 0, w: 0, h: 0 }, size, angle).w).toBe(0);
+    const output = cropOutputRect({ x: 0, y: 0, w: 4592, h: 3064 }, size, angle);
+    expect(Object.values(output).every(Number.isSafeInteger)).toBe(true);
+    expect(cropOutputRect(output, size, angle)).toEqual(output);
+    expect(cropOutputRect({ x: 0, y: 0, w: 4592, h: 3064 }, size, angle, false)).toEqual({ x: 0, y: 0, w: 4592, h: 3064 });
+  });
   it('corrects either direction of a horizon or a strong vertical', () => {
     const tilt = Math.atan2(10, 100);
     expect(horizonCorrection({ x: 0, y: 0 }, { x: 100, y: 10 })).toBeCloseTo(-tilt);
     expect(horizonCorrection({ x: 100, y: 10 }, { x: 0, y: 0 })).toBeCloseTo(-tilt);
     expect(horizonCorrection({ x: 0, y: 0 }, { x: -10, y: 100 })).toBeCloseTo(-tilt);
+  });
+  it('refuses a rotated document-grid mask while plain crop remains available', () => {
+    const group = { ...createGroupLayer({ name: 'Masked group', width: 600, height: 400 }), hasMask: true };
+    const before = createDocument({ width: 600, height: 400, name: 'Mask', layers: [group] });
+    const crop = { kind: 'crop' as const, x: 50, y: 50, width: 500, height: 300 };
+    expect(planDocumentGeometry(before, crop).kind).toBe('planned');
+    expect(planDocumentGeometry(before, { ...crop, angle: .1 })).toEqual({ kind: 'refused', reason: 'invalid-operation' });
+    expect(planDocumentGeometry(before, { ...crop, angle: NaN }).kind).toBe('refused');
   });
   it('keeps native resources and matches preview corners to the committed crop', () => {
     const before = createDocument({ width: 600, height: 400, name: 'Geometry', layers: [createRasterLayer({ width: 600, height: 400, name: 'Photo' })] });
@@ -42,5 +58,6 @@ describe('constrained crop rotation', () => {
       expect(point.y).toBeCloseTo(corners[i]!.y - 50);
     });
     expect(before.layers[0]!.rotation).toBe(0);
+    expect(documentForCropRotation(before, angle)).toBe(preview);
   });
 });

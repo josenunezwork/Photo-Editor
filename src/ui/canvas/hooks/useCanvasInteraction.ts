@@ -111,7 +111,7 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 
 import type { OpenImageFileOptions, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
-import { constrainRotatedCrop, horizonCorrection } from '@/tools/cropGeometry';
+import { cropOutputRect, horizonCorrection } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -3398,21 +3398,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const current = interactionRef.current;
       const angle = current?.type === 'crop' ? current.angle ?? 0 : 0;
-      const constrained = current?.type === 'crop' && current.constrain !== false && angle;
-      const crop = clampRectToDocument(constrained ? constrainRotatedCrop(rect, currentDocument, angle) : rect, currentDocument);
-
-      if (!rectHasArea(crop)) {
-        return;
-      }
-
-      // Round edges as a pair. Rounding origin and extent independently can
-      // turn a valid fractional preview at the right/bottom boundary into an
-      // out-of-bounds checked operation.
-      const cropX = Math.max(0, Math.min(currentDocument.width - 1, (constrained ? Math.ceil(crop.x) : Math.round(crop.x))));
-      const cropY = Math.max(0, Math.min(currentDocument.height - 1, (constrained ? Math.ceil(crop.y) : Math.round(crop.y))));
-      const cropRight = Math.max(cropX + 1, Math.min(currentDocument.width, (constrained ? Math.floor(crop.x + crop.w) : Math.round(crop.x + crop.w))));
-      const cropBottom = Math.max(cropY + 1, Math.min(currentDocument.height, (constrained ? Math.floor(crop.y + crop.h) : Math.round(crop.y + crop.h))));
-      const operation: DocumentGeometryOperation = { kind: 'crop', x: cropX, y: cropY, width: cropRight - cropX, height: cropBottom - cropY, ...(angle ? { angle } : {}) };
+      if (!rectHasArea(rect)) return;
+      const crop = cropOutputRect(rect, currentDocument, angle, current?.type !== 'crop' || current.constrain !== false);
+      const operation: DocumentGeometryOperation = { kind: 'crop', x: crop.x, y: crop.y, width: crop.w, height: crop.h, ...(angle ? { angle } : {}) };
       // The shared executor rejects while a source document edit is active.
       // Retire this crop interaction before entering its synchronous preflight.
       interactionRef.current = null;
@@ -3979,7 +3967,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      const cropRect = clampRectToDocument(interaction.rect, document);
+      const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
       const target = rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
 
       if (target && target !== 'draw') {
@@ -4639,7 +4627,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     updateCursor(point);
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
-          const cropRect = clampRectToDocument(interaction.rect, document);
+          const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           return rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
         })()
       : null;
@@ -5420,7 +5408,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const rect = clampRectToDocument(interaction.rect, currentDocument);
+        const rect = cropOutputRect(interaction.rect, currentDocument, interaction.angle ?? 0, interaction.constrain !== false);
 
         if (!rectHasArea(rect)) {
           return;
