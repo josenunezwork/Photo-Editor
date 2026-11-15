@@ -38,7 +38,7 @@ function createMockAsyncCompositor(options?: {
   readonly gpuVerifyResult?: boolean;
   readonly stallPerSubUploadMs?: number;
 }) {
-  let activeTexture = GL.TEXTURE0;
+  let activeTexture: number = GL.TEXTURE0;
   let framebuffer: WebGLFramebuffer | null = null;
   let program: WebGLProgram | null = null;
   let scissorEnabled = false;
