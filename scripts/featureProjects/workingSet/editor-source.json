@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0a9f1cea023b87b080fbfed5a84b0254a81385ed",
-  "editorRevision": "0a9f1cea023b87b080fbfed5a84b0254a81385ed",
+  "qualifiedBase": "5b2ae090ea41c7694f71d4922b66ae4a4a6e2a7a",
+  "editorRevision": "5b2ae090ea41c7694f71d4922b66ae4a4a6e2a7a",
   "files": [
     {
       "path": "index.html",
@@ -3781,8 +3781,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "3cd8f617a9f396a99df518c2be0a0b2c4c67528a81ae0393705efdb5c2644cc4",
-      "bytes": 95978
+      "sha256": "d250efdc69f67f20045efddf8b3dfc68fb0a70f85aa1fd31f707935bc4d0e300",
+      "bytes": 96614
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
@@ -3796,8 +3796,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/photoStatistics.ts",
-      "sha256": "10bdb626461347acb0e3c7f50266074cc063dbeafbf9f1e665bacfa9c361b12f",
-      "bytes": 24149
+      "sha256": "3e4de46ec269d9fd7869379c0e9ee6f4a683a3ddd4455379b4be76fc508559c8",
+      "bytes": 24929
     },
     {
       "path": "src/lib/automation/agent/creativePartner/providerAdapter.ts",
@@ -9086,8 +9086,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/useAskStarterThumbnails.ts",
-      "sha256": "9233b635c24d6a4b9d2c8d771cb42da255c5db6b6507196bb4a84266b594eeeb",
-      "bytes": 6817
+      "sha256": "5f98d4f0733d9243fe5261a8ce94b2119331dbdcb9b56cc5d7c4139bcde9518f",
+      "bytes": 6903
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/useAskWorkspaceIngress.ts",
@@ -10621,8 +10621,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "032c44a678bcda52c97988f77ea5cc24a6bb710071747a65af6077bedf9eff1f",
-      "bytes": 81886
+      "sha256": "af56796fc0106c55833208ffec985a0cb67da933cf23a49251b4c63d42dfd027",
+      "bytes": 82679
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
