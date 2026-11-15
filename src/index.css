@@ -277,3 +277,31 @@
 		    cursor: nwse-resize;
 		  }
 		}
+
+/* Ask gives the zoom bar, notifications and Jobs one row inside the canvas seat. */
+[data-ask-stage='true'] [data-canvas-bottom-controls] {
+  right: 7.75rem;
+  max-width: calc(100% - 8.5rem);
+}
+[data-ask-stage='true'] [data-canvas-notification-seat] {
+  right: 4rem;
+  bottom: 0.75rem;
+}
+[data-ask-stage='true'] [data-automation-jobs-launcher] {
+  bottom: calc(var(--editor-bottom-gutter, 0px) + 0.75rem);
+  max-width: 2.75rem;
+  padding: 0;
+}
+[data-ask-stage='true'] [data-automation-jobs-launcher] > span:first-of-type {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+[data-ask-stage='true'] [data-automation-jobs-launcher] > span:not(:first-of-type) {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.25rem;
+}

@@ -62,6 +62,7 @@ export function ContextualActionBarMount({
   // MAGIC2 N4 — while an Ask draft or engine result is on the photo, waiting
   // for Keep, the strip steps aside: its suggestions would act on the photo
   // underneath the draft, and its audition would replace the draft's pixels.
+  const askOpen = useAgentWorkspaceStore(state => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
   const draftOnPhoto = useCanvasDraftPresent();
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
   // Offered only where it opens something: not while a live run holds the
@@ -111,7 +112,7 @@ export function ContextualActionBarMount({
     }
   }, []);
 
-  if (!portal || !visible || draftOnPhoto) {
+  if (!portal || !visible || draftOnPhoto || askOpen) {
     return null;
   }
 

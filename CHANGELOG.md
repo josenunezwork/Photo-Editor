@@ -20,6 +20,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- Opening Ask folds the right dock to reachable panel icons, enlarges and refits the photo, and gives the canvas controls one quiet row. Panels you open stay open for that Ask session; closing Ask restores the dock.
+
 - **Pro gives layers room.** Compact blend-mode guidance keeps the full explanation on hover, focus or click. The default dock split shows several whole layer rows while keeping Inspector controls visible; dragged splits stay yours.
 
 - **Automation uses the values you supply.** Color Range and all 21 parameterized photo filters complete without opening controls, preserve their result receipts, and retain native Undo. Empty Color Range matches respect Replace and Intersect. Command results distinguish unverified callbacks from witnessed edits, and preparation refusals retain their machine-readable codes.

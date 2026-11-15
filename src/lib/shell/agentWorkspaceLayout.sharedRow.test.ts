@@ -33,6 +33,7 @@ beforeEach(() => {
     sharedWidth: AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH,
     dockBesideAsk: true,
     sharedRowAvailable: false,
+    askDockExpanded: false,
   });
 });
 
@@ -110,8 +111,8 @@ describe('where the workspace sits', () => {
     expect(agentWorkspaceSeating({ ...wide, surface: 'legacy' })).toEqual({ seating: 'column', sharedRowAvailable: false });
   });
 
-  it('honours the remembered choice to put the dock away beside Ask', () => {
-    expect(agentWorkspaceSeating({ ...wide, dockBesideAsk: false })).toEqual({ seating: 'column', sharedRowAvailable: true });
+  it('keeps the reachable rail even with an older hidden-dock preference', () => {
+    expect(agentWorkspaceSeating({ ...wide, dockBesideAsk: false })).toEqual({ seating: 'shared-row', sharedRowAvailable: true });
   });
 
   it('never seats the canvas card in the shared row: the card belongs to the hidden-Ask presentation only', () => {
@@ -126,19 +127,26 @@ describe('where the workspace sits', () => {
 });
 
 describe('Show Editor Panels', () => {
-  it('toggles the dock beside Ask and leaves Ask open where the row holds both, and remembers it', () => {
-    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
-    useAgentWorkspaceStore.getState().setSharedRowAvailable(true);
-    const focus = useAgentWorkspaceStore.getState().focusRequest;
-
+  it('toggles the dock for this session without writing a layout preference', () => {
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', sharedRowAvailable: true });
     useAgentWorkspaceStore.getState().showEditorPanels();
-    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', editorPanelsVisible: false, dockBesideAsk: false, focusRequest: focus });
-    expect(localStorage.getItem('gimpshop:agentWorkspaceDockBesideAsk')).toBe('false');
-    expect(loadAgentWorkspaceDockBesideAsk()).toBe(false);
-
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, askDockExpanded: true, editorPanelsVisible: false });
     useAgentWorkspaceStore.getState().showEditorPanels();
-    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, editorPanelsVisible: false, dockBesideAsk: true });
-    expect(loadAgentWorkspaceDockBesideAsk()).toBe(true);
+    expect(useAgentWorkspaceStore.getState().askDockExpanded).toBe(false);
+    expect(localStorage.getItem('gimpshop:agentWorkspaceDockBesideAsk')).toBeNull();
+  });
+
+  it('opens folded, respects a manual panel, and resets only after close', () => {
+    useAgentWorkspaceStore.setState({ surface: 'ask' });
+    const state = useAgentWorkspaceStore.getState();
+    state.openWorkspace();
+    expect(useAgentWorkspaceStore.getState().askDockExpanded).toBe(false);
+    useAgentWorkspaceStore.setState({ sharedRowAvailable: true });
+    state.showEditorPanels();
+    state.openWorkspace();
+    expect(useAgentWorkspaceStore.getState().askDockExpanded).toBe(true);
+    state.closeWorkspace(); state.openWorkspace();
+    expect(useAgentWorkspaceStore.getState().askDockExpanded).toBe(false);
   });
 
   it('hides Ask behind the dock, as always, where the row cannot hold both', () => {
@@ -153,13 +161,13 @@ describe('Show Editor Panels', () => {
   });
 
   it('answers whether the dock is drawn for the readers that gate on it', () => {
-    const base = { open: true, editorPanelsVisible: false, sharedRowAvailable: true, dockBesideAsk: true };
+    const base = { open: true, editorPanelsVisible: false, sharedRowAvailable: true, dockBesideAsk: true, askDockExpanded: true };
     expect(agentWorkspaceLeavesDockShown(base)).toBe(true);
-    expect(agentWorkspaceLeavesDockShown({ ...base, dockBesideAsk: false })).toBe(false);
+    expect(agentWorkspaceLeavesDockShown({ ...base, askDockExpanded: false })).toBe(false);
     expect(agentWorkspaceLeavesDockShown({ ...base, sharedRowAvailable: false })).toBe(false);
     expect(agentWorkspaceLeavesDockShown({ ...base, sharedRowAvailable: false, editorPanelsVisible: true })).toBe(true);
     expect(agentWorkspaceLeavesDockShown({ ...base, open: false, sharedRowAvailable: false, dockBesideAsk: false })).toBe(true);
-    expect(agentWorkspaceDockPresentationChanged(base, { ...base, dockBesideAsk: false })).toBe(true);
+    expect(agentWorkspaceDockPresentationChanged(base, { ...base, askDockExpanded: false })).toBe(true);
     expect(agentWorkspaceDockPresentationChanged(base, { ...base, sharedRowAvailable: false })).toBe(true);
     expect(agentWorkspaceDockPresentationChanged(base, { ...base })).toBe(false);
   });

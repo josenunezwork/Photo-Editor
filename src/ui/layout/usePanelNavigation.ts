@@ -14,7 +14,7 @@ import { PANEL_NAVIGATION_COPY } from './panelNavigationCopy';
 
 type EditorPresentation = Pick<ReturnType<typeof useEditorStore.getState>,
   'hubOpen' | 'zenMode' | 'showPanels' | 'experienceMode' | 'activeEssentialPanel' | 'collapsedPanels'>;
-type AgentPresentation = Pick<ReturnType<typeof useAgentWorkspaceStore.getState>, 'open' | 'editorPanelsVisible' | 'sharedRowAvailable' | 'dockBesideAsk'>;
+type AgentPresentation = Pick<ReturnType<typeof useAgentWorkspaceStore.getState>, 'open' | 'editorPanelsVisible' | 'sharedRowAvailable' | 'dockBesideAsk' | 'askDockExpanded'>;
 type StudioPresentation = Pick<ReturnType<typeof useCreativeStudioLayoutStore.getState>, 'open'>;
 
 interface PanelNavigationOwner {

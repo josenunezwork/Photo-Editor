@@ -188,7 +188,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
       ) : null}
 
       {history.length > 0 ? (
-        <div className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
+        <div data-canvas-notification-seat="true" className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
           {open ? (
             <div
               aria-label="Recent notifications"

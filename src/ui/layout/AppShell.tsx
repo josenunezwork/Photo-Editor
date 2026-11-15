@@ -1,3 +1,5 @@
+import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
+import { useAskStageFit } from './useAskStageFit';
 import { loadAskAtIdle } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
 import {
@@ -459,7 +461,7 @@ type PendingNarrowAutomationFocus = Readonly<{
 
 function isAutomationShowEligible(
   editor: Pick<ReturnType<typeof useEditorStore.getState>, 'experienceMode' | 'hubOpen' | 'zenMode' | 'showPanels'>,
-  agent: Pick<ReturnType<typeof useAgentWorkspaceStore.getState>, 'open' | 'editorPanelsVisible' | 'sharedRowAvailable' | 'dockBesideAsk'>,
+  agent: Pick<ReturnType<typeof useAgentWorkspaceStore.getState>, 'open' | 'editorPanelsVisible' | 'sharedRowAvailable' | 'dockBesideAsk' | 'askDockExpanded'>,
   studio: Pick<ReturnType<typeof useCreativeStudioLayoutStore.getState>, 'open'>,
 ): boolean {
   const agentMounted = __AGENT_RUNS__ && agent.open;
@@ -516,6 +518,7 @@ export function AppShell() {
   const agentWorkspaceSurface = useAgentWorkspaceStore((state) => state.surface);
   const agentWorkspaceSharedWidth = useAgentWorkspaceStore((state) => state.sharedWidth);
   const setAgentWorkspaceSharedWidth = useAgentWorkspaceStore((state) => state.setSharedWidth);
+  const askDockExpanded = useAgentWorkspaceStore((state) => state.askDockExpanded);
   const agentDockBesideAsk = useAgentWorkspaceStore((state) => state.dockBesideAsk);
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const closeAgentWorkspace = useAgentWorkspaceStore((state) => state.closeWorkspace);
@@ -532,7 +535,7 @@ export function AppShell() {
     AgentWorkspaceShell !== null && (agentWorkspaceOpen || agentWorkspaceRetained);
   const photoEligible = __AGENT_RUNS__ && !zenMode && showPanels && agentDockBesideAsk
     && !agentSheetViewport && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
-      toolbarWidth: experienceMode === 'pro' ? 88 : 52, dockWidth: panelWidth }) !== null;
+      toolbarWidth: experienceMode === 'pro' ? 88 : 52, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
   const photoReserved = pendingPhotoId !== null && photoEligible;
   useLayoutEffect(() => {
     if (!photoReserved || hubOpen || photoDocumentId !== pendingPhotoId) return;
@@ -559,7 +562,7 @@ export function AppShell() {
         && editor.showPanels && ask.dockBesideAsk && !useCreativeStudioLayoutStore.getState().open
         && !agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight)
         && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
-          toolbarWidth: editor.experienceMode === 'pro' ? 88 : 52, dockWidth: editor.panelWidth }) !== null) ask.revealPhoto(pendingPhotoId);
+          toolbarWidth: editor.experienceMode === 'pro' ? 88 : 52, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null) ask.revealPhoto(pendingPhotoId);
       else if (ask.pendingPhotoId === pendingPhotoId) ask.reservePhoto(null);
     });
     return () => {
@@ -573,11 +576,13 @@ export function AppShell() {
   const agentWorkspaceActive =
     AgentWorkspaceMountedVisible && !zenMode && !hubOpen;
   const agentManualPanelsActive = agentWorkspaceActive && agentEditorPanelsVisible;
-  // MAGIC2 W — from 1440 px Ask and the dock share the row while the canvas keeps 640 px. The
-  // rail is counted at Pro's two-column 88 px (UX12 E1), the widest it gets, so the canvas
-  // floor holds whichever rail is drawn.
+  // Ask reserves only the panel rail on entry. A person may spend that room on a full panel.
   const agentSharedRowToolbarWidth = experienceMode === 'pro' ? 88 : 52;
-  const agentSharedRowMaxWidth = useAgentSharedRowMaxWidth(agentSharedRowToolbarWidth, panelWidth);
+  const askDockWidth = askDockExpanded ? panelWidth : ASK_PANEL_RAIL_WIDTH;
+  const agentRailRowMaxWidth = useAgentSharedRowMaxWidth(agentSharedRowToolbarWidth, ASK_PANEL_RAIL_WIDTH);
+  const agentDockRowMaxWidth = useAgentSharedRowMaxWidth(agentSharedRowToolbarWidth, askDockWidth);
+  const agentSharedRowMaxWidth = agentRailRowMaxWidth === null ? null
+    : agentDockRowMaxWidth ?? AGENT_WORKSPACE_SHARED_MIN_WIDTH;
   const agentWorkspaceSeat = agentWorkspaceSeating({
     active: agentWorkspaceActive,
     surface: agentWorkspaceSurface,
@@ -661,7 +666,7 @@ export function AppShell() {
     zenMode || hubOpen
       ? 0
       : agentWorkspaceInColumn
-        ? agentWorkspaceWidth + 4 + (agentSharedRowActive ? panelWidth + 4 : 0)
+        ? agentWorkspaceWidth + 4 + (agentSharedRowActive ? askDockWidth + 4 : 0)
         : narrowWorkspace || (agentWorkspaceActive && !agentManualPanelsActive)
           ? 0
           : showPanels || agentManualPanelsActive
@@ -684,6 +689,7 @@ export function AppShell() {
   const appChromeRef = useRef<HTMLDivElement | null>(null);
   const externalAutomationHostRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
+  useAskStageFit(agentWorkspaceActive && agentWorkspaceSurface === 'ask' && !agentSheetViewport, canvasStageRef);
   const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceModalFrameRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -1143,6 +1149,7 @@ export function AppShell() {
             <div
               aria-hidden={creativeStudioOpen || undefined}
               className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
+              data-ask-stage={agentSharedRowActive || undefined}
               data-hub-open={hubOpen ? 'true' : 'false'}
               data-automation-isolated={
                 automationDocumentIsolationActive ? 'true' : 'false'
@@ -1206,7 +1213,7 @@ export function AppShell() {
                         ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' +
                           agentWorkspaceWidth.toString() +
                           'px' +
-                          (agentSharedRowActive ? ' 4px ' + panelWidth.toString() + 'px' : '')
+                          (agentSharedRowActive ? ' 4px ' + askDockWidth.toString() + 'px' : '')
                         : // The agent's narrow sheet floats over the canvas, so
                           // the right column collapses away entirely rather
                           // than leaving a dock-shaped hole behind it.
@@ -1335,6 +1342,8 @@ export function AppShell() {
                   ) : (
                     <PanelDockRestoreButton onClick={togglePanels} />
                   )
+                ) : agentSharedRowActive && !askDockExpanded ? (
+                  <AskPanelRail />
                 ) : showPanels || agentManualPanelsActive ? (
                   <>
                     <PanelDockResizeHandle
@@ -1402,6 +1411,7 @@ export function AppShell() {
               ref={externalAutomationHostRef}
               // The Jobs launcher inside is `fixed` and lives OUTSIDE `.app-chrome`, so the
               // stage gutters must be declared here too or its `var()` seats fall back to 0.
+              data-ask-stage={agentSharedRowActive || undefined}
               style={editorStageGutterStyle}
             >
               <Suspense fallback={null}>

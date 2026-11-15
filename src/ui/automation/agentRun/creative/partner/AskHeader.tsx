@@ -116,7 +116,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
  */
 function AskEditorPanelsButton({ onShowEditorPanels }: Pick<AskExperienceProps, 'onShowEditorPanels'>) {
   const shared = useAgentWorkspaceStore(state => state.sharedRowAvailable);
-  const shown = useAgentWorkspaceStore(state => state.dockBesideAsk);
+  const shown = useAgentWorkspaceStore(state => state.askDockExpanded);
   const label = shared ? shown ? ASK_COPY.hidePanels : ASK_COPY.showPanels : ASK_COPY.showEditorPanels;
   return <button type="button" data-ask-editor-panels="true" className={ASK_CONTROL_CLASS} aria-label={label} aria-pressed={shared ? shown : undefined}
     title={label} onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button>;

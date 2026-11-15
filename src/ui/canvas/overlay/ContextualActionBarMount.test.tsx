@@ -281,3 +281,13 @@ describe('contextual action bar mount', () => {
     });
   });
 });
+
+it('steps the whole action strip aside while Ask is open and returns it on close', () => {
+  const host = portalHost();
+  renderMount(true);
+  expect(host.querySelector('[data-contextual-action-bar]')).not.toBeNull();
+  act(() => useAgentWorkspaceStore.setState({ open: true, surface: 'ask', editorPanelsVisible: false }));
+  expect(host.querySelector('[data-contextual-action-bar]')).toBeNull();
+  act(() => useAgentWorkspaceStore.setState({ open: false }));
+  expect(host.querySelector('[data-contextual-action-bar]')).not.toBeNull();
+});
