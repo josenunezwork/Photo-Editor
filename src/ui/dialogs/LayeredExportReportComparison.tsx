@@ -21,7 +21,8 @@ function ExportReport({ details, reference }: { details: LayeredExportDetails; r
       <h4 className="text-[12px] font-medium text-primary">{COPY.warnings(details.warnings.length)}</h4>
       <ul className="max-h-52 space-y-2 overflow-y-auto rounded border border-warn-border bg-warn-surface p-3 text-[12px] text-primary" tabIndex={0} aria-label={COPY.reportWarnings(reference, details.warnings.length)}>
         {details.warnings.map((warning, index) => <li key={`${warning.code}-${index.toString()}`} className="break-words">
-          {warning.layerName ? <span className="font-medium">{warning.layerName}: </span> : null}{warning.message}
+          {warning.layerName && !warning.message.includes('"' + warning.layerName + '"') && !warning.message.includes('“' + warning.layerName + '”')
+            ? <span className="font-medium">{warning.layerName}: </span> : null}{warning.message}
           {warning.path || warning.layerId ? <details className="mt-1 text-[11px] text-secondary">
             <summary className="focus-ring cursor-pointer">{COPY.warningDetails}</summary>
             {warning.layerId ? <p className="break-all">{COPY.layerIdentifier}: {warning.layerId}</p> : null}
