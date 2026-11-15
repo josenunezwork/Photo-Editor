@@ -109,6 +109,7 @@ import {
   measureGeneralImageCandidate,
   measureGeneralImageVerifiedFacts,
 } from '@/lib/automation/generalImage/pixels';
+import { clampServiceCandidateOutsideMask } from '@/lib/automation/generalImage/areaEdit';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
@@ -2831,7 +2832,8 @@ export function createGeneralImageTaskController(
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
           if (service.costStatus === 'reported') { assignmentReserved -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved }); }
           if (workingBase && !preservesGeneralImageWorkingInput(source, workingBase, service.pixels, mask, repairSelection ? repairSelection.footprint : mask)) { const detail = repairSelection ? REPAIR_COPY.protection : WORKING_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue; }
-          result = { kind: 'candidate', pixels: service.pixels, ...(service.workingOutput ? { workingOutput: service.workingOutput } : {}), report: { summary: service.summary, measurements: service.measurements } };
+          const servicePixels = !workingBase && !service.workingOutput && serviceMask !== null && proposal.maskAssetId === serviceMask.id ? clampServiceCandidateOutsideMask(serviceSource, service.pixels, serviceMask) : service.pixels;
+          result = { kind: 'candidate', pixels: servicePixels, ...(service.workingOutput ? { workingOutput: service.workingOutput } : {}), report: { summary: service.summary, measurements: service.measurements } };
         } catch (error) {
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           continuationReviews.discardPending();

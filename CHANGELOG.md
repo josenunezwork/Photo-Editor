@@ -20,6 +20,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Ask finds a running local image engine with one Connect button, shows its status beside the composer and estimates time before sending. First-send sharing choices and spending limits stay visible.
 - Engine results can be refined in Ask through a short step strip, local result strength, and repeat attempts within the same spending limit. Keep applies the shown step once; Discard releases the unkept chain.
 - Ask can request three image-engine options with a remembered 1-or-3 choice and an upfront cost disclosure. Hover or use the keyboard to compare options on the photo; Keep adds only the selected one, with Undo.
+- **Area edits in Ask and the image engine preserve everything outside.** Mark an area from Ask with **Point at Object**, **Brush Area**, or any selection tool to see a soft feathered `--ask` wash on the photo and a **This area** chip in the composer. Engine requests send a padded crop around the marked area at the provider’s best resolution and composite the result back through the feathered mask at full photo size so every pixel outside the feather stays bit-identical after **Keep**, with hold-to-see **Before** and one-step **Undo**.
 
 - Local `photos:judge` reports compare Ask starting points and typed requests on real photographs, with contact sheets, timings and review flags; nothing is kept or uploaded.
 

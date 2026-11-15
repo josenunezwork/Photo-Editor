@@ -25,6 +25,7 @@ import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation, Genera
 import type { GeneralImageCompositionPlan, GeneralImageStagedComposition, GeneralImageCompositionRefusal } from './compositionTypes';
 import type { GeneralImageRegionCapability, GeneralImageRegionOperation, GeneralImageRegionReference, GeneralImageRegionRequest, GeneralImageRegionResource, GeneralImageRegionResult } from './regionTypes';
 import type { GeneralImageModelRefusalCause } from './errors';
+import type { AreaEditCropPlan, AreaEditProviderTarget } from './areaEdit';
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
 export const GENERAL_IMAGE_PROTOCOL = 'general-image-v13' as const;
@@ -322,10 +323,11 @@ export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariant
   cancel(taskId: string): Promise<void>;
 }
 export interface GeneralImageSourceBinding { readonly documentId: string; readonly revision: number; readonly generation: number }
-export interface GeneralImageCapture { readonly binding: GeneralImageSourceBinding; readonly asset: GeneralImageAsset; readonly selectionMask?: GeneralImageAsset; readonly sourceKey: string | null }
+export interface GeneralImageCaptureOptions { readonly selection: 'ignore' | 'editable' | 'protected'; readonly areaMask?: Float32Array | null; readonly providerTarget?: AreaEditProviderTarget | null; readonly areaEdit?: boolean }
+export interface GeneralImageCapture { readonly binding: GeneralImageSourceBinding; readonly asset: GeneralImageAsset; readonly selectionMask?: GeneralImageAsset; readonly sourceKey: string | null; readonly areaEdit?: AreaEditCropPlan }
 export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null }> | Readonly<{ status: 'stale' | 'cancelled' | 'invalid' | 'unavailable' | 'failed' | 'uncertain' }>;
 export interface GeneralImageCanvasPort {
-  capture(signal: AbortSignal, options?: Readonly<{ selection: 'ignore' | 'editable' | 'protected' }>): Promise<GeneralImageCapture | null>;
+  capture(signal: AbortSignal, options?: GeneralImageCaptureOptions): Promise<GeneralImageCapture | null>;
   publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; signal: AbortSignal }>): Promise<GeneralImagePublication>;
   stageNativeAdjustmentStep?(input: GeneralImageNativeAdjustmentStageInput): Promise<GeneralImageStagedNativeAdjustmentStep | null>;
   stageComposition?(input: Readonly<{ binding: GeneralImageSourceBinding; source: GeneralImageAsset; plan: GeneralImageCompositionPlan; regions: readonly GeneralImageRegionResource[]; protectionMask: GeneralImageAsset | null; signal: AbortSignal }>): Promise<GeneralImageStagedComposition | GeneralImageCompositionRefusal | null>;

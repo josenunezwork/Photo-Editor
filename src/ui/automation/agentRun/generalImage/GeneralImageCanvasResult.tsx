@@ -2,10 +2,16 @@ import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImageRetry } from './GeneralImageRetry';
-import type { GeneralImagePartialPreview, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import {
+  generalImageAreaClipPath,
+  generalImageAreaRegionFrame,
+  generalImageResultMatchesAreaDocument,
+  useGeneralImageAreaPreview,
+} from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 
 const draftPresenters = new Set<object>();
@@ -46,6 +52,8 @@ export interface GeneralImageCanvasResultProps {
   readonly pixels: GeneralImagePixels;
   /** The document the result was made from; the layer shows only over that document. */
   readonly documentId: string;
+  readonly sourceCapture?: GeneralImageCapture | null;
+  readonly areaScoped?: boolean;
   /** The action bar's own Keep label, or null when its conditions do not allow keeping. */
   readonly keepLabel: string | null;
   readonly keepDescriptionId?: string;
@@ -101,6 +109,7 @@ export interface GeneralImageCanvasProgressProps {
   /** The newest attempt, shown over the photo while work continues. */
   readonly latest: Readonly<{ id: string; number: number; pixels: GeneralImagePixels }> | null;
   readonly documentId: string;
+  readonly sourceCapture?: GeneralImageCapture | null;
   /** Told whether the progress layer is mounted over the photo. */
   readonly onPresentedChange?: (presented: boolean) => void;
   /**
@@ -133,6 +142,7 @@ export function GeneralImageCanvasProgress({
   suppressWaitTreatment = false,
   latest,
   documentId,
+  sourceCapture = null,
   onPresentedChange,
   regions = [],
   sourceSize = null,
@@ -141,8 +151,14 @@ export function GeneralImageCanvasProgress({
   const openDocument = useEditorStore(state => state.document);
   const reducedMotion = useReducedMotion();
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const url = useResultUrl(latest?.pixels ?? null);
-  const partialUrl = useResultUrl(!suppressWaitTreatment && partialPreview ? partialPreview.pixels : null);
+  const areaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment ? latest?.pixels ?? null : null);
+  const partialAreaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment && partialPreview ? partialPreview.pixels : null);
+  const fullUrl = useResultUrl(!suppressWaitTreatment && !areaPreview.areaEdit ? latest?.pixels ?? null : null);
+  const fallbackAreaUrl = useResultUrl(!suppressWaitTreatment && areaPreview.areaEdit && !areaPreview.patchUrl ? latest?.pixels ?? null : null);
+  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : fullUrl;
+  const fullPartialUrl = useResultUrl(!suppressWaitTreatment && !partialAreaPreview.areaEdit && partialPreview ? partialPreview.pixels : null);
+  const fallbackAreaPartialUrl = useResultUrl(!suppressWaitTreatment && partialAreaPreview.areaEdit && !partialAreaPreview.patchUrl && partialPreview ? partialPreview.pixels : null);
+  const partialUrl = partialAreaPreview.areaEdit ? (partialAreaPreview.patchUrl ?? fallbackAreaPartialUrl) : fullPartialUrl;
   const maskUrl = useResultUrl(!suppressWaitTreatment && editableMask ? editableMask : null);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
@@ -150,43 +166,60 @@ export function GeneralImageCanvasProgress({
   useDraftPresence(presented);
   if (!host || openDocument === null || openDocument.id !== documentId) return null;
   const photoFrame = generalImageCanvasResultFrame(viewport, openDocument);
-  const drawn = !suppressWaitTreatment && latest !== null && url !== null && resultMatchesDocument(openDocument, documentId, latest.pixels);
-  const partialDrawn = !suppressWaitTreatment && partialPreview !== null && partialUrl !== null && resultMatchesDocument(openDocument, documentId, partialPreview.pixels);
+  const matches = latest !== null && (areaPreview.areaEdit
+    ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, latest.pixels) && areaPreview.frameStyle !== null
+    : resultMatchesDocument(openDocument, documentId, latest.pixels));
+  const drawn = !suppressWaitTreatment && latest !== null && url !== null && matches;
+  const partialMatches = partialPreview !== null && (partialAreaPreview.areaEdit
+    ? generalImageResultMatchesAreaDocument(openDocument, documentId, partialAreaPreview.areaEdit, partialPreview.pixels) && partialAreaPreview.frameStyle !== null
+    : resultMatchesDocument(openDocument, documentId, partialPreview.pixels));
+  const partialDrawn = !suppressWaitTreatment && partialPreview !== null && partialUrl !== null && partialMatches;
   const showWait = !suppressWaitTreatment && photoStep !== null;
   const partialBlurPx = partialPreview ? (partialPreview.index === 0 ? 10 : partialPreview.index === 1 ? 5 : 2) : 0;
   const partialOpacity = partialPreview ? (partialPreview.index === 0 ? 0.84 : partialPreview.index === 1 ? 0.91 : 0.96) : 0;
-  const maskValid = editableMask !== null && maskUrl !== null && resultMatchesDocument(openDocument, documentId, editableMask);
+  const maskValid = editableMask !== null && maskUrl !== null && (areaPreview.areaEdit
+    ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, editableMask) && areaPreview.frameStyle !== null
+    : resultMatchesDocument(openDocument, documentId, editableMask));
   const hostW = host.clientWidth;
   const hostH = host.clientHeight;
   const rawPillX = photoFrame.left + photoFrame.width / 2;
   const rawPillBottom = photoFrame.top + photoFrame.height - 12;
   const pillX = hostW > 0 ? Math.min(Math.max(rawPillX, 120), Math.max(120, hostW - 120)) : rawPillX;
   const pillY = hostH > 0 ? Math.min(Math.max(rawPillBottom, 64), Math.max(64, hostH - 60)) : rawPillBottom;
-  // Regions are placed by proportion of the source they were found in, so they need a source of the photo's shape.
-  const outlined = sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
-    const frame = generalImageRegionFrame(region.bounds, sourceSize);
-    return frame ? [{ id: region.id, number: index + 1, frame }] : [];
-  }) : [];
+  // Regions are placed by proportion of the source they were found in, or projected from the area crop into the full photo.
+  const outlined = areaPreview.areaEdit
+    ? regions.flatMap((region, index) => {
+        const frame = generalImageAreaRegionFrame(region.bounds, areaPreview.areaEdit!);
+        return frame ? [{ id: region.id, number: index + 1, frame }] : [];
+      })
+    : sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
+        const frame = generalImageRegionFrame(region.bounds, sourceSize);
+        return frame ? [{ id: region.id, number: index + 1, frame }] : [];
+      }) : [];
   return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     {drawn ? <div className="absolute" style={photoFrame}>
-      <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none checkerboard" />
+      <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : 'absolute inset-0 h-full w-full select-none checkerboard'} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
       <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{step === 'checking' ? COPY.checkingDraft : COPY.attemptLabel(latest.number)}</span>
     </div> : null}
     {partialDrawn ? <div data-general-image-partial-preview={String(partialPreview.index)} className="absolute overflow-hidden" style={photoFrame}>
-      <img alt={COPY.partialAlt} src={partialUrl} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{
+      <img alt={COPY.partialAlt} src={partialUrl} draggable={false} className={partialAreaPreview.areaEdit ? 'absolute select-none' : 'absolute inset-0 h-full w-full select-none'} style={{
+        ...(partialAreaPreview.areaEdit ? partialAreaPreview.frameStyle : {}),
         filter: `blur(${String(partialBlurPx)}px)`,
         opacity: partialOpacity,
-        transform: 'scale(1.01)',
+        transform: partialAreaPreview.areaEdit ? undefined : 'scale(1.01)',
         transition: reducedMotion ? 'none' : 'filter 300ms cubic-bezier(0.2, 0, 0, 1), opacity 300ms cubic-bezier(0.2, 0, 0, 1)',
       }} />
     </div> : null}
     {showWait && !reducedMotion ? <div className="absolute overflow-hidden" style={photoFrame}>
-      <div aria-hidden="true" data-general-image-photo-sheen={maskValid ? 'masked' : 'full'} className="engine-photo-sheen absolute inset-0 overflow-hidden" style={maskValid ? {
-        maskImage: `url(${maskUrl})`,
-        WebkitMaskImage: `url(${maskUrl})`,
-        maskSize: '100% 100%',
-        WebkitMaskSize: '100% 100%',
-      } : undefined}>
+      <div aria-hidden="true" data-general-image-photo-sheen={maskValid || areaPreview.areaEdit ? 'masked' : 'full'} className={areaPreview.areaEdit && areaPreview.frameStyle ? 'engine-photo-sheen absolute overflow-hidden' : 'engine-photo-sheen absolute inset-0 overflow-hidden'} style={{
+        ...(areaPreview.areaEdit && areaPreview.frameStyle ? areaPreview.frameStyle : {}),
+        ...(maskValid ? {
+          maskImage: `url(${maskUrl})`,
+          WebkitMaskImage: `url(${maskUrl})`,
+          maskSize: '100% 100%',
+          WebkitMaskSize: '100% 100%',
+        } : {}),
+      }}>
         <div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" />
       </div>
     </div> : null}
@@ -212,13 +245,16 @@ function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, candidateId, pixels, documentId, keepLabel, keepDescriptionId, busy, advice, keepBlockedReason, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, candidateId, pixels, documentId, sourceCapture = null, areaScoped = false, keepLabel, keepDescriptionId, busy, advice, keepBlockedReason, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
   const reducedMotion = useReducedMotion();
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const url = useResultUrl(pixels);
+  const areaPreview = useGeneralImageAreaPreview(sourceCapture, pixels);
+  const fullUrl = useResultUrl(areaPreview.areaEdit ? null : pixels);
+  const fallbackAreaUrl = useResultUrl(areaPreview.areaEdit && !areaPreview.patchUrl ? pixels : null);
+  const url = areaPreview.areaEdit ? (areaPreview.patchUrl ?? fallbackAreaUrl) : fullUrl;
   const [split, setSplit] = useState(0);
   const [comparing, setComparing] = useState(false);
   const [before, setBefore] = useState(false);
@@ -266,17 +302,25 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
     const timer = window.setTimeout(() => setRevealState('settled'), REVEAL_WIPE_FALLBACK_MS);
     return () => window.clearTimeout(timer);
   }, [candidateId, holdReveal, reducedMotion, revealState]);
-  const presented = host !== null && url !== null && resultMatchesDocument(openDocument, documentId, pixels);
+  const matches = areaPreview.areaEdit
+    ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, pixels) && areaPreview.frameStyle !== null
+    : resultMatchesDocument(openDocument, documentId, pixels);
+  const presented = host !== null && url !== null && matches;
   usePresentedReport(presented && controlsOnPhoto ? candidateId : null, null, onPresentedChange);
   useDraftPresence(presented);
   if (!presented) return null;
   const frame = generalImageCanvasResultFrame(viewport, openDocument!);
   const activeReveal = before || comparing ? 'settled' : revealState;
+  const showAreaLine = areaScoped || areaPreview.areaScoped;
+  const activeSplit = comparing && controlsOnPhoto ? split : 0;
+  const imageClipPath = areaPreview.areaEdit
+    ? generalImageAreaClipPath(areaPreview.areaEdit.cropRect, openDocument!.width, activeSplit, before)
+    : `inset(0 0 0 ${String(before ? 100 : activeSplit)}%)`;
   // The photo stays in view: the actions are one compact bar at the top of the canvas area and the slider sits on the
   // image's own bottom edge. (A live run showed a card over the lower half of the photo hiding what was being judged.)
   return createPortal(<section aria-label={COPY.region} data-general-image-canvas-result={candidateId} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={activeReveal} className={activeReveal === 'wiping' ? 'absolute engine-result-reveal' : 'absolute'} style={activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
-      <img alt={COPY.resultAlt} src={url} draggable={false} className="absolute inset-0 h-full w-full select-none checkerboard" style={{ clipPath: `inset(0 0 0 ${String(before ? 100 : comparing && controlsOnPhoto ? split : 0)}%)` }} />
+      <img alt={COPY.resultAlt} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : 'absolute inset-0 h-full w-full select-none checkerboard'} style={{ ...(areaPreview.areaEdit ? areaPreview.frameStyle : {}), clipPath: imageClipPath }} />
       {comparing && controlsOnPhoto ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
@@ -294,6 +338,7 @@ export function GeneralImageCanvasResult({ options, candidateId, pixels, documen
         <button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>
       </div>
       {options}
+      {showAreaLine ? <p data-general-image-area-preserved="true" className="max-w-xl text-[12px] leading-4 text-secondary">{COPY.onlyMarkedAreaChanged}</p> : null}
       {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}
       {keepBlockedReason ? <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> : null}
       {choosingReason ? <GeneralImageRetry busy={busy} onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} /> : null}

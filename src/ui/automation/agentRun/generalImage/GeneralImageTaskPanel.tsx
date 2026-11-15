@@ -6,6 +6,7 @@ import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageCandidateFilmstrip } from './GeneralImageCandidateFilmstrip';
 import { GeneralImageCandidateOptions, useGeneralImageCandidateCount } from './GeneralImageCandidateOptions';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
+import { MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS } from '@/lib/automation/generalImage/areaEdit';
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
@@ -427,6 +428,20 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       }
     }
   }
+  const recapturedForThreeRef = useRef<GeneralImageCapture | null>(null);
+  useEffect(() => {
+    if (
+      locked || starting || loadingAsset || sourceSeed
+      || candidateCount !== 3
+      || !sourceCapture?.areaEdit
+      || recapturedForThreeRef.current === sourceCapture
+      || sourceCapture.areaEdit.requestWidth * sourceCapture.areaEdit.requestHeight <= MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS
+    ) {
+      return;
+    }
+    recapturedForThreeRef.current = sourceCapture;
+    void capturePhoto(selectionChoice);
+  }); // eslint-disable-line react-hooks/exhaustive-deps -- recaptures oversized 1-candidate area crops once when 3 options are chosen
   /** True once paired, false when pairing failed, null when it did not run or was cancelled. */
   async function pair(replace = false): Promise<boolean | null> {
     if (!pairingAddress.trim() || (!replace && (ACTIVE.has(state.view?.phase ?? 'idle') || state.view?.phase === 'held'))) {
@@ -795,6 +810,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const expectedDurationLabel = expectedEngineDurationLabel(state.worker);
   const followups = generalImageFollowups(state.controller);
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
+  const areaScopedResult = Boolean(sourceCapture?.areaEdit || sourceCapture?.selectionMask || mask !== null);
   const taskError = state.error ?? view?.error ?? null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
@@ -896,11 +912,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 </section>
               ) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary)}</p> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected && !resultOnPhoto && areaScopedResult ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
               {resultAdvice && !resultOnPhoto && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{undoneStep !== null && undoneStep === view.steps.length ? COPY.keptUndone : COPY.kept}</p>
+                {areaScopedResult && !(undoneStep !== null && undoneStep === view.steps.length) ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
                 <div className="flex flex-wrap gap-2">
                   {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
                   {onEditCollection ? <button type="button" data-general-image-repeat="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending || !!view.imageVariantsPending || starting || pairing || loadingAsset}
@@ -998,11 +1016,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         suppressWaitTreatment={selected !== null}
         latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId}
+        sourceCapture={sourceCapture}
         regions={view.regions ?? []} sourceSize={view.source} /> : null}
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing'].includes(view.phase)) ? <GeneralImageCanvasResult key={`${view.taskId}-${String(followups?.snapshot().selected ?? 0)}`}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={!ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
-        candidateId={selected.id} pixels={followups?.preview() ?? selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
+        candidateId={selected.id} pixels={(sourceCapture.areaEdit ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
+        sourceCapture={sourceCapture} areaScoped={areaScopedResult}
         holdReveal={holdReveal}
+        onPresentedChange={setResultLayerId}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         keepBlockedReason={canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed}
