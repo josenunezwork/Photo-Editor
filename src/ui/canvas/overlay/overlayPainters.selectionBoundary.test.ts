@@ -19,6 +19,14 @@ describe('selection boundary reuse', () => {
     expect(selectionBoundary({ ...first, id: 'another-acceptance' }, viewport, size, 'committed')).toBe(boundary);
     expect(selectionBoundary({ ...first, data: first.data.slice() }, viewport, size, 'committed')).not.toBe(boundary);
   });
+  it('keeps the exact contour geometry while skipping uniform interiors', () => {
+    const first = selection();
+    const boundary = selectionBoundary(first, viewport, size, 'committed');
+    if (boundary.kind !== 'path') throw new Error('Expected the small contour to be a path.');
+    const path = boundary.path as unknown as { moveTo: ReturnType<typeof vi.fn>; lineTo: ReturnType<typeof vi.fn> };
+    expect(path.moveTo.mock.calls).toEqual([[1, 0], [1, 0], [2, 0], [1, 1], [2, 1], [1, 2]]);
+    expect(path.lineTo.mock.calls).toEqual([[1, 1], [2, 0], [2, 1], [1, 2], [2, 2], [2, 2]]);
+  });
   it('invalidates on every geometry and presentation dependency', () => {
     const first = selection();
     const boundary = selectionBoundary(first, viewport, size, 'committed');

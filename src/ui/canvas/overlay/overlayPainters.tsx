@@ -479,10 +479,13 @@ function buildSelectionBoundary(
   let segments = 0;
 
   for (let y = minY; y <= maxY; y += 1) {
+    const row = y * selection.width;
+    const nextRow = row + selection.width;
     for (let x = minX; x <= maxX; x += 1) {
-      const value = (selection.data[y * selection.width + x] ?? 0) >= 0.5;
-      const right = x + 1 < selection.width ? (selection.data[y * selection.width + x + 1] ?? 0) >= 0.5 : false;
-      const down = y + 1 < selection.height ? (selection.data[(y + 1) * selection.width + x] ?? 0) >= 0.5 : false;
+      const value = (selection.data[row + x] ?? 0) >= 0.5;
+      const right = x + 1 < selection.width ? (selection.data[row + x + 1] ?? 0) >= 0.5 : false;
+      const down = y + 1 < selection.height ? (selection.data[nextRow + x] ?? 0) >= 0.5 : false;
+      if (value === right && value === down && !(value && (x === 0 || y === 0))) continue;
       const sx = viewport.panX + x * viewport.zoom;
       const sy = viewport.panY + y * viewport.zoom;
 
