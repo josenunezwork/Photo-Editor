@@ -100,7 +100,7 @@ export async function applyAskSet(look: KeptAskLook, targets: readonly AskSetTar
         else if (ports.current() !== target.preview.before) reason = ASK_SET_COPY.changed;
         else if (target.preview.before === target.preview.after) reason = ASK_SET_COPY.noChange;
         else if (!ports.commit(look.name, target.preview.before, target.preview.after)) reason = ASK_SET_COPY.publicationFailed;
-      } catch { reason = ASK_SET_COPY.publicationFailed; }
+      } catch (error) { reason = error instanceof Error && [ASK_SET_COPY.missing, ASK_SET_COPY.loadFailed].includes(error.message) ? error.message : ASK_SET_COPY.publicationFailed; }
     }
     outcomes.push({ id: target.id, name: target.name, applied: reason === null, reason, milliseconds: performance.now() - start });
     ports.onProgress([...outcomes]);

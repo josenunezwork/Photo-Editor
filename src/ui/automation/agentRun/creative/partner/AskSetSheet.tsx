@@ -81,6 +81,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
         switchTo: async id => {
           if (!useDocumentTabsStore.getState().tabs.some(tab => tab.id === id)) throw new Error(COPY.missing);
           await actionsRef.current.switchDocumentTab(id);
+          if (useDocumentTabsStore.getState().activeTabId !== id) throw new Error(COPY.loadFailed);
         },
         current: () => useEditorStore.getState().document,
         commit: (name, before, after) => !!useEditorStore.getState().commitDocumentChange(name, before, after),
