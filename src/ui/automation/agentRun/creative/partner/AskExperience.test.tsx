@@ -901,14 +901,19 @@ describe('Ask after a request (UX10)', () => {
 
 
 describe('subject and background limitations', () => {
-  it('offers selection tools and a connected engine without sending or opening it', () => {
+  it.each(['none', 'committed'] as const)('offers selection tools and a connected engine without hiding the current refusal behind %s work', publication => {
     const onOpenEngine = vi.fn(), onInput = vi.fn(), run = vi.fn();
-    const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
+    const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported', publication });
     const commands = [{ id: 'tool:lasso', title: 'Lasso', group: 'Tools', enabled: true, run }];
     render(<AskExperience {...props({ view, subjectBackgroundFailure: SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject'],
+      messages: [{ id: 'request', role: 'user', text: 'blur the background' }],
       draft: { text: 'blur the background', context: view.inputContext }, editorCommands: commands,
       getEditorCommands: () => commands, onInput, onOpenEngine })} />);
     expect(screen.getAllByText(SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject']).length).toBeGreaterThan(0);
+    const status = screen.getAllByRole('status').find(element => element.textContent === SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject']);
+    expect(status).toBeTruthy();
+    expect(status!.classList.contains('sr-only')).toBe(false);
+    expect(document.querySelector('[data-ask-reply="true"]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Lasso' })).toBeTruthy();
     expect(onOpenEngine).not.toHaveBeenCalled(); expect(onInput).not.toHaveBeenCalled(); expect(run).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
@@ -918,6 +923,9 @@ describe('subject and background limitations', () => {
   it('does not offer the engine when disconnected or retain the limitation after success', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
     const mounted = render(<AskExperience {...props({ view, subjectBackgroundFailure: SUBJECT_BACKGROUND_REFUSAL_COPY['too-large'] })} />);
+    const status = screen.getAllByRole('status').find(element => element.textContent === SUBJECT_BACKGROUND_REFUSAL_COPY['too-large']);
+    expect(status).toBeTruthy();
+    expect(status!.classList.contains('sr-only')).toBe(false);
     expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
     expect(document.querySelector('[data-ask-engine-entry]')?.hasAttribute('hidden')).toBe(true);
     mounted.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }) })} />);
