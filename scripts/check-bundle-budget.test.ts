@@ -679,6 +679,14 @@ describe('evaluateBundleBudget', () => {
     // A-8a), the two on-demand export codecs, the CS3a-1 whole-layer filter
     // registry, and the lazy-chunk preload ban.
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([
+      'src/lib/image/open.',
+      'src/lib/image/colorProfile.',
+      'src/lib/image/fastHeaderProbe.',
+      'src/lib/seamCarving.',
+      'src/ui/canvas/hooks/compositeExportActions.',
+      'src/ui/canvas/overlay/CropActionStrip.',
+      'src/ui/canvas/SelectionRefinementMount.',
+      'src/ui/dialogs/ExportDialog.',
       'src/ui/projects/organization-lazy/',
       'src/lib/library/organization-lazy/',
       'src/ui/canvas/selection-refinement-lazy/',
@@ -814,6 +822,12 @@ describe('evaluateBundleBudget', () => {
       // Vite's separate worker build, reserved 2026-09-11: worker output is
       // fetched by new Worker(url) and can never be a legitimate modulepreload.
       'worker-lazy',
+      'image-open-',
+      'composite-export-',
+      'crop-controls-',
+      'content-aware-scale-',
+      'image-codecs-',
+      'export-dialog-',
     ]);
   });
 });
@@ -1194,8 +1208,8 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'text-format-lazy/', 'color-comparison-lazy/', 'library-organization-lazy/', 'selection-refinement-lazy/', 'mask-reuse-lazy/', 'gradient-ramp-lazy/', 'library-source-recovery-lazy/', 'export-comparison-lazy/', 'target-review-lazy/', 'guide-workflow-lazy/', 'layer-clipping-lazy/', 'blend-if-review-lazy/', 'library-snapshot-open-lazy/', 'export-size-set-lazy/', 'job-history-lazy/', 'saved-selection-reuse-lazy/', 'layer-grouping-lazy/', 'layer-naming-lazy/', 'effect-color-review-lazy/', 'vector-anchor-geometry-lazy/', 'shape-selection-lazy/', 'layer-style-selection-lazy/', 'palette-extraction-lazy/', 'cull-preview-lazy/', 'image-size-pack-lazy/', 'marketplace-batch-lazy/', 'document-close-review-lazy/', 'layer-photographic-merge-lazy/', 'effect-settings-reuse-lazy/', 'export-delivery-review-lazy/', 'history-return-lazy/', 'layer-alignment-lazy/', 'channel-mixer-review-lazy/', 'levels-review-lazy/', 'library-version-review-lazy/', 'saved-selection-management-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'agent-provider-lazy/', 'worker-lazy/']);
-    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'text-format-lazy', 'color-comparison-lazy', 'library-organization-lazy', 'selection-refinement-lazy', 'mask-reuse-lazy', 'gradient-ramp-lazy', 'library-source-recovery-lazy', 'export-comparison-lazy', 'target-review-lazy', 'guide-workflow-lazy', 'layer-clipping-lazy', 'blend-if-review-lazy', 'library-snapshot-open-lazy', 'export-size-set-lazy', 'job-history-lazy', 'saved-selection-reuse-lazy', 'layer-grouping-lazy', 'layer-naming-lazy', 'effect-color-review-lazy', 'vector-anchor-geometry-lazy', 'shape-selection-lazy', 'layer-style-selection-lazy', 'palette-extraction-lazy', 'cull-preview-lazy', 'image-size-pack-lazy', 'marketplace-batch-lazy', 'document-close-review-lazy', 'layer-photographic-merge-lazy', 'effect-settings-reuse-lazy', 'export-delivery-review-lazy', 'history-return-lazy', 'layer-alignment-lazy', 'channel-mixer-review-lazy', 'levels-review-lazy', 'library-version-review-lazy', 'saved-selection-management-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'agent-provider-lazy', 'worker-lazy']);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'content-aware-scale-lazy/', 'export-dialog-lazy/', 'text-format-lazy/', 'color-comparison-lazy/', 'library-organization-lazy/', 'selection-refinement-lazy/', 'mask-reuse-lazy/', 'gradient-ramp-lazy/', 'library-source-recovery-lazy/', 'export-comparison-lazy/', 'target-review-lazy/', 'guide-workflow-lazy/', 'layer-clipping-lazy/', 'blend-if-review-lazy/', 'library-snapshot-open-lazy/', 'export-size-set-lazy/', 'job-history-lazy/', 'saved-selection-reuse-lazy/', 'layer-grouping-lazy/', 'layer-naming-lazy/', 'effect-color-review-lazy/', 'vector-anchor-geometry-lazy/', 'shape-selection-lazy/', 'layer-style-selection-lazy/', 'palette-extraction-lazy/', 'cull-preview-lazy/', 'image-size-pack-lazy/', 'marketplace-batch-lazy/', 'document-close-review-lazy/', 'layer-photographic-merge-lazy/', 'effect-settings-reuse-lazy/', 'export-delivery-review-lazy/', 'history-return-lazy/', 'layer-alignment-lazy/', 'channel-mixer-review-lazy/', 'levels-review-lazy/', 'library-version-review-lazy/', 'saved-selection-management-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'agent-provider-lazy/', 'worker-lazy/']);
+    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'content-aware-scale-lazy', 'export-dialog-lazy', 'text-format-lazy', 'color-comparison-lazy', 'library-organization-lazy', 'selection-refinement-lazy', 'mask-reuse-lazy', 'gradient-ramp-lazy', 'library-source-recovery-lazy', 'export-comparison-lazy', 'target-review-lazy', 'guide-workflow-lazy', 'layer-clipping-lazy', 'blend-if-review-lazy', 'library-snapshot-open-lazy', 'export-size-set-lazy', 'job-history-lazy', 'saved-selection-reuse-lazy', 'layer-grouping-lazy', 'layer-naming-lazy', 'effect-color-review-lazy', 'vector-anchor-geometry-lazy', 'shape-selection-lazy', 'layer-style-selection-lazy', 'palette-extraction-lazy', 'cull-preview-lazy', 'image-size-pack-lazy', 'marketplace-batch-lazy', 'document-close-review-lazy', 'layer-photographic-merge-lazy', 'effect-settings-reuse-lazy', 'export-delivery-review-lazy', 'history-return-lazy', 'layer-alignment-lazy', 'channel-mixer-review-lazy', 'levels-review-lazy', 'library-version-review-lazy', 'saved-selection-management-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'agent-provider-lazy', 'worker-lazy']);
     // AX3: the Agent family. agent-lazy plus the four reserved AX roots are
     // ONE family against the ONE 430 kB Agent fence; a root here must never
     // also appear in the non-Agent aggregate above.

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +21,7 @@ describe('local sample entry', () => {
     expect(openFileByMode).not.toHaveBeenCalled();
     await userEvent.setup().click(screen.getByRole('button', { name: START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleCitrus) }));
     expect(fetch).toHaveBeenCalledOnce();
-    expect(openFileByMode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'Citrus still life.jpg', type: 'image/jpeg' }), 'open');
+    await waitFor(() => expect(openFileByMode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'Citrus still life.jpg', type: 'image/jpeg' }), 'open'));
   });
 
   it('keeps the other sample available after a failed local read', async () => {
@@ -50,11 +50,11 @@ describe('local sample entry', () => {
 
       await user.click(button);
       expect(fetch).toHaveBeenCalledTimes(1);
-      expect(getHubOpenTransitionFrame()).toEqual({
+      await waitFor(() => expect(getHubOpenTransitionFrame()).toEqual({
         src: expect.stringContaining('sample-citrus.jpg'),
         width: 640,
         height: 400,
-      });
+      }));
     } finally {
       unregister();
     }

@@ -8,7 +8,6 @@ import { usesAdjustmentDragPreview } from './adjustmentDragPreview';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
-import { SelectionRefinementMount } from './SelectionRefinementMount';
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
 import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
@@ -141,7 +140,7 @@ import { flattenVectorPath } from '@/lib/vector/vector';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
-import { isSupportedImageFile } from '@/lib/image/open';
+import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import {
   getHandleFromDataTransferItem,
 } from '@/lib/platform/fsAccess';
@@ -240,8 +239,6 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
-import { contentAwareScaleWorkSteps, drainCooperatively } from './pixelOps/contentAwareScaleCooperative';
-import { inpaint } from '@/lib/patchMatch';
 import { solveLaplaceFill } from '@/lib/poisson';
 import { removeRedEyeRegion } from '@/tools/paint/redEye';
 import { matchColor } from '@/lib/matchColor';
@@ -390,7 +387,7 @@ import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacemen
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
-import { CropActionStrip, type CropPreviewCompletion } from './overlay/CropActionStrip';
+import type { CropPreviewCompletion } from './overlay/CropActionStrip';
 import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -614,6 +611,8 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
 const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'inline');
+const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
+const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
 const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'inline');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
@@ -6918,7 +6917,7 @@ export function CanvasView() {
   const runSelectionFill = useCallback(
     async (
       config: RegionFillConfig,
-      fill: RegionFillFn,
+      pendingFill: RegionFillFn | Promise<RegionFillFn>,
       label: string,
       messages: { noLayer: string; noSelection: string; success: string },
       options?: CanvasMutationOptions,
@@ -6961,6 +6960,7 @@ export function CanvasView() {
         return canvasActionNoOp(reason, revisionBefore);
       }
 
+      const fill = await pendingFill;
       let noOpReason: string | null = null;
 
       await deferHeavyWork(label, () => {
@@ -7056,7 +7056,7 @@ export function CanvasView() {
       // Source margin scales with the hole so PatchMatch has enough surrounding
       // texture; bounded since the region is capped to 384px before search.
       { margin: (w, h) => Math.min(256, Math.max(24, Math.round(0.6 * Math.max(w, h)))), cap: 384 },
-      (region, holeMask) => inpaint(region, holeMask, { seed: 1, patchSize: 7, iterations: 6 }),
+      import('@/lib/patchMatch').then(({ inpaint }) => (region, holeMask) => inpaint(region, holeMask, { seed: 1, patchSize: 7, iterations: 6 })),
       'Content-aware fill',
       {
         noLayer: 'Select an unlocked raster layer to fill.',
@@ -7113,6 +7113,7 @@ export function CanvasView() {
       return canvasActionNoOp(reason, revisionBefore);
     }
 
+    const { inpaint } = await import('@/lib/patchMatch');
     let noOpReason: string | null = null;
     const commitResult: { witness: DocumentCommitWitness | null } = { witness: null };
     await deferHeavyWork('Content-aware fill', () => {
@@ -8389,6 +8390,7 @@ export function CanvasView() {
             return;
           }
 
+          const { contentAwareScaleWorkSteps, drainCooperatively } = await import('./pixelOps/contentAwareScaleCooperative');
           const finalImage = await drainCooperatively(
             contentAwareScaleWorkSteps(source, safeWidth, safeHeight),
             controller.signal,
@@ -10166,7 +10168,7 @@ export function CanvasView() {
         ) : PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
       ) : null}
       {cropPreview && document ? (
-        <CropActionStrip
+        <Suspense fallback={null}><CropActionStrip
           bottomControlsInsetPx={transientCanvasMarksBottomInsetPx}
           canvasSize={canvasSize}
           canvasFocusRef={containerRef}
@@ -10218,7 +10220,7 @@ export function CanvasView() {
           rect={cropPreview.rect}
           ref={cropPreviewCompletionRef}
           viewport={viewport}
-        />
+        /></Suspense>
       ) : null}
       <input
         accept={OPEN_FILE_INPUT_ACCEPT}
@@ -10534,7 +10536,7 @@ export function CanvasView() {
           </div>
         </div>
       ) : null}
-      <SelectionRefinementMount workflow={selectionRefinement} />
+      {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}
       <CanvasViewBar onZoomReadout={showZoomReadout} guideEditIsActive={guideWorkflowEditIsActive} />
       <InstantEffectPill />
       {circleItRegion ? (

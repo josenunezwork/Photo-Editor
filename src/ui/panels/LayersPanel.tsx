@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { isSupportedImageFile } from '@/lib/image/open';
+import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
 import { isOpenRasterFile } from '@/lib/project/openRaster';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';

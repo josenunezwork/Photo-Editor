@@ -1,4 +1,4 @@
-import { resampleBilinearUncached, type CarveImage } from '@/lib/seamCarving';
+import { resampleBilinearUncached, type CarveImage } from '@/lib/bilinearResample';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 

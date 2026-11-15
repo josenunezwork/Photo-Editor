@@ -295,6 +295,14 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
 // Boot-level is strictly stronger than entry-level. Ban the evicted graphs,
 // not directories (bundle-audit playbook §4).
 export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
+  'src/lib/image/open.',
+  'src/lib/image/colorProfile.',
+  'src/lib/image/fastHeaderProbe.',
+  'src/lib/seamCarving.',
+  'src/ui/canvas/hooks/compositeExportActions.',
+  'src/ui/canvas/overlay/CropActionStrip.',
+  'src/ui/canvas/SelectionRefinementMount.',
+  'src/ui/dialogs/ExportDialog.',
   // Optional subset UI and planning stay behind their explicit Library launcher.
   'src/ui/projects/organization-lazy/',
   'src/lib/library/organization-lazy/',
@@ -571,6 +579,12 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   // exists: worker output is fetched by `new Worker(url)` and can never
   // legitimately appear as a `<link rel=modulepreload>` in index.html.
   'worker-lazy',
+  'image-open-',
+  'composite-export-',
+  'crop-controls-',
+  'content-aware-scale-',
+  'image-codecs-',
+  'export-dialog-',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -625,6 +639,8 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // editor commit with no workspace open, so it joins the non-Agent aggregate.
   'agent-look-lazy/',
   'editor-coach-lazy/',
+  'content-aware-scale-lazy/',
+  'export-dialog-lazy/',
   'text-format-lazy/',
   'color-comparison-lazy/',
   'library-organization-lazy/',
@@ -743,6 +759,8 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   // charged here rather than to the Agent family. The fence number does not
   // move; the set of directories summed against it grows by one.
   'editor-coach-lazy',
+  'content-aware-scale-lazy',
+  'export-dialog-lazy',
   'text-format-lazy',
   'color-comparison-lazy',
   'library-organization-lazy',

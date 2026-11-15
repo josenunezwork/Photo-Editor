@@ -35,8 +35,8 @@ import {
   supportsFileSystemAccess,
   writeFileHandle,
 } from '@/lib/platform/fsAccess';
-import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile, openImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import type { decodeToDocument } from '@/lib/image/open';
+import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import {
   clearHubOpenTransitionFrame,
   getHubOpenTransitionFrame,
@@ -46,7 +46,6 @@ import {
 } from '@/lib/shell/hubOpenTransition';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
-import { createSampleDocument } from '@/lib/image/sample';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
@@ -515,7 +514,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (interactiveHubOpen) {
           warmEditorEntry();
           if (getHubOpenTransitionFrame() === null && typeof URL.createObjectURL === 'function') {
-            const fastDimensions = await probeImageDimensionsFast(file);
+            const fastDimensions = await (await import('@/lib/image/fastHeaderProbe')).probeImageDimensionsFast(file);
             if (fastDimensions && getHubOpenTransitionFrame() === null) {
               const previewUrl = URL.createObjectURL(file);
               if (typeof Image === 'function') {
@@ -537,7 +536,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
         let decoded: Awaited<ReturnType<typeof decodeToDocument>>;
         try {
-          decoded = await decodeToDocument(
+          decoded = await (await import('@/lib/image/open')).decodeToDocument(
             file,
             compositor.resources,
             (layerId, source) => {
@@ -649,7 +648,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // placed layer would retain and refuse before any texture exists. The
       // refusal throws like the neighbouring place guards, and every caller
       // surfaces the message as an error toast.
-      const placedSourceSize = await probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
+      const placedSourceSize = await (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
       const placeAdmission = admitDocumentByteGrowth({
         beforeDocument: currentDocument,
         afterDocument: {
@@ -666,7 +665,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new Error(placeAdmission.refusal.message);
       }
 
-      const { layer, warning } = await decodeToLayer(
+      const { layer, warning } = await (await import('@/lib/image/open')).decodeToLayer(
         file,
         compositor.resources,
         (layerId, source) => {
@@ -939,7 +938,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             throw new Error(`OpenRaster asset "${asset}" is missing.`);
           }
 
-          const bitmap = await decodeBlobToSrgbBitmap(
+          const bitmap = await (await import('@/lib/image/open')).decodeBlobToSrgbBitmap(
             new Blob([uint8ArrayToArrayBuffer(bytes)], { type: 'image/png' }),
           );
           const sourceSize = layerSourceSize(layer);
@@ -1205,7 +1204,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!tabTransitionRef.current) {
       compositor.resources.disposeAll();
     }
-    const nextDocument = await createSampleDocument(compositor.resources, (layerId, source) => {
+    const nextDocument = await (await import('@/lib/image/sample')).createSampleDocument(compositor.resources, (layerId, source) => {
       compositor.uploadImageToLayer(layerId, source);
     });
     setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
@@ -3794,7 +3793,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
     };
     assertOwner();
-    const nextSource = await probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
+    const nextSource = await (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
     assertOwner();
     const provenance = await createRasterSourceProvenance(file, 'place');
     assertOwner();
@@ -3829,7 +3828,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       || newArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
       throw new Error(REPLACE_CONTENTS_COPY.tooLarge);
     }
-    const opened = await openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
+    const opened = await (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
     let beforeSnapshot: LayerResourceSnapshot | null = null;
     let afterSnapshot: LayerResourceSnapshot | null = null;
     try {
