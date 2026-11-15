@@ -257,6 +257,19 @@ first; the released-source assertion runs in `gate:full` only; Ask journeys over
 gate after an infrastructure change still takes about 18 minutes; a gate for an ordinary change has not been timed yet.
 Open: background blur has no real-portrait evidence; the engine's one-sentence description still says "candidate".
 
+**MAGIC8 — load-order guard, per-photo starting tiles, non-blocking engine Keep, mood roll-off and fast cutouts
+(2026-11-15).** The gate's bundle step loads every built chunk and fails on a load-order crash; Ask shows three starting
+tiles chosen for the photo, with colour-removing looks limited to one (ADR 0126); engine Keep on a large photo no longer
+blocks the main thread (0127; lane-measured 0.7–0.85 s at 24 MP, longest task about 40 ms); Cinematic, Moody and Noir roll
+off instead of clipping and the photo audit counts visible tonal loss (0128); subject cutouts are cached per document
+version and refined on the GPU (0129; background draft about 0.55 s cold at 24 MP). One gate on the combined tree, run
+while the next lanes were starting: static checks, 2,052 unit files, Ask/engine browser suite and census green; default
+browser suite red on twelve cases of one stale test that clicked a tile no longer always shown (now types the request, 12
+of 12 pass); bundle red by 1.3 kB on the 375 kB Ask limit, which is being raised to 450 kB. `gate-green` not moved.
+Process changes the same day: lanes run typecheck and their own tests only, the next batch never waits for the gate, and
+lanes write no ADR, changelog or pins. Open: Cinematic and Moody read weak on high-range photos; local Keep above 24 MP
+takes 1.0–1.35 s; enclosed background is not treated as background; no real paid engine request has exercised any of this.
+
 **MAGIC7 — photo-first start, comparing tiles, a clear engine result, large photos and fast drafts (2026-11-15).** The
 Project Hub starts with a photo and two local samples (ADR 0120); Ask's starting points show the change as a split tile
 with a hover preview on the photo (0121); the engine result row is 42 px with one steering box and a masked partial
