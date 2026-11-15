@@ -63,25 +63,34 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
 });
 
 type Words = Readonly<{ quality: string; more: string; less: string; lessOfMore: string; lessOfLess: string }>;
+const fw = (quality: string, more: string, less = `Less ${quality}`, lessOfMore = `less ${quality}`, lessOfLess = `more ${quality}`): Words =>
+  ({ quality, more, less, lessOfMore, lessOfLess });
+const fwl = (quality: string, more: string, less: string, lm: string, ll: string): Words => fw(quality, more, less, `less ${lm}`, `less ${ll}`);
+const BRIGHT_WORDS = fwl('brightness', 'Brighter', 'Darker', 'bright', 'dark');
 /** The words for each amount field, in the direction its value moves. */
 const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
-  shadowsPermille: { quality: 'shadows', more: 'Lifted shadows', less: 'Deeper shadows', lessOfMore: 'less shadow lift', lessOfLess: 'less shadow deepening' },
-  highlightsPermille: { quality: 'highlights', more: 'Brighter highlights', less: 'Recovered highlights', lessOfMore: 'less highlight brightening', lessOfLess: 'less highlight recovery' },
-  present: { quality: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversion, more: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted, less: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, lessOfMore: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, lessOfLess: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted },
-  glowPermille: { quality: 'glow', more: 'Glow', less: 'Less glow', lessOfMore: 'less glow', lessOfLess: 'more glow' },
-  sepiaPermille: { quality: 'sepia', more: 'Sepia', less: 'Less sepia', lessOfMore: 'less sepia', lessOfLess: 'more sepia' },
-  grainPermille: { quality: 'grain', more: 'Film grain', less: 'Less grain', lessOfMore: 'less grain', lessOfLess: 'more grain' },
-  vignettePermille: { quality: 'vignette', more: 'White vignette', less: 'Vignette', lessOfMore: 'less white vignette', lessOfLess: 'less vignette' },
-  temperaturePermille: { quality: 'warmth', more: 'Warmer', less: 'Cooler', lessOfMore: 'less warm', lessOfLess: 'less cool' },
-  tintPermille: { quality: 'tint', more: 'More magenta', less: 'Greener', lessOfMore: 'less magenta', lessOfLess: 'less green' },
-  exposureMilliEv: { quality: 'brightness', more: 'Brighter', less: 'Darker', lessOfMore: 'less bright', lessOfLess: 'less dark' },
-  brightnessPermille: { quality: 'brightness', more: 'Brighter', less: 'Darker', lessOfMore: 'less bright', lessOfLess: 'less dark' },
-  contrastPermille: { quality: 'contrast', more: 'More contrast', less: 'Less contrast', lessOfMore: 'less contrast', lessOfLess: 'more contrast' },
-  vibrancePermille: { quality: 'vividness', more: 'More vivid', less: 'Less vivid', lessOfMore: 'less vivid', lessOfLess: 'more vivid' },
-  saturationPermille: { quality: 'saturation', more: 'More saturated', less: 'Less saturated', lessOfMore: 'less saturated', lessOfLess: 'more saturated' },
-  amountPermille: { quality: 'clarity', more: 'More clarity', less: 'Softer', lessOfMore: 'less clarity', lessOfLess: 'less soft' },
-  stdDevMilliPixels: { quality: 'blur', more: 'Blurred', less: 'Less blur', lessOfMore: 'less blur', lessOfLess: 'more blur' },
-  scalePermille: { quality: 'sharpness', more: 'Sharper', less: 'Less sharp', lessOfMore: 'less sharp', lessOfLess: 'sharper' },
+  blackPermille: fwl('shadow floor', 'Lifted blacks', 'Deeper blacks', 'black lift', 'black deepening'),
+  toePermille: fwl('shadows', 'Lifted shadows', 'Deeper shadows', 'shadow lift', 'shadow deepening'),
+  midPermille: fwl('midtones', 'Brighter midtones', 'Darker midtones', 'midtone lift', 'midtone darkening'),
+  shoulderPermille: fwl('highlights', 'Brighter highlights', 'Compressed highlights', 'highlight lift', 'highlight compression'),
+  whitePermille: fwl('whites', 'Brighter whites', 'Softened whites', 'white lift', 'white softening'),
+  shadowsPermille: fwl('shadows', 'Lifted shadows', 'Deeper shadows', 'shadow lift', 'shadow deepening'),
+  highlightsPermille: fwl('highlights', 'Brighter highlights', 'Recovered highlights', 'highlight brightening', 'highlight recovery'),
+  present: fw(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversion, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inversionRemoved, CREATIVE_ASSIGNMENT_REPLY_COPY_V1.inverted),
+  glowPermille: fw('glow', 'Glow'),
+  sepiaPermille: fw('sepia', 'Sepia'),
+  grainPermille: fw('grain', 'Film grain'),
+  vignettePermille: fwl('vignette', 'White vignette', 'Vignette', 'white vignette', 'vignette'),
+  temperaturePermille: fwl('warmth', 'Warmer', 'Cooler', 'warm', 'cool'),
+  tintPermille: fwl('tint', 'More magenta', 'Greener', 'magenta', 'green'),
+  exposureMilliEv: BRIGHT_WORDS,
+  brightnessPermille: BRIGHT_WORDS,
+  contrastPermille: fw('contrast', 'More contrast'),
+  vibrancePermille: fw('vividness', 'More vivid', 'Less vivid', 'less vivid', 'more vivid'),
+  saturationPermille: fw('saturation', 'More saturated', 'Less saturated', 'less saturated', 'more saturated'),
+  amountPermille: fwl('clarity', 'More clarity', 'Softer', 'clarity', 'soft'),
+  stdDevMilliPixels: fw('blur', 'Blurred'),
+  scalePermille: fw('sharpness', 'Sharper', 'Less sharp', 'less sharp', 'sharper'),
 });
 const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Lifted shadows and recovered highlights': 'Less shadow lift and highlight recovery',
@@ -214,7 +223,13 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
   const colours = changes.filter(change => change.kind === 'color-range');
   const split = changes.find(change => change.kind === 'split-tone');
-  if (colours.length > 0 || split) {
+  const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
+  // A recipe is named only when the draft made it: "warmer and a vintage film look" drafts the warmth alone, and
+  // calling that "Vintage feel" would claim the part Ask could not do.
+  const recipeSpec = named?.kind === 'recipe' ? Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label) : undefined;
+  // A step already at its limit changes nothing and still belongs to the recipe; an operation the draft lacks does not.
+  const recipeMade = !recipeSpec || recipeSpec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind));
+  if (colours.length > 0 || (split && !(named?.kind === 'recipe' && recipeMade) && !listed.some(item => item.reduction))) {
     const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
     for (const range of COLOR_RANGES) {
       const fields = colours.filter(change => change.field.startsWith(range));
@@ -229,16 +244,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`));
     return reply(descriptions.join('; '));
   }
-  const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
-  // A recipe is named only when the draft made it: "warmer and a vintage film look" drafts the warmth alone, and
-  // calling that "Vintage feel" would claim the part Ask could not do.
-  const recipeSpec = named?.kind === 'recipe' ? Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label) : undefined;
-  // A step already at its limit changes nothing and still belongs to the recipe; an operation the draft lacks does not.
-  const recipeMade = !recipeSpec || recipeSpec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind));
   if (named?.kind === 'recipe' && recipeMade) {
-    const spec = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1).find(item => item.label === named.label);
-    const forward = spec ? spec.steps.some(([, field, step]) => changes.some(item => item.field === field
+    const forward = recipeSpec ? recipeSpec.steps.some(([, field, step]) => changes.some(item => item.field === field
       && Math.sign(item.to - item.from) === Math.sign(step))) : true;
     const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(input.text) ? creativeAssignmentLookV1('bw-film') : null;
     const said = forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label;

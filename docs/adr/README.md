@@ -145,3 +145,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0134 | [Crop and Straighten Share One Geometry Command](0134-crop-straighten-geometry.md) |
 | 0138 | [Responsive Raster Export and Honest Encoded Previews](0138-responsive-raster-export.md) |
 | 0137 | [Photo Entry Before Unavailable Looks](0137-photo-entry-before-unavailable-looks.md) |
+| 0139 | [Tone Curves and Split Toning for Cinematic and Moody](0139-mood-curves-for-cinematic-and-moody.md) — amends 0102 and 0128 for filmic shoulder/toe curves, teal-amber split toning and moody vignette |
