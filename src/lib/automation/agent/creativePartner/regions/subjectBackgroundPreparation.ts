@@ -1,7 +1,6 @@
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
-import { regionMaskIsAdmittedV1 } from './regionAdmission';
-import { regionGridIsAdmittedV1, regionComplementMaskV1 } from './regionMaskAlgebra';
+import { regionMaskIsAdmittedV1, regionGridIsAdmittedV1, regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import type { SubjectBackgroundTarget } from './subjectBackgroundRequest';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
@@ -14,6 +13,8 @@ export interface SubjectBackgroundSource {
   readonly sourceTier: CreativeAssignmentSourceV1['sourceTier'];
   readonly versionKey?: string;
   readonly cacheScope?: object;
+  readonly publicationToken?: object;
+  readonly publicationEpoch?: number;
 }
 export interface SubjectBackgroundCutoutResult {
   readonly alpha: Uint8Array;
@@ -32,7 +33,6 @@ export interface SubjectBackgroundPreparationPorts {
 interface CachedCutoutVersion {
   readonly width: number;
   readonly height: number;
-  readonly sourceTier: CreativeAssignmentSourceV1['sourceTier'];
   readonly workingWidth: number;
   readonly workingHeight: number;
   readonly workingAlpha: Uint8Array;
@@ -287,7 +287,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
 
     const scope = current.cacheScope ?? instanceScope;
     const cached = current.versionKey !== undefined ? readVersionCache(scope, current.versionKey) : null;
-    if (cached && cached.width === current.width && cached.height === current.height && cached.sourceTier === current.sourceTier) {
+    if (cached && cached.width === current.width && cached.height === current.height) {
       controller = new AbortController();
       backgroundFeatureless = cached.backgroundFeatureless;
       seed = cached.seed;
@@ -358,7 +358,6 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           writeVersionCache(held.cacheScope ?? instanceScope, held.versionKey, {
             width: held.width,
             height: held.height,
-            sourceTier: held.sourceTier,
             workingWidth: working.width,
             workingHeight: working.height,
             workingAlpha: alpha,

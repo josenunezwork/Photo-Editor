@@ -55,7 +55,8 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
         const alpha = retained || opposite ? null : await preparation.getRefined(target, abort.signal);
         if (disposed || abort.signal.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.stale };
         const live = ports.read();
-        if (!live || live.identity !== source.identity || live.revision !== source.revision) return refused(SUBJECT_SELECTION_COPY.stale);
+        if (!live || live.identity !== source.identity || live.revision !== source.revision
+          || live.publicationToken !== source.publicationToken || live.publicationEpoch !== source.publicationEpoch) return refused(SUBJECT_SELECTION_COPY.stale);
         if (!retained && !opposite && !alpha) return refused(preparation.getStatus() === 'no-subject' ? SUBJECT_SELECTION_COPY.noSubject : SUBJECT_SELECTION_COPY.unavailable);
         // History owns immutable selection planes; weak references reuse them without retaining old photos.
         const selection = retained ? { ...retained, id: createId('selection') } : opposite

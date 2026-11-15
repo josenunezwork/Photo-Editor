@@ -17,6 +17,14 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
   'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts',
   'src/lib/selection/subjectSelection.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
+  'src/lib/selection/subjectMask.ts',
+  'src/lib/selection/subjectPhotoKey.ts',
+  'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts',
+  'src/lib/marketplace/plainBackgroundCutout.ts',
+  'src/lib/marketplace/morphology.ts',
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
   'src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx',
@@ -84,6 +92,11 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
   const local = files.find((file) => /^local-segmentation-[^/]+\.js$/.test(file));
   const litert = files.find((file) => /^litert-runtime-[^/]+\.js$/.test(file));
   if (!local || !litert) return ['Segmentation lazy boundary: missing reviewed local-segmentation or litert-runtime chunk'];
+  const localCode = readFileSync(resolve(root, local), 'utf8');
+  if (/\b(?:from|import)\s*["'][^"']*\/agent-lazy\//u.test(localCode)) {
+    errors.push('Segmentation lazy boundary: local selection statically imports the Agent bundle');
+  }
+
 
   const localSources = sourcesFor(distPath, local);
   const litertSources = sourcesFor(distPath, litert);

@@ -21,7 +21,7 @@ describe('one-click local subject selection', () => {
     const ask = createSubjectBackgroundPreparation(f.ports);
     await ask.get('subject', 'local', new AbortController().signal);
     ask.dispose();
-    f.change({ identity: {}, revision: 1 });
+    f.change({ identity: {}, revision: 1, sourceTier: 'S2' });
     const command = createSubjectSelection(f.ports);
     await expect(command.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });
     await expect(command.select('background', 'add')).resolves.toEqual({ status: 'applied' });
@@ -65,6 +65,16 @@ describe('one-click local subject selection', () => {
     if (kind === 'changed') f.change({ identity: {}, revision: 1 });
     if (kind === 'closed') f.clear();
     if (kind === 'disposed') service.dispose();
+    finish(f.alpha); await pending;
+    expect(f.publish).not.toHaveBeenCalled(); service.dispose();
+  });
+  it('refuses pending publication after a History change even when Undo restores the same document object', async () => {
+    const f = fixture(); f.change({ publicationToken: {}, publicationEpoch: 1 });
+    let finish!: (alpha: typeof f.alpha) => void;
+    f.cutout.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const service = createSubjectSelection(f.ports), pending = service.select('subject', 'replace');
+    await vi.waitFor(() => expect(f.cutout).toHaveBeenCalledOnce());
+    f.change({ publicationToken: {} });
     finish(f.alpha); await pending;
     expect(f.publish).not.toHaveBeenCalled(); service.dispose();
   });

@@ -28,7 +28,7 @@ Ask open. Local model assets still load on first use; cold and warm latency and 
 on real photographs, rather than being implied by the shared cache or the model's presence.
 
 The ordinary selection coordinator stays in the existing segmentation first-use chunk. The shared preparation
-cache stays with the existing marketplace cutout chunk, outside the Agent aggregate, and retains a single module
+cache and inference helpers stay in the existing segmentation chunk, outside the Agent aggregate, and retain a single module
 instance for Ask and the editor. These explicit source assignments prevent Rollup from promoting the shared
 coordinator into install-precached assets through its cross-workspace imports. No bundle limit increases.
 
@@ -36,3 +36,27 @@ Repeated selections also reuse immutable normalized coverage while History retai
 visual version only). Marching ants retain at most four recent mask/view boundary results, keyed by coverage plane,
 dimensions, bounds, viewport, overlay size and appearance; mask references are weak. Selecting again still creates
 one independent History command, while these caches avoid converting and rescanning the same full-size plane.
+
+The working-grid arithmetic and visual photo key are UI-neutral leaves shared through the existing segmentation chunk.
+The ordinary editor does not import Ask's source classifier, planner or selection-context adapter. Existing Ask
+exports delegate to these leaves, preserving their public symbols and the exact key grammar. Cached masks match
+visual key, renderer and dimensions across source-tier labels; each caller still enforces its own source admission
+before consulting the cache. In particular, Ask's unsupported-tier, opacity and local-route gates are unchanged.
+
+## Verification and limits
+
+On a 24.4 MP photograph in the built standalone artifact, a new document version with the local model ready takes
+493 ms, including a fresh inference and full-size GPU refinement. The first complement takes 124 ms; subsequent
+Subject and Background commands take 9–11 ms. These are completed command receipts, not scheduled work. No Agent
+bundle is requested by the ordinary GPU path. The first-ever model asset load and compilation remains slower:
+1.19–2.60 seconds in measured runs. The 700 ms target is therefore met for this per-photo cache miss, not first use.
+
+Ten local real photographs at 12–45.4 MP are inspected at fit and, for selections, at 100%. Seven produce selections,
+two have no admitted subject, and a transparent product image is unsupported by the existing opaque-source cutout.
+The worst semantic edge cuts inside a headwrap; a studio product selection includes a broad cast shadow. Full-size
+refinement preserves the shared algorithm's limitations rather than proving these masks good. A broader foreground
+model and first-ever model readiness remain unqualified.
+
+The browser spec exercises menu and search invocation, both options-bar actions, modifiers, invert, feather, stored
+selections, masks and exact selection Undo at both desktop widths. A deliberately disabled current-source guard
+makes the stale-publication test fail; restoring it returns the scoped tests to green. Bundle ceilings are unchanged.

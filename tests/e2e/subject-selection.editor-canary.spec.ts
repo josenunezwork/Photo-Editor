@@ -45,6 +45,13 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
     const background = await getStatus(page);
     expect(background.selection?.bounds).toEqual({ x: 0, y: 0, w: 400, h: 300 });
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Invert / }).click();
+    await expect.poll(() => coverage(page)).toEqual({ corner: 0, center: 1 });
+    await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await getStatus(page)).selection).toEqual(background.selection);
+
     await page.keyboard.press('m');
     const subjectButton = page.getByRole('button', { name: SUBJECT_SELECTION_COPY.subject, exact: true });
     await expect(subjectButton).toBeVisible();
@@ -60,6 +67,10 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await expect.poll(() => coverage(page)).toEqual({ corner: 1, center: 0 });
     await subjectButton.click({ modifiers: ['Shift', 'Alt'] });
     await expect.poll(() => coverage(page)).toEqual({ corner: 0, center: 0 });
+    await subjectButton.click();
+    await expect.poll(() => coverage(page)).toEqual({ corner: 0, center: 1 });
+    await page.getByRole('button', { name: SUBJECT_SELECTION_COPY.background, exact: true }).click();
+    await expect.poll(() => coverage(page)).toEqual({ corner: 1, center: 0 });
     await subjectButton.click();
     await expect.poll(() => coverage(page)).toEqual({ corner: 0, center: 1 });
     if (width === 1440) {
