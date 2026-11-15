@@ -20,6 +20,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Graphite structure.** Filled fields and quiet secondary actions replace bright outlines in dark mode; increased contrast restores them. Continuous top chrome, inset layer selection and calmer panel cards keep attention on the photo. Shared compact controls follow a 28px rhythm.
+
 - Opening Ask folds the right dock to reachable panel icons, enlarges and refits the photo, and gives the canvas controls one quiet row. Panels you open stay open for that Ask session; closing Ask restores the dock.
 - **Graphite chrome.** Quiet dark surfaces, system typography with a 13px base, softer control and panel corners, and translucent floating chrome keep attention on the photo. Selection uses system blue; action labels and dense text retain measured contrast, with solid material when reduced transparency is requested.
 

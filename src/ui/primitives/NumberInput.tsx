@@ -38,7 +38,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
 }, ref) {
   const disabled = Boolean(props.disabled);
   const inputClassName = clsx(
-    'focus-ring numeric h-7 min-w-0 w-full rounded border border-control bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input',
+    'control-field focus-ring numeric h-7 min-w-0 w-full rounded border border-control bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input',
     disabled && 'cursor-not-allowed opacity-40 hover:bg-input',
     className,
   );

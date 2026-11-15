@@ -2949,14 +2949,11 @@ function LayerRow({
             // zero width and hands it to the name, which is the row's actual content.
             //
             // `group` is load-bearing for the rename button below — do not remove it.
-            'group focus-ring relative grid min-h-[53px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left ',
+            'group focus-ring relative isolate grid min-h-[53px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left ',
             'transition-colors duration-150 ease-pro hover:bg-hover',
-            // The active row is what every command acts on, so it takes the loud
-            // accent fill and the wider inset; the rest of a multi-selection takes
-            // the neutral one. The reverse shipped for a while and pointed the eye
-            // at the rows most commands ignore.
-            active && 'bg-accent-muted text-primary shadow-[inset_3px_0_0_var(--accent)]',
-            selected && !active && 'bg-active text-primary shadow-[inset_1px_0_0_var(--accent)]',
+            // Inset washes preserve the name track's width while separating selected rows.
+            active && 'layer-row-active bg-accent-muted text-primary shadow-[inset_3px_0_0_var(--accent)]',
+            selected && !active && 'layer-row-selected bg-active text-primary shadow-[inset_1px_0_0_var(--accent)]',
             matchedSearch && !selected && 'bg-accent-surface',
             dragging && 'opacity-45',
           )}

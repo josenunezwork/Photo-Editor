@@ -7,6 +7,7 @@ import * as proseAdmission from '@/theme/proseAdmission';
 const { CARRIES_PROSE, inadmissibleProseTokens } = proseAdmission;
 
 import {
+  graphiteControlContrasts,
   BARE_PLURAL_AST_BACKLOG,
   barePluralAfterAdjectiveViolations,
   type Rule,
@@ -1157,5 +1158,25 @@ describe('blankLineComments', () => {
 
   it('preserves the line count', () => {
     expect(blankLineComments('a; // x\nb; // y\nc;').split('\n')).toHaveLength(3);
+  });
+});
+
+
+describe('Graphite control contrast', () => {
+  const tokens = readFileSync(new URL('../src/theme/tokens.css', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+
+  it('distinguishes ordinary fills and restores 3:1 boundaries on request', () => {
+    expect(graphiteControlContrasts(tokens, styles).failures).toEqual([]);
+  });
+
+  it('rejects an inset fill that disappears into the panel', () => {
+    expect(graphiteControlContrasts(tokens.replace('--bg-input: #151517', '--bg-input: #2c2c2e'), styles).failures)
+      .toContain('panel inset fill is below 1.30:1');
+  });
+
+  it('rejects the absence of the increased contrast outline', () => {
+    expect(graphiteControlContrasts(tokens, styles.replace('@media (prefers-contrast: more)', '@media (prefers-contrast: less)')).failures)
+      .toContain('increased contrast must restore control outlines');
   });
 });

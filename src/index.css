@@ -330,3 +330,135 @@
   top: -0.25rem;
   right: -0.25rem;
 }
+
+/* ADR 0112: fill distinguishes neutral controls; semantic actions keep their own fills. */
+@layer utilities {
+  :root:not([data-theme='light']) :where(.bg-panel, .bg-panel-raised):not(:is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track)) {
+    --control-fill: var(--bg-input);
+    --control-hover: #222225;
+  }
+
+  /* Inset cards need a raised field so nested controls cannot disappear into their host. */
+  :root:not([data-theme='light']) .bg-input:not(:is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track)) {
+    --control-fill: var(--bg-panel);
+    --control-hover: var(--bg-panel-raised);
+  }
+
+  :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .border-control):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])) {
+    border-color: transparent;
+    border-radius: var(--radius);
+    background-color: var(--control-fill);
+  }
+
+  :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .border-control):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])):not(:focus-visible):not(:focus-within) {
+    box-shadow: inset 0 0 0 1px var(--control-hairline);
+  }
+
+  :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field):is(.bg-input, .border-control):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])):hover:not(:disabled):not([aria-disabled='true']) {
+    background-color: var(--control-hover);
+  }
+
+  :root:not([data-theme='light']) .control-track > :is(button, span > button) {
+    border-color: transparent;
+  }
+
+  :root:not([data-theme='light']) .control-track [data-state='on'] {
+    background-color: var(--bg-active);
+  }
+
+  @media (prefers-contrast: more) {
+    :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .border-control):not(:is(.bg-action, .bg-danger-action, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])),
+    :root:not([data-theme='light']) .control-track .control-segment[data-state='on'] {
+      border-color: var(--border-control);
+    }
+  }
+}
+
+@layer components {
+  :root:not([data-theme='light']) .layer-row-active::before,
+  :root:not([data-theme='light']) .layer-row-selected::before {
+    content: '';
+    position: absolute;
+    inset: 2px 4px;
+    z-index: -1;
+    border-radius: var(--radius);
+    background: var(--accent-surface);
+  }
+
+  :root:not([data-theme='light']) .layer-row-active::before {
+    background: var(--accent-surface-strong);
+  }
+}
+
+
+
+/* Theme scope preserves the independent Light hierarchy and explicit touch tiers. */
+@layer utilities {
+  :root:not([data-theme='light']) :is(.graphite-top, .graphite-status, .graphite-tabs, .graphite-canvas-frame, .graphite-dock, .graphite-dock-divider, .graphite-ruler) {
+    border-color: transparent;
+  }
+
+  :root:not([data-theme='light']) :is(.graphite-top, .graphite-dock, .graphite-dock-divider, .graphite-ruler) {
+    background-color: var(--bg-app);
+  }
+
+  :root:not([data-theme='light']) .graphite-top {
+    --control-fill: var(--bg-panel-raised);
+    --control-hover: #404043;
+  }
+
+  :root:not([data-theme='light']) .graphite-tabs > div {
+    border-color: transparent;
+  }
+
+  :root:not([data-theme='light']) .graphite-tabs .group {
+    border-color: transparent;
+  }
+
+  :root:not([data-theme='light']) .graphite-panel {
+    border-color: transparent;
+  }
+
+  :root:not([data-theme='light']) .graphite-panel > header {
+    background-color: var(--bg-panel);
+    border-color: transparent;
+  }
+
+  :root:not([data-theme='light']) .graphite-ruler .text-muted {
+    color: var(--ruler-ink);
+  }
+
+  :root:not([data-theme='light']) .graphite-icon-button.h-9 {
+    height: 28px;
+    width: 28px;
+  }
+
+  :root:not([data-theme='light']) .control-track {
+    min-height: 28px;
+  }
+
+  :root:not([data-theme='light']) .control-track .control-segment {
+    height: 26px;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
+  }
+
+  :root:not([data-theme='light']) :is(.layer-row-active, .layer-row-selected) {
+    background-color: transparent;
+  }
+
+  :root:not([data-theme='light']) :is(.layer-row-active, .layer-row-selected):not(:focus-visible) {
+    box-shadow: none;
+  }
+
+  :root:not([data-theme='light']) [data-layer-id] {
+    border-color: transparent;
+  }
+
+  @media (pointer: coarse) {
+    :root:not([data-theme='light']) .control-track .control-segment.h-11,
+    :root:not([data-theme='light']) .control-track .control-segment[class*='pointer:coarse'] {
+      height: 44px;
+    }
+  }
+}

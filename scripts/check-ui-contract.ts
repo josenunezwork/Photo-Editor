@@ -74,6 +74,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 
+import { contrastRatio } from '@/lib/platform/appearance';
+
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1643,7 +1645,50 @@ export function readTailwindConfigSource(): string {
   return readFileSync(TAILWIND_CONFIG, 'utf8');
 }
 
+export const CONTROL_FILL_CONTRAST_FLOOR = 1.3;
+
+export const CONTROL_FILL_PAIRS = [
+  ['app field', 'bg-panel-raised', 'bg-app'],
+  ['panel inset', 'bg-input', 'bg-panel'],
+  ['raised inset', 'bg-input', 'bg-panel-raised'],
+  ['field on inset card', 'bg-panel', 'bg-input'],
+] as const;
+
+/** ADR 0112 reserves 3:1 outlines for increased contrast and measures ordinary fill steps. */
+export function graphiteControlContrasts(tokens: string, styles: string): { failures: string[]; measurements: string[] } {
+  const dark = tokens.slice(tokens.indexOf(':root {'), tokens.indexOf('}'));
+  const value = (name: string): string => {
+    const match = new RegExp('--' + name + ':\\s*(#[\\da-f]{6})', 'i').exec(dark);
+    if (!match) throw new Error('Missing dark contrast token: ' + name);
+    return match[1];
+  };
+  const failures: string[] = [];
+  const measurements: string[] = [];
+  for (const [label, fill, host] of CONTROL_FILL_PAIRS) {
+    const ratio = contrastRatio(value(fill), value(host));
+    measurements.push(label + ' ' + ratio.toFixed(2) + ':1');
+    if (ratio < CONTROL_FILL_CONTRAST_FLOOR) failures.push(label + ' fill is below 1.30:1');
+  }
+  for (const host of ['bg-input', 'bg-panel', 'bg-panel-raised', 'bg-active']) {
+    const ratio = contrastRatio(value('border-control'), value(host));
+    measurements.push('increased contrast outline on ' + host + ' ' + ratio.toFixed(2) + ':1');
+    if (ratio < 3) failures.push('increased contrast outline on ' + host + ' is below 3:1');
+  }
+  const more = styles.slice(styles.indexOf('@media (prefers-contrast: more)'));
+  if (!more.includes('border-color: var(--border-control)')) failures.push('increased contrast must restore control outlines');
+  if (!styles.includes('border-color: transparent;')) failures.push('ordinary controls must separate by fill');
+  return { failures, measurements };
+}
+
 function run(): void {
+  const control = graphiteControlContrasts(
+    readFileSync(join(SRC, 'theme/tokens.css'), 'utf8'),
+    readFileSync(join(SRC, 'index.css'), 'utf8'),
+  );
+  console.log('Control contrast: ' + control.measurements.join('; '));
+  if (control.failures.length) {
+    throw new Error(control.failures.join('\n'));
+  }
   const configSource = readTailwindConfigSource();
   const rules = buildRules(configSource);
   const violations = collectUiContractViolations(rules, readSourceFiles(), configSource);

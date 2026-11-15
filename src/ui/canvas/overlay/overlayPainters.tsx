@@ -281,8 +281,8 @@ export function RulerOverlay({
 }) {
   return (
     <>
-      <div className="pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm">
-        <div className="absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised" />
+      <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm">
+        <div className="graphite-ruler absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised" />
         {horizontalTicks.map((tick) => (
           <div
             className="absolute bottom-0 w-px bg-border"
@@ -302,7 +302,7 @@ export function RulerOverlay({
           ) : null
         ))}
       </div>
-      <div className="pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
+      <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
         {verticalTicks.map((tick) => (
           <div
             className="absolute right-0 h-px bg-border"

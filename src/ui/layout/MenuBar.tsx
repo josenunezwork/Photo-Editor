@@ -3830,7 +3830,7 @@ export function MenuBar() {
         suggestions={contextualSuggestions}
         visible={contextualActionBarVisible}
       />
-      <header className="flex h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
+      <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
         <button
           aria-current={hubOpen ? 'page' : undefined}
           aria-disabled={hubOpen}

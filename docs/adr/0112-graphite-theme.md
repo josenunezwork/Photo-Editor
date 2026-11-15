@@ -22,3 +22,24 @@ The default accent, WebGL surround and install chrome mirror the new tokens so t
 matches its stylesheet. Existing saved accents remain personal choices. Token names, persisted
 formats, document publication, History and provider defaults do not change. The existing light
 palette remains independently overridable; redesigning it is future work.
+
+
+## Second pass — filled controls and continuous surfaces
+
+Decided by the planning session under the owner's delegation.
+
+The default dark editor separates fields by fill: raised on the app surface, darker inset on panels,
+with an inner white hairline of at most 6%. Hover lifts the fill and keyboard focus retains its accent
+ring. Secondary actions use the same quiet fill; segmented controls have a filled track and raised
+selected segment. Shared controls follow 28px desktop height, with 32px primary dialog actions and
+existing coarse-pointer floors. Explicit call-site height overrides remain deliberate exceptions.
+
+The earlier requirement for permanent 3:1 outlines is superseded: `prefers-contrast: more` restores
+`--border-control`. Fill separation has a measured 1.30:1 product floor at rest, distinct from the
+unchanged 4.5:1 prose rule. The contract gate measures 1.50:1 on the app, 1.31:1 on panels and 1.61:1
+on raised panels; requested outlines retain 3.10:1 or better on every control state.
+
+The menu and tool options bars share one uninterrupted app surface. Document tabs and the status bar
+lose their horizontal rules. Rounded panel cards sit on the app tone; dock handles keep their
+geometry with transparent edges. Ruler marks recede. Layer selection uses an inset 8px accent wash
+without spending name width or painting a saturated full-width bar. No motion or shadow weight changes.

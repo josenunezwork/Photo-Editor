@@ -34,7 +34,7 @@ interface SearchInputProps extends Pick<InputHTMLAttributes<HTMLInputElement>,
  * product meets, and the field inside it fills the frame at both pointers.
  */
 const searchInputFrameClassName =
-  'focus-ring-within flex h-7 items-center gap-2 rounded border border-control bg-input px-2 text-secondary transition-[background,border,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
+  'control-field focus-ring-within flex h-7 items-center gap-2 rounded border border-control bg-input px-2 text-secondary hover:bg-hover transition-[background,border,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
 export function SearchInput({
   'aria-activedescendant': activeDescendant,

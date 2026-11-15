@@ -17,6 +17,7 @@ export default {
         primary: 'var(--text-primary)',
         secondary: 'var(--text-secondary)',
         muted: 'var(--text-muted)',
+        'ruler-ink': 'var(--ruler-ink)',
         accent: 'var(--accent)',
         'accent-hover': 'var(--accent-hover)',
         'accent-muted': 'var(--accent-muted)',

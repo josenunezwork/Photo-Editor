@@ -19,7 +19,7 @@ export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, chil
   const contentId = useId();
 
   return (
-    <section className="min-h-0 min-w-0 w-full overflow-hidden rounded-panel border-b border-strong bg-panel">
+    <section className="min-h-0 min-w-0 w-full overflow-hidden graphite-panel rounded-panel border-b border-strong bg-panel">
       <PanelHeader
         badge={badge}
         collapsed={collapsed}

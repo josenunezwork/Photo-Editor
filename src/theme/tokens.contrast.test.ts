@@ -151,7 +151,7 @@ describe('action, field, and graph roles', () => {
       }
     });
 
-    it('keeps control boundaries and graph data distinct from inputs on the ' + theme + ' theme', () => {
+    it('keeps increased-contrast boundaries and graph data distinct from inputs on the ' + theme + ' theme', () => {
       const input = tokenValue(SELECTOR[theme], 'bg-input');
       const control = tokenValue(SELECTOR[theme], 'border-control');
       for (const host of ['bg-input', 'bg-panel', 'bg-panel-raised', 'bg-hover', 'bg-active']) {
