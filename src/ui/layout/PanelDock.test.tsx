@@ -87,6 +87,17 @@ describe('Pro dock content reveal', () => {
     expect(reveal).toHaveBeenCalledTimes(1);
   });
 
+  it('starts Inspector at its first section when the selected layer changes', () => {
+    dockFixture.secondary = true;
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+    useEditorStore.setState({ experienceMode: 'pro', activeLayerId: 'first' });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    const viewport = document.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]')!;
+    viewport.scrollTop = 300;
+    act(() => useEditorStore.setState({ activeLayerId: 'second' }));
+    expect(viewport.scrollTop).toBe(0);
+  });
+
   it('reveals a panel opened from an entirely collapsed group', () => {
     const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
     useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {

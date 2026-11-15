@@ -20,6 +20,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- **Pro gives layers room.** Compact blend-mode guidance keeps the full explanation on hover, focus or click. The default dock split shows several whole layer rows while keeping Inspector controls visible; dragged splits stay yours.
+
 - **Automation uses the values you supply.** Color Range and all 21 parameterized photo filters complete without opening controls, preserve their result receipts, and retain native Undo. Empty Color Range matches respect Replace and Intersect. Command results distinguish unverified callbacks from witnessed edits, and preparation refusals retain their machine-readable codes.
 - **Local batch cutouts carry uncertainty.** Marketplace preparation tries a full-resolution plain-background flood before an explicitly configured local model, saves mattes and foregrounds, removes compact debris, refines and decontaminates edges, and writes review exceptions for ambiguous holes, thin parts, shadows and clutter. Subject and hole policies are explicit; provider requests remain zero.
 - **Prepare local shop catalogues from one command.** `catalogue:prepare` retains listing facts across marketplace framing, exact sizing and supplied marks, with deterministic filenames, selective retries and an exception ledger. Outputs remain unapproved candidates and provider calls stay at zero.

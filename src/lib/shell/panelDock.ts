@@ -232,13 +232,11 @@ export function wholeLayerListHeight(available: number, rowHeight: number): numb
   return Math.max(0, Math.floor((available + 0.01) / rowHeight)) * rowHeight;
 }
 
-export function defaultProPanelDockStackHeight(height: number, handle: number, chrome: number, row: number, layerCount = 3): number {
-  const floor = Math.max(0, Math.min(chrome + row, height * 0.45 - handle));
-  const target = Math.max(floor, Math.min(
-    (height - handle) * PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT / 100,
-    chrome + Math.min(3, layerCount) * row,
-  ));
-  return Math.max(floor, Math.min(target, chrome + wholeLayerListHeight(target - chrome, row)));
+export function defaultProPanelDockStackHeight(height: number, handle: number, chrome: number, row: number, layerCount = 7): number {
+  const available = Math.max(0, height - handle);
+  // Leave Inspector its header and first controls; spend the remaining space on whole layer rows.
+  const budget = Math.max(0, available - Math.max(140, available * 0.23));
+  return Math.min(budget, chrome + Math.min(layerCount, wholeLayerListHeight(budget - chrome, row) / row) * row);
 }
 
 export function hasSavedProPanelDockSplit(): boolean {

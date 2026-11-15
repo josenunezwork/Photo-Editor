@@ -95,3 +95,62 @@ test('Move selection reveals an offscreen layer while the previous row keeps foc
   await expect(retainedFocus).toBeFocused();
   browserErrors.assertClean();
 });
+
+for (const { width, height, minimumRows } of [
+  { width: 1280, height: 720, minimumRows: 4 },
+  { width: 1440, height: 900, minimumRows: 6 },
+]) {
+  test(`Pro shows ${minimumRows} whole layer rows at ${width} × ${height} with guidance and Inspector`, async ({ page }) => {
+    const browserErrors = collectBrowserErrors(page);
+    await page.setViewportSize({ width, height });
+    await openFreshEditor(page);
+    await openLayeredSample(page);
+    await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+    const layers = page.getByRole('treegrid', { name: 'Layers' });
+    const rows = layers.locator('[data-layer-id]');
+    const visibleRows = () => layers.evaluate((tree) => {
+      const scroller = tree.closest<HTMLElement>('[data-layer-list-scroll]');
+      const viewport = tree.closest<HTMLElement>('[data-pro-dock-scroll]');
+      const footer = tree.closest('[data-layer-search-query]')?.querySelector('.sticky.bottom-0');
+      if (!scroller || !viewport || !footer) throw new Error('The Layers viewport or footer is missing.');
+      const top = Math.max(scroller.getBoundingClientRect().top, viewport.getBoundingClientRect().top);
+      const bottom = Math.min(scroller.getBoundingClientRect().bottom, viewport.getBoundingClientRect().bottom, footer.getBoundingClientRect().top);
+      return [...tree.querySelectorAll('[data-layer-id]')].filter((row) => {
+        const rect = row.getBoundingClientRect();
+        return rect.top >= top - 0.1 && rect.bottom <= bottom + 0.1;
+      }).length;
+    });
+    for (let index = 0; index < await rows.count(); index += 1) {
+      await rows.nth(index).click();
+      await expect(rows.nth(index)).toHaveAttribute('aria-selected', 'true');
+      await expect.poll(visibleRows).toBeGreaterThanOrEqual(minimumRows);
+      await expect(page.locator('[data-layer-find-tools="reveal"]')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('[data-layer-search-query] .sticky.bottom-0')).toBeInViewport({ ratio: 1 });
+      const inspector = page.locator('[data-pro-dock-scroll="inspector"]');
+      await expect(inspector.getByRole('button', { name: /^Collapse Inspector panel/ })).toBeInViewport({ ratio: 1 });
+      await expect(inspector.locator('[data-inspector-primary]').first()).toBeInViewport();
+    }
+    await layers.getByRole('row', { name: 'Annotation dots', exact: true }).click();
+    const guidance = page.getByRole('note').getByRole('button');
+    await guidance.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('tooltip')).toBeVisible();
+    await expect.poll(visibleRows).toBeGreaterThanOrEqual(minimumRows);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+    const divider = page.getByRole('separator', { name: /Resize Pro dock groups/ });
+    const handle = await divider.boundingBox();
+    if (!handle) throw new Error('The dock divider is missing.');
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y - 40, { steps: 5 });
+    await page.mouse.up();
+    await expect(page.locator('[data-pro-dock-custom-split]')).toHaveAttribute('data-pro-dock-custom-split', 'true');
+    const savedSplit = await divider.getAttribute('aria-valuenow');
+    await layers.getByRole('row', { name: 'Editable headline text', exact: true }).click();
+    await expect(divider).toHaveAttribute('aria-valuenow', savedSplit!);
+    expect(await page.evaluate(() => localStorage.getItem('gimpshop:proPanelDockSplit'))).toBe(savedSplit);
+    browserErrors.assertClean();
+  });
+}

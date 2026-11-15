@@ -254,11 +254,7 @@ export function PanelDock({
         + parseFloat(getComputedStyle(panel).rowGap) + 1;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const rowHeight = row.getBoundingClientRect().height;
-      const baseHeight = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount);
-      // Keep one whole layer row uncovered by the sticky footer when blend-mode guidance expands chrome.
-      const height = panel.querySelector('[role="note"]')
-        ? Math.max(baseHeight, Math.min(chrome + rowHeight, (dock.clientHeight - handle) * 0.55))
-        : baseHeight;
+      const height = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount);
       setDefaultStackHeight(height);
       setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
     };
@@ -269,6 +265,12 @@ export function PanelDock({
     if (panel) observer.observe(panel);
     return () => observer.disconnect();
   }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId]);
+  useLayoutEffect(() => {
+    if (customProSplit) return;
+    const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
+    // A different layer starts at its first section rather than inheriting the previous layer's scroll.
+    if (viewport) viewport.scrollTop = 0;
+  }, [activeLayerId, customProSplit, experienceMode]);
   useLayoutEffect(() => {
     if (customProSplit || collapsedPanels.properties) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
