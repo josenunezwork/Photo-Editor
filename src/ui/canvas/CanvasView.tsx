@@ -1809,7 +1809,7 @@ export function CanvasView() {
       }
 
       return planRegionTileHistory(
-        { captureTiles: (sourceId, rects) => capture(layerId, 'layer', sourceId, rects) },
+        { captureTiles: (sourceId, rects) => capture(layerId, 'layer', sourceId, rects, { preferHalfFloat: true }) },
         backupId,
         layerId,
         rect,
@@ -3293,7 +3293,7 @@ export function CanvasView() {
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
         disposeLayer: (layerId) => compositor.disposeLayerResource(layerId),
         disposeBackup: (backupId) => compositor.disposeBackupResource(backupId),
-        captureDrawableTiles: (layerId, kind, sourceId, rects) => compositor.captureDrawableTiles(layerId, kind, sourceId, rects),
+        captureDrawableTiles: (layerId, kind, sourceId, rects, options) => compositor.captureDrawableTiles(layerId, kind, sourceId, rects, options),
         restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
         flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
@@ -3302,6 +3302,7 @@ export function CanvasView() {
         createMask: (layer, fill) => compositor.createMask(layer, fill),
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
+        stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
         restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
         copyLayerChecked: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
@@ -7511,7 +7512,7 @@ export function CanvasView() {
         original,
         expected,
         rects: regionTileRects(plan.rect, sourceSize.w, sourceSize.h),
-        captureTiles: (rects) => bridge.captureDrawableTiles!(layer.id, 'layer', layer.id, rects),
+        captureTiles: (rects) => bridge.captureDrawableTiles!(layer.id, 'layer', layer.id, rects, { preferHalfFloat: true }),
         // Replace mode has no source read, so use the live id without creating
         // a full-drawable staging copy.
         uploadReplaceRegion: () => bridge.applyImageRegion!(layer.id, 'layer', layer.id, sourceSize.w, sourceSize.h, plan.rect, expected.data, 1, true),

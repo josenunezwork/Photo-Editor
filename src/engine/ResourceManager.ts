@@ -18,6 +18,7 @@ import {
   captureRawTextureTiles,
   rawTextureTilesEqual,
   restoreRawTextureTiles,
+  type CaptureRawTextureTilesOptions,
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
 import {
@@ -232,14 +233,20 @@ export class ResourceManager {
     return this.maskGenerations.get(layerId) ?? 0;
   }
 
-  captureDrawableTiles(layerId: string, kind: 'layer' | 'mask', sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
+  captureDrawableTiles(
+    layerId: string,
+    kind: 'layer' | 'mask',
+    sourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): RawTextureTileSnapshot[] {
     // Stroke backups (including mask backups) are stored as ordinary transient
     // resources, while the restore target may be a mask attachment.
     const texture = kind === 'mask' && sourceId === layerId
       ? this.getMask(layerId)
       : this.getTexture(sourceId);
     if (!texture) throw new Error('Cannot capture raster history tiles from a missing drawable.');
-    return captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects);
+    return captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects, options);
   }
 
   restoreDrawableTiles(layerId: string, kind: 'layer' | 'mask', tiles: readonly RawTextureTileSnapshot[]): void {
@@ -260,14 +267,18 @@ export class ResourceManager {
     const role = kind === 'mask' ? 'resource-mask' : 'resource-color';
     const rects = expectedCurrent.map((tile) => ({ x: tile.x, y: tile.y, width: tile.width, height: tile.height }));
     // Validate both sets and read the whole preflight state before the first write.
-    const live = captureRawTextureTiles(this.gl, texture, role, rects);
+    const live = captureRawTextureTiles(this.gl, texture, role, rects, {
+      preferHalfFloat: expectedCurrent[0]?.storage === 'rgba16f-half',
+    });
     if (!rawTextureTilesEqual(live, expectedCurrent)) {
       throw new Error('Raster history restore refused because the drawable no longer matches its expected state.');
     }
     if (kind === 'mask') this.bumpMaskGeneration(layerId);
     try {
       restoreRawTextureTiles(this.gl, texture, role, desired);
-      const verified = captureRawTextureTiles(this.gl, texture, role, rects);
+      const verified = captureRawTextureTiles(this.gl, texture, role, rects, {
+        preferHalfFloat: desired[0]?.storage === 'rgba16f-half',
+      });
       if (!rawTextureTilesEqual(verified, desired)) throw new Error('Raster history restore did not reproduce its desired tile state.');
     } catch (error) {
       try {

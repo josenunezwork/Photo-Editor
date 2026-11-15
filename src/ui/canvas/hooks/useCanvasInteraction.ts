@@ -1660,8 +1660,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return { status: 'unavailable' };
       }
 
+      const captureOptions = target.kind === 'layer' ? { preferHalfFloat: true } : undefined;
       return planRegionTileHistoryFromRects(
-        { captureTiles: (sourceId, tileRects) => capture(target.layer.id, target.kind, sourceId, tileRects) },
+        { captureTiles: (sourceId, tileRects) => capture(target.layer.id, target.kind, sourceId, tileRects, captureOptions) },
         beforeSourceId,
         target.layer.id,
         rects,
@@ -2351,7 +2352,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         expectedDocumentId: currentDocument.id, expectedRevision: currentDocument.revision + 1,
         original, expected: { width: original.width, height: original.height, data: expectedData },
         rects: regionTileRects(targetRect, target.width, target.height),
-        captureTiles: (rects) => bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects),
+        captureTiles: (rects) => bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects, { preferHalfFloat: true }),
         uploadReplaceRegion: () => bridge.applyImageRegion!(target.layer.id, 'layer', target.layer.id, target.width, target.height, targetRect, expectedData, 1, true),
         readbackRegion: () => compositor.readLayerRegionPixelsSrgb(target.layer, targetRect),
         restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(target.layer.id, 'layer', desired, current),

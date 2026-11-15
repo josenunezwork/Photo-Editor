@@ -74,7 +74,7 @@ export interface DocumentResourceResidencyWitnessV1 {
 }
 import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
-import { type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
+import { type CaptureRawTextureTilesOptions, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
@@ -2012,8 +2012,14 @@ export class Compositor {
     this.invalidate();
   }
 
-  captureDrawableTiles(layerId: string, kind: DrawableKind, sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
-    return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects);
+  captureDrawableTiles(
+    layerId: string,
+    kind: DrawableKind,
+    sourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): RawTextureTileSnapshot[] {
+    return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects, options);
   }
 
   restoreDrawableTiles(layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]): void {
@@ -2823,7 +2829,33 @@ export class Compositor {
 
     const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
     try {
-      if (!this.copyTextureChecked(source, destination)) throw new Error('copy-failed');
+      if (!this.copyTextureChecked(source, destination, existing !== null)) throw new Error('copy-failed');
+      this.bumpLayerSourceRevision(targetId);
+      return true;
+    } catch {
+      if (!existing) this.disposeLayerResource(targetId);
+      return false;
+    }
+  }
+
+  /**
+   * GPU-only pre-gesture backup copy for interactive raster strokes. Avoids
+   * allocating a rollback texture or forcing a synchronous CPU readback stall
+   * on pointerdown; stroke settlement verifies the retained tile diff (or runs
+   * a checked restore on undo).
+   */
+  stageLayerBackup(sourceId: string, targetId: string): boolean {
+    const source = this.resources.getTexture(sourceId);
+    if (!source || sourceId === targetId) {
+      return false;
+    }
+    const existing = this.resources.getTexture(targetId);
+    if (existing && (existing.width !== source.width || existing.height !== source.height)) {
+      return false;
+    }
+    const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
+    try {
+      this.copyTexture(source, destination);
       this.bumpLayerSourceRevision(targetId);
       return true;
     } catch {
@@ -4192,8 +4224,12 @@ export class Compositor {
     });
   }
 
-  private copyTextureChecked(source: Texture, destination: Texture): boolean {
+  private copyTextureChecked(source: Texture, destination: Texture, preserveExisting = true): boolean {
     if (source.width !== destination.width || source.height !== destination.height) return false;
+    if (!preserveExisting) {
+      this.copyTexture(source, destination);
+      return this.textureStorageMatches(source, destination);
+    }
     // Preserve the destination until the candidate is byte-for-byte proven.
     // Undo resources routinely pre-exist, so an optimistic draw is not an
     // acceptable transaction boundary.

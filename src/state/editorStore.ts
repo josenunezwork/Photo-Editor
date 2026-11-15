@@ -166,7 +166,7 @@ import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import type { HistogramData } from '@/model/Histogram';
 import type { BenchmarkResult, PerfStats } from '@/lib/platform/perfStats';
 import type { BlendMode, Point } from '@/model/types';
-import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
+import type { CaptureRawTextureTilesOptions, RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import {
   borderSelection,
   combineSelections,
@@ -350,7 +350,13 @@ export interface LayerResourceBridge {
   /** Free an ephemeral snapshot texture (undo/redo backup) by id, with no compositor invalidation. */
   disposeBackup: (backupId: string) => void;
   /** Exact CPU-native retained raster history tiles. */
-  captureDrawableTiles?: (layerId: string, kind: DrawableKind, sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => RawTextureTileSnapshot[];
+  captureDrawableTiles?: (
+    layerId: string,
+    kind: DrawableKind,
+    sourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ) => RawTextureTileSnapshot[];
   restoreDrawableTiles?: (layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]) => void;
   restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
   flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
@@ -359,6 +365,8 @@ export interface LayerResourceBridge {
   createMask: (layer: Layer, fill: number) => void;
   deleteMask: (layerId: string) => void;
   copyLayer: (sourceId: string, targetId: string) => void;
+  /** GPU-only pre-gesture backup copy without synchronous readback stall. */
+  stageLayerBackup?: (sourceId: string, targetId: string) => boolean;
   restoreLayer: (sourceId: string, targetId: string) => void;
   /** Checked copy/restore used by transactional raster mutations. */
   copyLayerChecked?: (sourceId: string, targetId: string) => boolean;

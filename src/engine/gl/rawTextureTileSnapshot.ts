@@ -9,9 +9,15 @@ export function rawTileGlY(textureHeight: number, y: number, height: number): nu
   return textureHeight - (y + height);
 }
 
+export type RawTextureTileStorage = RawTextureSnapshotStorage | 'rgba16f-half';
+
+export interface CaptureRawTextureTilesOptions {
+  readonly preferHalfFloat?: boolean;
+}
+
 export interface RawTextureTileSnapshot {
   readonly role: RawTextureSnapshotRole;
-  readonly storage: RawTextureSnapshotStorage;
+  readonly storage: RawTextureTileStorage;
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -80,18 +86,40 @@ export function filterTileRectsByCoverage(
   });
 }
 
-function channels(storage: RawTextureSnapshotStorage): number {
+function channels(storage: RawTextureTileStorage): number {
   return storage === 'r16f-half' || storage === 'r8' ? 1 : 4;
 }
-function pixelType(gl: WebGL2RenderingContext, storage: RawTextureSnapshotStorage): number {
-  return storage === 'rgba16f-float32' ? gl.FLOAT : storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+function bytesPerValue(storage: RawTextureTileStorage): number {
+  return storage === 'rgba16f-float32' ? 4 : storage === 'rgba16f-half' || storage === 'r16f-half' ? 2 : 1;
 }
-function allocate(storage: RawTextureSnapshotStorage, values: number): Float32Array | Uint16Array | Uint8Array {
-  return storage === 'rgba16f-float32' ? new Float32Array(values) : storage === 'r16f-half' ? new Uint16Array(values) : new Uint8Array(values);
+function pixelType(gl: WebGL2RenderingContext, storage: RawTextureTileStorage): number {
+  return storage === 'rgba16f-float32'
+    ? gl.FLOAT
+    : storage === 'rgba16f-half' || storage === 'r16f-half'
+      ? gl.HALF_FLOAT
+      : gl.UNSIGNED_BYTE;
+}
+function allocate(storage: RawTextureTileStorage, values: number): Float32Array | Uint16Array | Uint8Array {
+  return storage === 'rgba16f-float32'
+    ? new Float32Array(values)
+    : storage === 'rgba16f-half' || storage === 'r16f-half'
+      ? new Uint16Array(values)
+      : new Uint8Array(values);
 }
 
-function needsTightAlignment(storage: RawTextureSnapshotStorage): boolean {
+function needsTightAlignment(storage: RawTextureTileStorage): boolean {
   return storage === 'r8' || storage === 'r16f-half';
+}
+
+function tileStorageMatchesBase(tileStorage: RawTextureTileStorage, baseStorage: RawTextureSnapshotStorage): boolean {
+  if (tileStorage === baseStorage) return true;
+  return baseStorage === 'rgba16f-float32' && tileStorage === 'rgba16f-half';
+}
+
+function validTileDataInstance(storage: RawTextureTileStorage, data: ArrayBufferView): boolean {
+  if (storage === 'rgba16f-float32') return data instanceof Float32Array;
+  if (storage === 'rgba16f-half' || storage === 'r16f-half') return data instanceof Uint16Array;
+  return data instanceof Uint8Array;
 }
 
 export function assertValidRawTextureTiles(
@@ -100,9 +128,23 @@ export function assertValidRawTextureTiles(
   gl: Pick<WebGL2RenderingContext, 'R16F' | 'R8' | 'RGBA16F' | 'RGBA8'>,
   role: RawTextureSnapshotRole,
 ): void {
-  const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
+  const baseStorage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
   for (const tile of tiles) {
-    if (tile.role !== role || tile.storage !== storage || tile.glY !== rawTileGlY(texture.height, tile.y, tile.height) || tile.x < 0 || tile.y < 0 || tile.width <= 0 || tile.height <= 0 || tile.x + tile.width > texture.width || tile.y + tile.height > texture.height || tile.data.byteLength !== tile.width * tile.height * channels(storage) * (storage === 'rgba16f-float32' ? 4 : storage === 'r16f-half' ? 2 : 1)) throw new Error('Raster tile history is incompatible with its restore target.');
+    if (
+      tile.role !== role
+      || !tileStorageMatchesBase(tile.storage, baseStorage)
+      || !validTileDataInstance(tile.storage, tile.data)
+      || tile.glY !== rawTileGlY(texture.height, tile.y, tile.height)
+      || tile.x < 0
+      || tile.y < 0
+      || tile.width <= 0
+      || tile.height <= 0
+      || tile.x + tile.width > texture.width
+      || tile.y + tile.height > texture.height
+      || tile.data.byteLength !== tile.width * tile.height * channels(tile.storage) * bytesPerValue(tile.storage)
+    ) {
+      throw new Error('Raster tile history is incompatible with its restore target.');
+    }
   }
 }
 
@@ -166,26 +208,222 @@ export function pruneIdenticalRawTextureTilePairs(
   return { before: keptBefore, after: keptAfter };
 }
 
+interface PackedAtlasPlacement {
+  readonly rectIndex: number;
+  readonly glY: number;
+  readonly dstX: number;
+  readonly dstY: number;
+}
+
+function packAtlasPlacements(
+  rects: readonly { x: number; y: number; width: number; height: number }[],
+  textureHeight: number,
+): { atlasWidth: number; atlasHeight: number; placements: PackedAtlasPlacement[] } {
+  const cols = Math.max(1, Math.ceil(Math.sqrt(rects.length)));
+  const placements: PackedAtlasPlacement[] = [];
+  let atlasWidth = 0;
+  let atlasHeight = 0;
+  for (let start = 0; start < rects.length; start += cols) {
+    const end = Math.min(rects.length, start + cols);
+    let rowWidth = 0;
+    let rowHeight = 0;
+    for (let index = start; index < end; index += 1) {
+      const rect = rects[index]!;
+      placements.push({
+        rectIndex: index,
+        glY: rawTileGlY(textureHeight, rect.y, rect.height),
+        dstX: rowWidth,
+        dstY: atlasHeight,
+      });
+      rowWidth += rect.width;
+      if (rect.height > rowHeight) rowHeight = rect.height;
+    }
+    if (rowWidth > atlasWidth) atlasWidth = rowWidth;
+    atlasHeight += rowHeight;
+  }
+  return { atlasWidth, atlasHeight, placements };
+}
+
+function resolveCaptureStorage(
+  gl: WebGL2RenderingContext,
+  baseStorage: RawTextureSnapshotStorage,
+  options?: CaptureRawTextureTilesOptions,
+): RawTextureTileStorage {
+  if (!options?.preferHalfFloat || baseStorage !== 'rgba16f-float32') {
+    return baseStorage;
+  }
+  const readFormatKey = (gl as Partial<WebGL2RenderingContext>).IMPLEMENTATION_COLOR_READ_FORMAT;
+  const readTypeKey = (gl as Partial<WebGL2RenderingContext>).IMPLEMENTATION_COLOR_READ_TYPE;
+  if (readFormatKey === undefined || readTypeKey === undefined) {
+    return baseStorage;
+  }
+  const implFormat = gl.getParameter(readFormatKey) as number;
+  const implType = gl.getParameter(readTypeKey) as number;
+  return implFormat === gl.RGBA && implType === gl.HALF_FLOAT ? 'rgba16f-half' : baseStorage;
+}
+
+function tryCapturePackedAtlas(
+  gl: WebGL2RenderingContext,
+  sourceFramebuffer: WebGLFramebuffer,
+  texture: SnapshotTexture,
+  role: RawTextureSnapshotRole,
+  storage: RawTextureTileStorage,
+  readFormat: number,
+  readType: number,
+  rects: readonly { x: number; y: number; width: number; height: number }[],
+): RawTextureTileSnapshot[] | null {
+  const maybeGl = gl as Partial<WebGL2RenderingContext>;
+  if (
+    typeof maybeGl.blitFramebuffer !== 'function'
+    || typeof maybeGl.createTexture !== 'function'
+    || typeof maybeGl.deleteTexture !== 'function'
+    || typeof maybeGl.texImage2D !== 'function'
+    || typeof maybeGl.texParameteri !== 'function'
+    || maybeGl.READ_FRAMEBUFFER === undefined
+    || maybeGl.DRAW_FRAMEBUFFER === undefined
+    || maybeGl.COLOR_BUFFER_BIT === undefined
+    || maybeGl.NEAREST === undefined
+    || maybeGl.CLAMP_TO_EDGE === undefined
+  ) {
+    return null;
+  }
+
+  const ch = channels(storage);
+  const { atlasWidth, atlasHeight, placements } = packAtlasPlacements(rects, texture.height);
+  const atlasArea = atlasWidth * atlasHeight;
+  const atlasBytes = atlasArea * ch * bytesPerValue(storage);
+  if (atlasArea <= 0 || atlasBytes > MAX_COALESCED_TILE_READBACK_BYTES) {
+    return null;
+  }
+  if (maybeGl.MAX_TEXTURE_SIZE !== undefined) {
+    const maxTexSize = gl.getParameter(maybeGl.MAX_TEXTURE_SIZE) as number;
+    if (Number.isFinite(maxTexSize) && maxTexSize > 0 && (atlasWidth > maxTexSize || atlasHeight > maxTexSize)) {
+      return null;
+    }
+  }
+
+  const prevActive = maybeGl.ACTIVE_TEXTURE !== undefined ? (gl.getParameter(maybeGl.ACTIVE_TEXTURE) as number) : null;
+  if (maybeGl.TEXTURE0 !== undefined && typeof maybeGl.activeTexture === 'function') {
+    gl.activeTexture(maybeGl.TEXTURE0);
+  }
+  const prevTex0 = maybeGl.TEXTURE_BINDING_2D !== undefined
+    ? (gl.getParameter(maybeGl.TEXTURE_BINDING_2D) as WebGLTexture | null)
+    : null;
+  const scissorEnabled = typeof maybeGl.isEnabled === 'function'
+    && maybeGl.SCISSOR_TEST !== undefined
+    && gl.isEnabled(maybeGl.SCISSOR_TEST);
+
+  const atlasTexture = gl.createTexture();
+  const atlasFramebuffer = gl.createFramebuffer();
+  if (!atlasTexture || !atlasFramebuffer) {
+    if (atlasFramebuffer) gl.deleteFramebuffer(atlasFramebuffer);
+    if (atlasTexture) gl.deleteTexture(atlasTexture);
+    if (prevActive !== null && typeof maybeGl.activeTexture === 'function') gl.activeTexture(prevActive);
+    return null;
+  }
+
+  try {
+    gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+    if (maybeGl.TEXTURE_MIN_FILTER !== undefined) gl.texParameteri(gl.TEXTURE_2D, maybeGl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    if (maybeGl.TEXTURE_MAG_FILTER !== undefined) gl.texParameteri(gl.TEXTURE_2D, maybeGl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    if (maybeGl.TEXTURE_WRAP_S !== undefined) gl.texParameteri(gl.TEXTURE_2D, maybeGl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    if (maybeGl.TEXTURE_WRAP_T !== undefined) gl.texParameteri(gl.TEXTURE_2D, maybeGl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, texture.internalFormat, atlasWidth, atlasHeight, 0, texture.format, texture.type, null);
+    gl.bindTexture(gl.TEXTURE_2D, prevTex0);
+    if (prevActive !== null && typeof maybeGl.activeTexture === 'function') {
+      gl.activeTexture(prevActive);
+    }
+
+    if (scissorEnabled && typeof maybeGl.disable === 'function' && maybeGl.SCISSOR_TEST !== undefined) {
+      gl.disable(maybeGl.SCISSOR_TEST);
+    }
+
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sourceFramebuffer);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, atlasFramebuffer);
+    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, atlasTexture, 0);
+    if (gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      return null;
+    }
+
+    for (const placement of placements) {
+      const rect = rects[placement.rectIndex]!;
+      gl.blitFramebuffer(
+        rect.x,
+        placement.glY,
+        rect.x + rect.width,
+        placement.glY + rect.height,
+        placement.dstX,
+        placement.dstY,
+        placement.dstX + rect.width,
+        placement.dstY + rect.height,
+        gl.COLOR_BUFFER_BIT,
+        gl.NEAREST,
+      );
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, atlasFramebuffer);
+    const atlasData = allocate(storage, atlasArea * ch);
+    gl.readPixels(0, 0, atlasWidth, atlasHeight, readFormat, readType, atlasData);
+
+    const atlasStride = atlasWidth * ch;
+    const out: RawTextureTileSnapshot[] = new Array(rects.length);
+    for (const placement of placements) {
+      const rect = rects[placement.rectIndex]!;
+      const rowValues = rect.width * ch;
+      const data = allocate(storage, rect.height * rowValues);
+      const baseX = placement.dstX * ch;
+      for (let row = 0; row < rect.height; row += 1) {
+        const srcStart = (placement.dstY + row) * atlasStride + baseX;
+        data.set(atlasData.subarray(srcStart, srcStart + rowValues) as never, row * rowValues);
+      }
+      out[placement.rectIndex] = {
+        role,
+        storage,
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        glY: placement.glY,
+        data,
+      };
+    }
+    return out;
+  } finally {
+    if (scissorEnabled && typeof maybeGl.enable === 'function' && maybeGl.SCISSOR_TEST !== undefined) {
+      gl.enable(maybeGl.SCISSOR_TEST);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, prevTex0);
+    if (prevActive !== null && typeof maybeGl.activeTexture === 'function') {
+      gl.activeTexture(prevActive);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sourceFramebuffer);
+    gl.deleteFramebuffer(atlasFramebuffer);
+    gl.deleteTexture(atlasTexture);
+  }
+}
+
 export function captureRawTextureTiles(
   gl: WebGL2RenderingContext,
   texture: SnapshotTexture,
   role: RawTextureSnapshotRole,
   rects: readonly { x: number; y: number; width: number; height: number }[],
+  options?: CaptureRawTextureTilesOptions,
 ): RawTextureTileSnapshot[] {
-  const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
+  const baseStorage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
   const framebuffer = gl.createFramebuffer();
   if (!framebuffer) throw new Error('Unable to create a framebuffer for raster tile history.');
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
   const result: RawTextureTileSnapshot[] = [];
-  const ch = channels(storage);
-  const bytesPerElement = storage === 'rgba16f-float32' ? 4 : storage === 'r16f-half' ? 2 : 1;
-  const readFormat = storage === 'r8' || storage === 'r16f-half' ? gl.RED : gl.RGBA;
-  const readType = pixelType(gl, storage);
   try {
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Raster tile source is not framebuffer complete.');
+    const storage = resolveCaptureStorage(gl, baseStorage, options);
+    const ch = channels(storage);
+    const bytesPerElement = bytesPerValue(storage);
+    const readFormat = storage === 'r8' || storage === 'r16f-half' ? gl.RED : gl.RGBA;
+    const readType = pixelType(gl, storage);
     if (needsTightAlignment(storage)) gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
 
     let minX = Infinity;
@@ -203,13 +441,14 @@ export function captureRawTextureTiles(
       tileArea += rect.width * rect.height;
     }
 
+    if (rects.length === 0) return result;
+
     const unionWidth = rects.length > 1 ? maxX - minX : 0;
     const unionHeight = rects.length > 1 ? maxGlY - minGlY : 0;
     const unionArea = unionWidth * unionHeight;
     const unionBytes = unionArea * ch * bytesPerElement;
-    if (rects.length > 1 && unionArea <= tileArea * 3 && unionBytes <= MAX_COALESCED_TILE_READBACK_BYTES) {
-      // Coalesce multi-tile stroke footprints into one GPU readPixels sync so a
-      // stroke spanning dozens of 256px tiles pays a single command-buffer stall.
+    if (rects.length > 1 && unionArea === tileArea && unionBytes <= MAX_COALESCED_TILE_READBACK_BYTES) {
+      // Zero-waste contiguous block/row readback directly from the source framebuffer.
       const unionData = allocate(storage, unionArea * ch);
       gl.readPixels(minX, minGlY, unionWidth, unionHeight, readFormat, readType, unionData);
       const unionStride = unionWidth * ch;
@@ -225,13 +464,19 @@ export function captureRawTextureTiles(
         }
         result.push({ role, storage, x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data });
       }
-    } else {
-      for (const rect of rects) {
-        const glY = rawTileGlY(texture.height, rect.y, rect.height);
-        const data = allocate(storage, rect.width * rect.height * ch);
-        gl.readPixels(rect.x, glY, rect.width, rect.height, readFormat, readType, data);
-        result.push({ role, storage, x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data });
-      }
+      return result;
+    }
+
+    if (rects.length > 1) {
+      const packed = tryCapturePackedAtlas(gl, framebuffer, texture, role, storage, readFormat, readType, rects);
+      if (packed) return packed;
+    }
+
+    for (const rect of rects) {
+      const glY = rawTileGlY(texture.height, rect.y, rect.height);
+      const data = allocate(storage, rect.width * rect.height * ch);
+      gl.readPixels(rect.x, glY, rect.width, rect.height, readFormat, readType, data);
+      result.push({ role, storage, x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data });
     }
   } finally {
     gl.pixelStorei(gl.PACK_ALIGNMENT, previousPack);
@@ -247,7 +492,7 @@ export function restoreRawTextureTiles(
   role: RawTextureSnapshotRole,
   tiles: readonly RawTextureTileSnapshot[],
 ): void {
-  const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
+  const baseStorage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
   assertValidRawTextureTiles(tiles, texture, gl, role);
   const previousUnpack = gl.getParameter(gl.UNPACK_ALIGNMENT) as number;
   const previousActive = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
@@ -257,8 +502,18 @@ export function restoreRawTextureTiles(
   gl.activeTexture(gl.TEXTURE0);
   const previousTexture = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
   try {
-    if (needsTightAlignment(storage)) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    for (const tile of tiles) texture.uploadSubPixels(tile.x, tile.glY, tile.width, tile.height, tile.data, storage === 'r8' || storage === 'r16f-half' ? gl.RED : gl.RGBA, pixelType(gl, storage));
+    if (needsTightAlignment(baseStorage)) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    for (const tile of tiles) {
+      texture.uploadSubPixels(
+        tile.x,
+        tile.glY,
+        tile.width,
+        tile.height,
+        tile.data,
+        tile.storage === 'r8' || tile.storage === 'r16f-half' ? gl.RED : gl.RGBA,
+        pixelType(gl, tile.storage),
+      );
+    }
   } finally {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, previousUnpack);
     gl.activeTexture(gl.TEXTURE0);
