@@ -109,6 +109,7 @@ import {
   measureGeneralImageCandidate,
   measureGeneralImageVerifiedFacts,
 } from '@/lib/automation/generalImage/pixels';
+import { clampServiceCandidateOutsideMask } from '@/lib/automation/generalImage/areaEdit';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
@@ -193,6 +194,7 @@ const CRITIC_COVERAGE_FINDING_PAD = 16;
 
 function createInitialView(): GeneralImageTaskView {
   return {
+    partialPreview: null,
     taskId: null, assignmentId: null, step: 0, criteriaRevisions: Object.freeze([]), requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', goal: '', journal: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0,
     pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0,
     question: null, summary: '', unmet: [], terminalReason: null, modelRefusalCause: null, delivery: null, experiments: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 0, modelReceipts: [], observations: [], inspections: 0, error: null,
@@ -220,6 +222,7 @@ function cloneView(view: GeneralImageTaskView): GeneralImageTaskView {
     unmet: Object.freeze([...view.unmet]),
     requirements: Object.freeze(view.requirements.map(requirement => Object.freeze({ ...requirement }))),
     steps: Object.freeze(view.steps.map(step => Object.freeze({ ...step, requirementIds: Object.freeze([...step.requirementIds]) }))),
+    partialPreview: view.partialPreview ? Object.freeze({ ...view.partialPreview, pixels: Object.freeze({ ...view.partialPreview.pixels }) }) : null,
     ...(view.regionPreviews === undefined ? {} : { regionPreviews: Object.freeze([...view.regionPreviews]) }),
   });
 }
@@ -684,8 +687,8 @@ export function createGeneralImageTaskController(
     if ((next.selectedCandidateId !== undefined && next.selectedCandidateId !== view.selectedCandidateId) || (next.incumbentCandidateId !== undefined && next.incumbentCandidateId !== view.incumbentCandidateId) || (next.pendingDirection !== undefined && next.pendingDirection !== view.pendingDirection)) workingInputs.selectionChanged();
     if ((next.intentRevision !== undefined && next.intentRevision !== view.intentRevision) || (next.pendingDirection !== undefined && next.pendingDirection !== view.pendingDirection) || (next.phase !== undefined && ['stopped', 'expired', 'failed', 'published'].includes(next.phase))) { selectRepairCandidate(null); continuationReviews.reset(); }
     if ((next.intentRevision !== undefined && next.intentRevision !== view.intentRevision) || (next.phase !== undefined && ['stopped', 'expired', 'failed', 'published'].includes(next.phase))) { workingInputs.reset(); plannerEvidence.reset(); }
-    if (taskRetired() && ['ready', 'partial', 'unsupported', 'needs-input'].includes(next.phase ?? view.phase) && !transition) next = { ...next, notice: retiredTaskNotice(), question: null };
-    view = { ...view, ...next, ...(terminal ? { holdRequested: false } : {}) };
+    if (!stopTeardown && taskRetired() && ['ready', 'partial', 'unsupported', 'needs-input'].includes(next.phase ?? view.phase) && !transition) next = { ...next, notice: retiredTaskNotice(), question: null };
+    view = { ...view, ...next, ...(terminal ? { holdRequested: false, partialPreview: null } : {}) };
     view = { ...view, canContinue: continuationAvailable(), canProceed: canProceed() };
     emit();
   };
@@ -707,7 +710,7 @@ export function createGeneralImageTaskController(
   const endRequest = (request: Readonly<{ token: number; epoch: number; taskId: string | null; assignmentId: string | null }>, trackLate = true) => {
     const ownsActiveRequest = request.token === requestSequence && request.taskId === view.taskId && request.assignmentId === view.assignmentId;
     if (ownsActiveRequest) {
-      set({ activeRequest: null });
+      set({ activeRequest: null, partialPreview: null });
     }
     if (trackLate && (request.epoch !== epoch || request.taskId !== view.taskId || request.assignmentId !== view.assignmentId)) {
       noteLateResult(request);
@@ -794,7 +797,7 @@ export function createGeneralImageTaskController(
     candidateEffectiveMasks.clear(); candidateTargetRects.clear();
     regionState = releaseGeneralImageTaskRegions(regionState);
     regionPreviews = [];
-    set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, notice: null, regions: Object.freeze([]), regionPreviews });
+    set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, partialPreview: null, notice: null, regions: Object.freeze([]), regionPreviews });
     if (disposed || epoch !== intentEpoch) return null;
     diagnostics.reset(); candidateDiagnostics.reset();
     return revision;
@@ -2082,7 +2085,7 @@ export function createGeneralImageTaskController(
         if (humanOptions) {
           humanRetry = { proposal, request };
           for (const candidate of view.candidates) { workingInputs.forget(candidate.id); candidatePrograms.delete(candidate.id); candidateLedgerShapes.delete(candidate.id); candidateEffectiveMasks.delete(candidate.id); }
-          set({ candidates: [], selectedCandidateId: null, incumbentCandidateId: null });
+          set({ candidates: [], selectedCandidateId: null, incumbentCandidateId: null, partialPreview: null });
         }
         set({ phase: 'experimenting', humanCandidates: humanOptions, imageVariantsPending: true, imageCostMicros: assignmentReserved, activeRequirementIds: Object.freeze(claimed) });
         journal('plan', VARIANTS_COPY.admitted(count, count * ceiling, humanOptions ? 0 : count * refreshed.expertReviewCeilingMicros, humanOptions ? 0 : refreshed.selectorCeilingMicros));
@@ -2092,6 +2095,14 @@ export function createGeneralImageTaskController(
           outcome = await runGeneralImageVariants({
             request: { version: GENERAL_IMAGE_PROTOCOL, taskId: task, intentEpoch: requestRevision, requestId: batch.identity.requestId, ...(humanOptions ? { humanSelection: true } : {}), source, mask, variants: proposal.variants, imageService: service, maxCostMicrosPerCall: ceiling, reviewCeilingMicros: refreshed.expertReviewCeilingMicros, selectorCeilingMicros: refreshed.selectorCeilingMicros },
             worker, signal: abort!.signal, holds: variantReviews, current: eligible, revoked: () => batch.revoked,
+            onPartial: humanOptions ? (partial) => {
+              if (!eligible() || view.candidates.length > 0) return;
+              if (partial.pixels.width !== source.width || partial.pixels.height !== source.height) return;
+              const decoded = decodeGeneralImagePixels(partial.pixels);
+              if (!decoded) return;
+              decoded.fill(0);
+              set({ partialPreview: Object.freeze({ index: partial.index, total: partial.total, pixels: Object.freeze({ width: partial.pixels.width, height: partial.pixels.height, rgbaBase64: partial.pixels.rgbaBase64 }) }) });
+            } : undefined,
             operation: async (kind, action) => {
               const active = beginRequest(kind, kind === 'image-edit' ? { reservedMicros: count * ceiling } : {});
               try { if (kind !== 'image-variants-finish' && !eligible()) throw new Error(VARIANTS_COPY.stale); return await action(); }
@@ -2119,7 +2130,7 @@ export function createGeneralImageTaskController(
               if (!eligible()) return null;
               if (humanOptions && retained && candidate.hardChecks === 'passed' && candidate.measurement.changedPixels > 0) {
                 const ready: GeneralImageCandidate = Object.freeze({ ...candidate, review: 'unreviewed', reviewSummary: VARIANTS_COPY.humanChoice });
-                set({ candidates: Object.freeze([...view.candidates, ready]), selectedCandidateId: view.selectedCandidateId ?? ready.id });
+                set({ candidates: Object.freeze([...view.candidates, ready]), selectedCandidateId: view.selectedCandidateId ?? ready.id, partialPreview: null });
                 return ready;
               }
               if (!retained || candidate.measurement.changedPixels === 0) { updateCandidate(candidate, 'unreviewed', VARIANTS_COPY.reviewUnavailable, []); return null; }
@@ -2799,7 +2810,15 @@ export function createGeneralImageTaskController(
           if (currentWorking && (!incumbent || !context || view.selectedCandidateId !== incumbent.id || !workingInputs.activationCurrent(incumbent, context, currentWorking))) { releaseUnsentWorking(); feedback = WORKING_COPY.stale; continue; }
           if (repairSelection && !repairSelection.isCurrent()) { releaseUnsentWorking(); feedback = REPAIR_COPY.stale; continue; }
           if (proposal.reference && !originalReferenceCapability()) { releaseUnsentWorking(); feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable; continue; }
-          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, abort!.signal);
+          const onPartial = (partial: NonNullable<GeneralImageTaskView['partialPreview']>) => {
+            if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask || requestRevision !== view.intentRevision || pendingDirection !== null || active.token !== requestSequence) return;
+            if (partial.pixels.width !== source.width || partial.pixels.height !== source.height) return;
+            const decoded = decodeGeneralImagePixels(partial.pixels);
+            if (!decoded) return;
+            decoded.fill(0);
+            set({ partialPreview: Object.freeze({ index: partial.index, total: partial.total, pixels: Object.freeze({ width: partial.pixels.width, height: partial.pixels.height, rgbaBase64: partial.pixels.rgbaBase64 }) }) });
+          };
+          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, abort!.signal, onPartial);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           if (requestRevision !== view.intentRevision || pendingDirection !== null) {
             if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
@@ -2813,7 +2832,8 @@ export function createGeneralImageTaskController(
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
           if (service.costStatus === 'reported') { assignmentReserved -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved }); }
           if (workingBase && !preservesGeneralImageWorkingInput(source, workingBase, service.pixels, mask, repairSelection ? repairSelection.footprint : mask)) { const detail = repairSelection ? REPAIR_COPY.protection : WORKING_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue; }
-          result = { kind: 'candidate', pixels: service.pixels, ...(service.workingOutput ? { workingOutput: service.workingOutput } : {}), report: { summary: service.summary, measurements: service.measurements } };
+          const servicePixels = !workingBase && !service.workingOutput && serviceMask !== null && proposal.maskAssetId === serviceMask.id ? clampServiceCandidateOutsideMask(serviceSource, service.pixels, serviceMask) : service.pixels;
+          result = { kind: 'candidate', pixels: servicePixels, ...(service.workingOutput ? { workingOutput: service.workingOutput } : {}), report: { summary: service.summary, measurements: service.measurements } };
         } catch (error) {
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           continuationReviews.discardPending();

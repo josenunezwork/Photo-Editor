@@ -1,0 +1,387 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
+import { useEditorStore } from '@/state/editorStore';
+import type { PixelBuffer } from '@/tools/select/fuzzy';
+import { ASK_AREA_COPY } from './askAreaCopy';
+import {
+  pickObjectAtPoint,
+  rasterizeRoughBrushStroke,
+  type AskAreaPoint,
+  type CutoutResult,
+} from './askAreaSegmentation';
+import {
+  setAskAreaFinding,
+  setAskAreaToolMode,
+  setAskMarkedArea,
+  useActiveAskArea,
+} from './askAreaState';
+
+const MAX_WASH_EDGE = 1536;
+const DEFAULT_ASK_RGB: readonly [number, number, number] = [255, 122, 80];
+
+export function parseCssColorRgb(raw: string): readonly [number, number, number] {
+  const trimmed = raw.trim();
+  const hex6 = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(trimmed);
+  if (hex6) {
+    return [parseInt(hex6[1]!, 16), parseInt(hex6[2]!, 16), parseInt(hex6[3]!, 16)];
+  }
+  const hex3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(trimmed);
+  if (hex3) {
+    return [
+      parseInt(hex3[1]! + hex3[1]!, 16),
+      parseInt(hex3[2]! + hex3[2]!, 16),
+      parseInt(hex3[3]! + hex3[3]!, 16),
+    ];
+  }
+  const rgbMatch = /^rgba?\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)/i.exec(trimmed);
+  if (rgbMatch) {
+    return [
+      Math.min(255, Number(rgbMatch[1])),
+      Math.min(255, Number(rgbMatch[2])),
+      Math.min(255, Number(rgbMatch[3])),
+    ];
+  }
+  return DEFAULT_ASK_RGB;
+}
+
+function readAskSignatureRgb(): readonly [number, number, number] {
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') {
+    return DEFAULT_ASK_RGB;
+  }
+  const token = getComputedStyle(document.documentElement).getPropertyValue('--ask');
+  return token ? parseCssColorRgb(token) : DEFAULT_ASK_RGB;
+}
+
+export interface AskAreaCanvasOverlayProps {
+  readonly active: boolean;
+  readonly suppressed?: boolean;
+  readonly sampleMergedPixels?: (() => PixelBuffer | null) | undefined;
+  readonly composerRef?: RefObject<HTMLTextAreaElement | null>;
+  readonly computeCutout?: (
+    source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly documentId: string },
+    signal: AbortSignal,
+  ) => Promise<CutoutResult | null>;
+}
+
+/**
+ * Portals Ask's soft `--ask` feathered wash and pointer marking gestures (`Point at Object` and
+ * `Brush Area`) over `#canvas-workspace` without writing History or altering `CanvasView`.
+ */
+export function AskAreaCanvasOverlay({
+  active,
+  suppressed = false,
+  sampleMergedPixels,
+  composerRef,
+  computeCutout,
+}: AskAreaCanvasOverlayProps) {
+  const openDocument = useEditorStore((s) => s.document);
+  const viewport = useEditorStore((s) => s.viewport);
+  const draftPresent = useCanvasDraftPresent();
+  const area = useActiveAskArea(openDocument);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
+  const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const strokeRef = useRef<{
+    pointerId: number;
+    points: AskAreaPoint[];
+    radiusDocPx: number;
+    baseMask: Float32Array | null;
+    docId: string;
+    revision: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const pickAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setHost(document.getElementById('canvas-workspace'));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      pickAbortRef.current?.abort();
+      setAskAreaFinding(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    if ((!active || suppressed) && area.toolMode !== 'idle') {
+      setAskAreaToolMode('idle');
+    }
+  }, [active, area.toolMode, suppressed]);
+
+  useEffect(() => {
+    if (area.toolMode === 'idle') {
+      setLiveBrushMask(null);
+      setCursorDoc(null);
+      return undefined;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        strokeRef.current = null;
+        setLiveBrushMask(null);
+        setAskAreaToolMode('idle');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [area.toolMode]);
+
+  const displayedMask = liveBrushMask ?? area.featheredMask;
+  const visible = active && !suppressed && !draftPresent && host !== null && openDocument !== null
+    && (displayedMask !== null || area.toolMode !== 'idle');
+
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (!element || !visible || !openDocument || !displayedMask) return;
+    if (displayedMask.length !== openDocument.width * openDocument.height) return;
+    let context: CanvasRenderingContext2D | null = null;
+    try {
+      context = element.getContext('2d');
+    } catch {
+      context = null;
+    }
+    if (!context) return;
+
+    const longest = Math.max(openDocument.width, openDocument.height);
+    const scale = longest > MAX_WASH_EDGE ? MAX_WASH_EDGE / longest : 1;
+    const washW = Math.max(1, Math.round(openDocument.width * scale));
+    const washH = Math.max(1, Math.round(openDocument.height * scale));
+    if (element.width !== washW) element.width = washW;
+    if (element.height !== washH) element.height = washH;
+
+    const [askR, askG, askB] = readAskSignatureRgb();
+    const image = context.createImageData(washW, washH);
+    const pixels = image.data;
+    const docW = openDocument.width;
+    const docH = openDocument.height;
+
+    for (let y = 0; y < washH; y += 1) {
+      const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / washH));
+      const srcRow = sy * docW;
+      const dstRow = y * washW;
+      for (let x = 0; x < washW; x += 1) {
+        const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / washW));
+        const w = displayedMask[srcRow + sx]!;
+        if (w <= 0.002) continue;
+        const idx = (dstRow + x) * 4;
+        pixels[idx] = askR;
+        pixels[idx + 1] = askG;
+        pixels[idx + 2] = askB;
+        pixels[idx + 3] = Math.min(132, Math.max(1, Math.round(w * 112)));
+      }
+    }
+    context.putImageData(image, 0, 0);
+  }, [displayedMask, openDocument, visible]);
+
+  if (!visible || !host || !openDocument) return null;
+
+  const frame = {
+    left: viewport.panX,
+    top: viewport.panY,
+    width: openDocument.width * viewport.zoom,
+    height: openDocument.height * viewport.zoom,
+  };
+  const interactive = area.toolMode !== 'idle';
+  const brushRadiusDocPx = Math.max(6, Math.round(22 / Math.max(0.05, viewport.zoom)));
+
+  const clientToDocument = (event: ReactPointerEvent<HTMLDivElement>): AskAreaPoint => {
+    const rect = host.getBoundingClientRect();
+    const zoom = viewport.zoom > 0 && Number.isFinite(viewport.zoom) ? viewport.zoom : 1;
+    const x = (event.clientX - rect.left - viewport.panX) / zoom;
+    const y = (event.clientY - rect.top - viewport.panY) / zoom;
+    return {
+      x: Math.min(openDocument.width - 0.001, Math.max(0, x)),
+      y: Math.min(openDocument.height - 0.001, Math.max(0, y)),
+    };
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!interactive || event.button !== 0 || area.finding) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pt = clientToDocument(event);
+    setCursorDoc(pt);
+
+    if (area.toolMode === 'point') {
+      const sample = sampleMergedPixels?.() ?? null;
+      const binding = {
+        documentId: openDocument.id,
+        revision: openDocument.revision,
+        width: openDocument.width,
+        height: openDocument.height,
+      };
+      if (!sample) {
+        const fallbackSpot = rasterizeRoughBrushStroke(
+          [pt],
+          Math.max(8, Math.round(Math.min(openDocument.width, openDocument.height) * 0.08)),
+          openDocument.width,
+          openDocument.height,
+        );
+        setAskMarkedArea(binding, fallbackSpot);
+        setAskAreaToolMode('idle');
+        composerRef?.current?.focus({ preventScroll: true });
+        return;
+      }
+      pickAbortRef.current?.abort();
+      const abort = new AbortController();
+      pickAbortRef.current = abort;
+      setAskAreaFinding(true);
+      void pickObjectAtPoint({
+        sample,
+        docWidth: openDocument.width,
+        docHeight: openDocument.height,
+        docX: pt.x,
+        docY: pt.y,
+        documentId: openDocument.id,
+        signal: abort.signal,
+        ...(computeCutout ? { computeCutout } : {}),
+      })
+        .then((mask) => {
+          if (abort.signal.aborted) return;
+          const liveDoc = useEditorStore.getState().document;
+          if (
+            mask
+            && liveDoc
+            && liveDoc.id === binding.documentId
+            && liveDoc.revision === binding.revision
+          ) {
+            setAskMarkedArea(binding, mask);
+          }
+          setAskAreaToolMode('idle');
+          composerRef?.current?.focus({ preventScroll: true });
+        })
+        .finally(() => {
+          if (pickAbortRef.current === abort) {
+            pickAbortRef.current = null;
+            setAskAreaFinding(false);
+          }
+        });
+      return;
+    }
+
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    const baseMask = area.source === 'ask' ? area.featheredMask : null;
+    strokeRef.current = {
+      pointerId: event.pointerId,
+      points: [pt],
+      radiusDocPx: brushRadiusDocPx,
+      baseMask,
+      docId: openDocument.id,
+      revision: openDocument.revision,
+      width: openDocument.width,
+      height: openDocument.height,
+    };
+    setLiveBrushMask(
+      rasterizeRoughBrushStroke([pt], brushRadiusDocPx, openDocument.width, openDocument.height, baseMask),
+    );
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!interactive) return;
+    const pt = clientToDocument(event);
+    setCursorDoc(pt);
+    const stroke = strokeRef.current;
+    if (!stroke || stroke.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const prev = stroke.points[stroke.points.length - 1]!;
+    if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < Math.max(1, stroke.radiusDocPx * 0.2)) return;
+    stroke.points.push(pt);
+    setLiveBrushMask(
+      rasterizeRoughBrushStroke(
+        stroke.points,
+        stroke.radiusDocPx,
+        stroke.width,
+        stroke.height,
+        stroke.baseMask,
+      ),
+    );
+  };
+
+  const finishBrushStroke = (pointerId: number, target: HTMLDivElement) => {
+    const stroke = strokeRef.current;
+    if (!stroke || stroke.pointerId !== pointerId) return;
+    strokeRef.current = null;
+    target.releasePointerCapture?.(pointerId);
+    const committed = rasterizeRoughBrushStroke(
+      stroke.points,
+      stroke.radiusDocPx,
+      stroke.width,
+      stroke.height,
+      stroke.baseMask,
+    );
+    setLiveBrushMask(null);
+    const liveDoc = useEditorStore.getState().document;
+    if (liveDoc && liveDoc.id === stroke.docId && liveDoc.revision === stroke.revision) {
+      setAskMarkedArea(
+        {
+          documentId: stroke.docId,
+          revision: stroke.revision,
+          width: stroke.width,
+          height: stroke.height,
+        },
+        committed,
+      );
+    }
+  };
+
+  return createPortal(
+    <section
+      aria-label={ASK_AREA_COPY.canvasOverlayRegion}
+      data-ask-area-overlay={area.toolMode}
+      className="pointer-events-none absolute inset-0 z-[7] overflow-hidden"
+    >
+      <div
+        data-ask-area-surface={interactive ? area.toolMode : undefined}
+        className={`absolute ${interactive ? 'pointer-events-auto cursor-crosshair touch-none' : 'pointer-events-none'}`}
+        style={frame}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(event) => {
+          if (interactive) {
+            event.stopPropagation();
+            finishBrushStroke(event.pointerId, event.currentTarget);
+          }
+        }}
+        onPointerCancel={(event) => {
+          if (strokeRef.current?.pointerId === event.pointerId) {
+            strokeRef.current = null;
+            setLiveBrushMask(null);
+          }
+        }}
+      >
+        {displayedMask ? (
+          <canvas
+            ref={canvasRef}
+            role="img"
+            aria-label={ASK_AREA_COPY.canvasWashLabel}
+            data-ask-area-wash="true"
+            className="pointer-events-none absolute inset-0 h-full w-full select-none"
+          />
+        ) : null}
+        {area.toolMode === 'brush' && cursorDoc ? (
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            viewBox={`0 0 ${openDocument.width} ${openDocument.height}`}
+          >
+            <circle
+              cx={cursorDoc.x}
+              cy={cursorDoc.y}
+              r={brushRadiusDocPx}
+              fill="none"
+              stroke="var(--ask)"
+              strokeWidth="1.5"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+        ) : null}
+      </div>
+    </section>,
+    host,
+  );
+}

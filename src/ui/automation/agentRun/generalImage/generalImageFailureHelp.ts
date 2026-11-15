@@ -1,0 +1,111 @@
+import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
+import { generalImageFailureCause, generalImageNothingDelivered, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
+import { GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
+
+export type GeneralImageFailureActionKind = 'try-again' | 'try-on-device' | 'change-request';
+
+export const GENERAL_IMAGE_FAILURE_HELP_COPY = Object.freeze({
+  actions: Object.freeze({
+    'try-again': 'Try Again',
+    'try-on-device': 'Try on Device',
+    'change-request': 'Change the Request',
+  }),
+});
+
+export interface GeneralImageFailureHelp {
+  readonly sentence: string;
+  readonly action: GeneralImageFailureActionKind;
+  readonly actionLabel: string;
+}
+
+export interface GeneralImageFailureHelpOptions {
+  readonly selected: GeneralImageCandidate | null;
+  readonly canRetry: boolean;
+  readonly canRetryExpired: boolean;
+  readonly canTryOnDevice: boolean;
+}
+
+export function generalImageSpendingStopped(view: GeneralImageTaskView): boolean {
+  return view.terminalReason === 'model-allowance'
+    || view.delivery?.stopReason === 'model-allowance'
+    || view.modelRefusalCause === 'allowance-exhausted';
+}
+
+function closedSentence(view: GeneralImageTaskView, selected: GeneralImageCandidate | null): string {
+  if (generalImageSpendingStopped(view)) return RESULT_COPY.spendingStopped;
+  if (view.notice?.kind === 'publication-uncertain') return RESULT_COPY.uncertain;
+  if (view.notice?.kind === 'continuation-refused') {
+    return requiresGeneralImageFreshTask(view) ? RECOVERY_COPY.guidance.freshTask : RECOVERY_COPY.guidance.continuationRefused;
+  }
+  if (view.notice?.kind === 'retirement-failed') return RECOVERY_COPY.guidance.retirementFailed;
+  if (view.notice?.kind === 'worker-changed') return RECOVERY_COPY.guidance.workerChanged;
+  if (view.notice?.kind === 'worker-unavailable') return RECOVERY_COPY.guidance.workerUnavailable;
+  if (view.phase === 'expired') return RESULT_COPY.timeExpired;
+  if (view.phase === 'unsupported') return RESULT_COPY.unsupported;
+  return generalImageFailureCause(view)
+    ?? (selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : RECOVERY_COPY.safeError);
+}
+
+/**
+ * Closed one-sentence attention message for any request needing attention; never reads raw error or model text.
+ */
+export function generalImageAttentionSentence(view: GeneralImageTaskView, selected: GeneralImageCandidate | null): string {
+  return closedSentence(view, selected);
+}
+
+/**
+ * Maps a refused, failed or timed-out engine request without a keepable result to one plain sentence and one
+ * sensible action, using closed controller state only so raw provider text can never appear.
+ */
+export function generalImageFailureHelp(
+  view: GeneralImageTaskView,
+  options: GeneralImageFailureHelpOptions,
+): GeneralImageFailureHelp | null {
+  if (view.taskId === null || view.notice !== null) return null;
+  const hasKeepable = options.selected !== null && options.selected.hardChecks === 'passed';
+  if (hasKeepable) return null;
+
+  const spending = generalImageSpendingStopped(view);
+  const endedWithoutResult = view.phase === 'failed'
+    || view.phase === 'unsupported'
+    || view.phase === 'expired'
+    || generalImageNothingDelivered(view)
+    || spending;
+  if (!endedWithoutResult) return null;
+
+  const sentence = spending
+    ? RESULT_COPY.spendingStopped
+    : view.phase === 'expired'
+      ? RESULT_COPY.timeExpired
+      : view.phase === 'unsupported'
+        ? RESULT_COPY.unsupported
+        : generalImageFailureCause(view)
+          ?? (options.selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN);
+
+  let action: GeneralImageFailureActionKind;
+  if (view.phase === 'expired' || view.terminalReason === 'expired') {
+    action = options.canRetryExpired || options.canRetry ? 'try-again' : 'change-request';
+  } else if (
+    options.canTryOnDevice && (
+      spending
+      || view.modelRefusalCause === 'allowance-exhausted'
+      || view.modelRefusalCause === 'provider-auth'
+      || view.terminalReason === 'model-allowance'
+      || view.terminalReason === 'model-call-limit'
+      || (!options.canRetry && view.terminalReason === 'provider-unavailable')
+    )
+  ) {
+    action = 'try-on-device';
+  } else if (options.canRetry) {
+    action = 'try-again';
+  } else {
+    action = 'change-request';
+  }
+
+  return Object.freeze({
+    sentence,
+    action,
+    actionLabel: GENERAL_IMAGE_FAILURE_HELP_COPY.actions[action],
+  });
+}

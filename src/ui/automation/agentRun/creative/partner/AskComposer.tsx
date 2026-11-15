@@ -1,6 +1,6 @@
 import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
 import { ArrowUp, X } from 'lucide-react';
-import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref, type ReactNode } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askCharacterCount, askComposerLabel } from './askCopy';
@@ -23,11 +23,13 @@ export interface AskComposerProps {
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   readonly primary?: boolean;
   readonly estimate?: ReactNode;
+  readonly areaControls?: ReactNode;
+  readonly areaTools?: ReactNode;
 }
 
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
-  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate }: AskComposerProps) {
+  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -58,7 +60,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   };
   const [example, setExample] = useState(0);
   const describedReason = disabledReason ? `${id}-reason` : reasonId ?? null;
-  return <form className={`grid shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
+  return <form className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }}>
     {/* The label keeps naming the field for assistive technology at every height; a
         short viewport just stops spending a visible line on it, and the placeholder
@@ -67,6 +69,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         textarea is honoured by browsers but not by every name resolver that reads
         this surface, and the field may never be the anonymous control. */}
     <label className={`text-[13px] font-medium text-primary ${ASK_SHORT_CHROME.hideLine}`} htmlFor={id}>{askComposerLabel(continuation)}</label>
+    {areaControls ?? null}
     <div className="relative" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
       className={`focus-ring ask-focus-ring min-h-[54px] max-h-[122px] w-full resize-none overflow-y-auto rounded border border-control bg-input pl-3 pr-16 py-4 text-[13px] leading-5 text-primary placeholder:text-muted`}
@@ -114,13 +117,14 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </button>
     </div>
     {estimate}
-    <GeneralImageCandidateOptions disabled={compositionActive} />
+    {typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={compositionActive} /> : null}
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
-    <div className="flex h-8 items-center gap-2">
+    <div className="flex h-8 min-w-0 items-center gap-2">
       <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
-        className="min-h-[1.5em] min-w-0 flex-1 text-[11px] leading-4 text-muted">{showHint ? ASK_COPY.shortcut : null}</p>
+        className="min-h-[1.5em] min-w-0 flex-1 truncate text-[11px] leading-4 text-muted">{showHint ? ASK_COPY.shortcut : null}</p>
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric shrink-0 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
-      <div className="h-8 w-8 shrink-0">
+      <div className={`flex h-8 shrink-0 items-center justify-end gap-1 ${areaTools ? '' : 'w-8'}`}>
+        {areaTools ?? null}
         {text.length > 0 ? <button className="focus-ring inline-flex h-8 w-8 items-center justify-center rounded text-secondary hover:bg-hover disabled:opacity-50"
           type="button" aria-label={ASK_COPY.clearUnsentWords} title={ASK_COPY.clearUnsentWords} disabled={compositionActive}
           onClick={event => { if (!composing.current) onClear(event.currentTarget); }}><X size={14} aria-hidden="true" /></button> : null}

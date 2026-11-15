@@ -127,7 +127,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       <p className="text-[12px] text-secondary">{mode === 'same' ? `${COPY.same}: ${COPY.sameMeaning}` : COPY.matchMeaning}</p>
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
         {targets.map(target => <label key={target.id} className="grid min-w-0 gap-1 text-[12px]">
-          <span className="relative aspect-square overflow-hidden rounded border border-border bg-surface">
+          <span className="relative aspect-square overflow-hidden rounded border border-border bg-canvas">
             {target.preview ? <img alt="" src={target.preview.url} className="h-full w-full object-contain" /> : null}
             <input type="checkbox" aria-label={target.name} checked={selected.has(target.id)} disabled={running || adding || !!outcomes}
               className="absolute left-1 top-1" onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(target.id); else next.delete(target.id); return next; })} />
@@ -142,12 +142,12 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       {fileFailures.map((name, index) => <p key={`${name}-${index}`} className="text-[12px] text-secondary">{name}: {COPY.capacity}</p>)}
       {outcomes && !running ? <ul className="text-[12px] text-secondary">{skipped.map(item => <li key={item.id}>{item.name}: {item.reason}</li>)}</ul> : null}
       <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
-        <label className="grid gap-1 text-[12px]">{COPY.recipeName}<input value={recipeName} maxLength={120} className="rounded border border-border bg-surface px-2 py-1" onChange={event => { setRecipeName(event.target.value); setRecipeMessage(null); setSavedRecipeId(null); }} /></label>
+        <label className="grid gap-1 text-[12px]">{COPY.recipeName}<input value={recipeName} maxLength={120} className="rounded border border-border bg-input px-2 py-1" onChange={event => { setRecipeName(event.target.value); setRecipeMessage(null); setSavedRecipeId(null); }} /></label>
         <button type="button" disabled={running || adding || !recipeName.trim() || recipeMessage === COPY.recipeSaved} className={ASK_CONTROL_CLASS}
           onClick={() => { try { const recipe = saveAskSetRecipe(look, recipeName); setSavedRecipeId(recipe?.id ?? null); setRecipeMessage(recipe ? COPY.recipeSaved : COPY.recipeFailed); } catch { setRecipeMessage(COPY.recipeFailed); } }}>{COPY.recipe}</button>
       </div>
       <p className="text-[12px] text-secondary">{COPY.recipeMeaning}</p>
-      {savedRecipeId ? <label className="grid gap-1 text-[12px]">{COPY.recipeId}<input readOnly value={savedRecipeId} onFocus={event => event.currentTarget.select()} className="w-full rounded border border-border bg-surface px-2 py-1" /></label> : null}
+      {savedRecipeId ? <label className="grid gap-1 text-[12px]">{COPY.recipeId}<input readOnly value={savedRecipeId} onFocus={event => event.currentTarget.select()} className="w-full rounded border border-border bg-input px-2 py-1" /></label> : null}
       {recipeMessage ? <p role="status" className="text-[12px] text-secondary">{recipeMessage}</p> : null}
     </div>
   </Dialog>;

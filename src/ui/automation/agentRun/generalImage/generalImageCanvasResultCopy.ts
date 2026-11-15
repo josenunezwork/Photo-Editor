@@ -17,6 +17,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   unsupported: 'The engine could not make this change.',
   uncertain: 'Check your photo and History before trying again; the last edit may already be there.',
   resultReady: 'Your edit is ready.',
+  onlyMarkedAreaChanged: 'Only the marked area changed',
   slider: 'Drag to compare before and after',
   tryAgain: 'Try Again',
   discard: 'Discard',
@@ -29,6 +30,25 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   stageTimingMeaning: 'Approximate recorded stages, including local work and waiting. Planning and editing have no separate recorded boundary.',
   progressRegion: 'Work in progress on your photo',
   step: Object.freeze({ planning: 'Planning the edit', editing: 'Making the edit', checking: 'Checking it — you can keep it now', working: 'Working' }),
+  photoStep: Object.freeze({
+    reading: 'Reading your photo',
+    planning: 'Planning',
+    painting: 'Painting',
+    checking: 'Checking',
+  }),
+  expectedFirstRun: 'usually about a minute',
+  expectedSeconds: (seconds: number) => `usually about ${String(seconds)}s`,
+  expectedMinutes: (minutes: number) => minutes === 1 ? 'usually about a minute' : `usually about ${String(minutes)} minutes`,
+  expectedMinutesSeconds: (minutes: number, seconds: number) => `usually about ${String(minutes)}m ${String(seconds)}s`,
+  pillTiming: (elapsedMs: number, expectedLabel: string) => {
+    const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
+    const clock = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
+    return `${clock} · ${expectedLabel}`;
+  },
+  partialAlt: 'Unfinished preview emerging on your photo',
+  awayTitlePrefix: '● Ready — ',
+  notificationTitle: 'Your photo edit is ready',
+  notificationBody: 'Return to GIMPshop Web to review or keep it.',
   elapsed: (ms: number) => { const seconds = Math.floor(ms / 1000); return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')} so far`; },
   attemptLabel: (number: number) => `Draft ${String(number)} · still working`,
   attemptAlt: (number: number) => `Draft ${String(number)}, shown over your photo`,
@@ -71,9 +91,23 @@ export function generalImageQuietSpend(model: number, modelLimit: number, image:
 }
 
 
+export type GeneralImagePhotoWorkStep = 'reading' | 'planning' | 'painting' | 'checking';
+
 export function generalImageWorkStep(phase: string): 'planning' | 'editing' | 'checking' | 'working' {
   if (phase === 'planning') return 'planning';
   if (phase === 'experimenting') return 'editing';
   if (phase === 'reviewing') return 'checking';
   return 'working';
+}
+
+export function generalImagePhotoWorkStep(
+  phase: string,
+  activeKind: string | null = null,
+  hasRequirements = false,
+): GeneralImagePhotoWorkStep {
+  if (activeKind === 'capture' || activeKind === 'worker-status' || activeKind === 'region') return 'reading';
+  if (phase === 'reviewing' || activeKind === 'image-variants-select') return 'checking';
+  if (phase === 'experimenting' || activeKind === 'image-edit' || activeKind === 'image-variants-finish' || activeKind === 'experiment' || activeKind === 'compose') return 'painting';
+  if (phase === 'planning') return hasRequirements ? 'planning' : 'reading';
+  return 'painting';
 }

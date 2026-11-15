@@ -1,14 +1,15 @@
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageImageVariantOutcome, GeneralImageImageVariantReceipt, GeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantTypes';
 import { ImageServiceFailure } from './imageServiceFailure';
 
 export interface HumanImageCandidatePorts {
-  readonly imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal) => Promise<GeneralImageServiceResult>;
-  readonly imageEditMany?: (request: GeneralImageServiceRequest, signal: AbortSignal) => Promise<readonly GeneralImageServiceResult[]>;
+  readonly imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => Promise<GeneralImageServiceResult>;
+  readonly imageEditMany?: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => Promise<readonly GeneralImageServiceResult[]>;
   readonly acquireImage: (signal: AbortSignal) => Promise<() => void>;
   readonly verifyCurrent: (signal?: AbortSignal) => Promise<boolean>;
   readonly onOutcome?: (outcome: GeneralImageImageVariantOutcome) => void;
+  readonly onPartial?: GeneralImagePartialPreviewListener;
   readonly signal: AbortSignal;
 }
 
@@ -21,6 +22,10 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
   failed: (ordinal: number, failure: ImageServiceFailure) => void;
 }>): Promise<readonly GeneralImageImageVariantOutcome[]> {
   const { signal } = ports;
+  let outcomeSettled = false;
+  const forwardPartial: GeneralImagePartialPreviewListener | undefined = ports.onPartial
+    ? partial => { if (!outcomeSettled && host.current() && !signal.aborted) ports.onPartial!(partial); }
+    : undefined;
   const outbound = (ordinal: number): GeneralImageServiceRequest => ({ version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: request.intentEpoch, source: request.source, mask: request.mask, prompt: request.variants[ordinal]!.prompt, maxCostMicros: request.maxCostMicrosPerCall, imageService: request.imageService });
   let nativeDispatchedAt: number | null = null;
   const native = ports.imageEditMany ? (async () => {
@@ -28,7 +33,7 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
     try {
       if (!host.current() || !await ports.verifyCurrent(signal) || !host.current()) throw new ImageServiceFailure('input', 'notSent');
       nativeDispatchedAt = Date.now();
-      const results = await ports.imageEditMany!(outbound(0), signal);
+      const results = forwardPartial ? await ports.imageEditMany!(outbound(0), signal, forwardPartial) : await ports.imageEditMany!(outbound(0), signal);
       if (results.length !== request.variants.length) throw new ImageServiceFailure('invalid', 'sent');
       return results;
     } finally { release(); }
@@ -42,7 +47,8 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
       else {
         release = await ports.acquireImage(signal);
         if (!host.current() || !await ports.verifyCurrent(signal) || !host.current()) throw new ImageServiceFailure('input', 'notSent');
-        dispatchedAt = Date.now(); raw = await ports.imageEdit(outbound(ordinal), signal);
+        dispatchedAt = Date.now();
+        raw = ordinal === 0 && forwardPartial ? await ports.imageEdit(outbound(ordinal), signal, forwardPartial) : await ports.imageEdit(outbound(ordinal), signal);
       }
       result = parseGeneralImageServiceResult(raw);
       if (!result || result.method || result.workingOutput || result.chargedMicros > request.maxCostMicrosPerCall) throw new ImageServiceFailure('invalid', 'sent');
@@ -57,6 +63,7 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
     const dispatch = failure?.dispatch ?? 'sent';
     const receipt: GeneralImageImageVariantReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: host.batchId, variantId: host.variantId(ordinal), ordinal, reservedMicros: request.maxCostMicrosPerCall, retainedMicros: dispatch === 'notSent' ? 0 : request.maxCostMicrosPerCall, dispatch, dispatchedAt, settledAt: Date.now() };
     const outcome: GeneralImageImageVariantOutcome = result ? { kind: 'candidate', receipt, result } : { kind: 'failed', receipt, failure: { code: 'image-service-failed', kind: failure!.kind, dispatch } };
+    outcomeSettled = true;
     if (host.current() && !signal.aborted) ports.onOutcome?.(outcome);
     return outcome;
   }));

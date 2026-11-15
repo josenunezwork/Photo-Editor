@@ -19,6 +19,8 @@ import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWor
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -70,6 +72,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   cleanup();
+  resetAskAreaState();
   useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
@@ -552,7 +555,7 @@ describe('Ask production workspace host', () => {
       const root = document.querySelector('[data-ask-experience="true"]')!;
       const visible = (selector: string) => [...root.querySelectorAll(selector)].filter(shown);
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => starter.group === 'fixes').map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => `✦${starter.label}`), ...ASK_IMAGE_STARTERS.map(starter => `✦${starter.label}`), ...ASK_STARTERS.filter(starter => starter.group !== 'fixes').map(starter => starter.label), ENGINE_CONNECTION_COPY.copy, ASK_COPY.submit, '1', '3']);
+        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => starter.group === 'fixes').map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => `✦${starter.label}`), ...ASK_IMAGE_STARTERS.map(starter => `✦${starter.label}`), ...ASK_STARTERS.filter(starter => starter.group !== 'fixes').map(starter => starter.label), ENGINE_CONNECTION_COPY.copy, ASK_COPY.submit, '1', '3', ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);

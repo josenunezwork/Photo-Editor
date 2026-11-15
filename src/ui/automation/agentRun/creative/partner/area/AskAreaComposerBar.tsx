@@ -1,0 +1,127 @@
+import { Brush, MousePointerClick, X } from 'lucide-react';
+import { useEditorStore } from '@/state/editorStore';
+import { ASK_AREA_COPY } from './askAreaCopy';
+import {
+  clearAskMarkedArea,
+  toggleAskAreaToolMode,
+  useActiveAskArea,
+} from './askAreaState';
+
+export interface AskAreaComposerBarProps {
+  readonly disabled?: boolean;
+  readonly includeTools?: boolean;
+}
+
+function toggleButtonClass(active: boolean): string {
+  return `focus-ring ask-focus-ring inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-4 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+    active
+      ? 'border-ask bg-ask-muted font-medium text-primary'
+      : 'border-border bg-panel text-secondary hover:border-ask hover:text-primary'
+  }`;
+}
+
+/**
+ * Inline gesture buttons (`Point at Object` and `Brush Area`) mounted inside AskComposer's existing
+ * `h-8` footer row so marking an area is one click away without adding idle vertical height.
+ */
+export function AskAreaComposerTools({ disabled = false }: { readonly disabled?: boolean }) {
+  const openDocument = useEditorStore((s) => s.document);
+  const area = useActiveAskArea(openDocument);
+  if (!openDocument) return null;
+
+  return (
+    <div
+      role="group"
+      aria-label={ASK_AREA_COPY.areaControlsGroup}
+      data-ask-area-tools="true"
+      className="inline-flex shrink-0 items-center gap-1"
+    >
+      <button
+        type="button"
+        data-ask-area-tool="point"
+        aria-label={ASK_AREA_COPY.pointTool}
+        aria-pressed={area.toolMode === 'point'}
+        title={ASK_AREA_COPY.pointToolTooltip}
+        disabled={disabled || area.finding}
+        className={toggleButtonClass(area.toolMode === 'point')}
+        onClick={() => toggleAskAreaToolMode('point')}
+      >
+        <MousePointerClick size={12} aria-hidden="true" />
+        <span>{ASK_AREA_COPY.pointToolShort}</span>
+      </button>
+      <button
+        type="button"
+        data-ask-area-tool="brush"
+        aria-label={ASK_AREA_COPY.brushTool}
+        aria-pressed={area.toolMode === 'brush'}
+        title={ASK_AREA_COPY.brushToolTooltip}
+        disabled={disabled || area.finding}
+        className={toggleButtonClass(area.toolMode === 'brush')}
+        onClick={() => toggleAskAreaToolMode('brush')}
+      >
+        <Brush size={12} aria-hidden="true" />
+        <span>{ASK_AREA_COPY.brushToolShort}</span>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Shows the `"This area"` chip when an area is marked and a short live instruction while an area
+ * gesture is active; renders nothing when idle with no marked area so vertical chrome stays unchanged.
+ */
+export function AskAreaComposerBar({
+  disabled = false,
+  includeTools = false,
+}: AskAreaComposerBarProps) {
+  const openDocument = useEditorStore((s) => s.document);
+  const area = useActiveAskArea(openDocument);
+  if (!openDocument) return null;
+
+  const toolHint = area.finding
+    ? ASK_AREA_COPY.findingObject
+    : area.toolMode === 'point'
+      ? ASK_AREA_COPY.pointHint
+      : area.toolMode === 'brush'
+        ? ASK_AREA_COPY.brushHint
+        : null;
+
+  if (!includeTools && !area.hasArea && toolHint === null) {
+    return null;
+  }
+
+  return (
+    <div className="grid gap-1" data-ask-area-bar="true">
+      {area.hasArea || includeTools ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {area.hasArea ? (
+            <span
+              data-ask-area-chip="true"
+              data-ask-area-source={area.source ?? 'ask'}
+              className="inline-flex min-h-6 items-center gap-1 rounded-full border border-ask bg-ask-muted py-0.5 pl-2.5 pr-1 text-[12px] font-medium leading-4 text-primary"
+            >
+              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-ask" />
+              <span>{ASK_AREA_COPY.thisArea}</span>
+              <button
+                type="button"
+                aria-label={ASK_AREA_COPY.removeArea}
+                title={ASK_AREA_COPY.removeAreaTooltip}
+                disabled={disabled}
+                className="focus-ring ask-focus-ring inline-flex h-5 w-5 items-center justify-center rounded-full text-primary hover:bg-hover disabled:opacity-50"
+                onClick={() => clearAskMarkedArea(openDocument)}
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            </span>
+          ) : null}
+          {includeTools ? <AskAreaComposerTools disabled={disabled} /> : null}
+        </div>
+      ) : null}
+      {toolHint ? (
+        <p role="status" data-ask-area-hint="true" className="text-[11px] leading-4 text-secondary">
+          {toolHint}
+        </p>
+      ) : null}
+    </div>
+  );
+}

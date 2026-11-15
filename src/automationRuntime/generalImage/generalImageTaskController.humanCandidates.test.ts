@@ -2,7 +2,8 @@ import { GENERAL_IMAGE_VARIANTS_COPY } from './generalImageVariantsCopy';
 import { describe, expect, it, vi } from 'vitest';
 import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestReconciliation, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImagePartialPreview, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 function fixture() {
@@ -118,6 +119,80 @@ describe('human image candidates', () => {
       await f.controller.tryThreeMore!();
       expect(f.worker.imageVariants).toHaveBeenCalledOnce();
     } finally { f.controller.dispose(); }
+  });
+
+  it('streams display-only partial previews during a three-option request without making partials keepable, then clears them on arrival', async () => {
+    const f = fixture();
+    let emitPartial!: (partial: GeneralImagePartialPreview) => void;
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
+    vi.mocked(f.worker.imageVariants!).mockImplementation(async (request, signal, onOutcome, onPartial) => {
+      emitPartial = partial => onPartial?.(partial);
+      await gate;
+      return original(request, signal, onOutcome, onPartial);
+    });
+    const partial0: GeneralImagePartialPreview = { index: 0, total: 2, pixels: { width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(90, 60, 40, 255)) } };
+    const started = f.controller.start(f.input);
+    try {
+      await vi.waitFor(() => expect(f.worker.imageVariants).toHaveBeenCalledOnce());
+      emitPartial(partial0);
+      expect(f.controller.getSnapshot().partialPreview).toEqual(partial0);
+      expect(f.controller.getSnapshot().candidates).toHaveLength(0);
+      expect(await f.controller.keep()).toEqual({ status: 'invalid' });
+      expect(await f.controller.keep('human')).toEqual({ status: 'invalid' });
+      expect(f.canvas.publish).not.toHaveBeenCalled();
+
+      releaseFirst();
+      await started;
+      expect(f.controller.getSnapshot().partialPreview).toBeNull();
+      expect(f.controller.getSnapshot().candidates).toHaveLength(3);
+    } finally { releaseFirst(); f.controller.dispose(); }
+  });
+
+  it('preserves all three options, local strength blending, Try 3 More and early Keep through the follow-up controller', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(10, 20, 30, 255)) };
+    let planner: GeneralImageModelRequest;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => candidateFixtureStatus),
+      propose: vi.fn(async request => { planner = request; return generalImageTestTurn(request, { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: 'Warm the photo', explanation: 'Warm the photo' }); }),
+      imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => undefined),
+      imageVariants: vi.fn(async (request, _signal, onOutcome) => { const outcomes = await candidateFixtureOutcomes(request, planner); for (const arm of outcomes) await onOutcome?.(arm); return candidateFixtureResult(request, outcomes); }),
+      selectImageVariants: vi.fn(), finishImageVariants: vi.fn(async request => ({ ...request, finished: true })), revokeImageVariants: vi.fn(),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: 'key-2' })) };
+    const controller = createGeneralImageFollowupController(
+      () => createGeneralImageTaskController(worker, canvas, { createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }),
+      canvas,
+      1,
+    );
+    const session = generalImageFollowups(controller)!;
+    try {
+      await controller.start({ candidateCount: 3, goal: 'Warm the photo', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'key-1', sharePreviews: true, maxImageCostMicros: 600_000, maxModelCostMicros: 2_000_000 });
+      expect(controller.getSnapshot().humanCandidates).toBe(true);
+      expect(controller.getSnapshot().candidates).toHaveLength(3);
+
+      const secondOption = controller.getSnapshot().candidates[1]!;
+      controller.selectCandidate(secondOption.id);
+      expect(controller.getSnapshot().selectedCandidateId).toBe(secondOption.id);
+      expect(controller.getSnapshot().candidates).toHaveLength(3);
+      expect(session.preview()?.rgbaBase64).toBe(secondOption.pixels.rgbaBase64);
+
+      session.strength(0.5);
+      expect(session.snapshot().strength).toBe(0.5);
+      expect(session.preview()?.rgbaBase64).not.toBe(secondOption.pixels.rgbaBase64);
+      expect(session.preview()?.rgbaBase64).not.toBe(source.rgbaBase64);
+
+      await controller.tryThreeMore!();
+      expect(worker.imageVariants).toHaveBeenCalledTimes(2);
+      expect(controller.getSnapshot().candidates).toHaveLength(3);
+
+      const chosenAfterRetry = controller.getSnapshot().candidates[2]!;
+      controller.selectCandidate(chosenAfterRetry.id);
+      session.strength(0.5);
+      await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+      expect(canvas.publish).toHaveBeenCalledOnce();
+    } finally { controller.dispose(); }
   });
 
 });

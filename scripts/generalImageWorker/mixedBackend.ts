@@ -1,4 +1,4 @@
-import type { GeneralImageServiceRequest, GeneralImageServiceResult, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImagePartialPreviewListener, GeneralImageServiceRequest, GeneralImageServiceResult, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageWorkerBackend } from './service';
 import type { GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { parseGeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceProtocol';
@@ -6,8 +6,8 @@ import type { OriginalReferenceCall } from './originalReferenceBinding';
 
 export interface GeneralImageImageService {
   status(signal: AbortSignal): Promise<NonNullable<GeneralImageWorkerStatus['imageService']>>;
-  imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal): Promise<readonly GeneralImageServiceResult[]>;
-  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
+  imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]>;
+  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   originalReferenceCapability?():GeneralImageOriginalReferenceCapability;
   imageEditWithOriginalReference?(request:GeneralImageServiceRequest,signal:AbortSignal,reference:OriginalReferenceCall):Promise<GeneralImageServiceResult>;
 }
@@ -31,7 +31,7 @@ export function createGeneralImageMixedBackend(options: Readonly<{ planner: Gene
     ...(options.planner.proposeCollectionRepair ? { proposeCollectionRepair: (request, signal, deadlineAt) => options.planner.proposeCollectionRepair!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'proposeCollectionRepair'> : {}),
     propose: (request, signal, deadlineAt) => options.planner.propose(request, signal, deadlineAt),
     ...(options.imageService.imageEditWithOriginalReference?{imageEditWithOriginalReference:(request,signal,reference)=>options.imageService.imageEditWithOriginalReference!(request,signal,reference)} satisfies Pick<GeneralImageWorkerBackend,'imageEditWithOriginalReference'>:{}),
-    ...(options.imageService.imageEditMany ? { imageEditMany: (request, count, signal) => options.imageService.imageEditMany!(request, count, signal) } satisfies Pick<GeneralImageWorkerBackend, 'imageEditMany'> : {}),
-    imageEdit: (request, signal) => options.imageService.imageEdit(request, signal),
+    ...(options.imageService.imageEditMany ? { imageEditMany: (request, count, signal, onPartial) => onPartial ? options.imageService.imageEditMany!(request, count, signal, onPartial) : options.imageService.imageEditMany!(request, count, signal) } satisfies Pick<GeneralImageWorkerBackend, 'imageEditMany'> : {}),
+    imageEdit: (request, signal, onPartial) => onPartial ? options.imageService.imageEdit(request, signal, onPartial) : options.imageService.imageEdit(request, signal),
   };
 }

@@ -10,10 +10,13 @@ import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalIma
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { readGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { createAskPhotoPreviewUrl } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
+import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { useEditorStore } from '@/state/editorStore';
 
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
 
@@ -31,10 +34,11 @@ export interface GeneralImageTaskHostProps {
   readonly actions: CanvasActions | null;
   readonly onClose: () => void;
   readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
+  readonly onTryOnDevice?: (goal: string) => void;
 }
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
-export function GeneralImageTaskHost({ initialGoal, express = false, revealAddress = false, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete }: GeneralImageTaskHostProps) {
+export function GeneralImageTaskHost({ initialGoal, express = false, revealAddress = false, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice }: GeneralImageTaskHostProps) {
   const [handoff, setHandoff] = useState<GeneralImageCollectionHandoff | null>(null);
   const [learningPairingAddress, setLearningPairingAddress] = useState('');
   const [methodLibraryRefreshToken, setMethodLibraryRefreshToken] = useState(0);
@@ -43,6 +47,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
   const [collectionHistoryRefreshToken, setCollectionHistoryRefreshToken] = useState(0);
   const [singleGoal, setSingleGoal] = useState(initialGoal);
   const [collection, setCollection] = useState<Readonly<{ pairingAddress: string; projectId: string | null; goal: string; status?: GeneralImageWorkerStatus }> | null>(null);
+  const lastWorkerStatus = useRef<GeneralImageWorkerStatus | null>(null);
   const mounted = useRef(true);
   const currentCollection = useRef(collection); currentCollection.current = collection;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -70,13 +75,27 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
         parkedHandoff.current = next; setHandoff(next); setLearningPairingAddress(address);
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
-    {!collection || handoff ? <GeneralImageTaskPanel key={handoff?.kind ?? 'single'} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={handoff?.source.context.projectId ?? projectId} projects={projects} onClose={onClose} onComplete={onComplete} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    {!collection || handoff ? <GeneralImageTaskPanel key={handoff?.kind ?? 'single'} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={handoff?.source.context.projectId ?? projectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
     previewPhoto={() => createAskPhotoPreviewUrl(actions?.sampleMergedPixels?.() ?? null, 240)}
     captureCurrentPhoto={async (selection, signal) => {
       if (!actions?.generalImage) return null;
-      return actions.generalImage.capture(signal, { selection });
+      const workerStatus = lastWorkerStatus.current;
+      const candidateCount = readGeneralImageCandidateCount();
+      const providerTarget = workerStatus?.imageService
+        ? { ...workerStatus.imageService, candidateCount }
+        : workerStatus
+          ? { provider: workerStatus.provider, candidateCount }
+          : { candidateCount };
+      const activeArea = selection !== 'ignore' ? resolveActiveAskArea(useEditorStore.getState().document) : null;
+      const effectiveSelection = activeArea?.ignoredDocumentSelection ? 'ignore' : selection;
+      return actions.generalImage.capture(signal, {
+        selection: effectiveSelection,
+        areaMask: effectiveSelection !== 'ignore' ? activeArea?.featheredMask ?? null : null,
+        providerTarget,
+        areaEdit: effectiveSelection !== 'ignore',
+      });
     }}
     pairWorker={async (pairingAddress, signal) => {
       if (!actions?.generalImage) return null;
@@ -85,6 +104,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
       const gateStatus = await worker.deliveryGateStatus?.(signal);
       signal.throwIfAborted();
       if (gateStatus === undefined) throw new GeneralImageDeliveryGateStatusError('invalid-response');
+      lastWorkerStatus.current = status;
       // With the identity check ready it decides delivery: it vetoes an accept, and a revise verdict with no critical or major
       // finding ends the task instead of buying another critic cycle (delivered 11 of 12 live, no hard-check failure).
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;

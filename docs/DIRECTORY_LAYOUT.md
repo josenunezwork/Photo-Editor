@@ -53,6 +53,7 @@ src/
           references/ # explicit local references and inspectable project examples
           planner/    # exact provider sharing review and bounded model directions
           partner/    # persistent Ask presentation and explicit decisions
+            area/     # transient area gestures, signature wash, and composer chip
             regions/  # detached region review and display overlays
             taste/    # explicit local comparisons and retained preferences
             context/  # included, consumed, and saved project context

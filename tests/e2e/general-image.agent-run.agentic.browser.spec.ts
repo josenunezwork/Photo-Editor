@@ -687,10 +687,9 @@ test('withheld visual evidence requires explicit human review before native publ
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
-  await expect(panel).toBeHidden();
-  // Once a task has been set up by hand the engine stays remembered for the session (6c76df988), so the same entry
-  // button that receives focus back now reads Engine Options.
-  await expect(page.locator('[data-ask-composer]')).toBeFocused();
+  // ADR 0116 keeps the panel open after Keep with the Kept banner and follow-up controls ready.
+  await expect(panel.locator('[data-general-image-kept]')).toBeVisible();
+  await expect(panel.locator('[data-general-image-followups]')).toBeVisible();
 });
 
 test('compound assignment keeps overlay and transparency steps with current-source capture and two native Undo/Redo entries', async ({ page }, testInfo) => {
@@ -748,7 +747,7 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   await expect(ledger.getByText(requirements[1]!, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.locator('details[data-general-image-details] > summary').click();
   await expect(keptSteps.getByRole('listitem')).toHaveCount(1);
   await panel.getByRole('button', { name: COPY.continueRemaining, exact: true }).click();
@@ -772,7 +771,7 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   }
   await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 3, visible: 1, hidden: 2, undo: 2, redo: 0 });
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.locator('details[data-general-image-details] > summary').click();
   await expect(keptSteps.getByRole('listitem')).toHaveCount(2);
   await keptSteps.scrollIntoViewIfNeeded();
@@ -957,8 +956,8 @@ test('all requirements completes one task from an incumbent reference and keeps 
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
-  await expect(panel).toBeHidden();
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  await expect(panel.locator('[data-general-image-kept]')).toBeVisible();
   await expect(phaseStatus(panel, 'published')).toBeVisible();
   await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-published');
   await startNewRequestAfterKeep(page, panel, goal);
@@ -1414,7 +1413,7 @@ test('a stopped continuation retains its kept step and rejects a late planner be
   await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   await page.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
-  await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
   await expect.poll(() => waiting).toBe(true);
   const stoppedId = turns.find(turn => turn.step === 2)!.taskId;
@@ -1705,3 +1704,170 @@ for (const reviewTiming of ['keep-first', 'accept-first', 'concern-first'] as co
     } finally { review.resolve(); }
   });
 }
+
+test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right reveal wipe, and Keep', async ({ page }, testInfo) => {
+  const plannerHold = deferred<void>();
+  const criticHold = deferred<void>();
+  const workerWithPainter = {
+    ...status,
+    imageService: { executionRevision: 'openai-image-png-v4', provider: 'openai', model: 'gpt-image-2.5-sunburst', maxCostMicrosPerCall: 250_000 },
+    generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true },
+  };
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    const state = {
+      accept: null as string | null,
+      source: null as { width: number; height: number; rgbaBase64: string } | null,
+      controller: null as ReadableStreamDefaultController<Uint8Array> | null,
+      enqueue(line: unknown) {
+        this.controller?.enqueue(new TextEncoder().encode(`${JSON.stringify(line)}\n`));
+      },
+      close() {
+        this.controller?.close();
+      },
+    };
+    Object.assign(window, { __engineLivePartialStream: state });
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const parsedUrl = new URL(url, window.location.origin);
+      if (parsedUrl.origin === 'http://127.0.0.1:48732' && parsedUrl.pathname === '/v1/image-edit') {
+        const headers = new Headers(init?.headers);
+        state.accept = headers.get('Accept');
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) as { source: { width: number; height: number; rgbaBase64: string } } : null;
+        state.source = body?.source ?? null;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            state.controller = controller;
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' },
+        });
+      }
+      return originalFetch(input, init);
+    };
+  });
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path === '/v1/status') response = workerWithPainter;
+    if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      if (request.role === 'planner') {
+        await plannerHold.promise;
+        response = {
+          kind: 'image-edit',
+          prompt: 'Add a red balloon floating beside her.',
+          sourceAssetId: 'source',
+          maskAssetId: null,
+          explanation: 'Paint the red balloon.',
+          requirementIds: ['req-1'],
+        };
+      } else {
+        await criticHold.promise;
+        response = { kind: 'critique', verdict: 'accept', summary: 'Added a red balloon.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+      }
+      response = withModelReceipt(request, response);
+    }
+    await route.fulfill({ json: response }).catch(() => undefined);
+  });
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await prepare(page, 120, 90);
+    const panel = page.locator('[data-general-image-task="true"]');
+    await panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true }).fill('Add a red balloon floating beside her.');
+    await panel.getByLabel(SETUP_COPY.pairingAddress, { exact: true }).fill(pairing);
+    await panel.getByRole('button', { name: SETUP_COPY.checkWorker, exact: true }).click();
+    await panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).click();
+    await panel.getByRole('checkbox', { name: SETUP_COPY.previews, exact: false }).check();
+    await panel.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent, exact: true }).check();
+    await panel.getByRole('button', { name: COPY.start, exact: true }).click();
+
+    const before = await nativeStatus(page);
+    const pill = page.locator('[data-general-image-photo-pill]');
+    await expect(pill).toHaveAttribute('data-general-image-photo-pill', 'reading');
+    await expect(pill).toContainText(CANVAS_RESULT_COPY.photoStep.reading);
+    await expect(pill).toContainText(CANVAS_RESULT_COPY.expectedFirstRun);
+    await expect(page.locator('[data-general-image-photo-sheen="full"]')).toBeVisible();
+
+    plannerHold.resolve();
+    await expect(pill).toHaveAttribute('data-general-image-photo-pill', 'painting');
+    await expect(pill).toContainText(CANVAS_RESULT_COPY.photoStep.painting);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __engineLivePartialStream: { controller: unknown; accept: string | null } }).__engineLivePartialStream.accept)).toBe('application/x-ndjson, application/json');
+    await expect.poll(() => page.evaluate(() => Boolean((window as unknown as { __engineLivePartialStream: { controller: unknown } }).__engineLivePartialStream.controller))).toBe(true);
+
+    // Emit partial 0 and verify it renders blurred on the photo without any Keep button or document mutation.
+    await page.evaluate(() => {
+      const stream = (window as unknown as { __engineLivePartialStream: { source: { width: number; height: number; rgbaBase64: string }; enqueue: (line: unknown) => void } }).__engineLivePartialStream;
+      const raw = Uint8Array.from(atob(stream.source.rgbaBase64), ch => ch.charCodeAt(0));
+      for (let i = 0; i < raw.length; i += 4) { raw[i] = 210; raw[i + 1] = 60; raw[i + 2] = 60; }
+      let binary = '';
+      for (let i = 0; i < raw.length; i += 1) binary += String.fromCharCode(raw[i]!);
+      stream.enqueue({ kind: 'partial', index: 0, total: 2, pixels: { width: stream.source.width, height: stream.source.height, rgbaBase64: btoa(binary) } });
+    });
+    const partialLayer = page.locator('[data-general-image-partial-preview="0"]');
+    await expect(partialLayer).toBeVisible();
+    await expect(partialLayer.locator('img')).toHaveCSS('filter', 'blur(10px)');
+    await expect(page.locator('[data-general-image-canvas-result-bar]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+    expect(await nativeStatus(page)).toEqual(before);
+
+    // Emit partial 1 and verify it sharpens in place.
+    await page.evaluate(() => {
+      const stream = (window as unknown as { __engineLivePartialStream: { source: { width: number; height: number; rgbaBase64: string }; enqueue: (line: unknown) => void } }).__engineLivePartialStream;
+      const raw = Uint8Array.from(atob(stream.source.rgbaBase64), ch => ch.charCodeAt(0));
+      for (let i = 0; i < raw.length; i += 4) { raw[i] = 235; raw[i + 1] = 45; raw[i + 2] = 45; }
+      let binary = '';
+      for (let i = 0; i < raw.length; i += 1) binary += String.fromCharCode(raw[i]!);
+      stream.enqueue({ kind: 'partial', index: 1, total: 2, pixels: { width: stream.source.width, height: stream.source.height, rgbaBase64: btoa(binary) } });
+    });
+    await expect(page.locator('[data-general-image-partial-preview="1"] img')).toHaveCSS('filter', 'blur(5px)');
+
+    // Complete the stream and verify the result wipes in, suppresses the wait overlay, and Keeps cleanly on arrival.
+    await page.evaluate(() => {
+      const stream = (window as unknown as { __engineLivePartialStream: { source: { width: number; height: number; rgbaBase64: string }; enqueue: (line: unknown) => void; close: () => void } }).__engineLivePartialStream;
+      const raw = Uint8Array.from(atob(stream.source.rgbaBase64), ch => ch.charCodeAt(0));
+      for (let i = 0; i < raw.length; i += 4) { raw[i] = 245; raw[i + 1] = 35; raw[i + 2] = 35; }
+      let binary = '';
+      for (let i = 0; i < raw.length; i += 1) binary += String.fromCharCode(raw[i]!);
+      stream.enqueue({
+        kind: 'result',
+        result: {
+          pixels: { width: stream.source.width, height: stream.source.height, rgbaBase64: btoa(binary) },
+          summary: 'Added a red balloon.',
+          measurements: {},
+          chargedMicros: 250_000,
+          costStatus: 'upper-bound',
+        },
+      });
+      stream.close();
+    });
+
+    const reveal = page.locator('[data-general-image-reveal]');
+    await expect(reveal).toBeVisible();
+    await expect(page.locator('[data-general-image-partial-preview]')).toHaveCount(0);
+    await expect(page.locator('[data-general-image-photo-pill]')).toHaveCount(0);
+    await expect.poll(() => reveal.getAttribute('data-general-image-reveal')).toBe('settled');
+
+    const bar = page.locator('[data-general-image-canvas-result-bar]');
+    const keep = bar.getByRole('button', { name: COPY.keep, exact: true });
+    await expect(keep).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath('engine-live-arrived-1440x900.png'), animations: 'disabled' });
+
+    await keep.click();
+    await expect.poll(() => nativeStatus(page)).toEqual({
+      layers: before.layers + 1,
+      visible: before.visible + 1,
+      hidden: 0,
+      undo: before.undo + 1,
+      redo: 0,
+    });
+    await expect(panel).toHaveAttribute('data-general-image-phase', 'published');
+  } finally {
+    plannerHold.resolve();
+    criticHold.resolve();
+  }
+});

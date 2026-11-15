@@ -37,7 +37,7 @@ describe('CanvasView lazy General Image facade', () => {
     const facade = createLazyGeneralImageCanvasPort(load, () => () => true);
     const sourceText = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
     expect(sourceText).toContain('const generalImage = useMemo(() => createLazyGeneralImageCanvasPort(');
-    expect(sourceText).toContain("import('./agent/generalImage/generalImageCanvasHost')");
+    expect(sourceText).toMatch(/const generalImage = useMemo\(\(\) => createLazyGeneralImageCanvasPort\(\s*\(\) => __AGENTIC_PROVIDERS__\s*\? import\('\.\/agent\/generalImage\/generalImageCanvasHost'\)/u);
     await facade.releaseComposition('not-loaded');
     expect(load).not.toHaveBeenCalled();
     const signal = new AbortController().signal;

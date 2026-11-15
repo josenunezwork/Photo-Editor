@@ -1,0 +1,17 @@
+export const ASK_AREA_COPY = Object.freeze({
+  thisArea: 'This area',
+  removeArea: 'Remove This Area',
+  removeAreaTooltip: 'Remove the marked area',
+  pointTool: 'Point at Object',
+  pointToolShort: 'Point',
+  pointToolTooltip: 'Click an object on the photo to mark it',
+  brushTool: 'Brush Area',
+  brushToolShort: 'Brush',
+  brushToolTooltip: 'Drag across the photo to mark a rough area',
+  areaControlsGroup: 'Area marking',
+  canvasOverlayRegion: 'Marked area on photo',
+  canvasWashLabel: 'Marked area wash',
+  pointHint: 'Click an object or background on the photo · Esc to cancel',
+  brushHint: 'Drag across the photo to brush an area · Esc to cancel',
+  findingObject: 'Finding object…',
+});

@@ -1,0 +1,243 @@
+import { useSyncExternalStore } from 'react';
+import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
+import type { Document } from '@/model/Document';
+import type { Selection } from '@/model/Selection';
+
+export type AskAreaToolMode = 'idle' | 'point' | 'brush';
+
+export interface AskMarkedAreaBinding {
+  readonly documentId: string;
+  readonly revision: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ActiveAskArea {
+  readonly hasArea: boolean;
+  readonly source: 'ask' | 'selection' | null;
+  readonly featheredMask: Float32Array | null;
+  /** True when the open document still carries a selection that the person detached from Ask. */
+  readonly ignoredDocumentSelection: boolean;
+}
+
+export interface AskAreaSnapshot extends ActiveAskArea {
+  readonly toolMode: AskAreaToolMode;
+  readonly finding: boolean;
+}
+
+interface InternalAskAreaState {
+  readonly entry: (AskMarkedAreaBinding & { readonly featheredMask: Float32Array }) | null;
+  readonly ignoredSelection: Selection | null;
+  readonly toolMode: AskAreaToolMode;
+  readonly finding: boolean;
+}
+
+let state: InternalAskAreaState = {
+  entry: null,
+  ignoredSelection: null,
+  toolMode: 'idle',
+  finding: false,
+};
+
+const listeners = new Set<() => void>();
+const featheredSelectionCache = new WeakMap<Selection, Float32Array | null>();
+
+function emit(): void {
+  for (const listener of [...listeners]) listener();
+}
+
+export function subscribeAskAreaState(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function getAskAreaRawState(): InternalAskAreaState {
+  return state;
+}
+
+/** Installs a transient Ask-marked area bound to one exact document revision without writing History. */
+export function setAskMarkedArea(binding: AskMarkedAreaBinding, featheredMask: Float32Array): void {
+  if (
+    binding.width <= 0
+    || binding.height <= 0
+    || featheredMask.length !== binding.width * binding.height
+  ) {
+    return;
+  }
+  let hasEditable = false;
+  let hasProtected = false;
+  for (let i = 0; i < featheredMask.length; i += 1) {
+    const v = featheredMask[i]!;
+    if (v > 0.001) hasEditable = true;
+    if (v < 0.999) hasProtected = true;
+    if (hasEditable && hasProtected) break;
+  }
+  if (!hasEditable) return;
+  state = {
+    ...state,
+    entry: {
+      documentId: binding.documentId,
+      revision: binding.revision,
+      width: binding.width,
+      height: binding.height,
+      featheredMask,
+    },
+    ignoredSelection: null,
+  };
+  emit();
+}
+
+/** Detaches the active area in Ask without mutating the document or adding a History command. */
+export function clearAskMarkedArea(
+  currentDocument: Pick<Document, 'selection'> | null = null,
+): void {
+  const nextIgnored = currentDocument?.selection ?? state.ignoredSelection;
+  if (
+    state.entry === null
+    && state.ignoredSelection === nextIgnored
+    && state.toolMode === 'idle'
+    && !state.finding
+  ) {
+    return;
+  }
+  state = {
+    entry: null,
+    ignoredSelection: nextIgnored,
+    toolMode: 'idle',
+    finding: false,
+  };
+  emit();
+}
+
+export function setAskAreaToolMode(toolMode: AskAreaToolMode): void {
+  if (state.toolMode === toolMode) return;
+  state = { ...state, toolMode };
+  emit();
+}
+
+export function toggleAskAreaToolMode(toolMode: Exclude<AskAreaToolMode, 'idle'>): void {
+  setAskAreaToolMode(state.toolMode === toolMode ? 'idle' : toolMode);
+}
+
+export function setAskAreaFinding(finding: boolean): void {
+  if (state.finding === finding) return;
+  state = { ...state, finding };
+  emit();
+}
+
+export function resetAskAreaState(): void {
+  state = {
+    entry: null,
+    ignoredSelection: null,
+    toolMode: 'idle',
+    finding: false,
+  };
+  emit();
+}
+
+function featheredFromEditorSelection(
+  selection: Selection,
+  width: number,
+  height: number,
+): Float32Array | null {
+  if (
+    selection.width !== width
+    || selection.height !== height
+    || selection.data.length !== width * height
+  ) {
+    return null;
+  }
+  if (featheredSelectionCache.has(selection)) {
+    return featheredSelectionCache.get(selection) ?? null;
+  }
+  let hasEditable = false;
+  let hasProtected = false;
+  for (let i = 0; i < selection.data.length; i += 1) {
+    const v = selection.data[i]!;
+    if (v > 0.001) hasEditable = true;
+    if (v < 0.999) hasProtected = true;
+    if (hasEditable && hasProtected) break;
+  }
+  if (!hasEditable || !hasProtected) {
+    featheredSelectionCache.set(selection, null);
+    return null;
+  }
+  const feathered = ensureFeatheredAreaMask(selection.data, width, height, {
+    alreadyFeathered: (selection.feather ?? 0) > 0,
+  });
+  featheredSelectionCache.set(selection, feathered);
+  return feathered;
+}
+
+/**
+ * Resolves the live area for Ask and the image engine: an explicit Ask-marked area for the open
+ * document revision wins first, followed by a partial editor selection that was not detached.
+ */
+export function resolveActiveAskArea(
+  document: Pick<Document, 'id' | 'revision' | 'width' | 'height' | 'selection'> | null,
+  rawState: InternalAskAreaState = state,
+): ActiveAskArea {
+  if (!document || document.width <= 0 || document.height <= 0) {
+    return {
+      hasArea: false,
+      source: null,
+      featheredMask: null,
+      ignoredDocumentSelection: false,
+    };
+  }
+  const entry = rawState.entry;
+  if (
+    entry !== null
+    && entry.documentId === document.id
+    && entry.revision === document.revision
+    && entry.width === document.width
+    && entry.height === document.height
+  ) {
+    return {
+      hasArea: true,
+      source: 'ask',
+      featheredMask: entry.featheredMask,
+      ignoredDocumentSelection: false,
+    };
+  }
+  const selection = document.selection;
+  if (selection) {
+    if (selection === rawState.ignoredSelection) {
+      return {
+        hasArea: false,
+        source: null,
+        featheredMask: null,
+        ignoredDocumentSelection: true,
+      };
+    }
+    const feathered = featheredFromEditorSelection(selection, document.width, document.height);
+    if (feathered) {
+      return {
+        hasArea: true,
+        source: 'selection',
+        featheredMask: feathered,
+        ignoredDocumentSelection: false,
+      };
+    }
+  }
+  return {
+    hasArea: false,
+    source: null,
+    featheredMask: null,
+    ignoredDocumentSelection: false,
+  };
+}
+
+export function useActiveAskArea(
+  document: Pick<Document, 'id' | 'revision' | 'width' | 'height' | 'selection'> | null,
+): AskAreaSnapshot {
+  const raw = useSyncExternalStore(subscribeAskAreaState, getAskAreaRawState, getAskAreaRawState);
+  const resolved = resolveActiveAskArea(document, raw);
+  return {
+    ...resolved,
+    toolMode: raw.toolMode,
+    finding: raw.finding,
+  };
+}

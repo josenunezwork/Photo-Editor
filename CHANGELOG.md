@@ -20,12 +20,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Ask finds a running local image engine with one Connect button, shows its status beside the composer and estimates time before sending. First-send sharing choices and spending limits stay visible.
 - Engine results can be refined in Ask through a short step strip, local result strength, and repeat attempts within the same spending limit. Keep applies the shown step once; Discard releases the unkept chain.
 - Ask can request three image-engine options with a remembered 1-or-3 choice and an upfront cost disclosure. Hover or use the keyboard to compare options on the photo; Keep adds only the selected one, with Undo.
+- **Area edits in Ask and the image engine preserve everything outside.** Mark an area from Ask with **Point at Object**, **Brush Area**, or any selection tool to see a soft feathered `--ask` wash on the photo and a **This area** chip in the composer. Engine requests send a padded crop around the marked area at the provider’s best resolution and composite the result back through the feathered mask at full photo size so every pixel outside the feather stays bit-identical after **Keep**, with hold-to-see **Before** and one-step **Undo**.
 
 - Local `photos:judge` reports compare Ask starting points and typed requests on real photographs, with contact sheets, timings and review flags; nothing is kept or uploaded.
 
 - Bounded, provider-free catalogue tone correction with explicit policies, native editable effects, per-image operation reports and failure continuation.
 
 ### Changed
+
+- **Image engine progress and reveal live on the photo.** While the image engine works, the photo shows a soft Ask-signature sheen (or over the chosen area when masked) and a compact pill with plain step words and elapsed / measured expected time, sharpens streamed partial previews in place without making them keepable, wipes the finished result in across the photo, marks the tab title (and notifies only if browser permission was already granted) when you are away, and ends refused, failed or timed-out runs with one plain sentence and one next action.
 
 - Ask has a warm coral signature, a quieter top-bar pill and labelled photo drafts. Manual tools recede while reviewing a draft, returning on hover or keyboard focus; increased contrast keeps them fully visible. Workspace controls stay neutral and manual actions keep blue.
 
