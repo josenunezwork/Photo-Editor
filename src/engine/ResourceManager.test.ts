@@ -806,6 +806,35 @@ describe('lossless local photo paging', () => {
     vi.unstubAllGlobals();
   });
 
+  it('transfers exact cold pages alongside a resident checkpoint to a replacement renderer', async () => {
+    await localStorage();
+    const first = fakeGlHarness();
+    const original = new ResourceManager(first.gl, floatFormats(first.gl));
+    original.createLayerTexture('visible', 2, 2);
+    original.createLayerTexture('cold', 3, 2).uploadPixels(Float32Array.from({ length: 24 }, (_, index) => index / 32), first.gl.FLOAT);
+    const pixels = original.captureLayerResourceSnapshot('cold', 1024);
+    await original.pageLayerResource('cold');
+    const signature = original.pagedResourceSignature();
+    const snapshot = original.captureSnapshot(1024, { residentOnly: true });
+    expect(snapshot.resources.map(resource => resource.id)).toEqual(['visible']);
+    original.suspendPaging();
+    await expect(original.hydrateLayerResource('cold')).rejects.toThrow(/renderer is being replaced/);
+    const second = fakeGlHarness();
+    const restored = new ResourceManager(second.gl, floatFormats(second.gl));
+    restored.restoreSnapshot(snapshot, 1024);
+    restored.createLayerTexture('cold', 1, 1);
+    expect(() => original.transferPagedResourcesTo(restored)).toThrow(/overlap/);
+    expect(original.isLayerResourcePaged('cold')).toBe(true);
+    restored.dispose('cold');
+    original.transferPagedResourcesTo(restored);
+    original.disposeAll();
+    expect(restored.pagedResourceSignature()).toBe(signature);
+    await restored.hydrateLayerResource('cold');
+    expect(restored.captureLayerResourceSnapshot('cold', 1024)).toEqual(pixels);
+    restored.disposeAll();
+    vi.unstubAllGlobals();
+  });
+
   it('keeps a failed local-storage write fully resident and undoable', async () => {
     const pages = await import('./documentResourcePage');
     const write = vi.spyOn(pages, 'writeDocumentResourcePage').mockRejectedValueOnce(new Error('quota'));

@@ -98,13 +98,32 @@ export class ResourceManager {
   private resources = new Map<string, LayerResources>();
   private pagedResources = new Map<string, import('./documentResourcePage').DocumentResourcePage>();
   private pendingHydration = new Map<string, Promise<void>>();
+  private pagingSuspended = false;
+  private pagingStarted = false;
 
   isLayerResourcePaged(id: string): boolean { return this.pagedResources.has(id); }
 
+  pagedResourceSignature(): string { return JSON.stringify([this.pagingStarted, ...[...this.pagedResources.keys()].sort()]); }
+
+  suspendPaging(): void { this.pagingSuspended = true; }
+
+  /** Context replacement transfers disk ownership without decoding or duplicating a photo. */
+  transferPagedResourcesTo(target: ResourceManager): void {
+    for (const id of this.pagedResources.keys()) {
+      if (target.resources.has(id) || target.pagedResources.has(id)) throw new Error('The restored photo resources overlap a local page.');
+    }
+    this.pagingSuspended = true;
+    target.pagingStarted = this.pagingStarted;
+    for (const [id, page] of this.pagedResources) target.pagedResources.set(id, page);
+    this.pagedResources.clear();
+  }
+
   /** Publishes a cold page only after its local write completes; a failed write leaves the texture intact. */
   async pageLayerResource(id: string, canRelease: () => boolean = () => true): Promise<boolean> {
+    if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
     const resource = this.resources.get(id);
     if (!resource) return this.pagedResources.has(id);
+    this.pagingStarted = true;
     const sourceGeneration = resource.texture.storageMutationGeneration;
     const maskGeneration = resource.mask?.storageMutationGeneration;
     const { writeDocumentResourcePage } = await import('./documentResourcePage');
@@ -112,7 +131,7 @@ export class ResourceManager {
     const page = await writeDocumentResourcePage(metadata(resource.texture), resource.mask ? metadata(resource.mask) : null,
       (kind, rect) => captureRawTextureTiles(this.gl, kind === 'layer' ? resource.texture : resource.mask!,
         kind === 'layer' ? 'resource-color' : 'resource-mask', [rect])[0]!);
-    if (this.resources.get(id) !== resource || !canRelease() || this.gl.isContextLost()
+    if (this.pagingSuspended || this.resources.get(id) !== resource || !canRelease() || this.gl.isContextLost()
       || sourceGeneration !== resource.texture.storageMutationGeneration || maskGeneration !== resource.mask?.storageMutationGeneration) { await page.remove(); return false; }
     this.dispose(id);
     this.pagedResources.set(id, page);
@@ -120,6 +139,7 @@ export class ResourceManager {
   }
 
   async hydrateLayerResource(id: string): Promise<void> {
+    if (this.pagingSuspended) throw new Error('The photo renderer is being replaced.');
     const pending = this.pendingHydration.get(id);
     if (pending) return pending;
     const page = this.pagedResources.get(id);
@@ -134,7 +154,7 @@ export class ResourceManager {
           internalFormat: this.gl.RGBA8, format: this.gl.RGBA, type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE });
         await page.restore((kind, tile) => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,
           kind === 'layer' ? 'resource-color' : 'resource-mask', [tile]));
-        if (this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
+        if (this.pagingSuspended || this.gl.isContextLost() || this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
         this.resources.set(id, next);
       } catch (error) { next.texture.destroy(); next.mask?.destroy(); throw error; }
       this.pagedResources.delete(id);
@@ -689,8 +709,8 @@ export class ResourceManager {
    * document/history checkpoint fails without temporarily retaining a partial
    * multi-hundred-megabyte snapshot.
    */
-  captureSnapshot(maxBytes: number): ResourceManagerSnapshot {
-    if (this.pagedResources.size) throw new Error('A resident-only checkpoint cannot cover paged photos.');
+  captureSnapshot(maxBytes: number, options: { readonly residentOnly?: boolean } = {}): ResourceManagerSnapshot {
+    if (this.pagedResources.size && !options.residentOnly) throw new Error('A resident-only checkpoint cannot cover paged photos.');
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
     let byteLength = 0;
 

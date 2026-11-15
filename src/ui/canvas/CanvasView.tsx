@@ -32,7 +32,7 @@ import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels }
 import { retainLayerThumbnails, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
 // Type-only: a value import would pull the inspector's perceptual-analysis code into the boot chunk.
 import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
-import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
+import type { LayerResourceSnapshot, ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import {
   agentLayerResourceSnapshotByteLength,
   agentLayerResourceSnapshotsEqual,
@@ -1649,9 +1649,11 @@ export function CanvasView() {
   const transientRenderRevisionRef = useRef(INITIAL_TRANSIENT_RENDER_REVISION);
   const renderHaltedRef = useRef(false);
   const contextRestorePendingRef = useRef(false);
+  const contextResourceOwnerRef = useRef<ResourceManager | null>(null);
   const resourceCheckpointRef = useRef<{
     capturedAt: number;
     signature: string;
+    pagedSignature: string;
     snapshot: ResourceManagerSnapshot;
   } | null>(null);
   const latestRef = useRef({
@@ -3166,6 +3168,8 @@ export function CanvasView() {
       event.preventDefault();
       renderHaltedRef.current = true;
       contextRestorePendingRef.current = true;
+      contextResourceOwnerRef.current = compositorRef.current?.resources ?? null;
+      contextResourceOwnerRef.current?.suspendPaging();
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
@@ -3204,7 +3208,8 @@ export function CanvasView() {
         const checkpoint = resourceCheckpointRef.current;
         const currentSignature = resourceCheckpointSignature(documentTabsRef.current);
 
-        if (!checkpoint || checkpoint.signature !== currentSignature) {
+        const resourceOwner = contextResourceOwnerRef.current;
+        if (!checkpoint || !resourceOwner || checkpoint.signature !== currentSignature || checkpoint.pagedSignature !== resourceOwner.pagedResourceSignature()) {
           contextRestoreFailure = 'No exact raw checkpoint matches the current editor state.';
         } else {
           try {
@@ -3212,6 +3217,8 @@ export function CanvasView() {
               checkpoint.snapshot,
               CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,
             );
+            resourceOwner.transferPagedResourcesTo(compositor.resources);
+            contextResourceOwnerRef.current = null;
             exactContextRestore = true;
           } catch (error) {
             contextRestoreFailure = errorMessage(error, 'The raw GPU checkpoint could not be restored.');
@@ -5184,35 +5191,50 @@ export function CanvasView() {
       return { ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) };
     }
 
-    syncLiveDocumentTab(activeDocumentTabIdRef.current);
-
-    const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
-
-    // The raw GPU checkpoint is by far the most expensive part of an autosave —
-    // a float32 readback of every live resource *and* every retained history
-    // backup, 16 B/px. The context-restore path refuses any checkpoint whose
-    // signature no longer matches the live tabs, so a checkpoint already held
-    // under this exact signature is precisely as restorable as a fresh one:
-    // re-reading it would burn the readback to produce an interchangeable
-    // snapshot. Skip the capture and keep the one we have; the per-tab tiled
-    // checkpoints below still run.
-    if (resourceCheckpointRef.current?.signature !== signatureBeforeCapture) {
-      try {
-        const snapshot = compositor.captureResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
-
-        if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)) {
-          resourceCheckpointRef.current = {
-            capturedAt: Date.now(),
-            signature: signatureBeforeCapture,
-            snapshot,
-          };
-        }
-      } catch {
-        // Release a stale checkpoint rather than implying an oversized or changed
-        // resource map can be restored exactly.
-        resourceCheckpointRef.current = null;
+    const paging = await import('./hooks/documentTabPaging');
+    const releaseCheckpointVisit = await paging.acquireDocumentResourceVisit(compositor);
+    try {
+      if (tabTransitionRef.current || compositor !== compositorRef.current || compositor.isContextLost()) {
+        return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
       }
-    }
+      const active = useEditorStore.getState().document;
+      if (active) await paging.hydrateDocumentResources(compositor, active);
+      syncLiveDocumentTab(activeDocumentTabIdRef.current);
+
+      const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
+
+      // The raw GPU checkpoint is by far the most expensive part of an autosave —
+      // a float32 readback of every live resource *and* every retained history
+      // backup, 16 B/px. The context-restore path refuses any checkpoint whose
+      // signature no longer matches the live tabs, so a checkpoint already held
+      // under this exact signature is precisely as restorable as a fresh one:
+      // re-reading it would burn the readback to produce an interchangeable
+      // snapshot. Skip the capture and keep the one we have; the per-tab tiled
+      // checkpoints below still run.
+      const pagedSignature = compositor.resources.pagedResourceSignature();
+      if (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature) {
+        try {
+          const snapshot = compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
+
+          if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)) {
+            resourceCheckpointRef.current = {
+              capturedAt: Date.now(),
+              signature: signatureBeforeCapture,
+              pagedSignature,
+              snapshot,
+            };
+          }
+        } catch {
+          // Release a stale checkpoint rather than implying an oversized or changed
+          // resource map can be restored exactly.
+          resourceCheckpointRef.current = null;
+        }
+      }
+
+    } catch {
+      resourceCheckpointRef.current = null;
+      return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
+    } finally { releaseCheckpointVisit(); }
 
     let releaseResourceVisit: (() => void) | undefined;
     const result = await writeRecoveryCheckpointTabs(
@@ -5234,13 +5256,16 @@ export function CanvasView() {
         releaseDocument: async document => {
           if (releaseResourceVisit) {
             try { if (document) await (await import('./hooks/documentTabPaging')).pageInactiveDocument(compositor, document); }
-            finally { releaseResourceVisit(); releaseResourceVisit = undefined; }
+            finally {
+              try { await refreshPagedTabBytes(); }
+              finally { releaseResourceVisit(); releaseResourceVisit = undefined; }
+            }
           }
         },
       },
     );
     return { ...result, ok: result.ok && !tabTransitionRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, syncLiveDocumentTab, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -9084,6 +9109,10 @@ export function CanvasView() {
         const { previewAskSetLook } = await import('./agent/partner/askSetPreview');
         const { hydrateDocumentResources, pageInactiveDocument, acquireDocumentResourceVisit } = await import('./hooks/documentTabPaging');
         const release = await acquireDocumentResourceVisit(renderer);
+        if (tabTransitionRef.current || useEditorStore.getState().automationDocumentIsolationActive) {
+          release();
+          throw new Error('The photo preview waits for the document change.');
+        }
         let result;
         try {
           await hydrateDocumentResources(renderer, document);

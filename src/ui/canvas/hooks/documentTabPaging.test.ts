@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, residentTabBytes } from './documentTabPaging';
@@ -71,4 +72,43 @@ it('does not load a third source when a previous scratch write fails', async () 
   await expect(hydrateDocumentResources(fake.renderer, next)).rejects.toThrow('quota');
   expect(fake.renderer.resources.hydrateLayerResource).not.toHaveBeenCalled();
   expect(fake.resident.size).toBe(2);
+});
+
+it('retries every failed initial page before loading another photo', async () => {
+  const fake = renderer();
+  const first = createBlankDocument(6000, 4000);
+  const second = createBlankDocument(6000, 4000);
+  const next = createBlankDocument(6000, 4000);
+  useEditorStore.getState().setDocument(createBlankDocument(6000, 4000));
+  const page = vi.mocked(fake.renderer.resources.pageLayerResource);
+  page.mockRejectedValue(new Error('quota'));
+  await expect(pageInactiveDocument(fake.renderer, first)).rejects.toThrow('quota');
+  await expect(pageInactiveDocument(fake.renderer, second)).rejects.toThrow('quota');
+  page.mockImplementation(async id => {
+    if (id === first.layers[0]!.id) throw new Error('still full');
+    return true;
+  });
+  await expect(hydrateDocumentResources(fake.renderer, next)).rejects.toThrow('still full');
+  expect(fake.renderer.resources.hydrateLayerResource).not.toHaveBeenCalled();
+});
+
+it('unwinds a partially hydrated photo and blocks the next visit if that cleanup fails', async () => {
+  const fake = renderer();
+  const visible = createBlankDocument(6000, 4000);
+  useEditorStore.getState().setDocument(visible);
+  const document = createBlankDocument(6000, 4000);
+  const second = createRasterLayer({ name: 'Second layer', width: 6000, height: 4000 });
+  document.layers.push(second);
+  fake.resident.add(visible.layers[0]!.id);
+  fake.cold.add(document.layers[0]!.id); fake.cold.add(second.id);
+  vi.mocked(fake.renderer.resources.hydrateLayerResource).mockImplementation(async id => {
+    if (id === second.id) throw new Error('read failed');
+    fake.cold.delete(id); fake.resident.add(id);
+  });
+  vi.mocked(fake.renderer.resources.pageLayerResource).mockRejectedValue(new Error('quota'));
+  await expect(hydrateDocumentResources(fake.renderer, document)).rejects.toThrow('read failed');
+  expect(fake.resident.size).toBe(2);
+  const next = createBlankDocument(6000, 4000);
+  await expect(hydrateDocumentResources(fake.renderer, next)).rejects.toThrow('quota');
+  expect(fake.renderer.resources.hydrateLayerResource).not.toHaveBeenCalledWith(next.layers[0]!.id);
 });

@@ -1128,8 +1128,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!renderer) return;
     const { pageInactiveDocument, acquireDocumentResourceVisit } = await import('./documentTabPaging');
     const release = resourceVisitOwned ? undefined : await acquireDocumentResourceVisit(renderer);
-    setPagingEnabled.current = true;
     try {
+      if (!resourceVisitOwned && (tabTransitionRef.current || useEditorStore.getState().automationDocumentIsolationActive)) throw new Error('Photo paging waits for the document change.');
+      setPagingEnabled.current = true;
       for (const tab of documentTabsRef.current) {
         if (tab.session?.document) {
           try { await pageInactiveDocument(renderer, tab.session.document); }
@@ -1138,7 +1139,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       await refreshPagedTabBytes();
     } finally { release?.(); }
-  }, [compositorRef, documentTabsRef, refreshPagedTabBytes]);
+  }, [compositorRef, documentTabsRef, refreshPagedTabBytes, tabTransitionRef]);
+
+  const hydratePagedDocument = useCallback(async (document: EditorDocument) => {
+    const renderer = compositorRef.current;
+    if (!renderer || !setPagingEnabled.current) return;
+    try { await (await import('./documentTabPaging')).hydrateDocumentResources(renderer, document); }
+    finally { await refreshPagedTabBytes(); }
+  }, [compositorRef, refreshPagedTabBytes]);
 
   const syncLiveDocumentTab = useCallback((tabId: string) => {
     const session = useEditorStore.getState().captureDocumentSession();
@@ -1304,6 +1312,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // still release the transition token and every partially projected flag.
       acquireTabBusy();
       if (setPagingEnabled.current && compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
+      if (documentBefore) await hydratePagedDocument(documentBefore);
       if (documentBefore) {
         captureLiveDocumentTab(previousTabId);
       }
@@ -1415,7 +1424,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
     return opened;
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -1913,10 +1922,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           epoch: useEditorStore.getState().documentReplacementEpoch + 1,
         } }));
         captureLiveDocumentTab(currentTabId);
-        if (setPagingEnabled.current && targetTab.session?.document && compositorRef.current) {
-          const { hydrateDocumentResources } = await import('./documentTabPaging');
-          await hydrateDocumentResources(compositorRef.current, targetTab.session.document);
-        }
+        if (targetTab.session?.document) await hydratePagedDocument(targetTab.session.document);
         commitDocumentTabState(documentTabsRef.current, targetTabId);
         restoreLiveDocumentTab(targetTab);
         syncLiveDocumentTab(targetTabId);
@@ -1953,7 +1959,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string): Promise<
     | { action: 'cancel' | 'discard' }
@@ -2233,10 +2239,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             tabId: finalTargetId, document: targetTab.session?.document ? new WeakRef(targetTab.session.document) : null,
             epoch: source.documentReplacementEpoch + 1,
           } }));
-          if (setPagingEnabled.current && targetTab.session?.document && compositorRef.current) {
-            const { hydrateDocumentResources } = await import('./documentTabPaging');
-            await hydrateDocumentResources(compositorRef.current, targetTab.session.document);
-          }
+          if (targetTab.session?.document) await hydratePagedDocument(targetTab.session.document);
           publishCloseStep(() => restoreLiveDocumentTab(targetTab, transitionToken ?? undefined), () => {
             const restored = useEditorStore.getState();
             const expectedDraft = targetTab.session?.effectDraft;
@@ -2351,7 +2354,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
-  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
