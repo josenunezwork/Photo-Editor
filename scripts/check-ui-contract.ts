@@ -1658,6 +1658,34 @@ export const CONTROL_FILL_PAIRS = [
   ['selected segment on raised track', 'bg-active', 'bg-panel'],
 ] as const;
 
+export const ASK_CONTRAST_PAIRS = [
+  ['Ask action label', 'on-ask-action', 'ask-action', 4.5],
+  ['Ask hover action label', 'on-ask-action', 'ask-action-hover', 4.5],
+  ['Ask tinted prose', 'text-primary', 'ask-muted', 4.5],
+  ['Ask frame on panel', 'ask', 'bg-panel', 3],
+  ['Ask frame on raised panel', 'ask', 'bg-panel-raised', 3],
+  ['Ask frame on tint', 'ask', 'ask-muted', 3],
+  ['Ask focus on tint', 'ask-hover', 'ask-muted', 3],
+] as const;
+
+/** Both themes keep Ask labels and frames legible independently of the personal accent. */
+export function askContrasts(tokens: string): { failures: string[]; measurements: string[] } {
+  const blocks = [...tokens.matchAll(/:root(?:\[data-theme='light'\])?\s*\{([^}]+)\}/g)];
+  const base = new Map<string, string>();
+  const failures: string[] = [];
+  const measurements: string[] = [];
+  blocks.forEach((block, index) => {
+    for (const match of block[1].matchAll(/--([\w-]+):\s*(#[\da-f]{6});/gi)) base.set(match[1], match[2]);
+    for (const [label, ink, fill, floor] of ASK_CONTRAST_PAIRS) {
+      const ratio = contrastRatio(base.get(ink)!, base.get(fill)!);
+      const name = (index === 0 ? 'dark ' : 'light ') + label;
+      measurements.push(name + ' ' + ratio.toFixed(2) + ':1');
+      if (ratio < floor) failures.push(name + ' is below ' + floor.toFixed(1) + ':1');
+    }
+  });
+  return { failures, measurements };
+}
+
 /** ADR 0112 reserves 3:1 outlines for increased contrast and measures ordinary fill steps. */
 export function graphiteControlContrasts(tokens: string, styles: string): { failures: string[]; measurements: string[] } {
   const dark = tokens.slice(tokens.indexOf(':root {'), tokens.indexOf('}'));
@@ -1685,6 +1713,9 @@ export function graphiteControlContrasts(tokens: string, styles: string): { fail
 }
 
 function run(): void {
+  const ask = askContrasts(readFileSync(join(SRC, 'theme/tokens.css'), 'utf8'));
+  console.log('Ask contrast: ' + ask.measurements.join('; '));
+  if (ask.failures.length) throw new Error(ask.failures.join('\n'));
   const control = graphiteControlContrasts(
     readFileSync(join(SRC, 'theme/tokens.css'), 'utf8'),
     readFileSync(join(SRC, 'index.css'), 'utf8'),

@@ -212,7 +212,7 @@ export function ContextualActionBar({
             <button
               aria-label={ask.ariaLabel}
               className={clsx(
-                'focus-ring flex items-center gap-1.5 whitespace-nowrap rounded border border-border bg-input px-2.5 py-1.5 text-left text-secondary transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:text-primary',
+                'focus-ring ask-focus-ring flex items-center gap-1.5 whitespace-nowrap rounded border border-ask-muted bg-ask-muted px-2.5 py-1.5 text-left text-primary transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:border-ask hover:bg-ask-muted hover:text-primary',
                 shownMetas.length === 0 ? 'min-w-max flex-1' : 'shrink-0',
               )}
               data-contextual-action-ask="true"

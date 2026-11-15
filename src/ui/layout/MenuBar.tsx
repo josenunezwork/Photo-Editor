@@ -3924,9 +3924,7 @@ export function MenuBar() {
               aria-label={experienceToggle.ariaLabel}
               className={clsx(
                 'focus-ring mr-2 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
-                experienceMode === 'essentials'
-                  ? 'border-accent-muted bg-accent-surface text-accent-hover'
-                  : 'border-border bg-input text-secondary',
+                'border-border bg-input text-secondary',
               )}
               data-experience-mode={experienceMode}
               onClick={() => changeExperienceMode(experienceToggle.nextMode)}

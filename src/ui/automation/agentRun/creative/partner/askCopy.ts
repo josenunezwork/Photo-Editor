@@ -6,7 +6,7 @@ import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creati
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
 
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
-export const ASK_PRIMARY_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50';
+export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-2 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
  * What Ask can actually change, in a person's words. Keyed by the runtime's own operation union,

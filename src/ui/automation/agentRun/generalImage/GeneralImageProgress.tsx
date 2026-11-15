@@ -61,9 +61,9 @@ export function GeneralImageProgress({ view, worker, allowanceMicros, now, onSto
     : RESULT_COPY.step[generalImageWorkStep(view.phase)];
   const spend = generalImageQuietSpend(view.modelCostMicros, view.modelAllowanceMicros, view.imageCostMicros, allowanceMicros);
   const timeLeftLabel = recordedOutcome ? COPY.reviewTimeLeft : COPY.timeLeft;
-  return <section aria-label={COPY.progress} className={`grid gap-1 py-2 animate-pop-in ${view.phase === 'held' ? 'border-l-2 border-action-border bg-accent-surface px-2' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface px-2' : ''}`}>
+  return <section aria-label={COPY.progress} className={`grid gap-1 py-2 animate-pop-in ${view.phase === 'held' ? 'border-l-2 border-ask bg-ask-muted px-2' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface px-2' : 'border-l-2 border-ask pl-2'}`}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {stepWords !== null ? <span data-general-image-now className="flex min-w-0 items-center gap-1.5 text-[12px] text-primary"><LoaderCircle className="shrink-0 animate-spin text-secondary" size={15} aria-hidden="true" />{stepWords}</span> : null}
+      {stepWords !== null ? <span data-general-image-now className="flex min-w-0 items-center gap-1.5 text-[12px] text-primary"><LoaderCircle className="shrink-0 animate-spin text-ask" size={15} aria-hidden="true" />{stepWords}</span> : null}
       {stepWords !== null && view.startedAt !== null ? <span className="numeric text-[12px] text-secondary">{RESULT_COPY.elapsed(Math.max(0, current - view.startedAt))}</span> : null}
       {stepWords !== null && onStop ? <button type="button" className={`${ASK_CONTROL_CLASS} ml-auto`} onClick={onStop}>{RESULT_COPY.stop}</button> : null}
       {deadlineWarning ? <span className="flex items-center gap-1.5"><Clock3 size={14} aria-hidden="true" className="text-warn" /><span className="sr-only">{timeLeftLabel}</span><output aria-label={timeLeftLabel} aria-live="off" className="tabular-nums text-[12px] text-primary">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output></span> : null}

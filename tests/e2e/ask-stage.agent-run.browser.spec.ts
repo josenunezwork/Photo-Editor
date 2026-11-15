@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } from './helpers';
-import { openPublicAsk } from './cp-acceptance-fixtures';
+import { openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 
 for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
   for (const mode of ['essentials', 'pro'] as const) {
@@ -71,3 +71,63 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }])
     });
   }
 }
+
+
+test('draft review recedes operable chrome and restores it for pointer, keyboard and contrast preferences', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  const host = await openPublicAsk(page);
+  const rail = page.locator('#editor-tool-rail');
+  const options = page.locator('section.graphite-top[data-document-state="ready"]');
+  const dock = page.locator('[data-ask-panel-rail]');
+  const canvas = page.locator('#canvas-workspace');
+  const regions = [rail, options, dock];
+  for (const region of regions) await expect(region).toHaveCSS('opacity', '1');
+  await submitPublicAsk(page, 'Make it warmer');
+  const bar = page.locator('[data-ask-draft-bar]');
+  await expect(bar).toBeVisible();
+  await canvas.hover({ position: { x: 100, y: 300 } });
+  for (const region of regions) await expect(region).toHaveCSS('opacity', '0.6');
+  await expect(host).toHaveCSS('opacity', '1');
+  await expect(bar).toHaveCSS('opacity', '1');
+  await expect(canvas).toHaveCSS('opacity', '1');
+  for (const region of regions) {
+    await region.hover();
+    await expect(region).toHaveCSS('opacity', '1');
+    await canvas.hover({ position: { x: 100, y: 300 } });
+    await region.locator('input:not([disabled]), button:not([disabled]), [tabindex="0"]').first().focus();
+    await page.keyboard.press('Tab');
+    await expect(region).toHaveCSS('opacity', '1');
+    await host.locator('[data-ask-composer]').focus();
+    await expect(region).toHaveCSS('opacity', '0.6');
+  }
+  const before = bar.getByRole('button', { name: ASK_COPY.holdBefore, exact: true });
+  await expect(before).toBeEnabled();
+  await before.focus();
+  await page.keyboard.down('Space');
+  await expect(page.locator('[data-ask-before-layer="hold"]')).toBeVisible();
+  for (const region of regions) await expect(region).toHaveCSS('opacity', '0.6');
+  await page.keyboard.up('Space');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const region of regions) await expect(region).toHaveCSS('transition-property', 'none');
+  await page.emulateMedia({ contrast: 'more' });
+  for (const region of regions) await expect(region).toHaveCSS('opacity', '1');
+  await page.emulateMedia({ contrast: 'no-preference' });
+  const marquee = rail.getByRole('button', { name: 'Marquee tool, shortcut M', exact: true });
+  await marquee.click();
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('marquee');
+  await expect(rail).toHaveCSS('opacity', '1');
+  await host.locator('[data-ask-composer]').focus();
+  await canvas.hover({ position: { x: 100, y: 300 } });
+  await expect(rail).toHaveCSS('opacity', '0.6');
+  await bar.getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
+  await expect(bar).toBeHidden();
+  for (const region of regions) await expect(region).toHaveCSS('opacity', '1');
+  await canvas.focus();
+  await page.keyboard.down('Backslash');
+  await expect(canvas).toHaveAttribute('data-effect-comparison-mode', 'peek');
+  for (const region of regions) await expect(region).toHaveCSS('opacity', '0.6');
+  await page.keyboard.up('Backslash');
+  for (const region of regions) await expect(region).toHaveCSS('opacity', '1');
+});

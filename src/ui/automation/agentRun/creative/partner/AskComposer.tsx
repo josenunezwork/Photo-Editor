@@ -67,7 +67,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     <label className={`text-[13px] font-medium text-primary ${ASK_SHORT_CHROME.hideLine}`} htmlFor={id}>{askComposerLabel(continuation)}</label>
     <div className="relative" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
-      className={`focus-ring min-h-[54px] max-h-[122px] w-full resize-none overflow-y-auto rounded border border-control bg-input pl-3 pr-16 py-4 text-[13px] leading-5 text-primary placeholder:text-muted`}
+      className={`focus-ring ask-focus-ring min-h-[54px] max-h-[122px] w-full resize-none overflow-y-auto rounded border border-control bg-input pl-3 pr-16 py-4 text-[13px] leading-5 text-primary placeholder:text-muted`}
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
       placeholder={ASK_COPY.composerExamples[example]}
@@ -106,7 +106,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           submit();
         }
       }} />
-    <button className={`${primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} absolute bottom-1.5 right-1.5 h-11 w-11 !p-0`}
+    <button className={`${primary ? ASK_PRIMARY_CLASS : `${ASK_CONTROL_CLASS} ask-send-quiet`} absolute bottom-1.5 right-1.5 h-11 w-11 !p-0`}
       type="submit" aria-label={submitLabel} title={submitLabel} disabled={!sendable || compositionActive}>
       <ArrowUp size={18} aria-hidden="true" />
     </button>

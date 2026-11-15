@@ -8,6 +8,7 @@ const { CARRIES_PROSE, inadmissibleProseTokens } = proseAdmission;
 
 import {
   graphiteControlContrasts,
+  askContrasts,
   BARE_PLURAL_AST_BACKLOG,
   barePluralAfterAdjectiveViolations,
   type Rule,
@@ -1178,5 +1179,20 @@ describe('Graphite control contrast', () => {
   it('rejects the absence of the increased contrast outline', () => {
     expect(graphiteControlContrasts(tokens, styles.replace('@media (prefers-contrast: more)', '@media (prefers-contrast: less)')).failures)
       .toContain('increased contrast must restore control outlines');
+  });
+});
+
+
+describe('Ask signature contrast', () => {
+  const tokens = readFileSync(new URL('../src/theme/tokens.css', import.meta.url), 'utf8');
+
+  it('keeps labels and frames legible in both themes', () => {
+    expect(askContrasts(tokens).failures).toEqual([]);
+    expect(askContrasts(tokens).measurements).toHaveLength(14);
+  });
+
+  it('rejects a bright label on the coral action fill', () => {
+    expect(askContrasts(tokens.replace('--on-ask-action: #26171b', '--on-ask-action: #ffffff')).failures)
+      .toContain('dark Ask action label is below 4.5:1');
   });
 });

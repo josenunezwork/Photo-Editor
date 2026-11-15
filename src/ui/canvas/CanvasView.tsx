@@ -9758,13 +9758,16 @@ export function CanvasView() {
         openerRef={containerRef}
         picker={document ? layerPicker : null}
       />
+      {transientDocumentPreviewState && document ? <div aria-hidden="true" data-ask-draft-outline="true"
+        className="pointer-events-none absolute z-[9] hidden border-2 border-ask [:has(>[data-ask-draft-bar])>&]:block"
+        style={{ left: viewport.panX, top: viewport.panY, width: document.width * viewport.zoom, height: document.height * viewport.zoom }} /> : null}
       {transientDocumentPreviewState ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-accent-muted bg-panel px-2.5 py-1.5 text-[11px] text-primary shadow-sm [:has(>[data-ask-draft-bar])>&]:hidden"
+          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded border border-ask bg-ask-muted px-2.5 py-1.5 text-[11px] text-primary shadow-sm [:has(>[data-ask-draft-bar])>&]:hidden"
           data-transient-document-preview-chip="true"
         >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-ask" />
           <span className="min-w-0 truncate">{transientDocumentPreviewState.visualLabel}</span>
         </div>
       ) : null}
