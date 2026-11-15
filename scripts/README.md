@@ -279,7 +279,7 @@ The local listing-folder conductor is documented in [catalogue preparation](../d
 | `photoJudge/pipeline.ts` | *(module)* | Independent request contexts, trial lifecycle and incremental report persistence. |
 | `photoJudge/browser.ts` | *(module)* | Owns loopback Vite, imports through the automation bridge and drives the real Ask controls without Keep. |
 | `photoJudge/observation.ts` | *(module)* | Reads settled conversation replies and visible source-admission refusals without mistaking hidden stage announcements for results. |
-| `photoJudge/library.ts` | *(module)* | Sorted recursive local PNG/JPEG/WebP/AVIF discovery, glob filtering and empty-library skip. |
+| `photoJudge/library.ts` | *(module)* | Sorted recursive local PNG/JPEG/WebP discovery, glob filtering and empty-library skip; reports unsupported AVIF once per file. |
 | `photoJudge/metrics.ts` | *(module)* | Pure MAD, newly clipped pixels, neutral-border cast heuristics and megapixel timing summaries. |
 | `photoJudge/images.ts` | *(module)* | Downscales diagnostic screen captures, never editor pixels. |
 | `photoJudge/report.ts` | *(module)* | Escaped private HTML index, contact sheets and summary counts. |

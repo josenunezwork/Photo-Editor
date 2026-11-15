@@ -24,3 +24,16 @@ it('matches nested globs and escapes regex punctuation', () => {
   expect(globMatches('other/a.webp', 'shop/*.webp')).toBe(false);
   expect(globMatches('shop/aXwebp', 'shop/*.webp')).toBe(false);
 });
+it('reports unsupported AVIF once instead of attempting every Ask request', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'photo-judge-format-'));
+  try {
+    const warn = vi.fn();
+    await writeFile(join(root, 'unsupported.avif'), 'fixture');
+    await writeFile(join(root, 'supported.JPG'), 'fixture');
+    expect(await discoverPhotos(root, '**/*', warn)).toEqual([join(root, 'supported.JPG')]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('unsupported.avif'));
+    warn.mockClear();
+    expect(await discoverPhotos(root, '*.JPG', warn)).toEqual([join(root, 'supported.JPG')]);
+    expect(warn).not.toHaveBeenCalled();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

@@ -13,7 +13,7 @@ export function globMatches(path: string, glob: string): boolean {
   }
   return new RegExp(pattern + '$', 'u').test(path);
 }
-export async function discoverPhotos(root: string, match = '**/*'): Promise<string[]> {
+export async function discoverPhotos(root: string, match = '**/*', warn = console.warn): Promise<string[]> {
   const result: string[] = [];
   async function visit(dir: string) {
     let entries;
@@ -22,13 +22,16 @@ export async function discoverPhotos(root: string, match = '**/*'): Promise<stri
     for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await visit(path);
-      else if (entry.isFile() && /\.(jpe?g|png|webp|avif)$/iu.test(entry.name) && globMatches(relative(root, path).split('\\').join('/'), match)) result.push(path);
+      else if (entry.isFile() && globMatches(relative(root, path).split('\\').join('/'), match)) {
+        if (/\.(jpe?g|png|webp)$/iu.test(entry.name)) result.push(path);
+        else if (/\.avif$/iu.test(entry.name)) warn('Skipping unsupported AVIF photo (the automation bridge accepts PNG, JPEG and WebP): ' + path);
+      }
     }
   }
   await visit(root); return result;
 }
 export async function withLibrary<T>(root: string, match: string, limit: number | undefined, run: (files: string[]) => Promise<T>, log = console.log): Promise<T | null> {
   const files = (await discoverPhotos(root, match)).slice(0, limit);
-  if (!files.length) { log('Photo library is empty; skipped (no browser started).'); return null; }
+  if (!files.length) { log('No supported PNG, JPEG or WebP photos found; skipped (no browser started).'); return null; }
   return run(files);
 }
