@@ -1123,7 +1123,7 @@ export interface CanvasInteractionResult {
   readonly endPointer: (event: PointerEvent<HTMLElement>) => void;
   readonly onWheel: (event: WheelEvent<HTMLElement>) => void;
   readonly clearPointerCursor: () => void;
-  readonly commitCrop: (rect: RectShape) => void;
+  readonly commitCrop: (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => void;
   /**
    * Finish or abandon a Free Transform without a keyboard. Enter and Escape
    * were the only routes, and the three commits and the cancel restore are all
@@ -3389,17 +3389,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const commitCrop = useCallback(
-    (rect: RectShape) => {
+    (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => {
       const currentDocument = useEditorStore.getState().document;
 
       if (!currentDocument) {
         return;
       }
 
-      const current = interactionRef.current;
-      const angle = current?.type === 'crop' ? current.angle ?? 0 : 0;
+      const angle = options?.angle ?? 0;
       if (!rectHasArea(rect)) return;
-      const crop = cropOutputRect(rect, currentDocument, angle, current?.type !== 'crop' || current.constrain !== false);
+      const crop = cropOutputRect(rect, currentDocument, angle, options?.constrain !== false);
       const operation: DocumentGeometryOperation = { kind: 'crop', x: crop.x, y: crop.y, width: crop.w, height: crop.h, ...(angle ? { angle } : {}) };
       // The shared executor rejects while a source document edit is active.
       // Retire this crop interaction before entering its synchronous preflight.
@@ -4731,7 +4730,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (interaction?.type === 'crop' && interaction.horizon?.pointerId === event.pointerId) {
-      setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint }, angle: horizonCorrection(interaction.horizon.start, docPoint) });
+      const lineLength = Math.hypot(docPoint.x - interaction.horizon.start.x, docPoint.y - interaction.horizon.start.y) * viewport.zoom;
+      const angle = lineLength >= 12 ? horizonCorrection(interaction.horizon.start, docPoint) : interaction.angle;
+      setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint }, angle });
       event.preventDefault();
       return;
     }

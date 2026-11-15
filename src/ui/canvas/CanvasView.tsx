@@ -10069,7 +10069,7 @@ export function CanvasView() {
           onApply={(rect) => {
             if (!cropPreviewEntry.current()) return false;
             if (interactionRef.current?.type !== 'crop') return false;
-            commitCrop(rect);
+            commitCrop(rect, { angle: interactionRef.current.angle, constrain: interactionRef.current.constrain });
             return interactionRef.current === null;
           }}
           onCancel={() => {
