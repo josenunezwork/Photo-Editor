@@ -850,6 +850,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
+  // The existing sheet import runs only when a person chooses Apply to Other Photos.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts' },
   // Draft-only controls load when Ask has a draft, after the workspace opens.
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
@@ -895,16 +898,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentExactStoreCommand.ts' },
   // The text executor is first-use Agent work; its exact-store dependency cannot enter a precached shared chunk.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/recipe/agentTextContentUpdateExecution.ts' },
-  // Autopilot's task grant, call-domain classifier, settlement receipt, and
-  // native output publication are reached only from the Agent Run graph. Keep
-  // them together so Rollup cannot strand their shared parsers in an
+  // Autopilot's retained task grant, call-domain classifier and settlement
+  // receipt are reached only from the Agent Run graph. Keep them together so
+  // Rollup cannot strand their shared parsers in an
   // install-precached assets chunk.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotTaskGrant.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotCallDomain.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotSettlement.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotLimits.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentAutopilotOutput.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentAutopilotOutputPublication.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts' },
   // AX5: the whole `agentBrief*` sibling family (record, inbox, pump, copy —
   // and any later Round-3 sibling) binds to the `agent-brief` root AX3

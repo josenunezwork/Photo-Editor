@@ -7,11 +7,13 @@ Extends [ADR 0101](0101-ask-only-ai-surface.md) to the predecessor Creative Sess
 
 ## Decision
 
-Remove the canvas gateway's unused `createCreativeSession` callback, the predecessor
+Remove the canvas gateway's unused `createCreativeSession` and
+`prepareAgentAutopilotOutputV1` callbacks, the predecessor
 canvas host and coordinator, its unmounted composer and planner UI, and their exclusive
-execution helpers. Ask uses `createCreativePartnerSession`; no mounted UI calls the
-predecessor gateway. Keeping its dynamic import nevertheless bundles its runtime into
-the same manually pinned Agent chunk fetched when Ask opens.
+execution helpers, including the uncalled Autopilot output publisher. Ask uses
+`createCreativePartnerSession`; no mounted UI calls either retired gateway. Keeping
+their dynamic imports nevertheless bundles their runtimes into the same manually
+pinned Agent chunk fetched when Ask opens.
 
 Retain shared graph, region, resource, project and record contracts used by Ask, Jobs,
 the batch path or independent compatibility tests. Retain provider-consent guards and
@@ -21,6 +23,10 @@ specifications and decision records remain audit evidence.
 ## Consequences
 
 Ask downloads less JavaScript on first open. This is byte removal, without a new chunk
-root or a budget increase. Command identifiers, shortcuts, stored formats, local records,
-provider choices and spending limits retain their contracts. The removed callback is an
-internal human-only canvas gateway member, outside the closed automation command surface.
+root or a budget increase. The other-photo review and recipe saver keep their
+existing dynamic import, now emitted separately under `agent-lazy/`: choosing Apply
+to Other Photos is the action that loads them. This split remains charged to the
+Agent aggregate and is not counted as removed bytes. Command identifiers, shortcuts,
+stored formats, local records, provider choices and spending limits retain their
+contracts. The removed callbacks are internal human-only canvas gateway members,
+outside the closed automation command surface.

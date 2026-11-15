@@ -12,9 +12,13 @@ describe('Ask has one canvas session entry', () => {
     expect(actions).toContain('createCreativePartnerSession');
     expect(canvas).not.toContain('createCreativeSession');
     expect(actions).not.toContain('createCreativeSession');
+    expect(canvas).not.toContain('prepareAgentAutopilotOutputV1');
+    expect(actions).not.toContain('prepareAgentAutopilotOutputV1');
     for (const path of [
       'src/ui/canvas/agent/creativeSessionCanvasHost.ts',
       'src/automationRuntime/creativeSessionCoordinator.ts',
+      'src/ui/canvas/agent/agentAutopilotOutput.ts',
+      'src/ui/canvas/agent/agentAutopilotOutputPublication.ts',
       'src/ui/automation/agentRun/creative/CreativeSessionExperience.tsx',
       'src/ui/automation/agentRun/creative/planner/CreativePlannerWorkspacePanel.tsx',
     ]) expect(existsSync(resolve(path)), path).toBe(false);

@@ -64,7 +64,6 @@ import type {
 } from '@/automationRuntime/creativeStudioArtifactController';
 import type { StudioDigest } from '@/lib/automation/studio/contracts';
 import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudio/creativeStudioCanvasPublication';
-import type { AgentAutopilotOutputInputV1, AgentAutopilotOutputResultV1 } from './agent/agentAutopilotOutput';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 import type { AgentDocumentGeometryExecutionResult } from '@/lib/automation/agent/execution/agentExactDocumentGeometryCommand';
@@ -265,8 +264,6 @@ export interface CanvasActions extends AutomationCanvasActions {
     intent: CreativeStudioSelectedIntentV1,
     options?: Readonly<{ readonly signal?: AbortSignal }>,
   ) => Promise<CreativeStudioCanvasPublicationResultV1>;
-  /** Autopilot-only native output boundary; absent from automation/provider tools. */
-  prepareAgentAutopilotOutputV1: (input: AgentAutopilotOutputInputV1) => Promise<AgentAutopilotOutputResultV1>;
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   /** Human-only local previews; absent from the closed automation command surface. */
   previewAskSetLook?: (document: Document, look: KeptAskLook, mode: AskSetMode) => Promise<AskSetPreview>;

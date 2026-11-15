@@ -609,9 +609,6 @@ const NotificationCenterLazy = retryableSurface(async () => ({ default: (await i
  */
 const EditorGuardSurfaceLazy = retryableSurface(async () => ({ default: (await import('./editor-coach-lazy/EditorGuardSurface')).EditorGuardSurface }), 'Editor Guide', 'inline');
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
-// Autopilot output preparation is reached only after its explicit lazy Agent
-// workspace has started, so keep its native clone and publication logic off boot.
-const loadAgentAutopilotOutput = () => import('./agent/agentAutopilotOutputPublication');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -8983,20 +8980,6 @@ export function CanvasView() {
       return Object.freeze(Object.assign(Object.create(null), { code: 'publication-failed' as const, intentRetained: false as const }));
     }
   }, [readCreativeStudioEnvironment]);
-  const prepareAgentAutopilotOutputV1: AgentCanvasGatewayCommands['prepareAgentAutopilotOutputV1'] = useCallback(async (input) => {
-    if (input.signal.aborted) return { code: 'cancelled' as const };
-    const compositor = compositorRef.current;
-    if (!compositor || compositor.isContextLost()) return { code: 'publication-failed' as const };
-    try {
-      const output = await loadAgentAutopilotOutput();
-      return await output.publishAgentAutopilotOutputV1(input, {
-        compositor,
-        isCurrentCompositor: () => compositorRef.current === compositor,
-        runAsNewDocumentTab,
-        setLoadedDocument,
-      });
-    } catch { return { code: 'publication-failed' as const }; }
-  }, [runAsNewDocumentTab, setLoadedDocument]);
   const releaseCreativeStudioReview: AgentCanvasGatewayCommands['releaseCreativeStudioReview'] = useCallback(async (handle) => {
     try { return (await loadCreativeStudioCanvasArtifacts()).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
   }, []);
@@ -9033,7 +9016,6 @@ export function CanvasView() {
       markCreativeStudioEvidencePresented,
       approveCreativeStudioReview,
       publishCreativeStudioSelection,
-      prepareAgentAutopilotOutputV1,
       releaseCreativeStudioReview,
       previewAskSetLook: async (document, look, mode) => {
         const renderer = compositorRef.current;
