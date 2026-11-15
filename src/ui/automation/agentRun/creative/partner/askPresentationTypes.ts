@@ -77,6 +77,7 @@ export interface AskBeforeImage {
 }
 
 export interface AskStarterThumbnailsView {
+  readonly ranked?: readonly string[];
   /** Quiet plain-photo placeholder rendered first from the shared downscaled source. */
   readonly plainUrl: string | null;
   /** Split images keyed by `starter.text`; null means no visible change, absent means pending. */

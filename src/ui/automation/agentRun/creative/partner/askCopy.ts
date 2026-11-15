@@ -41,7 +41,7 @@ export const ASK_COPY = Object.freeze({
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
   dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
-  starters: 'Starting points', fixes: 'Quick fixes', moods: 'Moods', finishing: 'Finishing touches', moreMoods: 'More Moods',
+  starters: 'Starting points', fixes: 'Quick fixes', moods: 'Moods', finishing: 'Finishing touches', moreMoods: 'More Starting Points',
   firstScreen: 'Say what you’d like, or start here; nothing changes until you choose Keep.',
   areaStarters: 'Say what you’d like for your selected area, or start here; nothing changes until you choose Keep.',
   subjectBackground: 'Subject and background', withEngine: 'With the image engine',

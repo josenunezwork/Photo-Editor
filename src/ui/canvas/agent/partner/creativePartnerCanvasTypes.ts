@@ -209,11 +209,12 @@ export type CreativePartnerSourceRefusalDetailV1 =
     layerReason: 'layer-count' | 'layer-topology' | 'geometry' | 'base-coverage' | 'effect-count' | 'effect-type' | 'effect-parameters' }>;
 
 export interface CreativePartnerStarterThumbnailsJobV1 {
-  readonly starters: readonly Readonly<{ text: string }>[];
+  readonly starters: readonly Readonly<{ text: string; group?: 'fixes' | 'moods' | 'finishing' }>[];
   readonly dpr?: number;
   readonly signal: AbortSignal;
   readonly onPlain?: (plainUrl: string) => void;
   readonly onLook: (starterText: string, url: string | null) => void;
+  readonly onRanked?: (texts: readonly string[]) => void;
 }
 
 /**

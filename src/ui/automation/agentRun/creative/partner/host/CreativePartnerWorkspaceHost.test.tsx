@@ -555,7 +555,7 @@ describe('Ask production workspace host', () => {
       const root = document.querySelector('[data-ask-experience="true"]')!;
       const visible = (selector: string) => [...root.querySelectorAll(selector)].filter(shown);
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => starter.group === 'fixes').map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ...ASK_STARTERS.filter(starter => starter.group !== 'fixes').map(starter => starter.label), ENGINE_CONNECTION_COPY.copy, ASK_COPY.submit, '1', '3', ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
+        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ENGINE_CONNECTION_COPY.copy, ASK_COPY.submit, '1', '3', ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
@@ -1215,16 +1215,17 @@ it('sends a connected engine starter directly after sharing choices are confirme
   } finally { generalImageSessionSetup.clear(); }
 });
 
-it('fills live starter tiles lazily without blocking composer typing, expands More Moods on demand, and ignores non-visual store ticks', async () => {
+it('fills live starter tiles lazily without blocking composer typing, ranks extra starting points on demand, and ignores non-visual store ticks', async () => {
   const { session } = sessionFixture();
   const renderJobs: Parameters<NonNullable<CreativePartnerCanvasSessionV1['renderStarterThumbnails']>>[0][] = [];
   let contentKey = 'photo-content-v1';
   session.peekStarterThumbnailKey = () => contentKey;
-  session.renderStarterThumbnails = vi.fn(async job => {
+  session.renderStarterThumbnails = vi.fn(async (job: Parameters<NonNullable<CreativePartnerCanvasSessionV1['renderStarterThumbnails']>>[0]) => {
     renderJobs.push(job);
     await new Promise(resolve => setTimeout(resolve, 10));
     if (job.signal.aborted) return;
     job.onPlain?.(`data:image/jpeg;base64,PLAIN-${contentKey}`);
+    job.onRanked?.(['enhance', 'golden hour', 'vignette', ...job.starters.map(starter => starter.text).filter(text => !['enhance', 'golden hour', 'vignette'].includes(text))]);
     for (const starter of job.starters) {
       if (job.signal.aborted) return;
       job.onLook(starter.text, `data:image/jpeg;base64,LOOK-${contentKey}-${starter.text}`);
@@ -1266,7 +1267,7 @@ it('fills live starter tiles lazily without blocking composer typing, expands Mo
   });
   expect(renderJobs).toHaveLength(jobsAfterInitial);
 
-  // Opening More Moods renders only the newly revealed extra moods.
+  // Opening alternatives re-ranks the whole set so new moods cannot duplicate an existing tile.
   const disclosure = screen.getByText(ASK_COPY.moreMoods).closest('details')!;
   disclosure.open = true;
   fireEvent(disclosure, new Event('toggle'));
@@ -1274,7 +1275,7 @@ it('fills live starter tiles lazily without blocking composer typing, expands Mo
     const vintage = screen.getByRole('button', { name: 'Vintage' });
     expect(vintage.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,LOOK-photo-content-v1-vintage');
   });
-  expect(renderJobs.at(-1)!.starters).toHaveLength(8);
+  expect(renderJobs.at(-1)!.starters).toHaveLength(20);
 
   // A genuine visual content change re-renders thumbnails with the new content identity.
   contentKey = 'photo-content-v2';
@@ -1290,4 +1291,29 @@ it('fills live starter tiles lazily without blocking composer typing, expands Mo
     const golden = screen.getByRole('button', { name: 'Golden hour' });
     expect(golden.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,LOOK-photo-content-v2-golden hour');
   });
+});
+
+
+it('finishes one ranked batch across plain and no-op callbacks without restarting on host renders', async () => {
+  const { session } = sessionFixture();
+  const jobs: Parameters<NonNullable<CreativePartnerCanvasSessionV1['renderStarterThumbnails']>>[0][] = [];
+  session.renderStarterThumbnails = vi.fn(async (job: Parameters<NonNullable<CreativePartnerCanvasSessionV1['renderStarterThumbnails']>>[0]) => {
+    jobs.push(job);
+    job.onPlain?.('data:image/jpeg;base64,PLAIN');
+    await new Promise(resolve => setTimeout(resolve, 10));
+    if (job.signal.aborted) return;
+    job.onLook('grain', null);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    if (job.signal.aborted) return;
+    job.onRanked?.(['golden hour']);
+    job.onLook('golden hour', 'data:image/jpeg;base64,READY');
+  });
+  useEditorStore.setState({ document: createBlankDocument(4000, 3000, 'Photo') });
+  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Golden hour' }).querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,READY'));
+  expect(jobs).toHaveLength(1);
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  fireEvent.change(composer, { target: { value: 'Make it brighter' } });
+  expect(jobs.at(-1)!.signal.aborted).toBe(true);
+  rendered.unmount();
 });

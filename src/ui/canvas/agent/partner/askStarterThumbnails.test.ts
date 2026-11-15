@@ -12,6 +12,8 @@ import { ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/
 import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 
 import {
+  measureAskStarterDifference,
+  rankAskStarterLooks,
   chooseAskStarterCrop,
   splitAskStarterPixels,
   askStarterModelKey,
@@ -188,6 +190,7 @@ describe('Ask starter thumbnail compiler and batch runner', () => {
     };
 
     const events: string[] = [];
+    const onRanked = vi.fn();
     const abort = new AbortController();
     const promise = renderAskStarterThumbnailsBatchV1({
       source: { document, renderer, contentKey: askStarterPhotoContentKey(document, renderer) },
@@ -196,6 +199,7 @@ describe('Ask starter thumbnail compiler and batch runner', () => {
       sliceSize: 2,
       signal: abort.signal,
       encodePixels: pixels => `data:image/test;v=${pixels.data[0]}`,
+      onRanked,
       onPlain: url => events.push(`plain:${url}`),
       onLook: (text, url) => events.push(`look:${text}:${url}`),
     });
@@ -210,6 +214,9 @@ describe('Ask starter thumbnail compiler and batch runner', () => {
     expect(createSampler).toHaveBeenCalledWith(document, 320);
     expect(events[0]).toBe('plain:data:image/test;v=90');
     expect(events.slice(1)).toHaveLength(6);
+    expect(onRanked).toHaveBeenCalledOnce();
+    expect(onRanked.mock.calls[0]![0]).toHaveLength(1);
+    expect(events.filter(event => event.endsWith(':null'))).toHaveLength(5);
     expect(disposeCalls).toHaveLength(1);
     expect(useEditorStore.getState().document).toBe(initialDocument);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(initialUndoLength);
@@ -351,5 +358,47 @@ describe('Ask difference crops and visible-change admission', () => {
     expect(split.data[0]).toBe(60);
     expect(split.data[(split.width - 1) * 4]).toBe(90);
     expect(split.width).toBe(crop.width);
+  });
+});
+
+
+describe('photo-specific starter ranking', () => {
+  const before = pixels(48, 36, 90);
+  function look(text: string, group: 'fixes' | 'moods' | 'finishing', channels: readonly number[]) {
+    const after = pixels(48, 36, 90);
+    for (let i = 0; i < after.data.length; i += 4) {
+      for (let c = 0; c < 3; c += 1) after.data[i + c] = 90 + channels[c]!;
+    }
+    return { text, group, ...measureAskStarterDifference(before, after) };
+  }
+
+  it('offers the strongest fix with a distinct mood and finish, excludes satisfied and lookalike choices', () => {
+    const candidates = [look('weak fix', 'fixes', [5, 0, 0]), look('strong fix', 'fixes', [40, 0, 0]),
+      look('same fix', 'fixes', [39, 0, 0]), look('mood', 'moods', [0, 35, 0]),
+      look('finish', 'finishing', [0, 0, 20]), look('already satisfied', 'fixes', [0, 0, 0])];
+    const ranked = rankAskStarterLooks(candidates).map(item => item.text);
+    expect(ranked.slice(0, 3)).toEqual(['strong fix', 'mood', 'finish']);
+    expect(ranked).not.toContain('same fix');
+    expect(ranked).not.toContain('already satisfied');
+    expect(rankAskStarterLooks([...candidates].reverse()).map(item => item.text)).toEqual(ranked);
+  });
+
+  it('breaks score ties deterministically and fills a missing family with another distinct result', () => {
+    const candidates = [look('z', 'moods', [0, 30, 0]), look('a', 'moods', [30, 0, 0]), look('b', 'moods', [0, 0, 30])];
+    expect(rankAskStarterLooks(candidates).map(item => item.text)).toEqual(['a', 'b', 'z']);
+  });
+
+  it('keeps spatially different edits but ignores transparent RGB and detail too fine for the tile', () => {
+    const left = pixels(48, 36, 90), right = pixels(48, 36, 90), noise = pixels(48, 36, 90);
+    for (let y = 0; y < 36; y += 1) for (let x = 0; x < 48; x += 1) {
+      left.data[(y * 48 + x) * 4] = x < 24 ? 150 : 90;
+      right.data[(y * 48 + x) * 4] = x >= 24 ? 150 : 90;
+      noise.data[(y * 48 + x) * 4] = x % 2 ? 100 : 80;
+    }
+    const candidates = [left, right, noise].map((after, i) => ({ text: String(i), ...measureAskStarterDifference(before, after) }));
+    expect(rankAskStarterLooks(candidates).map(item => item.text)).toEqual(['0', '1']);
+    const transparent = pixels(48, 36, 0);
+    for (let i = 3; i < transparent.data.length; i += 4) transparent.data[i] = 0;
+    expect(measureAskStarterDifference(transparent, left).score).toBe(0);
   });
 });

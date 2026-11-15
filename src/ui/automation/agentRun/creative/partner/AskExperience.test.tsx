@@ -175,7 +175,7 @@ describe('Ask controlled continuity and admission', () => {
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine, onOpenEngineStarter: vi.fn() })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''))).toEqual([...ASK_STARTERS.filter(starter => starter.group === 'fixes'), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS, ...ASK_STARTERS.filter(starter => starter.group !== 'fixes')].map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''))).toEqual([...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
   });
 
   it('shows image starting points without enabling an image service or requiring a connection', () => {
@@ -184,15 +184,15 @@ describe('Ask controlled continuity and admission', () => {
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
     const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''));
     const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, onDraftChange })} />);
-    expect(labels()).toEqual([...ASK_STARTERS.filter(starter => starter.group === 'fixes'), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS, ...ASK_STARTERS.filter(starter => starter.group !== 'fixes')].map(starter => starter.label));
+    expect(labels()).toEqual([...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     fireEvent.click(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label }));
     expect(onOpenEngineStarter).toHaveBeenCalledExactlyOnceWith(ASK_IMAGE_STARTERS[0]!.text);
     expect(onDraftChange).not.toHaveBeenCalled();
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange })} />);
-    expect(labels()).toEqual([...ASK_STARTERS.filter(starter => starter.group === 'fixes'), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS, ...ASK_STARTERS.filter(starter => starter.group !== 'fixes')].map(starter => starter.label));
+    expect(labels()).toEqual([...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     // Without an engine handoff, this surface offers only on-device starting points.
     view.rerender(<AskExperience {...props({ view: empty, onDraftChange })} />);
-    expect(labels()).toEqual(ASK_STARTERS.map(starter => starter.label));
+    expect(labels()).toEqual(ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label));
   });
 
   it('consults admission without a panel-side layer refusal or destructive conversion', () => {
@@ -349,9 +349,9 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     // MAGIC1 A1: a starting point acts — one click sends its words through Show Me's own submit; the box stays empty.
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''))).toEqual(ASK_STARTERS.map(starter => starter.label));
-    fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[1]!.label }));
-    expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[1]!.text, context: view.inputContext });
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''))).toEqual(ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label));
+    fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[0]!.label }));
+    expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[0]!.text, context: view.inputContext });
     expect(onDraftChange).not.toHaveBeenCalled();
     expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
   });
