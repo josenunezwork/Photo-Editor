@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readFileSync } from 'node:fs';
 
-import { CARRIES_PROSE, inadmissibleProseTokens } from '@/theme/proseAdmission';
+import * as proseAdmission from '@/theme/proseAdmission';
+
+const { CARRIES_PROSE, inadmissibleProseTokens } = proseAdmission;
 
 import {
   BARE_PLURAL_AST_BACKLOG,
@@ -794,8 +796,9 @@ describe('tooltips over disabled children (rule 12)', () => {
 });
 
 describe('prose on an elevated surface (rule 13)', () => {
-  // A file absent from PROSE_ON_RAISED_BACKLOG must be at zero, so a fixture
-  // path outside the map exercises the rule itself rather than the ratchet.
+  // Exercise the scanner with an unsafe admission, independently of the currently safe palette.
+  beforeEach(() => { vi.spyOn(proseAdmission, 'inadmissibleProseTokens').mockReturnValue(['text-muted']); });
+  afterEach(() => { vi.restoreAllMocks(); });
   const prose = (source: string, file = 'src/ui/fixture.tsx') =>
     elevatedProseViolations([{ file, source }]);
 
@@ -809,7 +812,7 @@ describe('prose on an elevated surface (rule 13)', () => {
     expect(violations[0]?.excerpt.startsWith('text-muted on bg-panel-raised')).toBe(true);
   });
 
-  it('allows the repair, which the same table marks admissible at 5.59', () => {
+  it('allows the repair, which the same table marks admissible at 5.13', () => {
     expect(prose(
       '<div className="bg-panel-raised px-3">\n  <span className="text-[10px] text-secondary">{summary}</span>\n</div>',
     )).toEqual([]);
@@ -876,23 +879,15 @@ describe('prose on an elevated surface (rule 13)', () => {
     expect(prose(source)).toEqual([]);
   });
 
-  it('reads the ban out of the contrast table rather than a second list', () => {
-    // text-muted fails on dark bg-panel-raised (4.27); text-secondary clears it
-    // in both themes. Retune a token past the floor and it leaves the ban.
-    expect(inadmissibleProseTokens('bg-panel-raised')).toEqual(['text-muted']);
-    expect(CARRIES_PROSE.dark['bg-panel-raised']['text-muted']).toBe(false);
-    expect(CARRIES_PROSE.dark['bg-panel-raised']['text-secondary']).toBe(true);
+  it('admits every Graphite raised text pair while retaining active-surface restrictions', () => {
+    vi.restoreAllMocks();
+    expect(inadmissibleProseTokens('bg-panel-raised')).toEqual([]);
+    expect(CARRIES_PROSE.dark['bg-panel-raised']['text-muted']).toBe(true);
+    expect(inadmissibleProseTokens('bg-active')).toEqual(['text-secondary', 'text-muted']);
+    expect(prose('<div className="bg-panel-raised text-muted">readable</div>')).toEqual([]);
   });
 
-  // A standing rule, not another number in the map: the hub's four sections are
-  // the first product a new user reads, and two of their empty-state bodies
-  // measured 4.27 on bg-panel-raised in all five viewport captures. Both files
-  // are now at zero and out of PROSE_ON_RAISED_BACKLOG.
-  //
-  // The sources are re-keyed to a path the backlog cannot contain, so this
-  // asserts the RULE and not the map: adding a hub file back to
-  // PROSE_ON_RAISED_BACKLOG would quietly re-grandfather it for the gate and
-  // for the whole-tree guard above, and must not quietly re-grandfather it here.
+  // The hub must remain safe even if future token changes revoke muted-text admission.
   it('holds the whole hub at zero, where no backlog entry can grandfather it back', () => {
     const hub = readShippingSources()
       .filter(({ file }) => file.startsWith('src/ui/hub/'))
@@ -906,28 +901,9 @@ describe('prose on an elevated surface (rule 13)', () => {
     ).toEqual([]);
   });
 
-  describe('the backlog ratchet', () => {
-    it('allows exactly the recorded count in a backlogged file, and no more', () => {
-      const one = '<div className="bg-panel-raised">\n  <p className="text-muted">a</p>\n</div>';
-      const two = '<div className="bg-panel-raised">\n  <p className="text-muted">a</p>\n  <p className="text-muted">b</p>\n</div>';
-      const file = 'src/ui/layout/CommandPalette.tsx'; // recorded at 1
-      expect(elevatedProseViolations([{ file, source: one }])).toEqual([]);
-      expect(elevatedProseViolations([{ file, source: two }])).toHaveLength(1);
-    });
-
-    it('fails when a file drops BELOW its recorded count, so the map ratchets down', () => {
-      const file = 'src/ui/layout/CommandPalette.tsx'; // recorded at 1
-      const violations = elevatedProseViolations([{ file, source: '<div className="bg-panel-raised" />' }]);
-      expect(violations).toHaveLength(1);
-      expect(violations[0]?.rule).toContain('Lower this entry to 0');
-    });
-
-    it('holds a file absent from the map at zero', () => {
-      expect(prose(
-        '<div className="bg-panel-raised">\n  <p className="text-muted">a</p>\n</div>',
-        'src/ui/NotInTheBacklog.tsx',
-      )).toHaveLength(1);
-    });
+  it('rejects unsafe pairs even in files previously exempted by the backlog', () => {
+    expect(prose('<div className="bg-panel-raised text-muted">unsafe</div>',
+      'src/ui/layout/CommandPalette.tsx')).toHaveLength(1);
   });
 });
 

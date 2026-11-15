@@ -154,7 +154,7 @@ describe('action, field, and graph roles', () => {
     it('keeps control boundaries and graph data distinct from inputs on the ' + theme + ' theme', () => {
       const input = tokenValue(SELECTOR[theme], 'bg-input');
       const control = tokenValue(SELECTOR[theme], 'border-control');
-      for (const host of ['bg-input', 'bg-panel', 'bg-panel-raised', 'bg-hover']) {
+      for (const host of ['bg-input', 'bg-panel', 'bg-panel-raised', 'bg-hover', 'bg-active']) {
         expect(contrastRatio(control, tokenValue(SELECTOR[theme], host)), 'border-control on ' + host)
           .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
       }
@@ -215,8 +215,7 @@ describe('text tokens on an accent wash', () => {
   }
 
   it('proves --text-secondary and --text-muted are not safe on a dark accent wash', () => {
-    // Measured 2026-09-13: Amber is the weakest at 2.96 (secondary) / 2.26
-    // (muted), and the strongest preset still leaves muted at 3.38.
+    // A token that clears one preset can still fail another; only primary is safe across all.
     const secondary = ACCENT_PRESETS.map((preset) =>
       contrastRatio(tokenValue(SELECTOR.dark, 'text-secondary'), accentVarsFor(preset.value, 'dark').accentMuted),
     );
@@ -225,11 +224,11 @@ describe('text tokens on an accent wash', () => {
     );
 
     expect(Math.min(...secondary)).toBeLessThan(TEXT_CONTRAST_FLOOR);
-    expect(Math.max(...muted)).toBeLessThan(TEXT_CONTRAST_FLOOR);
+    expect(Math.min(...muted)).toBeLessThan(TEXT_CONTRAST_FLOOR);
   });
 
   it('measures the stylesheet accent wash the app boots on before a preset applies', () => {
-    // 7.21 / 3.52 / 2.69. The muted reading is why a dense control may not spell
+    // The muted reading is why a dense control may not spell
     // a sentence in `text-muted` on a selected row.
     const wash = tokenValue(SELECTOR.dark, 'accent-muted');
 
@@ -240,7 +239,42 @@ describe('text tokens on an accent wash', () => {
       TEXT_CONTRAST_FLOOR,
     );
     expect(contrastRatio(tokenValue(SELECTOR.dark, 'text-muted'), wash)).toBeLessThan(
-      NON_TEXT_CONTRAST_FLOOR,
+      TEXT_CONTRAST_FLOOR,
     );
+  });
+});
+
+
+describe('Graphite shared chrome', () => {
+  it('keeps all dense text readable on panel, raised, and hover surfaces', () => {
+    for (const host of ['bg-panel', 'bg-panel-raised', 'bg-hover']) {
+      for (const text of ['text-primary', 'text-secondary', 'text-muted']) {
+        expect(contrastRatio(tokenValue(':root', text), tokenValue(':root', host)), text + ' on ' + host)
+          .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+      }
+    }
+  });
+
+  it('keeps material prose readable over even a white photograph', () => {
+    const canvas = tokenValue(':root', 'bg-canvas');
+    const brightestMaterial = '#' + [1, 3, 5].map((i) =>
+      Math.round(parseInt(canvas.slice(i, i + 2), 16) * 0.85 + 255 * 0.15)
+        .toString(16).padStart(2, '0'),
+    ).join('');
+    for (const text of ['text-primary', 'text-secondary', 'text-muted']) {
+      expect(contrastRatio(tokenValue(':root', text), brightestMaterial), text)
+        .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+    }
+    for (const glyph of ['accent', 'danger', 'success-border', 'border-control']) {
+      expect(contrastRatio(tokenValue(':root', glyph), brightestMaterial), glyph)
+        .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+    }
+  });
+
+  it('keeps the default accent and WebGL backdrop in sync with the shipped stylesheet', async () => {
+    const { DEFAULT_ACCENT, canvasBackdropRgb } = await import('@/lib/platform/appearance');
+    expect(DEFAULT_ACCENT).toBe(tokenValue(':root', 'accent'));
+    const hex = '#' + canvasBackdropRgb('dark').map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('');
+    expect(hex).toBe(tokenValue(':root', 'bg-canvas'));
   });
 });

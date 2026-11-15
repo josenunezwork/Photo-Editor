@@ -11,7 +11,7 @@ import { hexToRgba, normalizeHexColor, rgbaToHex, srgbToLinearChannel } from '@/
 export type ThemeMode = 'dark' | 'light' | 'system';
 export type ResolvedThemeMode = 'dark' | 'light';
 
-export const DEFAULT_ACCENT = '#3b82f6';
+export const DEFAULT_ACCENT = '#0a84ff';
 
 export interface AccentPreset {
   id: string;
@@ -21,7 +21,7 @@ export interface AccentPreset {
 
 /** Curated accent hues that stay legible against both surface palettes. */
 export const ACCENT_PRESETS: readonly AccentPreset[] = [
-  { id: 'azure', name: 'Azure', value: '#3b82f6' },
+  { id: 'azure', name: 'Azure', value: '#0a84ff' },
   { id: 'indigo', name: 'Indigo', value: '#6366f1' },
   { id: 'violet', name: 'Violet', value: '#8b5cf6' },
   { id: 'magenta', name: 'Magenta', value: '#d946ef' },
@@ -62,7 +62,7 @@ function mixHex(a: string, b: string, t: number): string {
  * panels too. Kept in sync with `tokens.css` by `appearance.contrast.test.ts`.
  */
 const PANEL_SURFACE: Readonly<Record<ResolvedThemeMode, string>> = {
-  dark: '#26262b',
+  dark: '#2c2c2e',
   light: '#f2f3f5',
 };
 
@@ -196,7 +196,7 @@ export function accentVarsFor(accent: string, theme: ThemeMode): AccentVars {
       NON_TEXT_CONTRAST_FLOOR,
       '#ffffff',
     ),
-    accentMuted: mixHex(base, '#101015', 0.55),
+    accentMuted: mixHex(base, '#101010', 0.55),
   };
 }
 
@@ -246,7 +246,7 @@ export function applyAppearance(state: AppearanceState): void {
   root.style.colorScheme = resolvedTheme;
 
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-  themeColorMeta?.setAttribute('content', resolvedTheme === 'light' ? '#e6e7ea' : '#1f1f22');
+  themeColorMeta?.setAttribute('content', resolvedTheme === 'light' ? '#e6e7ea' : '#1c1c1e');
 
   const vars = accentVarsFor(normalized.accent, resolvedTheme);
   root.style.setProperty('--accent', vars.accent);
@@ -284,6 +284,6 @@ export function watchSystemAppearance(): () => void {
  * matches the DOM canvas backdrop under both themes.
  */
 export function canvasBackdropRgb(theme: ThemeMode): [number, number, number] {
-  const color = hexToRgba(resolveThemeMode(theme) === 'light' ? '#aeb2b9' : '#181818');
+  const color = hexToRgba(resolveThemeMode(theme) === 'light' ? '#aeb2b9' : '#121212');
   return [color.r, color.g, color.b];
 }

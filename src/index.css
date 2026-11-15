@@ -21,8 +21,8 @@
     margin: 0;
     background: var(--bg-app);
     color: var(--text-primary);
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 12px;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif;
+    font-size: 13px;
     line-height: 1.35;
     font-synthesis: none;
     text-rendering: geometricPrecision;
@@ -100,6 +100,31 @@
    */
   [data-radix-scroll-area-viewport] > div {
     display: block !important;
+  }
+
+  /* Grouping the hooks in :is() keeps material stronger than a background utility. */
+  :is(.floating-material, [data-canvas-bottom-controls='true'],
+      [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
+    border-radius: var(--radius-floating);
+    background-color: var(--bg-panel-raised);
+  }
+
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :is(.floating-material, [data-canvas-bottom-controls='true'],
+        [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
+      background-color: var(--bg-floating);
+      -webkit-backdrop-filter: blur(var(--material-blur));
+      backdrop-filter: blur(var(--material-blur));
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :is(.floating-material, [data-canvas-bottom-controls='true'],
+        [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
+      background-color: var(--bg-panel-raised);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
 
   .numeric {

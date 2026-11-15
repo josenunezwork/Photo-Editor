@@ -1,26 +1,10 @@
 import { type ResolvedThemeMode } from '@/lib/platform/appearance';
 
 /*
- * Which text token may carry a SENTENCE on the ELEVATED surfaces.
- *
- * The wash table above covers the flat surfaces. `text-muted` clears AA on those
- * and was then reused, unmeasured, on the raised and state-washed ones — where a
- * dropdown's shortcut chord sat at 4.27 at rest and 3.91 on the very row a
- * keyboard user reads it from.
- *
- * Two-sided on purpose: it records where each token is admissible AND where it
- * is not, so retuning a surface stays possible but cannot quietly change which
- * token a dense control may use. A retune that lifts a token over the floor
- * updates this table in the same commit, which is the review it exists to force.
- *
- * Ratios measured 2026-09-13 and recorded beside each row.
- *
- * THIS FILE IS NOT IN THE RUNTIME GRAPH. It carries the table alone, so that
- * `tokens.contrast.test.ts` can assert the ratios and `check-ui-contract.ts`
- * rule 13 can read the same table when it walks the rendered class stack. For
- * its whole life before that rule existed the table asserted its own numbers
- * and never asked a single component which pair it renders, which is how seven
- * live breaches stayed green.
+ * Executable contrast admission for dense prose. tokens.contrast.test.ts measures the shipped
+ * CSS against every entry; check-ui-contract.ts uses the same table to reject unsafe pairs.
+ * Graphite admits muted prose on raised and hover surfaces (ADR 0112); active rows still
+ * require primary text. Light-theme admission remains independent of the dark palette.
  */
 export const ELEVATED_SURFACES = ['bg-panel-raised', 'bg-hover', 'bg-active'] as const;
 export const TEXT_TOKENS = ['text-primary', 'text-secondary', 'text-muted'] as const;
@@ -32,11 +16,11 @@ export const CARRIES_PROSE: Readonly<
   Record<ResolvedThemeMode, Readonly<Record<ElevatedSurface, Readonly<Record<TextToken, boolean>>>>>
 > = {
   dark: {
-    // 11.45 / 5.59 / 4.27 — every dropdown menu renders here.
-    'bg-panel-raised': { 'text-primary': true, 'text-secondary': true, 'text-muted': false },
-    // 10.47 / 5.11 / 3.91 — the keyboard-highlighted row.
-    'bg-hover': { 'text-primary': true, 'text-secondary': true, 'text-muted': false },
-    // 8.28 / 4.04 / 3.09 — selected rows; only text-primary is prose here.
+    // 10.42 / 5.13 / 5.07
+    'bg-panel-raised': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
+    // 10.42 / 5.13 / 5.07
+    'bg-hover': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
+    // 8.38 / 4.13 / 4.08
     'bg-active': { 'text-primary': true, 'text-secondary': false, 'text-muted': false },
   },
   light: {

@@ -1,131 +1,52 @@
 :root {
-  --bg-canvas: #181818;
-  --bg-app: #1f1f22;
-  --bg-panel: #26262b;
-  --bg-panel-raised: #2e2e34;
-  --bg-input: #161618;
-  --bg-hover: #34343c;
-  --bg-active: #43434e;
-  --border: #3a3a42;
-  --border-strong: #0e0e10;
+  --bg-canvas: #121212;
+  --bg-app: #1c1c1e;
+  --bg-panel: #2c2c2e;
+  --bg-panel-raised: #3a3a3c;
+  --bg-input: #1c1c1e;
+  --bg-hover: #3a3a3c;
+  --bg-active: #48484a;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.09);
   /* Focused field boundaries, kept distinct from low-contrast panel structure. */
-  --border-control: #80818c;
-  --text-primary: #ececf0;
-  --text-secondary: #a6a6b0;
-  --text-muted: #90909b;
-  --accent: #3b82f6;
-  --accent-hover: #7aa8ff;
-  --accent-muted: #2a4d80;
+  --border-control: #96969b;
+  --text-primary: #f5f5f7;
+  --text-secondary: #aeaeb2;
+  --text-muted: #adadb1;
+  --accent: #0a84ff;
+  --accent-hover: #54a7ff;
+  --accent-muted: #0d447c;
   /* Primary actions stay contrast-safe even when the personalized accent changes. */
-  --action: #245fc7;
-  --action-hover: #2b6ecb;
-  --action-border: #7aa8ff;
-  --danger: #ef4444;
-  --danger-action: #b91c1c;
-  --danger-action-hover: #c62828;
+  --action: #0071e3;
+  --action-hover: #0072e4;
+  --action-border: #54a7ff;
+  --danger: #ff453a;
+  --danger-action: #bd3028;
+  --danger-action-hover: #c43128;
   /* Theme-aware curves and histogram marks; these are data, not UI copy. */
-  --graph-guide: #777883;
-  --graph-neutral: #bfc0c8;
-  --graph-red: #ef4444;
-  --graph-green: #22c55e;
-  --graph-blue: #3b82f6;
-  /*
-   * Accent / danger state surfaces. Same job as `--success-surface` below —
-   * the opaque wash and its stronger sibling that a tinted state card fills
-   * with — but derived rather than hand-picked, for two reasons the success
-   * pair does not have:
-   *
-   *   1. `--accent` is user-chosen at runtime (`lib/appearance.ts` writes the
-   *      accent trio onto the root element from the appearance preset), so a
-   *      fixed hex here would stop tracking the accent the moment anyone
-   *      changes it.
-   *   2. `--danger` is already theme-aware, so mixing it with the theme's own
-   *      `--bg-panel` yields the right wash on both themes from one line.
-   *
-   * `var()` inside a custom property is substituted at computed-value time on
-   * the element that declares it — `:root` — which is the same element the
-   * light-theme block below and `appearance.ts` both write to, so these stay
-   * correct under a theme flip and an accent change.
-   *
-   * The mix is against `--bg-panel` rather than `transparent` on purpose: an
-   * alpha wash over the canvas is unreadable, and these washes sit under body
-   * copy. `--accent-veil` is the one deliberately translucent member, for the
-   * drop-target and region overlays that must not hide the image underneath.
-   *
-   * Measured, like the success/warn table below. "own hue as border" is the
-   * bare token framing its own wash, at the *worst* of the eight accent
-   * presets — 10% is the strongest accent fill at which every preset still
-   * clears the 3:1 non-text floor on both themes:
-   *   dark  --accent-surface        #282f3f → primary 11.36 · secondary 5.55 · border 3.05 (Indigo)
-   *   dark  --accent-surface-strong #2a3854 → primary  9.95 · secondary 4.86 · border 2.71 (Indigo)
-   *   dark  --danger-surface        #3e2a2e → primary 11.31 · secondary 5.52 · border 3.54
-   *   dark  --danger-surface-strong #562d31 → primary  9.82 · secondary 4.79 · border 3.07
-   *   light --accent-surface        #dfe6f1 → primary 13.56 · secondary 5.94 · border 3.96 (Teal)
-   *   light --accent-surface-strong #cbd8ed → primary 11.82 · secondary 5.18 · border 3.43 (Rose)
-   *   light --danger-surface        #ebd9db → primary 12.55 · secondary 5.50 · border 4.77
-   *   light --danger-surface-strong #e4bfc1 → primary 10.15 · secondary 4.45 · border 3.86
-   *
-   * `--accent-surface-strong` is the one row under 3:1, and no percentage
-   * fixes it: the Indigo preset only reaches 3.37 against the *bare* panel, so
-   * any accent tint at all eats the margin. It is used as a hover/active
-   * elevation over a resting state that does clear the floor, and its border
-   * still clears 3:1 on the panel side. The underlying tightness is the
-   * `--accent` clamp itself, which targets the panel and not its own washes.
-   */
+  --graph-guide: #8e8e93;
+  --graph-neutral: #c7c7cc;
+  --graph-red: #ff453a;
+  --graph-green: #30d158;
+  --graph-blue: #0a84ff;
+  /* State washes track the chosen accent on the opaque panel. See tokens.contrast.test.ts. */
   --accent-surface: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
   --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
   --accent-veil: color-mix(in srgb, var(--accent) 18%, transparent);
   --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
   --danger-surface-strong: color-mix(in srgb, var(--danger) 24%, var(--bg-panel));
-  /*
-   * Success / warning. Added because the token set had no semantic slot for
-   * them, so ~200 hard-coded palette classes grew in their place — and those
-   * are one fixed hue across both themes, which is why `text-yellow-100`
-   * measures 1.03:1 on the light panel (invisible) while looking fine on dark.
-   *
-   * Every value below is measured, not eyeballed. Contrast ratios are WCAG 2.1
-   * against the surfaces each token actually sits on.
-   *
-   * `--success` / `--warn` are the state hue: icons, dots, left borders, fills.
-   * They are deliberately floored at the 4.5:1 *text* threshold rather than the
-   * 3:1 non-text one, so — unlike `--accent` and `--danger` — they cannot become
-   * an accessibility bug if someone does set a short label in them.
-   *   dark  --success #34d399 → panel 7.83 · raised 7.02 · hover 6.42 · app 8.55
-   *   dark  --warn    #f59e0b → panel 7.01 · raised 6.28 · hover 5.74 · app 7.65
-   *   light --success #065f46 → panel 6.92 · raised 7.35 · hover 6.15 · app 6.21
-   *   light --warn    #854d0e → panel 6.17 · raised 6.56 · hover 5.48 · app 5.54
-   *
-   * `--*-surface` is the tinted card wash (the opaque replacement for the
-   * `bg-yellow-400/10` idiom). It is a hue shift at near-equal luminance to the
-   * panel, so the *frame*, not the fill, carries the boundary. Prose on a wash
-   * takes `text-primary` or `text-secondary` — `text-muted` measures 3.77 (warn)
-   * and 3.94 (success) on the dark washes and is below AA there:
-   *   dark  warn #3b3729 → primary 10.10 · secondary 4.93 · own hue 5.54
-   *   dark  success #273736 → primary 10.57 · secondary 5.16 · own hue 6.48
-   *   light warn #fbf3dc → primary 15.37 · secondary 6.73 · own hue 6.18
-   *   light success #e2f2ec → primary 14.71 · secondary 6.44 · own hue 6.64
-   *
-   * `--*-border` frames the wash and clears the 3:1 non-text floor (1.4.11)
-   * against both the panel it sits on and the wash it encloses:
-   *   dark  warn #a08a33 → panel 4.43 · raised 3.97 · own wash 3.50
-   *   dark  success #3a9878 → panel 4.26 · raised 3.82 · own wash 3.52
-   *   light warn #a87f28 → panel 3.30 · raised 3.51 · own wash 3.31
-   *   light success #3a8a6f → panel 3.75 · raised 3.98 · own wash 3.60
-   *
-   * The wash and border exist as their own tokens precisely so nobody reaches
-   * for `bg-warn/10` or `border-success/40`. Tailwind 3 cannot apply an opacity
-   * modifier to a bare `var(--token)` colour: such a class emits no CSS at all
-   * and the element silently loses its state signal. That is a live defect
-   * elsewhere in this tree (`bg-danger/10`, `border-accent/40`), and these
-   * tokens are shaped so the new family never joins it.
-   */
-  --success: #34d399;
-  --success-surface: #273736;
-  --success-border: #3a9878;
-  --warn: #f59e0b;
-  --warn-surface: #3b3729;
+  /* State hues mark icons and frames; prose uses the text tokens on opaque washes. */
+  --success: #30d158;
+  --success-surface: #29392c;
+  --success-border: #509d64;
+  --warn: #ffd60a;
+  --warn-surface: #3b3727;
   --warn-border: #a08a33;
-  --radius: 6px;
+  --radius: 8px;
+  --radius-panel: 12px;
+  --radius-floating: 10px;
+  --bg-floating: color-mix(in srgb, var(--bg-canvas) 85%, transparent);
+  --material-blur: 20px;
   --toolbar-w: 52px;
   --panel-w: 288px;
   --topbar-h: 40px;
@@ -135,29 +56,9 @@
   --checker-tint: rgba(255, 255, 255, 0.045);
 }
 
-/*
- * Light theme. The whole app reads semantic tokens, so a soft neutral-gray
- * surface palette + darkened text is all it takes. The accent trio is set
- * inline by lib/appearance.ts (theme-aware tints), so it is intentionally
- * omitted here. Canvas backdrop stays a mid gray so image edges and
- * transparency read clearly against it.
- *
- * `--danger` is the one hue that cannot be shared across themes. The dark
- * value (#ef4444) measures only 3.39:1 as text on this palette's panel, below
- * the AA floor on exactly the copy a user cannot afford to miss. The darker red
- * below clears 4.5:1 against every light surface (5.83:1 on --bg-panel, 4.53:1
- * on the --bg-active pressed state) and, because it is dark rather than light,
- * simultaneously raises white-on-`bg-danger` destructive buttons from 3.76:1 to
- * 6.47:1. Only the base `:root` token list is mirrored in AGENTS.md; this
- * theme override is out of that mirror's scope by the same convention that
- * keeps the surface palette above out of it.
- *
- * `--success` and `--warn` are theme-aware for the same reason `--danger` is,
- * and more sharply: the hue that reads on a near-black panel is exactly the hue
- * that vanishes on a near-white one. Measurements are in the `:root` comment
- * above, next to the dark values they are paired with.
- */
+/* The existing light palette overrides semantic roles independently; Graphite changes dark only. */
 :root[data-theme='light'] {
+  --bg-floating: var(--bg-panel-raised);
   --bg-canvas: #aeb2b9;
   --bg-app: #e6e7ea;
   --bg-panel: #f2f3f5;

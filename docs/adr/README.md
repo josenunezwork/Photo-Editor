@@ -118,3 +118,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0109 | [Local Catalogue Candidate Preparation](0109-local-catalogue-conductor.md) — explicit local inputs, immutable attempts and listing-native exception records |
 | 0110 | [Give the default Pro dock room for layers](0110-pro-dock-layer-room.md) |
 | 0111 | [Ask Gives the Photo the Stage](0111-ask-gives-the-photo-the-stage.md) — temporary panel rail, transition fitting and one canvas control row |
+| 0112 | [Graphite chrome for the dark editor](0112-graphite-theme.md) |
