@@ -140,3 +140,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0131 | [System Appearance and Neutral Light Chrome](0131-system-and-neutral-light-appearance.md) — completes the light palette deferred by 0112 |
 | 0132 | [Source-set catalogue measurements and local correction candidates](0132-local-catalogue-consistency-candidates.md) — local reports, bounded corrections, original preservation and no new browser authority |
 | 0130 | [GPU-Reduced Mask Install Proof and Non-Blocking Local Keep](0130-gpu-checked-mask-install-for-local-keep.md) — extends 0127's GPU residency pyramid to local layer masks and amends 0129's synchronous cutout and mask readbacks |
+| 0130 | [Conservative Enclosed Background and Attached Subject Details](0130-conservative-cutout-details.md) — extends 0129 for conservative hole recognition and working-size detail seeds |
