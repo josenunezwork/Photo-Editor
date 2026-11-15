@@ -3,6 +3,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLen
 import { GENERAL_IMAGE_LIMITS } from './types';
 import {
   MAX_MASKED_AREA_REQUEST_PIXELS,
+  MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS,
   chooseAreaProviderSize,
   clampServiceCandidateOutsideMask,
   compositeAreaEditPatch,
@@ -13,6 +14,7 @@ import {
   planAreaEditCrop,
   sliceAreaMaskRect,
 } from './areaEdit';
+import { imageVariantsFitBounds } from './imageVariantBounds';
 
 describe('areaEdit', () => {
   it('feathers a binary selection with compact support so pixels beyond the feather stay strictly zero', () => {
@@ -107,6 +109,29 @@ describe('areaEdit', () => {
         executionRevision: 'gemini-image-jpeg-2k-v3',
       });
       expect(gemini2k.width * gemini2k.height * 3).toBeLessThanOrEqual(GENERAL_IMAGE_LIMITS.maxTotalPixels);
+
+      const threeOpenAi = chooseAreaProviderSize(cropW, cropH, { provider: 'openai', candidateCount: 3 });
+      expect(threeOpenAi.width * threeOpenAi.height).toBeLessThanOrEqual(MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS);
+      expect(imageVariantsFitBounds({
+        width: threeOpenAi.width,
+        height: threeOpenAi.height,
+        hasMask: true,
+        variants: 3,
+        availableCandidateSlots: 3,
+      })).toBe(true);
+
+      const threeGemini2k = chooseAreaProviderSize(cropW, cropH, {
+        provider: 'gemini',
+        executionRevision: 'gemini-image-jpeg-2k-v3',
+        candidateCount: 3,
+      });
+      expect(imageVariantsFitBounds({
+        width: threeGemini2k.width,
+        height: threeGemini2k.height,
+        hasMask: true,
+        variants: 3,
+        availableCandidateSlots: 3,
+      })).toBe(true);
     }
   });
 

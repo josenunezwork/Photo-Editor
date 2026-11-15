@@ -6,7 +6,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
-import { GeneralImageCanvasResult } from './GeneralImageCanvasResult';
+import { GeneralImageCanvasProgress, GeneralImageCanvasResult } from './GeneralImageCanvasResult';
 import {
   MAX_AREA_PREVIEW_EDGE,
   generalImageAreaClipPath,
@@ -198,5 +198,111 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
     fireEvent.pointerUp(beforeButton);
     expect(img.style.clipPath).toBe('inset(0 0 0 0%)');
     expect(keepButton).toHaveProperty('disabled', false);
+  });
+
+  it('composes 3-option filmstrips, reveal wipes, and masked progress partials on area-scoped edits', async () => {
+    vi.useFakeTimers();
+    try {
+      const doc = createBlankDocument(400, 200, 'Portrait Area');
+      const rawMask = new Float32Array(doc.width * doc.height);
+      for (let y = 55; y < 135; y += 1) {
+        for (let x = 165; x < 235; x += 1) rawMask[y * doc.width + x] = 1;
+      }
+      const feathered = ensureFeatheredAreaMask(rawMask, doc.width, doc.height, { featherRadiusPx: 6 });
+      const pixels = new Uint8Array(doc.width * doc.height * 4).fill(200);
+      const witness = Object.freeze({});
+      const compositor = {
+        captureDocumentResourceWitness: () => witness,
+        documentResourceWitnessMatches: () => true,
+        readCompositePixelsSrgb: () => ({ width: doc.width, height: doc.height, data: pixels }),
+        readCompositeRegionPixelsSrgb: (_target: unknown, rect: { x: number; y: number; w: number; h: number }) => ({
+          width: rect.w,
+          height: rect.h,
+          data: new Uint8Array(rect.w * rect.h * 4).fill(200),
+        }),
+      };
+      act(() => {
+        useEditorStore.getState().setDocument(doc);
+        useEditorStore.setState({
+          viewport: { zoom: 1, panX: 0, panY: 0 },
+          resourceBridge: { uploadLayer: () => true, disposeLayer: () => undefined } as never,
+        });
+      });
+
+      const port = createGeneralImageCanvasPort({
+        compositor: () => compositor as never,
+        generation: () => 1,
+      });
+      const capture = await port.capture(new AbortController().signal, {
+        selection: 'editable',
+        areaMask: feathered,
+        providerTarget: { provider: 'openai', candidateCount: 3 },
+        areaEdit: true,
+      });
+      expect(capture?.areaEdit).toBeDefined();
+
+      const areaPixels = encodeGeneralImagePixels(
+        capture!.asset.width,
+        capture!.asset.height,
+        new Uint8Array(capture!.asset.width * capture!.asset.height * 4).fill(110),
+      )!;
+
+      const progress = render(
+        <GeneralImageCanvasProgress
+          step="editing"
+          photoStep="painting"
+          timingLabel="0:06 · usually about a minute"
+          partialPreview={{ index: 0, total: 2, pixels: areaPixels }}
+          editableMask={capture!.selectionMask}
+          latest={null}
+          documentId={doc.id}
+          sourceCapture={capture}
+        />,
+      );
+      expect(workspace.querySelector('[data-general-image-photo-sheen="masked"]')).not.toBeNull();
+      const partialImg = screen.getByAltText(COPY.partialAlt);
+      expect(partialImg.style.left).not.toBe('');
+      expect(workspace.querySelectorAll('button')).toHaveLength(0);
+      progress.unmount();
+
+      const view = render(
+        <GeneralImageCanvasResult
+          options={<div data-testid="options-strip">Option 1 · Option 2 · Option 3</div>}
+          candidateId="cand-1"
+          pixels={areaPixels}
+          documentId={doc.id}
+          sourceCapture={capture}
+          keepLabel="Keep"
+          busy={false}
+          onKeep={vi.fn()}
+          onTryAgain={vi.fn()}
+          onDiscard={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId('options-strip')).toBeTruthy();
+      expect(workspace.querySelector('[data-general-image-area-preserved="true"]')).not.toBeNull();
+      const reveal = workspace.querySelector<HTMLElement>('[data-general-image-reveal]')!;
+      expect(reveal.dataset.generalImageReveal).toBe('wiping');
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(reveal.dataset.generalImageReveal).toBe('settled');
+
+      view.rerender(
+        <GeneralImageCanvasResult
+          options={<div data-testid="options-strip">Option 1 · Option 2 · Option 3</div>}
+          candidateId="cand-2"
+          pixels={areaPixels}
+          documentId={doc.id}
+          sourceCapture={capture}
+          keepLabel="Keep"
+          busy={false}
+          onKeep={vi.fn()}
+          onTryAgain={vi.fn()}
+          onDiscard={vi.fn()}
+        />,
+      );
+      expect(reveal.dataset.generalImageReveal).toBe('settled');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

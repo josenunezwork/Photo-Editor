@@ -349,4 +349,60 @@ describe('generalImageCanvasHost area edits', () => {
       spy.mockRestore();
     }
   });
+
+  it('inherits area continuity on post-Keep follow-up captures while honouring explicit whole-photo captures', async () => {
+    const width = 320;
+    const height = 240;
+    const basePixels = new Uint8Array(width * height * 4).fill(180);
+    for (let i = 3; i < basePixels.length; i += 4) basePixels[i] = 255;
+    const mask = new Float32Array(width * height);
+    for (let y = 60; y < 110; y += 1) {
+      for (let x = 80; x < 150; x += 1) mask[y * width + x] = 1;
+    }
+
+    const doc = createDocument({
+      id: 'area-followup',
+      name: 'Followup Area',
+      width,
+      height,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width, height })],
+      activeLayerId: 'base',
+    });
+    const host = createStatefulRasterTestHost(width, height, basePixels);
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ resourceBridge: host.bridge });
+
+    const port = createGeneralImageCanvasPort({
+      compositor: () => host.compositor as never,
+      generation: () => 1,
+    });
+    const signal = new AbortController().signal;
+    const initial = await port.capture(signal, {
+      selection: 'editable',
+      areaMask: ensureFeatheredAreaMask(mask, width, height, { featherRadiusPx: 4 }),
+      providerTarget: { provider: 'openai', candidateCount: 3 },
+      areaEdit: true,
+    });
+    expect(initial?.areaEdit).toBeDefined();
+
+    const edited = new Uint8Array(initial!.asset.width * initial!.asset.height * 4).fill(90);
+    for (let i = 3; i < edited.length; i += 4) edited[i] = 255;
+    const published = await port.publish({
+      binding: initial!.binding,
+      pixels: encodeGeneralImagePixels(initial!.asset.width, initial!.asset.height, edited)!,
+      name: 'Area edit 1',
+      form: 'replacement',
+      signal,
+    });
+    expect(published.status).toBe('published');
+
+    const followupCapture = await port.capture(signal, { selection: 'ignore' });
+    expect(followupCapture?.areaEdit).toBeDefined();
+    expect(followupCapture?.areaEdit?.cropRect).toEqual(initial!.areaEdit!.cropRect);
+
+    const wholePhotoCapture = await port.capture(signal, { selection: 'ignore', areaEdit: false });
+    expect(wholePhotoCapture?.areaEdit).toBeUndefined();
+    expect(wholePhotoCapture?.asset.width).toBe(width);
+    expect(wholePhotoCapture?.asset.height).toBe(height);
+  });
 });
