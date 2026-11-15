@@ -7,7 +7,7 @@ const read = (name: string) => codeOnly(readFileSync(new URL(name, import.meta.u
 describe('retained candidate inspection authority', () => {
   it('is reachable from current panel pixels without receiving controller or mutation callbacks', () => {
     const panel = read('./GeneralImageTaskPanel.tsx');
-    expect(panel).toContain('<GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id}');
+    expect(panel).toContain('<GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id}');
     for (const file of ['./GeneralImageCandidateInspector.tsx', './GeneralImageInspectorDialog.tsx']) {
       const source = read(file);
       expect(source).not.toMatch(/\b(?:fetch|XMLHttpRequest|captureCurrentPhoto|selectCandidate|publishCandidate|start|pairWorker|createElement|getContext)\s*\(/u);
