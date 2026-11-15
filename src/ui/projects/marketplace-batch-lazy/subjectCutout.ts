@@ -1,5 +1,5 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { assessCutout, chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
@@ -62,7 +62,20 @@ export async function computeSubjectCutout(
   signal.throwIfAborted();
   const chosen = chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, alpha);
   if (!chosen && unavailable) throw new Error('subject-cutout-unavailable');
-  return chosen?.method === 'portrait'
-    ? chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, refineSubjectCutout(pixels, chosen.alpha))
-    : chosen;
+  if (chosen?.method === 'portrait') {
+    const { cutoutBorderStatistics, preserveAttachedCutoutParts, removeEnclosedBackground } = await import('@/lib/marketplace/cutoutDetails');
+    const source = { width: pixels.width, height: pixels.height, data: pixels.rgba };
+    const refined = refineSubjectCutout(pixels, chosen.alpha);
+    let detailed = preserveAttachedCutoutParts(source, refined);
+    const statistics = cutoutBorderStatistics(source);
+    if (statistics) {
+      const normalized = Float32Array.from(detailed, value => value / 255);
+      removeEnclosedBackground(source, normalized, statistics);
+      const holes = Uint8Array.from(normalized, value => Math.round(value * 255));
+      if (holes.some((value, i) => value !== detailed[i])) detailed = holes;
+    }
+    if (!assessCutout(detailed, pixels.width, pixels.height).valid) return null;
+    return { alpha: detailed, method: 'portrait', ...(detailed !== refined ? { seedAlpha: detailed } : {}) };
+  }
+  return chosen;
 }

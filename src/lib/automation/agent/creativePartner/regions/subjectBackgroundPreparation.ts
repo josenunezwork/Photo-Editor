@@ -337,7 +337,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (!regionMaskIsAdmittedV1(alpha, working.width, working.height)) { status = 'no-subject'; return; }
         backgroundFeatureless = isBackgroundFeaturelessV1(working.width, working.height, rgba, alpha);
         if (preview) {
-          if (cutoutMethod === 'plain-background') {
+          if (cutoutMethod === 'plain-background' || rawSeed?.length === working.width * working.height) {
             seedGrid = { width: working.width, height: working.height };
             seed = rawSeed && rawSeed.length === working.width * working.height ? rawSeed.slice() : alpha;
           } else {

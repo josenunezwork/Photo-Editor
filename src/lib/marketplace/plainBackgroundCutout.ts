@@ -1,5 +1,6 @@
 import { createSelectionFromNormalizedMask, featherSelection, growSelection, shrinkSelection } from '@/model/Selection';
 import { fuzzySelect, type PixelBuffer } from '@/tools/select/fuzzy';
+import { cutoutBorderStatistics, removeEnclosedBackground } from './cutoutDetails';
 import { labelComponents } from './morphology';
 
 export interface CutoutAssessment { valid: boolean; coverage: number; mainBodyShare: number }
@@ -34,7 +35,31 @@ export function assessCutout(alpha: Uint8Array, width: number, height: number): 
       if (y === height - 1 || labels[i + width] !== mainId) perimeter += 1;
     }
   }
-  return { valid: mainBodyShare >= 0.9 && perimeter / Math.sqrt(main.pixels) <= 12, coverage, mainBodyShare };
+  if (mainBodyShare < 0.9) return { valid: false, coverage, mainBodyShare };
+  if (perimeter / Math.sqrt(main.pixels) <= 12) return { valid: true, coverage, mainBodyShare };
+  // Enclosed holes do not make the outer contour ragged. Eight-connected exterior keeps diagonal scatter exposed.
+  const exterior = new Uint8Array(binary.length), queue = new Int32Array(binary.length);
+  let head = 0, tail = 0;
+  const enqueue = (i: number) => { if (labels[i] !== mainId && !exterior[i]) { exterior[i] = 1; queue[tail++] = i; } };
+  for (let x = 0; x < width; x += 1) { enqueue(x); enqueue((height - 1) * width + x); }
+  for (let y = 1; y < height - 1; y += 1) { enqueue(y * width); enqueue(y * width + width - 1); }
+  while (head < tail) {
+    const i = queue[head++]!, x = i % width, y = (i - x) / width;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < width && ny >= 0 && ny < height) enqueue(ny * width + nx);
+    }
+  }
+  perimeter = 0;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    if (labels[i] !== mainId) continue;
+    if (x === 0 || exterior[i - 1]) perimeter += 1;
+    if (x === width - 1 || exterior[i + 1]) perimeter += 1;
+    if (y === 0 || exterior[i - width]) perimeter += 1;
+    if (y === height - 1 || exterior[i + width]) perimeter += 1;
+  }
+  return { valid: perimeter / Math.sqrt(binary.length - tail) <= 12, coverage, mainBodyShare };
 }
 
 function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Array; unfeathered: Uint8Array } | null {
@@ -43,19 +68,9 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Ar
   const edge: number[] = [];
   for (let x = 0; x < width; x += 1) edge.push(x, (height - 1) * width + x);
   for (let y = 1; y < height - 1; y += 1) edge.push(y * width, y * width + width - 1);
-  const mean = new Float64Array(3), variance = new Float64Array(3);
-  for (const i of edge) {
-    if (data[i * 4 + 3] !== 255) return null;
-    for (let c = 0; c < 3; c += 1) mean[c] = mean[c]! + data[i * 4 + c]! / edge.length;
-  }
-  let maxDeviation = 0;
-  for (const i of edge) for (let c = 0; c < 3; c += 1) {
-    const deviation = Math.abs(data[i * 4 + c]! - mean[c]!);
-    variance[c] = variance[c]! + deviation * deviation / edge.length;
-    maxDeviation = Math.max(maxDeviation, deviation);
-  }
-  const sigma = Math.sqrt(Math.max(...variance));
-  if (sigma > 8 || maxDeviation > 24) return null;
+  const statistics = cutoutBorderStatistics(source);
+  if (!statistics) return null;
+  const { sigma } = statistics;
   const threshold = Math.min(48, Math.max(12, 6 * sigma));
   const background = new Float32Array(width * height);
   for (const i of edge) {
@@ -68,6 +83,7 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Ar
   }
   const inverted = new Float32Array(background.length);
   for (let i = 0; i < background.length; i += 1) inverted[i] = 1 - background[i]!;
+  removeEnclosedBackground(source, inverted, statistics);
   const subject = createSelectionFromNormalizedMask(width, height, inverted);
   const closed = shrinkSelection(growSelection(subject, 1), 1);
   const closedData = closed.data;

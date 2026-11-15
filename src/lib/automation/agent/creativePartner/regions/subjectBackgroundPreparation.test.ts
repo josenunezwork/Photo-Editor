@@ -187,7 +187,7 @@ describe('large source subject preparation', () => {
     expect(capturePreview).toHaveBeenCalledTimes(2);
     expect(cutout).toHaveBeenCalledTimes(2);
   });
-  it('preserves working-size seed resolution when upsampling plain-background cutouts on Keep', async () => {
+  it.each(['plain-background', 'portrait'] as const)('preserves an explicit working-size detail seed for %s on Keep', async method => {
     const source: SubjectBackgroundSource = {
       identity: {},
       width: 1200,
@@ -209,7 +209,7 @@ describe('large source subject preparation', () => {
       read: () => source,
       capture: () => new Uint8Array(1200 * 900 * 4).fill(255),
       capturePreview: () => ({ width: 400, height: 300, data: new Uint8Array(400 * 300 * 4).fill(255) }),
-      cutout: async () => ({ alpha: previewAlpha, method: 'plain-background' as const }),
+      cutout: async () => ({ alpha: previewAlpha, method, seedAlpha: previewAlpha }),
       refineFull,
     });
     const draft = cache.get('background', 'local', new AbortController().signal);
@@ -220,6 +220,7 @@ describe('large source subject preparation', () => {
     await kept;
     expect(refineFull).toHaveBeenCalledOnce();
     expect(refineFull.mock.calls[0]?.[4]).toEqual({ width: 400, height: 300 });
+    expect(refineFull.mock.calls[0]?.[3]).toEqual(previewAlpha);
   });
   it('discards a full refinement if the source changes', async () => {
     let source: SubjectBackgroundSource = { identity: {}, width: 40, height: 20, revision: 1, sourceTier: 'S1' };
