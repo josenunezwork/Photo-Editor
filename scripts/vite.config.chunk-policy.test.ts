@@ -755,6 +755,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageDiagnosticCandidateObservation.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageDiagnosticObservation.tsx': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/GeneralImageFollowups.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageInspectorDialog.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodCompatibility.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageMethodLocalization.tsx': ['agent-image-task', 'agent-run'],
