@@ -505,7 +505,7 @@ test('investigation shares admitted findings and exact close-ups while keeping t
   const panel = await start(page, true);
   await expect(page.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   expect(experiments).toBe(2);
-  expect(turns.map(turn => turn.role)).toEqual(['planner', 'planner', 'planner', 'critic', 'critic', 'critic']);
+  await expect.poll(() => turns.map(turn => turn.role)).toEqual(['planner', 'planner', 'planner', 'critic', 'critic', 'critic']);
   expect(turns[1]!.observations.some(observation => 'report' in observation && observation.report?.summary === 'author-only-local-report')).toBe(true);
   const crop = turns[2]!.previews.find(preview => preview.crop !== undefined)!;
   expect(crop.crop).toEqual({ x: 3, y: 2, width: 4, height: 5, sourceWidth: 32, sourceHeight: 24 });
