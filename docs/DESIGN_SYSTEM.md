@@ -62,8 +62,8 @@ can be overridden independently for appearance themes; the existing light palett
 ```
 
 System font first: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif`.
-Base text stays 12px because the 13px experiment did not pass the census; explicit sizes stay unchanged. Numeric inputs use
-tabular figures. Controls use `--radius` (8px); panels and dialogs use `rounded-panel` (12px), floating
+Base text is 13px, qualified by the five-viewport UI census without raising a baseline limit.
+Explicitly sized dense controls retain their existing sizes. Numeric inputs use tabular figures. Controls use `--radius` (8px); panels and dialogs use `rounded-panel` (12px), floating
 chrome `rounded-floating` (10px), and primary dialog actions `rounded-full`.
 
 Separation comes from tone steps and a 9% white hairline. Field and segmented-control outlines keep

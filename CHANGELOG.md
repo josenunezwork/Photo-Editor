@@ -20,7 +20,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
-- **Graphite chrome.** Quiet dark surfaces, system typography, softer control and panel corners, and translucent floating chrome keep attention on the photo. Selection uses system blue; action labels and dense text retain measured contrast, with solid material when reduced transparency is requested.
+- **Graphite chrome.** Quiet dark surfaces, system typography with a 13px base, softer control and panel corners, and translucent floating chrome keep attention on the photo. Selection uses system blue; action labels and dense text retain measured contrast, with solid material when reduced transparency is requested.
 
 - **Pro gives layers room.** Compact blend-mode guidance keeps the full explanation on hover, focus or click. The default dock split shows several whole layer rows while keeping Inspector controls visible; dragged splits stay yours.
 

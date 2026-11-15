@@ -22,7 +22,7 @@
     background: var(--bg-app);
     color: var(--text-primary);
     font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif;
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.35;
     font-synthesis: none;
     text-rendering: geometricPrecision;
