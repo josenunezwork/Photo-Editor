@@ -1148,7 +1148,7 @@ export class Compositor {
     if (child) {
       child.ops.setDocumentCoordFrame(null);
       child.resources.disposeAll();
-      child.ops.invalidateAll();
+      child.ops.releaseDocumentResources();
       child.pool.releaseIdle();
       child.accumulatorA?.destroy();
       child.accumulatorB?.destroy();
@@ -1313,7 +1313,7 @@ export class Compositor {
       }
       child.ops.setDocumentCoordFrame(null);
       child.resources.disposeAll();
-      child.ops.invalidateAll();
+      child.ops.releaseDocumentResources();
       // The reused child keeps its compiled programs and quad geometry; every
       // render target it pooled for this sampler is returned to the driver.
       child.pool.releaseIdle();
