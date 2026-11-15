@@ -575,4 +575,80 @@ describe('photo-specific starter ranking', () => {
       expect(noSubjectLooks.get(starter.text)).toBeNull();
     }
   });
+
+  it('places one distinct background tile in the leading three even when whole-photo families score higher across the full frame', () => {
+    const before = pixels(48, 36, 120);
+    const bgMask = new Float32Array(48 * 36);
+    for (let y = 0; y < 36; y += 1) {
+      for (let x = 0; x < 48; x += 1) {
+        const i = y * 48 + x;
+        const p = i * 4;
+        const subject = x >= 14 && x < 34 && y >= 6 && y < 32;
+        bgMask[i] = subject ? 0 : 1;
+        const detail = (x + y) % 2 === 0 ? 150 : 70;
+        before.data[p] = subject ? 180 : detail;
+        before.data[p + 1] = subject ? 140 : detail + 10;
+        before.data[p + 2] = subject ? 120 : detail - 10;
+      }
+    }
+
+    const wholeShift = (delta: readonly [number, number, number]) => {
+      const out = pixels(48, 36, 0);
+      for (let p = 0; p < out.data.length; p += 4) {
+        out.data[p] = Math.max(0, Math.min(255, before.data[p]! + delta[0]));
+        out.data[p + 1] = Math.max(0, Math.min(255, before.data[p + 1]! + delta[1]));
+        out.data[p + 2] = Math.max(0, Math.min(255, before.data[p + 2]! + delta[2]));
+      }
+      return out;
+    };
+
+    const bgBlurred = pixels(48, 36, 0);
+    bgBlurred.data.set(before.data);
+    const bgDarkened = pixels(48, 36, 0);
+    bgDarkened.data.set(before.data);
+    const grainAdded = pixels(48, 36, 0);
+    grainAdded.data.set(before.data);
+    for (let y = 0; y < 36; y += 1) {
+      for (let x = 0; x < 48; x += 1) {
+        const i = y * 48 + x;
+        const p = i * 4;
+        grainAdded.data[p] = Math.max(0, Math.min(255, before.data[p]! + ((x + y) % 2 === 0 ? 18 : -18)));
+        grainAdded.data[p + 1] = Math.max(0, Math.min(255, before.data[p + 1]! + ((x + y) % 2 === 0 ? 18 : -18)));
+        grainAdded.data[p + 2] = Math.max(0, Math.min(255, before.data[p + 2]! + ((x + y) % 2 === 0 ? 18 : -18)));
+        if (bgMask[i] === 1) {
+          bgBlurred.data[p] = 110;
+          bgBlurred.data[p + 1] = 120;
+          bgBlurred.data[p + 2] = 100;
+          bgDarkened.data[p] = Math.max(0, before.data[p]! - 12);
+          bgDarkened.data[p + 1] = Math.max(0, before.data[p + 1]! - 12);
+          bgDarkened.data[p + 2] = Math.max(0, before.data[p + 2]! - 12);
+        }
+      }
+    }
+
+    // Variance-increasing grain gets zero spatial-smoothing credit, while genuine background blur scores cleanly.
+    expect(measureAskStarterDifference(before, grainAdded).score).toBeLessThan(2);
+    const blurDiff = measureAskStarterDifference(before, bgBlurred, bgMask);
+    const darkenDiff = measureAskStarterDifference(before, bgDarkened, bgMask);
+    expect(blurDiff.score).toBeGreaterThan(20);
+    expect(darkenDiff.score).toBeGreaterThan(10);
+
+    const ranked = rankAskStarterLooks([
+      { text: 'Make it brighter', group: 'fixes' as const, ...measureAskStarterDifference(before, wholeShift([24, 24, 24])) },
+      { text: 'pastel', group: 'moods' as const, ...measureAskStarterDifference(before, wholeShift([16, 8, 26])) },
+      { text: 'sepia', group: 'finishing' as const, ...measureAskStarterDifference(before, wholeShift([36, 18, -28])) },
+      { text: 'Blur the background', group: 'background' as const, ...blurDiff },
+      { text: 'Darken the background', group: 'background' as const, ...darkenDiff },
+    ]);
+
+    expect(ranked.slice(0, 3).map(item => item.text)).toEqual([
+      'Make it brighter',
+      'pastel',
+      'Blur the background',
+    ]);
+    expect(ranked.slice(3).map(item => item.text)).toEqual([
+      'sepia',
+      'Darken the background',
+    ]);
+  });
 });

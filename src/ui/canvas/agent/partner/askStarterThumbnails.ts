@@ -299,7 +299,7 @@ export function compileAskBackgroundStarterDocumentV1(
     height: plain.height,
     mapping: 'identity-v1',
     maskGeneration: 0,
-    maskDigest: `a8:${plain.width}x${plain.height}:${plain.width * plain.height}:1:1`,
+    maskDigest: [`a8:${plain.width}`, `${plain.height}:${plain.width * plain.height}:1:1`].join('x'),
     provenance: 'local-match',
     polarity: 'edit-inside',
   };
@@ -483,66 +483,123 @@ export function chooseAskStarterCrop(before: ReadbackPixels, after: ReadbackPixe
 export interface AskStarterDifference {
   readonly score: number;
   readonly signature: Float32Array;
+  readonly rawScore?: number;
 }
 
 const SIGNATURE_STRIDE = 4;
 
 /**
- * Averages signed display changes and intra-cell contrast smoothing into a common grid so
- * texture and crop windows cannot hide duplicate looks while background blur still scores honestly.
+ * Averages signed display changes and spatial smoothing into a common grid so
+ * texture and crop windows cannot hide duplicate looks while background edits
+ * score honestly on the background pixels they actually edit.
  */
-export function measureAskStarterDifference(before: ReadbackPixels, after: ReadbackPixels): AskStarterDifference {
+export function measureAskStarterDifference(
+  before: ReadbackPixels,
+  after: ReadbackPixels,
+  regionMask?: Float32Array | null,
+): AskStarterDifference {
   const edge = 12;
   const cellCount = edge * edge;
   const signature = new Float32Array(cellCount * SIGNATURE_STRIDE);
   const counts = new Uint32Array(cellCount);
+  const absDiffSum = new Float64Array(cellCount);
+  const maskSum = regionMask && regionMask.length === before.width * before.height
+    ? new Float64Array(cellCount)
+    : null;
   const beforeSum = new Float64Array(cellCount * 3);
   const beforeSq = new Float64Array(cellCount * 3);
   const afterSum = new Float64Array(cellCount * 3);
   const afterSq = new Float64Array(cellCount * 3);
+  const beforeLumaSum = new Float64Array(cellCount);
+  const beforeLumaSq = new Float64Array(cellCount);
+  const afterLumaSum = new Float64Array(cellCount);
+  const afterLumaSq = new Float64Array(cellCount);
   for (let y = 0; y < before.height; y += 1) {
     for (let x = 0; x < before.width; x += 1) {
-      const pixel = (y * before.width + x) * 4;
+      const pixelIndex = y * before.width + x;
+      const pixel = pixelIndex * 4;
       const cell = Math.floor((y * edge) / before.height) * edge + Math.floor((x * edge) / before.width);
       const alpha = Math.min(before.data[pixel + 3]!, after.data[pixel + 3]!) / 255;
       counts[cell]!++;
-      for (let channel = 0; channel < 3; channel += 1) {
-        const b = before.data[pixel + channel]! * alpha;
-        const a = after.data[pixel + channel]! * alpha;
-        signature[cell * SIGNATURE_STRIDE + channel]! += a - b;
-        const idx = cell * 3 + channel;
-        beforeSum[idx]! += b;
-        beforeSq[idx]! += b * b;
-        afterSum[idx]! += a;
-        afterSq[idx]! += a * a;
+      if (maskSum) {
+        maskSum[cell]! += Math.max(0, Math.min(1, regionMask![pixelIndex]!));
       }
+      const bR = before.data[pixel]! * alpha;
+      const bG = before.data[pixel + 1]! * alpha;
+      const bB = before.data[pixel + 2]! * alpha;
+      const aR = after.data[pixel]! * alpha;
+      const aG = after.data[pixel + 1]! * alpha;
+      const aB = after.data[pixel + 2]! * alpha;
+      const dR = aR - bR;
+      const dG = aG - bG;
+      const dB = aB - bB;
+      signature[cell * SIGNATURE_STRIDE]! += dR;
+      signature[cell * SIGNATURE_STRIDE + 1]! += dG;
+      signature[cell * SIGNATURE_STRIDE + 2]! += dB;
+      absDiffSum[cell]! += Math.max(Math.abs(dR), Math.abs(dG), Math.abs(dB));
+      const base = cell * 3;
+      beforeSum[base]! += bR;
+      beforeSq[base]! += bR * bR;
+      beforeSum[base + 1]! += bG;
+      beforeSq[base + 1]! += bG * bG;
+      beforeSum[base + 2]! += bB;
+      beforeSq[base + 2]! += bB * bB;
+      afterSum[base]! += aR;
+      afterSq[base]! += aR * aR;
+      afterSum[base + 1]! += aG;
+      afterSq[base + 1]! += aG * aG;
+      afterSum[base + 2]! += aB;
+      afterSq[base + 2]! += aB * aB;
+      const lumaB = 0.2126 * bR + 0.7152 * bG + 0.0722 * bB;
+      const lumaA = 0.2126 * aR + 0.7152 * aG + 0.0722 * aB;
+      beforeLumaSum[cell]! += lumaB;
+      beforeLumaSq[cell]! += lumaB * lumaB;
+      afterLumaSum[cell]! += lumaA;
+      afterLumaSq[cell]! += lumaA * lumaA;
     }
   }
-  let score = 0;
+  let rawTotal = 0;
   let cells = 0;
+  let maskedTotal = 0;
+  let maskedWeight = 0;
   for (let cell = 0; cell < counts.length; cell += 1) {
     const n = counts[cell]!;
     if (!n) continue;
-    let detailDrop = 0;
+    let directional = 0;
+    let totalVarB = 0;
+    let totalVarA = 0;
     for (let channel = 0; channel < 3; channel += 1) {
       signature[cell * SIGNATURE_STRIDE + channel]! /= n;
+      const absSigned = Math.abs(signature[cell * SIGNATURE_STRIDE + channel]!);
+      if (absSigned > directional) directional = absSigned;
       const idx = cell * 3 + channel;
       const meanB = beforeSum[idx]! / n;
       const meanA = afterSum[idx]! / n;
-      const stdB = Math.sqrt(Math.max(0, beforeSq[idx]! / n - meanB * meanB));
-      const stdA = Math.sqrt(Math.max(0, afterSq[idx]! / n - meanA * meanA));
-      detailDrop = Math.max(detailDrop, stdB - stdA);
+      totalVarB += Math.max(0, beforeSq[idx]! / n - meanB * meanB);
+      totalVarA += Math.max(0, afterSq[idx]! / n - meanA * meanA);
     }
-    signature[cell * SIGNATURE_STRIDE + 3] = detailDrop;
-    score += Math.max(
-      Math.abs(signature[cell * SIGNATURE_STRIDE]!),
-      Math.abs(signature[cell * SIGNATURE_STRIDE + 1]!),
-      Math.abs(signature[cell * SIGNATURE_STRIDE + 2]!),
-      detailDrop,
-    );
+    const meanLumaB = beforeLumaSum[cell]! / n;
+    const meanLumaA = afterLumaSum[cell]! / n;
+    const lumaVarB = Math.max(0, beforeLumaSq[cell]! / n - meanLumaB * meanLumaB);
+    const lumaVarA = Math.max(0, afterLumaSq[cell]! / n - meanLumaA * meanLumaA);
+    const smoothing = totalVarA + 1e-4 < totalVarB && lumaVarA + 1e-4 < lumaVarB
+      ? Math.max(0, absDiffSum[cell]! / n - directional)
+      : 0;
+    signature[cell * SIGNATURE_STRIDE + 3] = smoothing;
+    const cellChange = Math.max(directional, smoothing);
+    rawTotal += cellChange;
     cells += 1;
+    if (maskSum) {
+      const cellMask = maskSum[cell]! / n;
+      maskedTotal += cellChange * cellMask;
+      maskedWeight += cellMask;
+    }
   }
-  return { score: cells ? score / cells : 0, signature };
+  const rawScore = cells ? rawTotal / cells : 0;
+  const score = maskSum
+    ? maskedWeight >= cells * 0.05 ? maskedTotal / maskedWeight : 0
+    : rawScore;
+  return { score, rawScore, signature };
 }
 
 /** Looks that remove colour: at most one leads the row, and each counts for less when ranked. */
@@ -552,11 +609,9 @@ const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia', 
 export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskStarterDifference>(candidates: readonly T[]): T[] {
   // Removing colour is always the largest raw change, so unweighted it would win every photo's row.
   const weight = (item: T) => item.score * (MONOCHROME_STARTER_TEXTS.has(item.text) ? 0.4 : 1);
-  const outranks = (a: T, b: T) => {
-    const diff = weight(a) - weight(b);
-    return diff > 0 || (diff === 0 && a.text < b.text);
-  };
   const sorted = candidates.filter(item => item.score >= 2).sort((a, b) => weight(b) - weight(a) || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+  const rawMagnitude = (item: T) => item.rawScore ?? item.score;
+  const coverageRatio = (item: T) => item.score > 0 ? Math.min(1, Math.max(0.05, rawMagnitude(item) / item.score)) : 1;
   const looksDistinctFrom = (candidate: T, others: readonly T[]) => !others.some(earlier => {
     const stride = candidate.signature.length === earlier.signature.length && candidate.signature.length % SIGNATURE_STRIDE === 0
       ? SIGNATURE_STRIDE
@@ -569,7 +624,12 @@ export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskSta
       }
       distance += cellMax;
     }
-    return distance / (candidate.signature.length / stride) < Math.max(3, Math.min(candidate.score, earlier.score) * 0.5);
+    const meanDistance = distance / (candidate.signature.length / stride);
+    if (candidate.group === 'background' && earlier.group === 'background') {
+      const sharedCoverage = Math.max(coverageRatio(candidate), coverageRatio(earlier));
+      return meanDistance / sharedCoverage < Math.max(3, Math.min(candidate.score, earlier.score) * 0.5);
+    }
+    return meanDistance < Math.max(3, Math.min(rawMagnitude(candidate), rawMagnitude(earlier)) * 0.5);
   });
   const selected: T[] = [];
   const add = (candidate: T): boolean => {
@@ -577,38 +637,15 @@ export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskSta
     selected.push(candidate);
     return true;
   };
-  for (const group of ['fixes', 'moods', 'finishing'] as const) {
+  const backgroundCandidates = sorted.filter(item => item.group === 'background');
+  const primaryGroups = backgroundCandidates.length > 0
+    ? (['fixes', 'moods', 'background', 'finishing'] as const)
+    : (['fixes', 'moods', 'finishing'] as const);
+  for (const group of primaryGroups) {
+    if (selected.length >= 3) break;
     for (const candidate of sorted.filter(item => item.group === group)) {
       if (MONOCHROME_STARTER_TEXTS.has(candidate.text) && selected.some(item => MONOCHROME_STARTER_TEXTS.has(item.text))) continue;
       if (add(candidate)) break;
-    }
-  }
-  const backgroundCandidates = sorted.filter(item => item.group === 'background');
-  if (backgroundCandidates.length > 0) {
-    if (selected.length < 3) {
-      for (const candidate of backgroundCandidates) {
-        if (MONOCHROME_STARTER_TEXTS.has(candidate.text) && selected.some(item => MONOCHROME_STARTER_TEXTS.has(item.text))) continue;
-        if (add(candidate)) break;
-      }
-    } else {
-      let weakestIndex = 0;
-      for (let index = 1; index < 3; index += 1) {
-        if (outranks(selected[weakestIndex]!, selected[index]!)) {
-          weakestIndex = index;
-        }
-      }
-      const weakest = selected[weakestIndex]!;
-      const remaining = selected.filter((_, index) => index !== weakestIndex);
-      for (const candidate of backgroundCandidates) {
-        if (!outranks(candidate, weakest)) break;
-        if (MONOCHROME_STARTER_TEXTS.has(candidate.text) && remaining.some(item => MONOCHROME_STARTER_TEXTS.has(item.text))) continue;
-        if (!looksDistinctFrom(candidate, remaining)) continue;
-        selected[weakestIndex] = candidate;
-        if (looksDistinctFrom(weakest, selected)) {
-          selected.push(weakest);
-        }
-        break;
-      }
     }
   }
   for (const candidate of sorted.filter(item => item.group && item.group !== 'background')) {
@@ -783,7 +820,7 @@ function sampleBackgroundStarterLooks(
     const lookUrl = crop ? encode(splitAskStarterPixels(plainPixels, lookPixels, crop)) : null;
     if (!stillCurrent()) return sampled;
     if (lookUrl) {
-      sampled.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels), url: lookUrl });
+      sampled.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels, bgMask), url: lookUrl });
     } else {
       onNullLook(starter.text);
     }
