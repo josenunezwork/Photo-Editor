@@ -6,11 +6,14 @@
  * arguments. Boundary reuse keys immutable coverage and the complete view; no
  * painter reads component state or the editor store.
  *
- * `RulerOverlay` is presentational: props in, JSX out, no hooks. `RULER_TOP_HEIGHT`
+ * `RulerOverlay` paints its ticks onto two strip canvases so panning and zooming
+ * never mutate dozens of DOM tick nodes per frame. `RULER_TOP_HEIGHT`
  * stays private to it because the vertical ruler's tick offsets are the only
  * consumer; `CANVAS_GUIDE_DRAFT_ID` is exported because the canvas also tests
  * guide ids against it while painting the draft guide.
  */
+
+import { useLayoutEffect, useRef } from 'react';
 
 import { penAnchorsClose } from '@/lib/shell/penDraft';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
@@ -271,55 +274,124 @@ export function guidePositionAnnouncement(guide: Guide): string {
   return orientation + ' guide at ' + Math.round(guide.position).toString() + ' pixels.';
 }
 
+const RULER_LEFT_WIDTH = 28;
+const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
+
 export function RulerOverlay({
+  canvasHeight,
+  canvasWidth,
+  dpr,
   horizontalTicks,
   verticalTicks,
 }: {
+  canvasHeight?: number;
+  canvasWidth?: number;
+  dpr?: number;
   horizontalTicks: RulerTick[];
   verticalTicks: RulerTick[];
 }) {
+  const horizontalCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const verticalCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const paletteRef = useRef<{ inkColor: string; themeKey: string; tickColor: string } | null>(null);
+
+  useLayoutEffect(() => {
+    const horizontalCanvas = horizontalCanvasRef.current;
+    const verticalCanvas = verticalCanvasRef.current;
+    if (!horizontalCanvas && !verticalCanvas) {
+      return;
+    }
+
+    const root = globalThis.document?.documentElement;
+    const themeKey = root?.getAttribute('data-theme') ?? 'dark';
+    let palette = paletteRef.current;
+    if (!palette || palette.themeKey !== themeKey) {
+      const styles = root && typeof globalThis.getComputedStyle === 'function'
+        ? globalThis.getComputedStyle(root)
+        : null;
+      palette = {
+        inkColor: styles?.getPropertyValue('--ruler-ink').trim() || '#8b8b90',
+        themeKey,
+        tickColor: styles?.getPropertyValue('--border').trim() || 'rgba(255, 255, 255, 0.06)',
+      };
+      paletteRef.current = palette;
+    }
+
+    const scale = Math.max(1, dpr ?? globalThis.devicePixelRatio ?? 1);
+
+    if (horizontalCanvas) {
+      const cssWidth = Math.max(1, Math.round(canvasWidth ?? horizontalCanvas.clientWidth));
+      const targetWidth = Math.max(1, Math.round(cssWidth * scale));
+      const targetHeight = Math.max(1, Math.round(RULER_TOP_HEIGHT * scale));
+      if (horizontalCanvas.width !== targetWidth || horizontalCanvas.height !== targetHeight) {
+        horizontalCanvas.width = targetWidth;
+        horizontalCanvas.height = targetHeight;
+      }
+      const context = horizontalCanvas.getContext('2d');
+      if (context) {
+        context.setTransform(scale, 0, 0, scale, 0, 0);
+        context.clearRect(0, 0, cssWidth, RULER_TOP_HEIGHT);
+        context.fillStyle = palette.tickColor;
+        for (const tick of horizontalTicks) {
+          const tickHeight = tick.major ? 12 : 6;
+          context.fillRect(tick.position, RULER_TOP_HEIGHT - tickHeight, 1, tickHeight);
+        }
+        context.fillStyle = palette.inkColor;
+        context.font = RULER_FONT;
+        context.textAlign = 'center';
+        context.textBaseline = 'top';
+        for (const tick of horizontalTicks) {
+          if (tick.label) {
+            context.fillText(tick.label, tick.position, 4);
+          }
+        }
+      }
+    }
+
+    if (verticalCanvas) {
+      const cssHeight = Math.max(
+        1,
+        Math.round(canvasHeight !== undefined ? Math.max(0, canvasHeight - RULER_TOP_HEIGHT) : verticalCanvas.clientHeight),
+      );
+      const targetWidth = Math.max(1, Math.round(RULER_LEFT_WIDTH * scale));
+      const targetHeight = Math.max(1, Math.round(cssHeight * scale));
+      if (verticalCanvas.width !== targetWidth || verticalCanvas.height !== targetHeight) {
+        verticalCanvas.width = targetWidth;
+        verticalCanvas.height = targetHeight;
+      }
+      const context = verticalCanvas.getContext('2d');
+      if (context) {
+        context.setTransform(scale, 0, 0, scale, 0, 0);
+        context.clearRect(0, 0, RULER_LEFT_WIDTH, cssHeight);
+        context.fillStyle = palette.tickColor;
+        for (const tick of verticalTicks) {
+          const tickWidth = tick.major ? 12 : 6;
+          context.fillRect(RULER_LEFT_WIDTH - tickWidth, tick.position - RULER_TOP_HEIGHT, tickWidth, 1);
+        }
+        context.fillStyle = palette.inkColor;
+        context.font = RULER_FONT;
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        for (const tick of verticalTicks) {
+          if (tick.label) {
+            context.save();
+            context.translate(10, tick.position - RULER_TOP_HEIGHT);
+            context.rotate(-Math.PI / 2);
+            context.fillText(tick.label, 0, 0);
+            context.restore();
+          }
+        }
+      }
+    }
+  }, [canvasHeight, canvasWidth, dpr, horizontalTicks, verticalTicks]);
+
   return (
     <>
       <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm">
+        <canvas aria-hidden="true" className="block h-full w-full" ref={horizontalCanvasRef} />
         <div className="graphite-ruler absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised" />
-        {horizontalTicks.map((tick) => (
-          <div
-            className="absolute bottom-0 w-px bg-border"
-            key={'x-' + tick.value.toString()}
-            style={{ height: tick.major ? 12 : 6, left: tick.position }}
-          />
-        ))}
-        {horizontalTicks.map((tick) => (
-          tick.label ? (
-            <span
-              className="numeric absolute top-1 -translate-x-1/2 text-[10px] text-muted"
-              key={'x-label-' + tick.value.toString()}
-              style={{ left: tick.position }}
-            >
-              {tick.label}
-            </span>
-          ) : null
-        ))}
       </div>
       <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
-        {verticalTicks.map((tick) => (
-          <div
-            className="absolute right-0 h-px bg-border"
-            key={'y-' + tick.value.toString()}
-            style={{ top: tick.position - RULER_TOP_HEIGHT, width: tick.major ? 12 : 6 }}
-          />
-        ))}
-        {verticalTicks.map((tick) => (
-          tick.label ? (
-            <span
-              className="numeric absolute right-3 origin-center -translate-y-1/2 -rotate-90 text-[10px] text-muted"
-              key={'y-label-' + tick.value.toString()}
-              style={{ top: tick.position - RULER_TOP_HEIGHT }}
-            >
-              {tick.label}
-            </span>
-          ) : null
-        ))}
+        <canvas aria-hidden="true" className="block h-full w-full" ref={verticalCanvasRef} />
       </div>
     </>
   );
@@ -429,12 +501,94 @@ function rasterSelectionBoundary(
   return { canvas: raster, drawHeight, drawWidth, kind: 'raster' };
 }
 
+// Document-space edge segments cached per immutable Selection so pan and zoom
+// project cached edge coordinates instead of rescanning every mask pixel.
+// Each segment occupies 3 Int32 slots: [x, y, kind], where kind is:
+//   0: left border   (sx, sy) -> (sx, sy + zoom)
+//   1: top border    (sx, sy) -> (sx + zoom, sy)
+//   2: right edge    (sx + zoom, sy) -> (sx + zoom, sy + zoom)
+//   3: bottom edge   (sx, sy + zoom) -> (sx + zoom, sy + zoom)
+const selectionEdgeSegmentsCache = new WeakMap<Selection, Int32Array | 'exceeds-segment-budget'>();
+
+function extractSelectionEdgeSegments(selection: Selection): Int32Array | 'exceeds-segment-budget' {
+  const cached = selectionEdgeSegmentsCache.get(selection);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const bounds = selection.bounds;
+  if (!bounds) {
+    const empty = new Int32Array(0);
+    selectionEdgeSegmentsCache.set(selection, empty);
+    return empty;
+  }
+
+  const minX = Math.max(0, bounds.x - 1);
+  const minY = Math.max(0, bounds.y - 1);
+  const maxX = Math.min(selection.width - 1, bounds.x + bounds.w - 1);
+  const maxY = Math.min(selection.height - 1, bounds.y + bounds.h - 1);
+  let capacity = 1024 * 3;
+  let buffer = new Int32Array(capacity);
+  let offset = 0;
+  let segments = 0;
+
+  const pushSegment = (x: number, y: number, kind: number): boolean => {
+    segments += 1;
+    if (segments > MAX_SELECTION_BOUNDARY_SEGMENTS) {
+      return false;
+    }
+    if (offset + 3 > capacity) {
+      capacity = Math.min((MAX_SELECTION_BOUNDARY_SEGMENTS + 1) * 3, capacity * 2);
+      const grown = new Int32Array(capacity);
+      grown.set(buffer);
+      buffer = grown;
+    }
+    buffer[offset] = x;
+    buffer[offset + 1] = y;
+    buffer[offset + 2] = kind;
+    offset += 3;
+    return true;
+  };
+
+  for (let y = minY; y <= maxY; y += 1) {
+    const rowOffset = y * selection.width;
+    const nextRowOffset = (y + 1) * selection.width;
+    const hasDownRow = y + 1 < selection.height;
+    for (let x = minX; x <= maxX; x += 1) {
+      const value = (selection.data[rowOffset + x] ?? 0) >= 0.5;
+      const right = x + 1 < selection.width ? (selection.data[rowOffset + x + 1] ?? 0) >= 0.5 : false;
+      const down = hasDownRow ? (selection.data[nextRowOffset + x] ?? 0) >= 0.5 : false;
+
+      if (value && x === 0 && !pushSegment(x, y, 0)) {
+        selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
+        return 'exceeds-segment-budget';
+      }
+      if (value && y === 0 && !pushSegment(x, y, 1)) {
+        selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
+        return 'exceeds-segment-budget';
+      }
+      if (value !== right && !pushSegment(x, y, 2)) {
+        selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
+        return 'exceeds-segment-budget';
+      }
+      if (value !== down && !pushSegment(x, y, 3)) {
+        selectionEdgeSegmentsCache.set(selection, 'exceeds-segment-budget');
+        return 'exceeds-segment-budget';
+      }
+    }
+  }
+
+  const packed = buffer.slice(0, offset);
+  selectionEdgeSegmentsCache.set(selection, packed);
+  return packed;
+}
+
 /**
- * Extracts the selection edge once per mask/viewport change. The animation loop
- * then only strokes this cached result instead of rescanning every mask pixel
- * on every frame. Pathological pixel-noise masks switch after a fixed segment
- * budget to a faithful, visible-resolution raster boundary so a hover preview
- * cannot create an unbounded Path2D or misrepresent the mask as its bounds.
+ * Extracts the selection edge once per mask and projects it into screen space
+ * on pan/zoom without rescanning mask pixels. Pathological pixel-noise masks
+ * switch after a fixed segment budget to a faithful, visible-resolution raster
+ * boundary so a hover preview cannot create an unbounded Path2D or
+ * misrepresent the mask as its bounds.
  */
 const selectionBoundaryCache: { plane: WeakRef<Float32Array>; key: string; boundary: SelectionBoundary }[] = [];
 
@@ -467,57 +621,34 @@ function buildSelectionBoundary(
   appearance: 'committed' | 'preview',
 ): SelectionBoundary {
   const path = new Path2D();
-  const bounds = selection.bounds;
-  if (!bounds) {
+  if (!selection.bounds) {
     return { kind: 'path', path };
   }
 
-  const minX = Math.max(0, bounds.x - 1);
-  const minY = Math.max(0, bounds.y - 1);
-  const maxX = Math.min(selection.width - 1, bounds.x + bounds.w - 1);
-  const maxY = Math.min(selection.height - 1, bounds.y + bounds.h - 1);
-  let segments = 0;
+  const extracted = extractSelectionEdgeSegments(selection);
+  if (extracted === 'exceeds-segment-budget') {
+    return rasterSelectionBoundary(selection, viewport, canvasSize, appearance);
+  }
 
-  for (let y = minY; y <= maxY; y += 1) {
-    const row = y * selection.width;
-    const nextRow = row + selection.width;
-    for (let x = minX; x <= maxX; x += 1) {
-      const value = (selection.data[row + x] ?? 0) >= 0.5;
-      const right = x + 1 < selection.width ? (selection.data[row + x + 1] ?? 0) >= 0.5 : false;
-      const down = y + 1 < selection.height ? (selection.data[nextRow + x] ?? 0) >= 0.5 : false;
-      if (value === right && value === down && !(value && (x === 0 || y === 0))) continue;
-      const sx = viewport.panX + x * viewport.zoom;
-      const sy = viewport.panY + y * viewport.zoom;
-
-      if (value && x === 0) {
-        path.moveTo(sx, sy);
-        path.lineTo(sx, sy + viewport.zoom);
-        segments += 1;
-      }
-
-      if (value && y === 0) {
-        path.moveTo(sx, sy);
-        path.lineTo(sx + viewport.zoom, sy);
-        segments += 1;
-      }
-
-      if (value !== right) {
-        const px = sx + viewport.zoom;
-        path.moveTo(px, sy);
-        path.lineTo(px, sy + viewport.zoom);
-        segments += 1;
-      }
-
-      if (value !== down) {
-        const py = sy + viewport.zoom;
-        path.moveTo(sx, py);
-        path.lineTo(sx + viewport.zoom, py);
-        segments += 1;
-      }
-
-      if (segments > MAX_SELECTION_BOUNDARY_SEGMENTS) {
-        return rasterSelectionBoundary(selection, viewport, canvasSize, appearance);
-      }
+  const { panX, panY, zoom } = viewport;
+  for (let index = 0; index < extracted.length; index += 3) {
+    const sx = panX + extracted[index]! * zoom;
+    const sy = panY + extracted[index + 1]! * zoom;
+    const kind = extracted[index + 2]!;
+    if (kind === 0) {
+      path.moveTo(sx, sy);
+      path.lineTo(sx, sy + zoom);
+    } else if (kind === 1) {
+      path.moveTo(sx, sy);
+      path.lineTo(sx + zoom, sy);
+    } else if (kind === 2) {
+      const px = sx + zoom;
+      path.moveTo(px, sy);
+      path.lineTo(px, sy + zoom);
+    } else {
+      const py = sy + zoom;
+      path.moveTo(sx, py);
+      path.lineTo(sx + zoom, py);
     }
   }
 

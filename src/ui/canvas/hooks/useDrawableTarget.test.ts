@@ -54,6 +54,21 @@ describe('drawable backup dispatchers', () => {
     expect(bridge.copyMask).not.toHaveBeenCalled();
   });
 
+  it('prefers stageLayerBackup for layer targets when provided', () => {
+    const stageLayerBackup = vi.fn();
+    const bridge: DrawableBackupPort = {
+      ...recordingBridge(),
+      stageLayerBackup,
+    };
+
+    copyDrawableTarget(bridge, target('layer'), 'backup-layer');
+    copyDrawableTarget(bridge, target('mask'), 'backup-mask');
+
+    expect(stageLayerBackup).toHaveBeenCalledExactlyOnceWith('layer-7', 'backup-layer');
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+    expect(bridge.copyMask).toHaveBeenCalledExactlyOnceWith('layer-7', 'backup-mask');
+  });
+
   it('treats a missing resource bridge as an explicit no-op', () => {
     expect(copyDrawableTarget(null, target('layer'), 'unused')).toBeUndefined();
     expect(copyDrawableTarget(undefined, target('mask'), 'unused')).toBeUndefined();

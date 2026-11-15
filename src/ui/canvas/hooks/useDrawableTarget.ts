@@ -33,6 +33,7 @@ export function useDrawableTarget(ports: DrawableTargetPorts): () => DrawableTar
 
 export interface DrawableBackupPort {
   readonly copyLayer: (layerId: string, backupId: string) => void;
+  readonly stageLayerBackup?: (layerId: string, backupId: string) => void;
   readonly copyMask: (layerId: string, backupId: string) => void;
   readonly restoreLayer: (backupId: string, layerId: string) => void;
   readonly restoreMask: (backupId: string, layerId: string) => void;
@@ -40,6 +41,7 @@ export interface DrawableBackupPort {
 
 export function copyDrawableTarget(bridge: DrawableBackupPort | null | undefined, target: DrawableTarget, backupId: string): void {
   if (target.kind === 'mask') bridge?.copyMask(target.layer.id, backupId);
+  else if (bridge?.stageLayerBackup) bridge.stageLayerBackup(target.layer.id, backupId);
   else bridge?.copyLayer(target.layer.id, backupId);
 }
 

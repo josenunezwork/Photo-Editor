@@ -74,7 +74,11 @@ export interface DocumentResourceResidencyWitnessV1 {
 }
 import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
-import { type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
+import {
+  releaseCachedTileAtlas,
+  type CaptureRawTextureTilesOptions,
+  type RawTextureTileSnapshot,
+} from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
@@ -2050,6 +2054,7 @@ export class Compositor {
     this.coverageStrokeTexture = null;
     this.imageRegionTexture?.destroy();
     this.imageRegionTexture = null;
+    releaseCachedTileAtlas(this.gl);
   }
 
   /**
@@ -2251,11 +2256,31 @@ export class Compositor {
     this.invalidate();
   }
 
-  captureDrawableTiles(layerId: string, kind: DrawableKind, sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
+  captureDrawableTiles(
+    layerId: string,
+    kind: DrawableKind,
+    sourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): RawTextureTileSnapshot[] {
     if (kind === 'layer') {
       this.materializeLayerPreviewTexture(layerId);
     }
-    return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects);
+    return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects, options);
+  }
+
+  captureDrawableTilePair(
+    layerId: string,
+    kind: DrawableKind,
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] } {
+    if (kind === 'layer') {
+      this.materializeLayerPreviewTexture(layerId);
+    }
+    return this.resources.captureDrawableTilePair(layerId, kind, beforeSourceId, afterSourceId, rects, options);
   }
 
   restoreDrawableTiles(layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]): void {
@@ -2278,7 +2303,9 @@ export class Compositor {
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
     this.ops.invalidateLayer(layerId);
-    this.invalidate();
+    if (this.isRenderedLayerId(layerId)) {
+      this.invalidate();
+    }
   }
 
   /**
@@ -2600,6 +2627,25 @@ export class Compositor {
     this.cachedWidth = document.width;
     this.cachedHeight = document.height;
     this.pendingDirty = null;
+  }
+
+  /**
+   * Advances the cached composite's revision marker when a completed regional
+   * resource edit publishes its History entry without changing the layer graph,
+   * selection, or canvas dimensions. Any pending regional replay stays intact.
+   */
+  adoptCachedCompositeRevision(document: Document): void {
+    if (
+      this.cachedComposite &&
+      this.cachedRevision >= 0 &&
+      this.cachedDocumentId === document.id &&
+      this.cachedLayers === document.layers &&
+      this.cachedSelection === document.selection &&
+      this.cachedWidth === document.width &&
+      this.cachedHeight === document.height
+    ) {
+      this.cachedRevision = document.revision;
+    }
   }
 
   /**
@@ -3246,7 +3292,37 @@ export class Compositor {
 
     const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
     try {
-      if (!this.copyTextureChecked(source, destination)) throw new Error('copy-failed');
+      if (!this.copyTextureChecked(source, destination, existing !== null)) throw new Error('copy-failed');
+      this.bumpLayerSourceRevision(targetId);
+      return true;
+    } catch {
+      if (!existing) this.disposeLayerResource(targetId);
+      return false;
+    }
+  }
+
+  /**
+   * GPU-only pre-gesture backup copy for interactive raster strokes. Avoids
+   * allocating a rollback texture or forcing a synchronous CPU readback stall
+   * on pointerdown; stroke settlement verifies the retained tile diff (or runs
+   * a checked restore on undo).
+   */
+  stageLayerBackup(sourceId: string, targetId: string): boolean {
+    this.materializeLayerPreviewTexture(sourceId);
+    const source = this.resources.getTexture(sourceId);
+    if (!source || sourceId === targetId) {
+      return false;
+    }
+    const existing = this.resources.getTexture(targetId);
+    if (existing && (existing.width !== source.width || existing.height !== source.height)) {
+      return false;
+    }
+    const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
+    try {
+      this.copyTexture(source, destination);
+      if (typeof (this.gl as Partial<WebGL2RenderingContext>).flush === 'function') {
+        this.gl.flush();
+      }
       this.bumpLayerSourceRevision(targetId);
       return true;
     } catch {
@@ -4754,8 +4830,12 @@ export class Compositor {
     });
   }
 
-  private copyTextureChecked(source: Texture, destination: Texture): boolean {
+  private copyTextureChecked(source: Texture, destination: Texture, preserveExisting = true): boolean {
     if (source.width !== destination.width || source.height !== destination.height) return false;
+    if (!preserveExisting) {
+      this.copyTexture(source, destination);
+      return this.textureStorageMatches(source, destination);
+    }
     // Preserve the destination until the candidate is byte-for-byte proven.
     // Undo resources routinely pre-exist, so an optimistic draw is not an
     // acceptable transaction boundary.
@@ -4826,6 +4906,9 @@ export class Compositor {
     if (source.width !== destination.width || source.height !== destination.height
       || source.internalFormat !== destination.internalFormat || source.format !== destination.format
       || source.type !== destination.type) return false;
+    if (this.readback) {
+      return this.readback.verifyTexturesMatchBitExact(source, destination);
+    }
     const sourceSnapshot = captureRawTextureSnapshot(this.gl, source, 'resource-color', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
     const destinationSnapshot = captureRawTextureSnapshot(this.gl, destination, 'resource-color', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
     if (sourceSnapshot.storage !== destinationSnapshot.storage || sourceSnapshot.data.byteLength !== destinationSnapshot.data.byteLength) return false;
@@ -5018,15 +5101,23 @@ export class Compositor {
     this.pendingDirty = null;
   }
 
+  private isRenderedLayerId(layerId: string): boolean {
+    return !this.cachedLayers || this.cachedLayers.some((layer) => layer.id === layerId);
+  }
+
   /**
    * A content edit, not a resource teardown: the revision-bearing effect-cache
    * key already forces a recompute, so the cached framebuffer is marked stale
    * and reused rather than destroyed. `disposeLayerResource` still frees it.
+   * Ephemeral backup resources that are not in the cached layer graph keep the
+   * composite intact so starting a stroke does not force a full recomposite.
    */
   private bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.ops.markLayerStale(layerId);
-    this.invalidate();
+    if (this.isRenderedLayerId(layerId)) {
+      this.invalidate();
+    }
   }
 
   /**

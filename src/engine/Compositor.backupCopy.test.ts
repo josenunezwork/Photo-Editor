@@ -1,0 +1,363 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { Compositor } from './Compositor';
+import {
+  captureRawTextureTilePair,
+  captureRawTextureTiles,
+  rawTextureTilesByteLength,
+  rawTextureTilesEqual,
+  restoreRawTextureTiles,
+} from './gl/rawTextureTileSnapshot';
+import type { Texture } from './gl/texture';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { createFullSelection } from '@/model/Selection';
+
+describe('Compositor 48 MP stroke backup & revision guards', () => {
+  it('keeps cachedComposite valid when staging and disposing non-rendered backup resources', () => {
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 8000, height: 6000 });
+    const doc = createDocument({ name: '48MP', width: 8000, height: 6000, layers: [layer] });
+    const invalidate = vi.fn();
+    const markLayerStale = vi.fn();
+    const dispose = vi.fn();
+
+    const compositor = Object.create(Compositor.prototype) as Record<string, unknown> & {
+      bumpLayerSourceRevision: (layerId: string) => void;
+      disposeLayerResource: (layerId: string) => void;
+    };
+    compositor.cachedLayers = doc.layers;
+    compositor.sourceRevisions = new Map<string, number>();
+    compositor.ops = { markLayerStale, invalidateLayer: vi.fn() };
+    compositor.resources = { dispose };
+    compositor.invalidate = invalidate;
+
+    compositor.bumpLayerSourceRevision('paint-backup-1');
+    compositor.disposeLayerResource('paint-backup-1');
+    expect(invalidate).not.toHaveBeenCalled();
+
+    compositor.bumpLayerSourceRevision('photo');
+    expect(invalidate).toHaveBeenCalledTimes(1);
+
+    compositor.disposeLayerResource('photo');
+    expect(invalidate).toHaveBeenCalledTimes(2);
+  });
+
+  it('adopts a revision bump only when layer graph, selection, and dimensions are unchanged', () => {
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 8000, height: 6000 });
+    const doc = createDocument({ name: '48MP', width: 8000, height: 6000, layers: [layer] });
+    const compositor = Object.create(Compositor.prototype) as Record<string, unknown> & {
+      adoptCachedCompositeRevision: (document: typeof doc) => void;
+      cachedRevision: number;
+    };
+    compositor.cachedComposite = {};
+    compositor.cachedDocumentId = doc.id;
+    compositor.cachedLayers = doc.layers;
+    compositor.cachedSelection = doc.selection;
+    compositor.cachedRevision = doc.revision;
+    compositor.cachedWidth = doc.width;
+    compositor.cachedHeight = doc.height;
+
+    const bumped = { ...doc, revision: doc.revision + 1 };
+    compositor.adoptCachedCompositeRevision(bumped);
+    expect(compositor.cachedRevision).toBe(doc.revision + 1);
+
+    const selectionChanged = {
+      ...doc,
+      selection: createFullSelection(doc.width, doc.height),
+      revision: doc.revision + 2,
+    };
+    compositor.adoptCachedCompositeRevision(selectionChanged);
+    expect(compositor.cachedRevision).toBe(doc.revision + 1);
+
+    const layerChanged = {
+      ...doc,
+      layers: [...doc.layers],
+      revision: doc.revision + 3,
+    };
+    compositor.adoptCachedCompositeRevision(layerChanged);
+    expect(compositor.cachedRevision).toBe(doc.revision + 1);
+  });
+
+  it('verifies 48 MP native texture copies via GPU bit-exact matcher without hitting the 512 MiB CPU cap', () => {
+    const verifyTexturesMatchBitExact = vi.fn((a: Texture, b: Texture) => a.handle === b.handle);
+    const compositor = Object.create(Compositor.prototype) as Record<string, unknown> & {
+      textureStorageMatches: (source: Texture, destination: Texture) => boolean;
+    };
+    compositor.readback = { verifyTexturesMatchBitExact };
+
+    const handleA = {} as WebGLTexture;
+    const handleB = {} as WebGLTexture;
+    const texA = { width: 8000, height: 6000, internalFormat: 0x881a, format: 0x1908, type: 0x140b, handle: handleA } as Texture;
+    const texSame = { ...texA, handle: handleA } as Texture;
+    const texDiff = { ...texA, handle: handleB } as Texture;
+
+    expect(compositor.textureStorageMatches(texA, texSame)).toBe(true);
+    expect(compositor.textureStorageMatches(texA, texDiff)).toBe(false);
+    expect(verifyTexturesMatchBitExact).toHaveBeenCalledTimes(2);
+  });
+
+  it('stages interactive layer backups on GPU without synchronous readback and cleans up on error', () => {
+    const copyTexture = vi.fn();
+    const flush = vi.fn();
+    const bumpLayerSourceRevision = vi.fn();
+    const disposeLayerResource = vi.fn();
+    const sourceTex = { width: 8000, height: 6000 } as Texture;
+    const destTex = { width: 8000, height: 6000 } as Texture;
+    const textures = new Map<string, Texture>([['photo', sourceTex]]);
+
+    const compositor = Object.create(Compositor.prototype) as Record<string, unknown> & {
+      stageLayerBackup: (sourceId: string, targetId: string) => boolean;
+    };
+    compositor.gl = { flush };
+    compositor.resources = {
+      getTexture: (id: string) => textures.get(id) ?? null,
+      createLayerTexture: (id: string) => {
+        textures.set(id, destTex);
+        return destTex;
+      },
+    };
+    compositor.copyTexture = copyTexture;
+    compositor.bumpLayerSourceRevision = bumpLayerSourceRevision;
+    compositor.disposeLayerResource = disposeLayerResource;
+
+    expect(compositor.stageLayerBackup('photo', 'paint-backup-1')).toBe(true);
+    expect(copyTexture).toHaveBeenCalledExactlyOnceWith(sourceTex, destTex);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(bumpLayerSourceRevision).toHaveBeenCalledExactlyOnceWith('paint-backup-1');
+    expect(disposeLayerResource).not.toHaveBeenCalled();
+
+    copyTexture.mockImplementationOnce(() => {
+      throw new Error('gl-fault');
+    });
+    expect(compositor.stageLayerBackup('photo', 'paint-backup-2')).toBe(false);
+    expect(disposeLayerResource).toHaveBeenCalledExactlyOnceWith('paint-backup-2');
+  });
+});
+
+describe('coalesced multi-tile history readback', () => {
+  it('coalesces contiguous zero-waste tile runs into one readPixels call and preserves exact per-tile rows', () => {
+    const reads: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const width = 8;
+    const height = 8;
+    const gl = {
+      RGBA16F: 1, RGBA8: 2, R16F: 3, R8: 4, RGBA: 5, RED: 6, FLOAT: 7, HALF_FLOAT: 8, UNSIGNED_BYTE: 9,
+      FRAMEBUFFER: 10, FRAMEBUFFER_BINDING: 11, COLOR_ATTACHMENT0: 12, TEXTURE_2D: 13, FRAMEBUFFER_COMPLETE: 14,
+      PACK_ALIGNMENT: 15,
+      createFramebuffer: () => ({}),
+      deleteFramebuffer: () => undefined,
+      bindFramebuffer: () => undefined,
+      framebufferTexture2D: () => undefined,
+      checkFramebufferStatus: () => 14,
+      getParameter: () => 4,
+      pixelStorei: () => undefined,
+      readPixels: (rx: number, ry: number, rw: number, rh: number, _format: number, _type: number, out: Uint8Array) => {
+        reads.push({ x: rx, y: ry, w: rw, h: rh });
+        for (let row = 0; row < rh; row += 1) {
+          for (let col = 0; col < rw; col += 1) {
+            const offset = (row * rw + col) * 4;
+            out[offset] = rx + col;
+            out[offset + 1] = ry + row;
+            out[offset + 2] = 42;
+            out[offset + 3] = 255;
+          }
+        }
+      },
+    } as unknown as WebGL2RenderingContext;
+    const texture = { width, height, internalFormat: 2, format: 5, type: 9, handle: {}, uploadSubPixels: () => undefined } as never;
+
+    const rects = [
+      { x: 2, y: 1, width: 2, height: 2 },
+      { x: 4, y: 1, width: 2, height: 2 },
+      { x: 2, y: 3, width: 2, height: 2 },
+      { x: 4, y: 3, width: 2, height: 2 },
+    ];
+    const coalesced = captureRawTextureTiles(gl, texture, 'resource-color', rects);
+    expect(reads).toEqual([{ x: 2, y: 3, w: 4, h: 4 }]);
+
+    const individual = rects.map((rect) => captureRawTextureTiles(gl, texture, 'resource-color', [rect])[0]!);
+    expect(rawTextureTilesEqual(coalesced, individual)).toBe(true);
+  });
+
+  it('packs sparse diagonal tiles into a compact GPU atlas with one readPixels call when blitFramebuffer is available', () => {
+    const reads: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const blits: Array<[number, number, number, number, number, number, number, number]> = [];
+    const width = 16;
+    const height = 16;
+    const atlasPixels = new Uint8Array(64 * 64 * 4);
+    let atlasW = 0;
+    let scissorOn = true;
+
+    const sourcePixel = (x: number, glY: number): [number, number, number, number] => [
+      x * 7 + 3,
+      glY * 11 + 5,
+      (x + glY) & 0xff,
+      255,
+    ];
+
+    const gl = {
+      RGBA16F: 1, RGBA8: 2, R16F: 3, R8: 4, RGBA: 5, RED: 6, FLOAT: 7, HALF_FLOAT: 8, UNSIGNED_BYTE: 9,
+      FRAMEBUFFER: 10, FRAMEBUFFER_BINDING: 11, COLOR_ATTACHMENT0: 12, TEXTURE_2D: 13, FRAMEBUFFER_COMPLETE: 14,
+      PACK_ALIGNMENT: 15, READ_FRAMEBUFFER: 20, DRAW_FRAMEBUFFER: 21, COLOR_BUFFER_BIT: 22, NEAREST: 23,
+      CLAMP_TO_EDGE: 24, SCISSOR_TEST: 25, ACTIVE_TEXTURE: 26, TEXTURE0: 27, TEXTURE_BINDING_2D: 28,
+      MAX_TEXTURE_SIZE: 29,
+      createFramebuffer: () => ({}),
+      deleteFramebuffer: () => undefined,
+      createTexture: () => ({}),
+      deleteTexture: () => undefined,
+      bindFramebuffer: () => undefined,
+      bindTexture: () => undefined,
+      activeTexture: () => undefined,
+      texParameteri: () => undefined,
+      texImage2D: (_target: number, _level: number, _ifmt: number, w: number) => {
+        atlasW = w;
+      },
+      framebufferTexture2D: () => undefined,
+      checkFramebufferStatus: () => 14,
+      isEnabled: (cap: number) => (cap === 25 ? scissorOn : false),
+      disable: (cap: number) => {
+        if (cap === 25) scissorOn = false;
+      },
+      enable: (cap: number) => {
+        if (cap === 25) scissorOn = true;
+      },
+      getParameter: (key: number) => (key === 29 ? 4096 : key === 26 ? 27 : 4),
+      pixelStorei: () => undefined,
+      blitFramebuffer: (
+        sx0: number, sy0: number, sx1: number, sy1: number,
+        dx0: number, dy0: number, dx1: number, dy1: number,
+      ) => {
+        expect(scissorOn).toBe(false);
+        blits.push([sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1]);
+        const w = sx1 - sx0;
+        const h = sy1 - sy0;
+        for (let row = 0; row < h; row += 1) {
+          for (let col = 0; col < w; col += 1) {
+            const [r, g, b, a] = sourcePixel(sx0 + col, sy0 + row);
+            const dst = ((dy0 + row) * atlasW + (dx0 + col)) * 4;
+            atlasPixels[dst] = r;
+            atlasPixels[dst + 1] = g;
+            atlasPixels[dst + 2] = b;
+            atlasPixels[dst + 3] = a;
+          }
+        }
+      },
+      readPixels: (rx: number, ry: number, rw: number, rh: number, _format: number, _type: number, out: Uint8Array) => {
+        reads.push({ x: rx, y: ry, w: rw, h: rh });
+        if (blits.length > 0 && rx === 0 && ry === 0) {
+          out.set(atlasPixels.subarray(0, rw * rh * 4));
+          return;
+        }
+        for (let row = 0; row < rh; row += 1) {
+          for (let col = 0; col < rw; col += 1) {
+            const [r, g, b, a] = sourcePixel(rx + col, ry + row);
+            const offset = (row * rw + col) * 4;
+            out[offset] = r;
+            out[offset + 1] = g;
+            out[offset + 2] = b;
+            out[offset + 3] = a;
+          }
+        }
+      },
+    } as unknown as WebGL2RenderingContext;
+    const texture = { width, height, internalFormat: 2, format: 5, type: 9, handle: {}, uploadSubPixels: () => undefined } as never;
+
+    const diagonalRects = [
+      { x: 0, y: 0, width: 2, height: 2 },
+      { x: 6, y: 6, width: 2, height: 2 },
+      { x: 12, y: 12, width: 2, height: 2 },
+    ];
+    const packed = captureRawTextureTiles(gl, texture, 'resource-color', diagonalRects);
+    expect(blits).toHaveLength(3);
+    expect(reads).toEqual([{ x: 0, y: 0, w: 4, h: 4 }]);
+    expect(scissorOn).toBe(true);
+
+    blits.length = 0;
+    const individual = diagonalRects.map((rect) => captureRawTextureTiles(gl, texture, 'resource-color', [rect])[0]!);
+    expect(rawTextureTilesEqual(packed, individual)).toBe(true);
+
+    reads.length = 0;
+    blits.length = 0;
+    const pair = captureRawTextureTilePair(gl, texture, texture, 'resource-color', diagonalRects);
+    expect(blits).toHaveLength(6);
+    expect(reads).toEqual([{ x: 0, y: 0, w: 4, h: 8 }]);
+    expect(rawTextureTilesEqual(pair.before, individual)).toBe(true);
+    expect(rawTextureTilesEqual(pair.after, individual)).toBe(true);
+  });
+
+  it('captures and restores native rgba16f-half tiles when preferHalfFloat is enabled and supported', () => {
+    const readTypes: number[] = [];
+    const uploadTypes: number[] = [];
+    const gl = {
+      RGBA16F: 1, RGBA8: 2, R16F: 3, R8: 4, RGBA: 5, RED: 6, FLOAT: 7, HALF_FLOAT: 8, UNSIGNED_BYTE: 9,
+      FRAMEBUFFER: 10, FRAMEBUFFER_BINDING: 11, COLOR_ATTACHMENT0: 12, TEXTURE_2D: 13, FRAMEBUFFER_COMPLETE: 14,
+      PACK_ALIGNMENT: 15, UNPACK_ALIGNMENT: 16, ACTIVE_TEXTURE: 17, TEXTURE_BINDING_2D: 18, TEXTURE0: 19,
+      IMPLEMENTATION_COLOR_READ_FORMAT: 30, IMPLEMENTATION_COLOR_READ_TYPE: 31,
+      createFramebuffer: () => ({}),
+      deleteFramebuffer: () => undefined,
+      bindFramebuffer: () => undefined,
+      framebufferTexture2D: () => undefined,
+      checkFramebufferStatus: () => 14,
+      getParameter: (key: number) => (key === 30 ? 5 : key === 31 ? 8 : 4),
+      pixelStorei: () => undefined,
+      activeTexture: () => undefined,
+      bindTexture: () => undefined,
+      readPixels: (_x: number, _y: number, w: number, h: number, _fmt: number, type: number, out: ArrayBufferView) => {
+        readTypes.push(type);
+        const view = out as Uint16Array;
+        for (let i = 0; i < w * h * 4; i += 1) view[i] = 0x3c00 + (i & 0xff);
+      },
+    } as unknown as WebGL2RenderingContext;
+    const texture = {
+      width: 4,
+      height: 4,
+      internalFormat: 1,
+      format: 5,
+      type: 8,
+      handle: {},
+      uploadSubPixels: (_x: number, _y: number, _w: number, _h: number, _data: ArrayBufferView, _fmt: number, type: number) => {
+        uploadTypes.push(type);
+      },
+    } as never;
+
+    const halfTiles = captureRawTextureTiles(gl, texture, 'resource-color', [{ x: 0, y: 0, width: 2, height: 2 }], {
+      preferHalfFloat: true,
+    });
+    expect(halfTiles[0]?.storage).toBe('rgba16f-half');
+    expect(halfTiles[0]?.data).toBeInstanceOf(Uint16Array);
+    expect(rawTextureTilesByteLength(halfTiles)).toBe(2 * 2 * 4 * 2);
+    expect(readTypes).toEqual([8]);
+
+    restoreRawTextureTiles(gl, texture, 'resource-color', halfTiles);
+    expect(uploadTypes).toEqual([8]);
+
+    const defaultFloatTiles = captureRawTextureTiles(gl, texture, 'resource-color', [{ x: 0, y: 0, width: 2, height: 2 }]);
+    expect(defaultFloatTiles[0]?.storage).toBe('rgba16f-float32');
+    expect(defaultFloatTiles[0]?.data).toBeInstanceOf(Float32Array);
+  });
+
+  it('falls back to per-tile readPixels when blitFramebuffer is unavailable on sparse tiles', () => {
+    const reads: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const gl = {
+      RGBA16F: 1, RGBA8: 2, R16F: 3, R8: 4, RGBA: 5, RED: 6, FLOAT: 7, HALF_FLOAT: 8, UNSIGNED_BYTE: 9,
+      FRAMEBUFFER: 10, FRAMEBUFFER_BINDING: 11, COLOR_ATTACHMENT0: 12, TEXTURE_2D: 13, FRAMEBUFFER_COMPLETE: 14,
+      PACK_ALIGNMENT: 15,
+      createFramebuffer: () => ({}),
+      deleteFramebuffer: () => undefined,
+      bindFramebuffer: () => undefined,
+      framebufferTexture2D: () => undefined,
+      checkFramebufferStatus: () => 14,
+      getParameter: () => 4,
+      pixelStorei: () => undefined,
+      readPixels: (rx: number, ry: number, rw: number, rh: number) => {
+        reads.push({ x: rx, y: ry, w: rw, h: rh });
+      },
+    } as unknown as WebGL2RenderingContext;
+    const texture = { width: 4096, height: 4096, internalFormat: 2, format: 5, type: 9, handle: {}, uploadSubPixels: () => undefined } as never;
+
+    captureRawTextureTiles(gl, texture, 'resource-color', [
+      { x: 0, y: 0, width: 16, height: 16 },
+      { x: 4080, y: 4080, width: 16, height: 16 },
+    ]);
+    expect(reads).toHaveLength(2);
+  });
+});

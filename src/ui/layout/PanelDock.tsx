@@ -193,17 +193,6 @@ export function PanelDock({
   // The thumbnail cache is mutated in place, so its own identity never changes; the
   // version counter is what publishes a redraw. Kept as a bare subscription.
   useEditorStore((state) => state.historyThumbnailVersion);
-  const navigatorCoverageLabel = useEditorStore((state) =>
-    state.document
-      ? navigatorViewSummary(
-          state.document.width,
-          state.document.height,
-          state.canvasSize.width,
-          state.canvasSize.height,
-          state.viewport,
-        ).coverageLabel
-      : null,
-  );
   const savedColorCount = useEditorStore((state) => state.savedColors.length);
   const recentColorCount = useEditorStore((state) => state.recentColors.length);
   const activeEssentialPanel = useEditorStore(
@@ -294,7 +283,7 @@ export function PanelDock({
     historyRedoCount,
     historyUndoCount,
     layerCount,
-    navigatorCoverageLabel,
+    navigatorCoverageLabel: null,
     recentColorCount,
     savedColorCount,
     styleCount: activeLayerStyleCount,
@@ -721,15 +710,12 @@ export function PanelDock({
         >
           <ScopesPanel />
         </Panel>
-        <Panel
-          badge={panelDockBadgeMeta('navigator', badgeInput)}
+        <NavigatorDockPanel
+          badgeInput={badgeInput}
           collapsed={collapsedPanels.navigator}
           headerButtonRef={panelHeaderRef('navigator')}
           onToggle={togglePanelHeader('navigator')}
-          title="Navigator"
-        >
-          <NavigatorPanel />
-        </Panel>
+        />
         <Panel
           badge={panelDockBadgeMeta('channels', badgeInput)}
           collapsed={collapsedPanels.channels}
@@ -764,6 +750,49 @@ export function PanelDock({
         </Panel>
       </ProDockGroup>
     </aside>
+  );
+}
+
+function NavigatorDockPanel({
+  badgeInput,
+  collapsed,
+  headerButtonRef,
+  onToggle,
+}: {
+  badgeInput: PanelDockBadgeInput;
+  collapsed: boolean;
+  headerButtonRef: Ref<HTMLButtonElement>;
+  onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  // Viewport coverage updates on zoom and edge pans; subscribing here instead
+  // of at the PanelDock root avoids re-rendering Layers, Inspector, History,
+  // and Color on every zoom step.
+  const navigatorCoverageLabel = useEditorStore((state) =>
+    state.document
+      ? navigatorViewSummary(
+          state.document.width,
+          state.document.height,
+          state.canvasSize.width,
+          state.canvasSize.height,
+          state.viewport,
+        ).coverageLabel
+      : null,
+  );
+  const badge = panelDockBadgeMeta('navigator', {
+    ...badgeInput,
+    navigatorCoverageLabel,
+  });
+
+  return (
+    <Panel
+      badge={badge}
+      collapsed={collapsed}
+      headerButtonRef={headerButtonRef}
+      onToggle={onToggle}
+      title="Navigator"
+    >
+      <NavigatorPanel />
+    </Panel>
   );
 }
 
