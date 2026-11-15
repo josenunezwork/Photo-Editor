@@ -124,7 +124,7 @@
       "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 1,
       "route": "project-intent",
-      "schemaFingerprint": "75b924beabb75585",
+      "schemaFingerprint": "23ff55e729c6ef12",
       "terminalRound": 1,
       "toolNamesByRound": [
         [
@@ -133,7 +133,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        21755
+        22354
       ]
     },
     "project-describe-valid": {
@@ -148,7 +148,7 @@
       "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 2,
       "route": "project-intent",
-      "schemaFingerprint": "58dd78e9f9534589",
+      "schemaFingerprint": "48b7f06b56b1f704",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -160,8 +160,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        8753,
-        7812
+        9352,
+        8411
       ]
     },
     "project-invalid-valid": {
@@ -176,7 +176,7 @@
       "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 2,
       "route": "project-intent",
-      "schemaFingerprint": "58dd78e9f9534589",
+      "schemaFingerprint": "48b7f06b56b1f704",
       "terminalRound": 2,
       "toolNamesByRound": [
         [
@@ -188,8 +188,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        8589,
-        7648
+        9188,
+        8247
       ]
     },
     "project-describe-invalid-valid": {
@@ -204,7 +204,7 @@
       "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 3,
       "route": "project-intent",
-      "schemaFingerprint": "2e89b314787598e0",
+      "schemaFingerprint": "b0e19f9c99b0e32e",
       "terminalRound": 3,
       "toolNamesByRound": [
         [
@@ -219,9 +219,9 @@
         ]
       ],
       "utf8RequestBytes": [
-        9402,
-        8461,
-        8461
+        10001,
+        9060,
+        9060
       ]
     },
     "project-no-call-invalid-third-not-consumed": {
@@ -236,7 +236,7 @@
       "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 2,
       "route": "project-intent",
-      "schemaFingerprint": "58dd78e9f9534589",
+      "schemaFingerprint": "48b7f06b56b1f704",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -248,8 +248,8 @@
         ]
       ],
       "utf8RequestBytes": [
-        21537,
-        6983
+        22136,
+        7582
       ]
     },
     "reject-prose-call": {
@@ -336,7 +336,7 @@
       "promptFingerprint": "8ac7bd716bb712a0",
       "requests": 1,
       "route": "project-intent",
-      "schemaFingerprint": "75b924beabb75585",
+      "schemaFingerprint": "23ff55e729c6ef12",
       "terminalRound": null,
       "toolNamesByRound": [
         [
@@ -345,7 +345,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        21542
+        22141
       ]
     },
     "reject-oversize": {

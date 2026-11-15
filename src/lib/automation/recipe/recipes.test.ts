@@ -276,7 +276,7 @@ describe('automation recipes', () => {
     expect(result.ok).toBe(false);
     expect(result.errors.join('\n')).toContain('hex color');
     expect(result.errors.join('\n')).toContain('supported photo action');
-    expect(result.errors.join('\n')).toContain('png, jpeg, or webp');
+    expect(result.errors.join('\n')).toContain('export.format is not supported');
   });
 
   it('validates text-layer recipe fields consistently with the schema', () => {

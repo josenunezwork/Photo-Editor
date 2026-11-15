@@ -1220,6 +1220,10 @@ describe('vite.config.ts worker-build output route', () => {
     }
   });
 
+  it('inlines dynamic codec imports in the classic worker output', () => {
+    expect(workerOutput.inlineDynamicImports).toBe(true);
+  });
+
   it('excludes application source from worker sourcemaps', () => {
     // Worker builds are a separate Rollup pass, so the main build's hidden-map
     // setting cannot protect maps emitted below worker-lazy/.

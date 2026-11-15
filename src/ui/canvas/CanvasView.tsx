@@ -420,7 +420,7 @@ import {
   type RegionTileHistoryPlan,
 } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
-import { scopedExportPixels, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
+import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
   blobToDataUrl,
@@ -5809,14 +5809,14 @@ export function CanvasView() {
               capturedDocument,
               (target) => compositor.captureCompositeSample(target, boundedEdge),
             )
-          : scopedExportPixels(compositor, capturedDocument, scope);
+          : await scopedExportPixelsAsync(compositor, capturedDocument, scope, documentIsCurrent);
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
         const scale = Math.min(1, boundedEdge / Math.max(pixels.width, pixels.height));
         const width = Math.max(1, Math.round(pixels.width * scale));
         const height = Math.max(1, Math.round(pixels.height * scale));
         const originalWidth = useDirectSample ? capturedDocument.width : pixels.width;
         const originalHeight = useDirectSample ? capturedDocument.height : pixels.height;
-        const blob = await encodePixelsToBlob(pixels, { format: 'png', scale, matte, flattenAlpha });
+        const blob = await encodePixelsToBlob(pixels, { format: 'png', scale, matte, flattenAlpha, resolution: capturedDocument.dpi });
         const dataUrl = includeDataUrl ? await blobToDataUrl(blob) : '';
         return documentIsCurrent() ? attachSourceRawDigest(createExactCompositeSnapshot(blob, dataUrl, height, originalHeight, originalWidth, width), sourceRawDigest) : null;
       } catch { return null; }
