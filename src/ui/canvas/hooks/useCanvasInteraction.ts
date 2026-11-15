@@ -1663,7 +1663,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const captureOptions = target.kind === 'layer' ? { preferHalfFloat: true } : undefined;
-      const capturePair = bridge?.captureDrawableTilePair;
+      const capturePair = target.kind === 'layer' ? bridge?.captureDrawableTilePair : undefined;
       return planRegionTileHistoryFromRects(
         {
           captureTiles: (sourceId, tileRects) => capture(target.layer.id, target.kind, sourceId, tileRects, captureOptions),
@@ -1954,15 +1954,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // drawable copies in history.
       if (dirtyRect) {
         const coverageSource = strokeCoverageSource(session.stroke);
-        const rects = tightenTileRectsByCoverage(
-          filterTileRectsByCoverage(
-            tileRectsForDirtyRect(dirtyRect, target.width, target.height, STROKE_HISTORY_SUBTILE_SIZE),
+        const rects = target.kind === 'layer'
+          ? tightenTileRectsByCoverage(
+            filterTileRectsByCoverage(
+              tileRectsForDirtyRect(dirtyRect, target.width, target.height, STROKE_HISTORY_SUBTILE_SIZE),
+              coverageSource,
+              target.width,
+            ),
             coverageSource,
             target.width,
-          ),
-          coverageSource,
-          target.width,
-        );
+          )
+          : filterTileRectsByCoverage(
+            tileRectsForDirtyRect(dirtyRect, target.width, target.height),
+            coverageSource,
+            target.width,
+          );
         const plan = planTileHistory(target, backupId, rects);
 
         if (plan.status === 'no-op') {
