@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- Local `photos:judge` reports compare Ask starting points and typed requests on real photographs, with contact sheets, timings and review flags; nothing is kept or uploaded.
+
 - Bounded, provider-free catalogue tone correction with explicit policies, native editable effects, per-image operation reports and failure continuation.
 
 ### Changed

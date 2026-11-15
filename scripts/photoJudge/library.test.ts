@@ -18,6 +18,8 @@ it('skips empty or missing libraries without starting the browser or producing o
 });
 it('matches nested globs and escapes regex punctuation', () => {
   expect(globMatches('a.jpg', '**/*.jpg')).toBe(true);
+  expect(globMatches('shop/a.webp', '{shop/a.webp,other/b.jpg}')).toBe(true);
+  expect(globMatches('shop/c.webp', '{shop/a.webp,other/b.jpg}')).toBe(false);
   expect(globMatches('shop/a.webp', 'shop/*.webp')).toBe(true);
   expect(globMatches('other/a.webp', 'shop/*.webp')).toBe(false);
   expect(globMatches('shop/aXwebp', 'shop/*.webp')).toBe(false);

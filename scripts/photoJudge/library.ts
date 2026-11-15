@@ -1,6 +1,8 @@
 import { readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 export function globMatches(path: string, glob: string): boolean {
+  const brace = /^(.*?)\{([^{}]+)\}(.*)$/u.exec(glob);
+  if (brace) return brace[2]!.split(',').some(part => globMatches(path, brace[1]! + part + brace[3]!));
   let pattern = '^';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i]!;
@@ -17,7 +19,7 @@ export async function discoverPhotos(root: string, match = '**/*'): Promise<stri
     let entries;
     try { entries = await readdir(dir, { withFileTypes: true }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT' && dir === root) return; throw error; }
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await visit(path);
       else if (entry.isFile() && /\.(jpe?g|png|webp|avif)$/iu.test(entry.name) && globMatches(relative(root, path).split('\\').join('/'), match)) result.push(path);
