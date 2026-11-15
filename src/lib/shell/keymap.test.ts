@@ -453,6 +453,7 @@ describe('shortcut search helpers', () => {
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'peek').flatMap((section) => section.rows)).toEqual([
       { action: 'Hold to peek before effects', shortcut: SHORTCUTS.peekBeforeEffects },
+      { action: 'Hold to peek without the selected adjustment', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
     ]);
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'handoff').flatMap((section) => section.rows)).toEqual([
@@ -809,6 +810,8 @@ describe('isGridNavigationBoundary', () => {
 describe('brush size keys', () => {
   it('shares its range with the Size slider rather than keeping a second one', () => {
     expect(clampBrushSize(BRUSH_SIZE_MAX + 1)).toBe(BRUSH_SIZE_MAX);
+    expect(clampBrushSize(512, 'heal')).toBe(192);
+    expect(clampBrushSize(37, 'heal', true)).toBe(32);
     expect(clampBrushSize(BRUSH_SIZE_MIN - 1)).toBe(BRUSH_SIZE_MIN);
     expect(toolSliderMeta('brush-size').defaultValue).toBeGreaterThanOrEqual(BRUSH_SIZE_MIN);
     expect(toolSliderMeta('brush-size').defaultValue).toBeLessThanOrEqual(BRUSH_SIZE_MAX);

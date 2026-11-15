@@ -159,10 +159,10 @@ describe('encoded byte measurement policy', () => {
     });
   });
 
-  it('skips expensive measured estimates above sixteen megapixels', () => {
+  it('measures ordinary high-resolution photographs off the UI thread', () => {
     expect(exportEstimateEligibility(5000, 4000, 1)).toEqual({
-      eligible: false,
-      reason: 'Measured size is skipped above 16 megapixels to keep the editor responsive.',
+      eligible: true,
+      reason: 'Measured from a full-resolution compositor snapshot using the selected encoder settings.',
     });
   });
 

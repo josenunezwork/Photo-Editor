@@ -8,6 +8,8 @@ describe('headless coding-agent kit', () => {
     expect(headlessRules(false)).toContain('This checkout has no catalogue:prepare npm script.');
     expect(headlessRules(false)).not.toContain('npm run catalogue:prepare --');
     expect(headlessRules(true)).toContain('npm run catalogue:prepare -- --help');
+    expect(headlessRules(true)).toContain('npm run catalogue:consistency -- --input DIR --out NEW_DIR');
+    expect(headlessRules(true)).toContain('npm run catalogue:fix -- --report NEW_DIR/report.json --out OTHER_NEW_DIR');
     expect(automationAgentKit('2026-01-01T00:00:00.000Z', true).files.find(file => file.path === 'AGENT_RULES.md')?.content).toBe(headlessRules(true));
   });
 

@@ -11,6 +11,12 @@ Start with npm run automation:agent-preflight. Read scripts/README.md for the
 available commands and the linked pipeline document before constructing inputs.
 The one-command catalogue entry is npm run catalogue:prepare -- --help; follow its current help and report contract.
 
+- catalogue:consistency: one folder per product to measured report.json and an HTML
+  contact sheet. Run npm run catalogue:consistency -- --input DIR --out NEW_DIR.
+  Then npm run catalogue:fix -- --report NEW_DIR/report.json --out OTHER_NEW_DIR
+  writes deterministic local PNG candidates and an exact manifest. Read
+  docs/manual/catalogue-consistency.md for target size/margins, source hashes,
+  withheld corrections and exit 0/2/1. No network, model or Python is used.
 - graphics:pack: approved local PNG/JPEG masters to exact sizes on white, full
   frame, no crop/upscale. Read docs/GRAPHICS_PACK.md for the manifest and limits.
 - marketplace:batch: product segmentation, layout and marketplace checks. Read

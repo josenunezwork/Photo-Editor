@@ -6,13 +6,13 @@ import type { Layer, LayerQuad } from '@/model/Layer';
 import { selectionRetainedBytes } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
 import { layerQuadFromCorners, quadTransform } from '@/lib/layer/layerQuad';
-import { layerDocumentCorners, layerRotationCenter } from '@/lib/layer/layerTransform';
+import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
-  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number }
   | { readonly kind: 'scale-image'; readonly width: number; readonly height: number; readonly sampling?: 'bilinear' | 'nearest' }
   | { readonly kind: 'flip-horizontal' }
   | { readonly kind: 'flip-vertical' }
@@ -69,7 +69,7 @@ function validComputedLayerGeometry(layer: Layer): boolean {
 function canonicalOperation(input: DocumentGeometryOperation): DocumentGeometryOperation | null {
   switch (input?.kind) {
     case 'resize-canvas': return Object.freeze({ kind: 'resize-canvas', width: input.width, height: input.height, anchor: input.anchor });
-    case 'crop': return Object.freeze({ kind: 'crop', x: input.x, y: input.y, width: input.width, height: input.height });
+    case 'crop': return Object.freeze({ kind: 'crop', x: input.x, y: input.y, width: input.width, height: input.height, ...(input.angle === undefined ? {} : { angle: input.angle }) });
     case 'scale-image': return Object.freeze({ kind: 'scale-image', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
     case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
     case 'flip-vertical': return Object.freeze({ kind: 'flip-vertical' });
@@ -181,15 +181,20 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     annotations = mappedAnnotations(before, map, output, true);
   } else if (operation.kind === 'crop') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Number.isSafeInteger(operation.x) || !Number.isSafeInteger(operation.y)
+      || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || Math.abs(operation.angle) > Math.PI / 4))
+      || (operation.angle && before.layers.some(layer => layer.type !== 'raster' && layer.hasMask))
       || operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height) return { kind: 'refused', reason: 'invalid-operation' };
     output = { w: operation.width, h: operation.height };
-    isIdentity = operation.x === 0 && operation.y === 0 && sameSize(output, { w: before.width, h: before.height });
-    map = (point) => ({ x: point.x - operation.x, y: point.y - operation.y });
+    isIdentity = !operation.angle && operation.x === 0 && operation.y === 0 && sameSize(output, { w: before.width, h: before.height });
+    map = (point) => {
+      const rotated = rotatePointAround(point, { x: before.width / 2, y: before.height / 2 }, operation.angle ?? 0);
+      return { x: rotated.x - operation.x, y: rotated.y - operation.y };
+    };
     guides = cropGuides(before.guides, { x: operation.x, y: operation.y, w: output.w, h: output.h });
     layoutFrames = cropLayoutFrames(before.layoutFrames, { x: operation.x, y: operation.y, w: output.w, h: output.h });
     // SelectionGeometry's destination sampler reads source at destination minus
     // offset, so crop's source origin is represented by the negative shift.
-    selectionOperation = { kind: 'crop', width: output.w, height: output.h, offset: { x: -operation.x, y: -operation.y } };
+    selectionOperation = { kind: 'crop', width: output.w, height: output.h, offset: { x: -operation.x, y: -operation.y }, ...(operation.angle ? { angle: operation.angle } : {}) };
     annotations = mappedAnnotations(before, map, output, true);
   } else if (operation.kind === 'scale-image') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || (operation.sampling !== undefined && operation.sampling !== 'bilinear' && operation.sampling !== 'nearest')) return { kind: 'refused', reason: 'invalid-operation' };
@@ -269,7 +274,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
         const size = { w: layer.size.w * scaleX, h: layer.size.h * scaleY };
         next = { ...layer, ...affineAtMappedCenter(map(layerRotationCenter(layer)), size, layer.rotation), size };
       } else {
-        next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation) };
+        next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'crop' ? operation.angle ?? 0 : 0)) };
       }
     } else if (physical && (operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical') && layer.quad) {
       // The source bytes have moved. Keep the four source-corner correspondences
@@ -305,7 +310,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
         next = { ...layer, sourceSize: nextSource, size: nextSize, ...affineAtMappedCenter(map(layerRotationCenter(layer)), nextSize, layer.rotation) };
       }
     } else {
-      next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation) };
+      next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'crop' ? operation.angle ?? 0 : 0)) };
     }
     if (!validComputedLayerGeometry(next)) return { kind: 'refused', reason: 'invalid-document' };
     layers.push(next);

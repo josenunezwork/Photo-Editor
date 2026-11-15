@@ -924,6 +924,18 @@ const ARROW_RULE = ruleMatching('use `→`, not `->`');
 const PLURAL_RULE = ruleMatching('bare plural noun');
 
 describe('the dimension separator (rule 14)', () => {
+  it('ignores non-copy directories without a backlog while still checking copy helpers', () => {
+    const source = 'return `${width}x${height}`;\nreturn `${a}x${b}`;';
+    for (const file of ['src/engine/gl/fboPool.ts', 'src/engine/ops/newProgram.ts', 'src/types/dimensions.ts', 'src/test/newFixture.ts']) {
+      expect(collectViolations([DIMENSION_RULE], [{ file, source }])).toEqual([]);
+      expect(DIMENSION_RULE.backlog?.[file]).toBeUndefined();
+    }
+    for (const file of ['src/ui/Size.tsx', 'src/lib/shell/sizeCopy.ts', 'src/lib/color/sizeCopy.ts']) {
+      expect(collectViolations([DIMENSION_RULE], [{ file, source }])).toHaveLength(2);
+    }
+    expect(collectViolations([ARROW_RULE], [{ file: 'src/engine/gl/program.ts', source: "const name = 'before -> after';" }])).toHaveLength(1);
+  });
+
   it('fires on all four spellings of an ASCII dimension', () => {
     expect(fires("const s = w.toString() + ' x ' + h.toString() + ' px';", DIMENSION_RULE)).toBe(true);
     expect(fires("const s = size.toString() + 'x' + size.toString();", DIMENSION_RULE)).toBe(true);
@@ -1119,7 +1131,7 @@ describe('the copy-split backlog ratchet (rules 14 and 16)', () => {
   });
 
   it('allows exactly the recorded count in a backlogged file, and no more', () => {
-    const file = 'src/engine/gl/fboPool.ts'; // recorded at 1
+    const file = 'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts'; // recorded at 1
     expect(collectViolations([DIMENSION_RULE], [
       { file, source: 'return `${width}x${height}`;' },
     ])).toEqual([]);
@@ -1130,7 +1142,7 @@ describe('the copy-split backlog ratchet (rules 14 and 16)', () => {
 
   it('fails when a file drops BELOW its recorded count, so the map ratchets down', () => {
     const violations = collectViolations([DIMENSION_RULE], [
-      { file: 'src/engine/gl/fboPool.ts', source: 'return `${width}-${height}`;' },
+      { file: 'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts', source: 'return `${width}-${height}`;' },
     ]);
     expect(violations).toHaveLength(1);
     expect(violations[0]?.rule).toContain('Lower that entry to 0');

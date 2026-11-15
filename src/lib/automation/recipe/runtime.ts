@@ -141,6 +141,9 @@ export interface AutomationRuntime {
 }
 
 export interface AutomationExportArtifact {
+  preset?: ExportRequest['preset'];
+  resize?: ExportRequest['resize'];
+  metadataPolicy?: ExportRequest['metadataPolicy'];
   background?: ExportRequest['background'];
   fileName: string;
   format: ExportRequest['format'];
@@ -566,19 +569,25 @@ async function runAutomationStep(
     const format = step.export.format;
 
     const artifact: AutomationExportArtifact = {
+      ...(step.export.resize ? { resize: step.export.resize } : {}),
+      ...(step.export.preset ? { preset: step.export.preset } : {}),
+      ...(step.export.metadataPolicy ? { metadataPolicy: step.export.metadataPolicy } : {}),
       background: step.export.background,
       fileName: automationExportFileName(documentName, step.export.fileSuffix, exportExtension(format)),
       format,
-      quality: step.export.quality ?? 0.92,
+      quality: step.export.quality ?? (step.export.preset === 'web' ? .82 : step.export.preset === 'full-quality' ? 1 : .92),
       scale: step.export.scale ?? 1,
     };
 
     await runtime.actions.exportComposite({
+      ...(step.export.resize ? { resize: step.export.resize } : {}),
+      ...(step.export.preset ? { preset: step.export.preset } : {}),
+      ...(step.export.metadataPolicy ? { metadataPolicy: step.export.metadataPolicy } : {}),
       background: step.export.background,
       fileName: artifact.fileName,
       format,
       quality: artifact.quality,
-      scale: artifact.scale,
+      scale: step.export.preset === 'web' && step.export.scale === undefined ? undefined : artifact.scale,
       // This callback is capability-owned by the executor, never recipe data.
       beforeDownload: guard?.checkpoint,
     });

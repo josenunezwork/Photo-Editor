@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+import { TooltipProvider } from '@/ui/primitives';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
-import { createRef, useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createRef, useState, type ReactElement } from 'react';
+import { cleanup, fireEvent, render as renderUnwrapped, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskComposer, type AskComposerProps } from './AskComposer';
 import { ASK_COPY, askComposerLabel } from './askCopy';
+
+function render(element: ReactElement) { return renderUnwrapped(element, { wrapper: TooltipProvider }); }
 
 afterEach(cleanup);
 
@@ -15,14 +18,14 @@ function props(overrides: Partial<AskComposerProps> = {}): AskComposerProps {
 }
 
 describe('AskComposer input and composition', () => {
-  it('cycles real examples on blur without changing words, caret, or submitting', () => {
+  it('keeps one readable example through focus and blur without changing words or submitting', () => {
     const input = props();
     render(<AskComposer {...input} />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
-    for (const example of [...ASK_COPY.composerExamples, ASK_COPY.composerExamples[0]]) {
-      expect(field.placeholder).toBe(example);
+    for (let pass = 0; pass < 3; pass += 1) {
+      expect(field.placeholder).toBe(ASK_COPY.composerExample);
       fireEvent.focus(field);
-      expect(field.placeholder).toBe(example);
+      expect(field.placeholder).toBe(ASK_COPY.composerExample);
       fireEvent.blur(field);
     }
     expect(input.onChange).not.toHaveBeenCalled();
@@ -34,10 +37,10 @@ describe('AskComposer input and composition', () => {
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.compositionStart(field);
     fireEvent.blur(field);
-    expect(field.placeholder).toBe(ASK_COPY.composerExamples[0]);
+    expect(field.placeholder).toBe(ASK_COPY.composerExample);
     fireEvent.compositionEnd(field);
     fireEvent.blur(field);
-    expect(field.placeholder).toBe(ASK_COPY.composerExamples[1]);
+    expect(field.placeholder).toBe(ASK_COPY.composerExample);
   });
 
   it('keeps its textarea, caret and focus while submission becomes unavailable', () => {
@@ -263,9 +266,10 @@ describe('AskComposer compact presentation', () => {
     const mounted = render(<AskComposer {...props()} />);
     const field = screen.getByRole('textbox');
     const send = screen.getByRole('button', { name: ASK_COPY.submit });
-    expect(send.parentElement).toBe(field.parentElement);
-    expect(send.getAttribute('title')).toBe(ASK_COPY.submit);
-    expect(send.className).toContain('absolute');
+    expect(send.parentElement?.parentElement).toBe(field.parentElement);
+    expect(send.getAttribute('title')).toBe(ASK_COPY.writeRequest);
+    expect(send.parentElement?.tabIndex).toBe(0);
+    expect(send.parentElement?.className).toContain('absolute');
     expect(send.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(screen.getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel }).querySelectorAll('button')).toHaveLength(2);
     const tools = field.closest('form')!.lastElementChild!;
@@ -356,4 +360,25 @@ describe('AskComposer accessible name', () => {
       expect(screen.getByRole('textbox', { name })).toBe(field);
     }
   });
+});
+
+ it('exposes the existing disabled reason to hover and keyboard focus without repeating its paragraph', () => {
+  const input = props({ text: 'warmer', disabledReason: ASK_COPY.noSource, reasonId: 'photo-needed' });
+  const mounted = render(<><p id="photo-needed">{ASK_COPY.noSource}</p><AskComposer {...input} /></>);
+  const send = screen.getByRole('button', { name: ASK_COPY.submit });
+  expect(send.getAttribute('title')).toBe(ASK_COPY.noSource);
+  expect(send.getAttribute('aria-describedby')).toBe('photo-needed');
+  expect(send.parentElement?.tabIndex).toBe(0);
+  expect(screen.getAllByText(ASK_COPY.noSource)).toHaveLength(1);
+  fireEvent.click(send);
+  expect(input.onSubmit).not.toHaveBeenCalled();
+  mounted.rerender(<AskComposer {...input} canSubmit disabledReason={null} reasonId={undefined} />);
+  const ready = screen.getByRole('button', { name: ASK_COPY.submit });
+  expect(ready.parentElement?.tabIndex).toBe(-1);
+  expect(ready.getAttribute('title')).toBe(ASK_COPY.submit);
+});
+
+it('keeps image-engine count options out of the empty photo entry', () => {
+  render(<AskComposer {...props({ hasPhoto: false })} />);
+  expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
 });

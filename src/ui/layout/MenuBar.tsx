@@ -37,7 +37,7 @@ import {
   TOOL_SHORTCUTS,
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
-import { commandPaletteLauncherMeta, commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { commandPaletteLauncherMeta, commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   contextualActionBarVisibilityMeta,
   runContextualActionBarSuggestion,
@@ -89,6 +89,7 @@ import {
   loadAutomationPanelCollapsed,
   visiblePanelDockPanelIds,
 } from '@/lib/shell/panelDock';
+import { APPEARANCE_CHOICES, APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import {
   EXPERIENCE_MODE_PARITY_NOTE,
@@ -3337,6 +3338,15 @@ export function MenuBar() {
           },
           { label: '-' },
           {
+            label: APPEARANCE_COPY.menu,
+            children: APPEARANCE_CHOICES.map(({ value, label }) => ({
+              humanOnly: true,
+              label,
+              checked: appearance.theme === value,
+              onSelect: () => setAppearanceTheme(value),
+            })),
+          },
+          {
             commandId: 'editor.view.toggle-theme',
             label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
             onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
@@ -3450,7 +3460,7 @@ export function MenuBar() {
   }, [
     actions, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
-    allPanelsExpanded, appearance, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
+    allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
     canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCutPixels,
@@ -3541,6 +3551,7 @@ export function MenuBar() {
           ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
           id: automation?.id ?? item.commandId ?? `human:${menu.label}:${title}`,
           title,
+          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : {}),
           group: menu.label,
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
@@ -3558,6 +3569,7 @@ export function MenuBar() {
     for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
       paletteCommands.push({
         id: `tool:${toolId}`,
+        actionKey: `tool:${toolId}`,
         title: commandPaletteToolTitle(toolId, TOOL_LABELS[toolId]),
         group: 'Tools',
         shortcut: TOOL_SHORTCUTS[toolId],
@@ -3627,6 +3639,7 @@ export function MenuBar() {
           : { ...command, ...availability };
       })
     : paletteCommands), [hasDocument, hubOpen, paletteCommands]);
+  const searchPaletteCommands = useMemo(() => uniquePaletteActions(hubScopedPaletteCommands), [hubScopedPaletteCommands]);
   // Annotation placement and visibility deliberately stay out of the
   // agent-facing catalog. They remain in this palette list for the operator.
   const agentSafePaletteCommands = useMemo(
@@ -3809,7 +3822,7 @@ export function MenuBar() {
       {commandPaletteOpen ? (
           <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening command palette…</p>}>
             <CommandPalette
-              commands={hubScopedPaletteCommands}
+              commands={searchPaletteCommands}
               contextualSuggestions={contextualSuggestions}
               experienceMode={experienceMode}
               hasDocument={hasDocument}

@@ -1,6 +1,6 @@
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
-import { applyTextCanvasFont, canvasTextAlign, resolveTextEditingLayout } from './text';
+import { measureTextInkBounds } from './text';
 import { fittedTextFontSize, fittedTextFontSizeForBounds } from './textSelection';
 
 /** Ink bounds use the current source's local coordinate system. */
@@ -23,10 +23,7 @@ export function pointTextGrowthEligibleV1(layer: Layer, text: TextContent, hasCl
   return layer.type === 'raster' && !layer.hasMask && !layer.clipToBelow && !hasClippedDependents
     && !layer.quad && layer.rotation === 0 && layer.size.w === size.w && layer.size.h === size.h
     && !layer.effects.some(effect => effect.enabled) && !layer.styles.some(style => style.enabled)
-    && !layer.smartObject && !layer.vector && text.boxWidth === undefined && text.boxHeight === undefined
-    && !text.content.includes('\n') && !text.runs?.length && !text.paragraphs?.length && text.letterSpacing === 0
-    && (text.caps === undefined || text.caps === 'none') && (text.fontStretch === undefined || text.fontStretch === 100)
-    && !text.underline && !text.strikethrough && (text.baselineShift ?? 0) === 0;
+    && !layer.smartObject && !layer.vector && text.boxWidth === undefined && text.boxHeight === undefined;
 }
 
 /** The supplied bounds must include the renderer's antialiasing fringe. */
@@ -69,41 +66,20 @@ export function planPointTextSourceV1(
   };
 }
 
-/** Measures the renderer's uniform, untracked point-text path without estimating font metrics. */
+/** Measures the same glyph and decoration commands as the source renderer. */
 export function measurePointTextInkV1(text: TextContent, fringe = 1): PointTextInkBounds | null {
-  if (text.boxWidth !== undefined || text.boxHeight !== undefined || text.runs?.length || text.paragraphs?.length
-    || text.letterSpacing !== 0 || text.underline || text.strikethrough || (text.baselineShift ?? 0) !== 0) return null;
-  if (typeof document === 'undefined') return null;
-  try {
-    const context = document.createElement('canvas').getContext('2d');
-    if (!context) return null;
-    context.textBaseline = 'alphabetic';
-    const layout = resolveTextEditingLayout(text, context, style => applyTextCanvasFont(context, style));
-    if (!layout.legacy) return null;
-    let left = Infinity;
-    let right = -Infinity;
-    let top = Infinity;
-    let bottom = -Infinity;
-    for (const line of layout.editingLines.slice(0, layout.maxLines)) {
-      if (!line.text) continue;
-      applyTextCanvasFont(context, line.fragments[0]!.style);
-      context.textBaseline = 'top';
-      context.textAlign = canvasTextAlign(line.align);
-      const metrics = context.measureText(line.text);
-      const values = [metrics.actualBoundingBoxLeft, metrics.actualBoundingBoxRight, metrics.actualBoundingBoxAscent, metrics.actualBoundingBoxDescent];
-      if (!values.every(Number.isFinite)) return null;
-      if (values.every(value => value === 0)) continue;
-      const y = layout.anchorY + line.top;
-      left = Math.min(left, line.anchorX - metrics.actualBoundingBoxLeft);
-      right = Math.max(right, line.anchorX + metrics.actualBoundingBoxRight);
-      top = Math.min(top, y - metrics.actualBoundingBoxAscent);
-      bottom = Math.max(bottom, y + metrics.actualBoundingBoxDescent);
-    }
-    if (left === Infinity) return { left: 0, top: 0, right: 0, bottom: 0 };
-    return { left: left - fringe, top: top - fringe, right: right + fringe, bottom: bottom + fringe };
-  } catch {
-    return null;
-  }
+  if (text.boxWidth !== undefined || text.boxHeight !== undefined) return null;
+  return measureTextInkBounds(text, fringe);
+}
+
+/** New point text starts at its anchor instead of retaining a document-sized transparent surround. */
+export function planNewPointTextLayerV1(layer: Layer): Layer {
+  if (!layer.text || !pointTextGrowthEligibleV1(layer, layer.text, false)) return layer;
+  const seed = { ...layer, size: { w: 1, h: 1 }, sourceSize: { w: 1, h: 1 },
+    offset: { x: layer.offset.x + layer.text.x, y: layer.offset.y + layer.text.y },
+    text: { ...layer.text, x: 0, y: 0 } };
+  const plan = planPointTextLayerV1(seed, seed.text, [seed]);
+  return plan.kind === 'grow' || plan.kind === 'fit' ? plan.layer : layer;
 }
 
 export function pointTextHasClippedDependentsV1(layer: Layer, layers: readonly Layer[]): boolean {

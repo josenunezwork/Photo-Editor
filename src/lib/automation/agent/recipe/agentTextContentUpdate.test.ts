@@ -17,7 +17,9 @@ describe('content-only editable text proposals', () => {
   });
 
   it('keeps equivalent inherited and explicit effective typography and compatible paragraphs', () => {
-    const text = { ...createTextContent(600, 400), content: 'Old\nCopy', runs: [{ start: 0, end: 3, style: { fontSize: 44 } }],
+    const base = createTextContent(600, 400);
+    // The run restates the size the layer already inherits, so every character has one effective size.
+    const text = { ...base, content: 'Old\nCopy', runs: [{ start: 0, end: 3, style: { fontSize: base.fontSize } }],
       paragraphs: [{ index: 1, style: { align: 'left' as const } }] };
     const planned = planAgentTextContentUpdateV1(text, 'New\nText');
     expect(planned.ok).toBe(true);

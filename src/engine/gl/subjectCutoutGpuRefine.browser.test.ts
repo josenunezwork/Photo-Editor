@@ -56,6 +56,8 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
         const liveVaos = new Set<WebGLVertexArrayObject>();
         const liveTextures = new Set<WebGLTexture>();
         const liveFbos = new Set<WebGLFramebuffer>();
+        const liveBuffers = new Set<WebGLBuffer>();
+        const liveSyncs = new Set<WebGLSync>();
 
         const origCreateProgram = gl.createProgram.bind(gl);
         const origDeleteProgram = gl.deleteProgram.bind(gl);
@@ -65,6 +67,10 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
         const origDeleteTexture = gl.deleteTexture.bind(gl);
         const origCreateFbo = gl.createFramebuffer.bind(gl);
         const origDeleteFbo = gl.deleteFramebuffer.bind(gl);
+        const origCreateBuffer = gl.createBuffer.bind(gl);
+        const origDeleteBuffer = gl.deleteBuffer.bind(gl);
+        const origFenceSync = gl.fenceSync.bind(gl);
+        const origDeleteSync = gl.deleteSync.bind(gl);
 
         gl.createProgram = () => { const p = origCreateProgram(); if (p) livePrograms.add(p); return p; };
         gl.deleteProgram = p => { if (p) livePrograms.delete(p); origDeleteProgram(p); };
@@ -74,6 +80,10 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
         gl.deleteTexture = t => { if (t) liveTextures.delete(t); origDeleteTexture(t); };
         gl.createFramebuffer = () => { const f = origCreateFbo(); if (f) liveFbos.add(f); return f; };
         gl.deleteFramebuffer = f => { if (f) liveFbos.delete(f); origDeleteFbo(f); };
+        gl.createBuffer = () => { const b = origCreateBuffer(); if (b) liveBuffers.add(b); return b; };
+        gl.deleteBuffer = b => { if (b) liveBuffers.delete(b); origDeleteBuffer(b); };
+        gl.fenceSync = (condition, flags) => { const s = origFenceSync(condition, flags); if (s) liveSyncs.add(s); return s; };
+        gl.deleteSync = s => { if (s) liveSyncs.delete(s); origDeleteSync(s); };
 
         const compositor = new engine.Compositor(canvas);
         const layer = layers.createRasterLayer({ id: 'src', name: 'Source', width, height });
@@ -82,23 +92,37 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
 
         let readPixelsCalls = 0;
         let readPixelsBytes = 0;
+        let usedAsyncPbo = false;
         const origReadPixels = gl.readPixels.bind(gl);
+        const origGetBufferSubData = gl.getBufferSubData.bind(gl);
         gl.readPixels = ((...args: Parameters<WebGL2RenderingContext['readPixels']>) => {
           readPixelsCalls += 1;
           const out = args[6];
           if (out && typeof out === 'object' && 'byteLength' in out) {
             readPixelsBytes += (out as ArrayBufferView).byteLength;
+          } else if (typeof out === 'number') {
+            usedAsyncPbo = true;
           }
           return origReadPixels(...args);
         }) as WebGL2RenderingContext['readPixels'];
+        gl.getBufferSubData = ((target, srcByteOffset, dstData, dstOffset, length) => {
+          if (target === gl.PIXEL_PACK_BUFFER) {
+            readPixelsBytes += dstData.byteLength;
+          }
+          return origGetBufferSubData(target, srcByteOffset, dstData, dstOffset, length);
+        }) as WebGL2RenderingContext['getBufferSubData'];
 
         const texBefore = liveTextures.size;
         const fboBefore = liveFbos.size;
+        const bufBefore = liveBuffers.size;
 
         const gpuAlpha = await compositor.refineSubjectCutoutGpu(doc, seed, grid);
         const cpuAlpha = refineMod.refineSubjectCutout({ width, height, rgba }, seed, grid);
 
-        const scratchLeaked = (liveTextures.size - texBefore) !== 0 || (liveFbos.size - fboBefore) !== 0;
+        const scratchLeaked = (liveTextures.size - texBefore) !== 0
+          || (liveFbos.size - fboBefore) !== 0
+          || (liveBuffers.size - bufBefore) !== 0
+          || liveSyncs.size !== 0;
 
         let maxDiff = 0;
         let sumDiff = 0;
@@ -115,6 +139,7 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
           hasGpuAlpha: gpuAlpha instanceof Uint8Array && gpuAlpha.length === width * height,
           readPixelsCalls,
           readPixelsBytes,
+          usedAsyncPbo,
           maxDiff,
           meanDiff: sumDiff / (width * height),
           scratchLeaked,
@@ -122,11 +147,14 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
           leakedVaos: liveVaos.size,
           leakedTextures: liveTextures.size,
           leakedFbos: liveFbos.size,
+          leakedBuffers: liveBuffers.size,
+          leakedSyncs: liveSyncs.size,
         };
       });
 
       expect(result.hasGpuAlpha).toBe(true);
       expect(result.readPixelsCalls).toBe(1);
+      expect(result.usedAsyncPbo).toBe(true);
       expect(result.readPixelsBytes).toBe(Math.ceil(317 / 4) * 211 * 4);
       expect(result.maxDiff).toBeLessThanOrEqual(1);
       expect(result.meanDiff).toBeLessThan(0.05);
@@ -135,6 +163,8 @@ describe('Subject cutout GPU refinement and packed feathering', () => {
       expect(result.leakedVaos).toBe(0);
       expect(result.leakedTextures).toBe(0);
       expect(result.leakedFbos).toBe(0);
+      expect(result.leakedBuffers).toBe(0);
+      expect(result.leakedSyncs).toBe(0);
     } finally {
       await page.close();
     }

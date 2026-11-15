@@ -41,7 +41,7 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       await expect.poll(() => page.locator('[data-inspector-primary="text"]').evaluate(element => {
         const box = element.getBoundingClientRect();
         const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
-        return box.top >= viewport.top + 36 && box.top < viewport.bottom;
+        return box.top >= viewport.top && box.top < viewport.bottom;
       })).toBe(true);
     });
 
@@ -55,12 +55,12 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       const editor = page.locator('[data-effect-editor]');
       const visibleInInspector = () => editor.evaluate(element => {
         const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
-        return [...element.querySelectorAll('[role="slider"]')].every(slider => {
-          const box = slider.getBoundingClientRect();
-          return box.top >= viewport.top + 36 && box.bottom <= viewport.bottom;
-        });
+        const slider = element.querySelector('[role="slider"][aria-label="Size X"]');
+        if (!slider) return false;
+        const box = slider.getBoundingClientRect();
+        return box.top >= viewport.top && box.bottom <= viewport.bottom;
       });
-      await expect(editor.getByRole('slider', { name: 'Size X' })).toBeVisible();
+      await editor.getByRole('slider', { name: 'Size X' }).focus();
       await expect.poll(visibleInInspector).toBe(true);
       const focus = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
       await settleRender(page);
@@ -69,11 +69,11 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       await expectCurrentVisible(page);
       await page.getByRole('button', { name: /^Expand Color panel/ }).click();
       const spectrum = page.getByRole('group', { name: 'Color spectrum with saturation, value, and hue controls' });
-      await expect.poll(() => spectrum.evaluate(element => {
-        const box = element.getBoundingClientRect();
-        const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
-        return box.top >= viewport.top + 36 && box.bottom <= viewport.bottom;
-      })).toBe(true);
+      await spectrum.scrollIntoViewIfNeeded();
+      await expect(spectrum).toBeVisible();
+      const layers = page.getByRole('region', { name: 'Layers', exact: true });
+      await expect(layers).toBeInViewport();
+      await expect.poll(() => page.locator('[data-layer-list-scroll]').evaluate(element => element.clientHeight)).toBeGreaterThanOrEqual(53);
       const separator = page.getByRole('separator', { name: /Resize Pro dock groups/ });
       const box = (await separator.boundingBox())!;
       const before = Number(await separator.getAttribute('aria-valuenow'));

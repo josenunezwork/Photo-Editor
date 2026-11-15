@@ -111,6 +111,8 @@ export interface Rule {
   pattern: RegExp;
   /** File extensions the rule inspects. */
   extensions: readonly string[];
+  /** Directories whose strings cannot render as copy for this rule. */
+  excludeDirectories?: readonly string[];
   /**
    * Skip lines that are comment prose. Only rule 5 sets this: the two files
    * that document the dead-class defect quote the class they are warning
@@ -449,9 +451,6 @@ export const BARE_PLURAL_PATTERN = new RegExp(
  *
  * Every entry is a string that is NOT copy and cannot be converted:
  *
- * - `fboPool.ts`, `executor.ts`, `programPreparation.ts` — a framebuffer-pool key, a layer-cache key and
- *   a GL program name (the preparation list must spell the executor's program name byte for byte). Putting a Unicode glyph in a map key to satisfy a copy
- *   rule buys nothing and reads as a mistake.
  * - `agentSelectionScopedAdjustmentPlan.ts`, `assignmentFixtures.ts` — the
  *   `a8:W x H:…` mask digest and its fixture. That digest is a wire contract
  *   compared across a run; changing its bytes would invalidate every approval.
@@ -468,9 +467,6 @@ export const BARE_PLURAL_PATTERN = new RegExp(
  *   point.
  */
 export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
-  'src/engine/gl/fboPool.ts': 1,
-  'src/engine/ops/executor.ts': 2,
-  'src/engine/ops/programPreparation.ts': 1,
   'src/lib/automation/agent/creativePartner/assignmentFixtures.ts': 1,
   'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 1,
   'src/lib/automation/provider/aiTreatmentCompanion.ts': 1,
@@ -507,6 +503,8 @@ export function buildRules(configSource: string): Rule[] {
     {
       rule: DIMENSION_SEPARATOR_RULE,
       pattern: DIMENSION_SEPARATOR_PATTERN,
+      // GPU identifiers, type declarations and test helpers never render copy.
+      excludeDirectories: ['src/engine/', 'src/types/', 'src/test/'],
       extensions: TSX_ONLY,
       skipComments: true,
       backlog: DIMENSION_SPLIT_BACKLOG,
@@ -1591,12 +1589,12 @@ export function collectViolations(
     // what the author actually wrote.
     const scannable = blankComments(source).split('\n');
     for (const [rule, found] of backlogged) {
-      if (rule.extensions.includes(extension)) found.set(file, []);
+      if (rule.extensions.includes(extension) && !rule.excludeDirectories?.some((path) => file.startsWith(path))) found.set(file, []);
     }
     source.split('\n').forEach((text, i) => {
       const scanned = scannable[i] ?? text;
       for (const rule of rules) {
-        if (!rule.extensions.includes(extension)) continue;
+        if (!rule.extensions.includes(extension) || rule.excludeDirectories?.some((path) => file.startsWith(path))) continue;
         if (rule.skipComments && COMMENT_LINE.test(text)) continue;
         if (rule.pattern.test(rule.skipComments ? scanned : text)) {
           const violation = { file, line: i + 1, rule: rule.rule, excerpt: text.trim().slice(0, 120) };

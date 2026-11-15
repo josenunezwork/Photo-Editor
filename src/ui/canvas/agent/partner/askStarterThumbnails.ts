@@ -854,6 +854,11 @@ export async function renderAskStarterThumbnailsBatchV1(
   };
 
   try {
+    if (input.source.document.width * input.source.document.height >= 4_000_000) {
+      if (!(await yieldToMain(input.signal)) || !stillCurrent()) {
+        return;
+      }
+    }
     plainPixels = sampler.sample(input.source.document);
     const plainUrl = encode(plainPixels);
     if (!plainUrl || !stillCurrent()) return;

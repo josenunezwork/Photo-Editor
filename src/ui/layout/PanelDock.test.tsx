@@ -69,22 +69,20 @@ describe('Pro dock content reveal', () => {
     expect(reveal).toHaveBeenCalledTimes(1);
   });
 
-  it('reveals newly expanded panels once while leaving initial layout and History reveal alone', () => {
-    const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
+  it('opens History in its own scroll area while retaining Layers', () => {
     useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
       layers: false, properties: false, history: true, color: true,
       scopes: true, navigator: true, channels: true, project: true,
     } });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
-    expect(reveal).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /^Expand Color panel/ }));
-    expect(reveal).toHaveBeenCalledTimes(1);
-    expect(reveal.mock.calls[0][0].dataset.proDockScroll).toBe('stack');
-    expect(reveal.mock.calls[0][1].textContent).toBe('Color content');
-    act(() => useEditorStore.setState({ recentColors: ['#ffffff'] }));
-    expect(reveal).toHaveBeenCalledTimes(1);
+    const layers = screen.getByRole('region', { name: 'Layers' });
+    layers.scrollTop = 100;
     fireEvent.click(screen.getByRole('button', { name: /^Expand History panel/ }));
-    expect(reveal).toHaveBeenCalledTimes(1);
+    const history = screen.getByRole('region', { name: 'History' });
+    expect(history).not.toBe(layers);
+    expect(history.className).toContain('overflow-y-auto');
+    expect(layers.scrollTop).toBe(100);
+    expect(layers.parentElement?.className).toContain('min-h-[216px]');
   });
 
   it('starts Inspector at its first section when the selected layer changes', () => {
@@ -107,7 +105,8 @@ describe('Pro dock content reveal', () => {
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
     expect(reveal).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /^Expand Color panel/ }));
-    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(reveal).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: 'Color' })).toBeTruthy();
   });
 
   it('reveals the default effect editor but respects an explicitly saved split', () => {
@@ -458,12 +457,9 @@ describe('PanelDock group scrolling chrome', () => {
     expect(viewports.length).toBeGreaterThan(0);
 
     for (const viewport of viewports) {
-      // `h-9` on the sticky header, so `scroll-pt-9` on the scroll container
-      // that owns it. Without it the browser scrolls a focused control to the
-      // very top and the header covers it: WCAG 2.2 SC 2.4.11 Focus Not
-      // Obscured (Minimum), an AA criterion. jsdom does no layout, so this is a
-      // class pin; the browser proof is the ux-intuitiveness spec.
-      expect(viewport.className).toContain('scroll-pt-9');
+      // The header is outside the body viewport, so focus cannot scroll under it.
+      expect(viewport.className).toContain('overflow-y-auto');
+      expect(viewport.parentElement?.querySelector('header')?.contains(viewport)).toBe(false);
     }
   });
 

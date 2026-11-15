@@ -187,7 +187,7 @@ describe('large source subject preparation', () => {
     expect(capturePreview).toHaveBeenCalledTimes(2);
     expect(cutout).toHaveBeenCalledTimes(2);
   });
-  it('preserves working-size seed resolution when upsampling plain-background cutouts on Keep', async () => {
+  it.each(['plain-background', 'portrait'] as const)('preserves an explicit working-size detail seed for %s on Keep', async method => {
     const source: SubjectBackgroundSource = {
       identity: {},
       width: 1200,
@@ -209,7 +209,7 @@ describe('large source subject preparation', () => {
       read: () => source,
       capture: () => new Uint8Array(1200 * 900 * 4).fill(255),
       capturePreview: () => ({ width: 400, height: 300, data: new Uint8Array(400 * 300 * 4).fill(255) }),
-      cutout: async () => ({ alpha: previewAlpha, method: 'plain-background' as const }),
+      cutout: async () => ({ alpha: previewAlpha, method, seedAlpha: previewAlpha }),
       refineFull,
     });
     const draft = cache.get('background', 'local', new AbortController().signal);
@@ -220,6 +220,28 @@ describe('large source subject preparation', () => {
     await kept;
     expect(refineFull).toHaveBeenCalledOnce();
     expect(refineFull.mock.calls[0]?.[4]).toEqual({ width: 400, height: 300 });
+    expect(refineFull.mock.calls[0]?.[3]).toEqual(previewAlpha);
+  });
+  it('keeps localized portrait details over the unchanged compact-grid full refinement across cache reuse', async () => {
+    const source: SubjectBackgroundSource = { identity: {}, width: 1200, height: 900, revision: 1, sourceTier: 'S1', versionKey: 'details', cacheScope: {} };
+    const alpha = Uint8Array.from({ length: 400 * 300 }, (_, i) => i % 400 >= 200 ? 255 : 0);
+    const correction = new Int16Array(alpha.length); correction[150 * 400 + 198] = 255;
+    alpha[150 * 400 + 198] = 255;
+    const seed = Uint8Array.from({ length: 256 * 192 }, (_, i) => i % 256 >= 128 ? 255 : 0);
+    const refineFull = vi.fn(async (width: number, height: number) => Uint8Array.from({ length: width * height }, (_, i) => i % width >= width / 2 ? 255 : 0));
+    const cache = createSubjectBackgroundPreparation({ read: () => source,
+      capture: () => new Uint8Array(1200 * 900 * 4).fill(255),
+      capturePreview: () => ({ width: 400, height: 300, data: new Uint8Array(400 * 300 * 4).fill(255) }),
+      cutout: async () => ({ alpha, method: 'portrait', seedAlpha: seed, details: { width: 400, height: 300, alpha: correction } }), refineFull });
+    let pending = cache.get('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync(); await pending;
+    cache.invalidate();
+    pending = cache.get('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync(); await pending;
+    const kept = cache.forKeep('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync();
+    const full = (await kept)!;
+    expect(full[451 * 1200 + 595]).toBe(255);
+    expect(full[20 * 1200 + 20]).toBe(0);
+    expect(full[20 * 1200 + 1000]).toBe(255);
+    expect(refineFull).toHaveBeenCalledWith(1200, 900, expect.any(Uint8Array), seed, { width: 256, height: 192 }, expect.any(AbortSignal));
   });
   it('discards a full refinement if the source changes', async () => {
     let source: SubjectBackgroundSource = { identity: {}, width: 40, height: 20, revision: 1, sourceTier: 'S1' };

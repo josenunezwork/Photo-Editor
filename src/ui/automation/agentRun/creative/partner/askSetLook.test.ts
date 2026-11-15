@@ -102,4 +102,26 @@ describe('kept on-device look on a set', () => {
     expect(peak).toBe(1); expect(outcomes.filter(item => item.applied)).toHaveLength(23);
     expect(outcomes[5]?.reason).toBe(COPY.previewFailed);
   });
+  it('Stop preserves a finished photo and skips every remaining publication', async () => {
+    const prepared = preview();
+    const controller = new AbortController();
+    const commit = vi.fn(() => { controller.abort(); return true; });
+    const onStart = vi.fn();
+    const outcomes = await applyAskSet(look, Array.from({ length: 3 }, (_, index) => ({ id: String(index), name: `Photo ${index}`, preview: prepared })), controller.signal, {
+      switchTo: async () => {}, current: () => prepared.before, commit, onStart, onProgress: () => {},
+    });
+    expect(commit).toHaveBeenCalledOnce();
+    expect(outcomes.map(item => item.applied)).toEqual([true, false, false]);
+    expect(outcomes.slice(1).map(item => item.reason)).toEqual([COPY.stopped, COPY.stopped]);
+    expect(onStart.mock.calls.map(([index, target]) => [index, target.name])).toEqual([[1, 'Photo 0'], [2, 'Photo 1'], [3, 'Photo 2']]);
+  });
+  it.each([COPY.missing, COPY.loadFailed])('reports the activation refusal without publishing: %s', async reason => {
+    const prepared = preview();
+    const commit = vi.fn();
+    const outcomes = await applyAskSet(look, [{ id: 'target', name: 'Photo', preview: prepared }], new AbortController().signal, {
+      switchTo: async () => { throw new Error(reason); }, current: () => prepared.before, commit, onProgress: () => {},
+    });
+    expect(commit).not.toHaveBeenCalled();
+    expect(outcomes[0]?.reason).toBe(reason);
+  });
 });

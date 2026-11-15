@@ -1,6 +1,6 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { SelectionBounds } from '@/model/Selection';
-import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
+import type { RefinementKind } from '@/lib/selection/refinementMask';
 
 export const SELECTION_REFINEMENT_COPY = {
   title: 'Refine Selection',
@@ -19,7 +19,13 @@ export const SELECTION_REFINEMENT_COPY = {
   saveFailed: 'Opening Save Selection could not be confirmed for this exact result. Inspect any open review before trying again.',
   empty: 'Empty selection: no pixels will be affected. Use History to recover an earlier selection. Saving is unavailable.',
   absent: 'No active selection is available to refine. Create or restore a selection, then review it.',
-  guide: 'Estimated result bounds, not a coverage preview',
+  guide: 'Estimated result bounds',
+  preview: 'Live selection preview',
+  previewBusy: 'Updating preview; preparing the full-size selection…',
+  previewFailed: 'The preview could not be prepared. Try a smaller radius or another adjustment.',
+  view: 'View',
+  viewHint: 'Press V to switch views. Drag the title to move this panel; use arrow keys when the title is focused.',
+  views: { ants: 'Marching Ants', overlay: 'Overlay', black: 'On Black', white: 'On White', mask: 'Black and White' },
   current: 'Reviewed selection',
   radius: 'Radius (px)',
   operation: 'Adjustment',
@@ -27,10 +33,10 @@ export const SELECTION_REFINEMENT_COPY = {
   save: 'Save Selection…',
   done: 'Done',
   retained: 'Each Apply is its own Undo step, and Done keeps them.',
-  operations: { feather: 'Feather', grow: 'Grow', shrink: 'Shrink', border: 'Border' },
+  operations: { feather: 'Feather', grow: 'Grow', shrink: 'Shrink', border: 'Border', smooth: 'Smooth', edge: 'Refine Edge' },
 } as const;
 
-export function refinementApplyOutcomeText(sequence: number, kind: SelectionAdjustKind, radius: number,
+export function refinementApplyOutcomeText(sequence: number, kind: RefinementKind, radius: number,
   outcome: 'published' | 'publishedWithError' | 'retired' | 'unchanged' | 'uncertain'): string {
   return `Apply ${sequence}: ${SELECTION_REFINEMENT_COPY.operations[kind]} ${radius} px. ${SELECTION_REFINEMENT_COPY[outcome]}`;
 }

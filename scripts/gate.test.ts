@@ -120,6 +120,7 @@ describe('test inventory', () => {
     expect(full).toHaveLength(3);
     expect(full.flatMap(step => step.name.split('+')).sort()).toEqual(TEST_GROUPS.map(group => group.id).sort());
     expect(full[0].env.GATE_UNIT_GROUPS).toBe('editor-unit,engine-worker,offline-pipelines');
+    expect(full[1].args).toEqual(['run', 'test:e2e', '--', '--project=chromium-desktop', '--project=chromium-narrow', '--project=chromium-hosted']);
     expect(full[2].args).toContain('--project=chromium-agent-run');
     expect(full[2].args).not.toContain('--project=chromium-agent-run-legacy');
     const scoped = testSteps(['editor-unit', 'ask-engine']);
@@ -212,27 +213,38 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   });
 }
 
-it('refuses competing jobs before executing a step and permits an explicit override', () => {
+it('warns once for competing jobs and retains explicit strict admission', () => {
   const busy = 'echo "999999 1 node /other/node_modules/.bin/vitest run"';
-  const refused = gateCli(['--only', 'editor-unit'], busy);
+  for (const flag of [[], ['--allow-concurrent']]) {
+    const allowed = gateCli(['--only', 'editor-unit', ...flag], busy);
+    expect(allowed.status).toBe(0);
+    expect(allowed.stderr.trim().split('\n')).toHaveLength(1);
+    expect(allowed.stderr).toContain('Warning: 1 competing gate/test job(s)');
+    expect(allowed.stdout).toContain('GATE_RESULT=GREEN scope=only:editor-unit');
+    expect(allowed.stdout).toContain('unit-groups=editor-unit');
+    expect(allowed.stdout).toContain('RAN editor-unit');
+  }
+  const refused = gateCli(['--check-jobs'], busy);
   expect(refused.status).toBe(1);
   expect(refused.stderr).toContain('Another gate/test job is active');
   expect(refused.stdout).not.toContain('=== editor-unit:');
-  const override = gateCli(['--only', 'editor-unit', '--allow-concurrent'], busy);
-  expect(override.status).toBe(0);
-  expect(override.stdout).toContain('GATE_RESULT=GREEN scope=only:editor-unit');
-  expect(override.stdout).toContain('unit-groups=editor-unit');
-  expect(override.stdout).toContain('RAN editor-unit');
-  expect(override.stdout).not.toContain('NOT RUN');
+  expect(gateCli(['--check-jobs', '--allow-concurrent'], busy).status).toBe(1);
+  const quiet = gateCli(['--check-jobs']);
+  expect(quiet.status).toBe(0);
+  expect(quiet.stdout).toContain('No competing gate/test jobs.');
+  expect(quiet.stdout).not.toContain('SELECT');
 });
 
-it('refuses unreadable process state and supports explicit fail-fast', () => {
-  expect(gateCli(['--only', 'editor-unit'], 'exit 1').status).toBe(1);
+it('warns on unreadable process state unless strict admission is requested and supports fail-fast', () => {
+  const unknown = gateCli(['--only', 'editor-unit'], 'exit 1');
+  expect(unknown.status).toBe(0);
+  expect(unknown.stderr).toContain('Warning: cannot inspect active jobs');
+  expect(gateCli(['--check-jobs'], 'exit 1').status).toBe(1);
   const failed = gateCli(['--full', '--fail-fast'], 'exit 0', 'exit 2');
   expect(failed.status).toBe(1);
   expect(failed.stdout).toContain('GATE_RESULT=RED:pins scope=full');
   expect(failed.stdout).toContain('NOT RUN editor-unit');
-  expect(failed.stdout).not.toContain('=== default-browser:');
+  expect(failed.stdout).not.toContain('=== default-browser+hosted-browser:');
 });
 
 it('prints a plan without launching test children and rejects unknown CLI options', () => {
@@ -383,7 +395,7 @@ it('continues after discovery failure and honors fail-fast for that failure', ()
   const continued = gateCli(['--full'], 'exit 0', 'echo checked', 'exit 3');
   expect(continued.status).toBe(1);
   expect(continued.stdout).toContain('=== typecheck:');
-  expect(continued.stdout).toContain('=== default-browser:');
+  expect(continued.stdout).toContain('=== default-browser+hosted-browser:');
   expect(continued.stdout).toContain('GATE_RESULT=RED:unit-discovery');
   const stopped = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked', 'exit 3');
   expect(stopped.status).toBe(1);
@@ -394,11 +406,11 @@ it('continues after discovery failure and honors fail-fast for that failure', ()
 it('reports multiple CLI failures in one run and does not claim unit proof', () => {
   const failed = gateCli(['--full'], 'exit 0', 'echo Error: fixture; exit 2');
   expect(failed.status).toBe(1);
-  expect(failed.stdout).toContain('=== default-browser:');
+  expect(failed.stdout).toContain('=== default-browser+hosted-browser:');
   expect(failed.stdout).toContain('=== ask-engine:');
   expect(failed.stdout).toContain('SKIP bundle-budget: build failed');
   expect(failed.stdout).toContain('FAIL typecheck: Error: fixture');
-  expect(failed.stdout).toContain('FAIL default-browser: Error: fixture');
+  expect(failed.stdout).toContain('FAIL default-browser+hosted-browser: Error: fixture');
   expect(failed.stdout).toContain('unit=unproven browser=none');
 });
 
@@ -460,4 +472,44 @@ it('reruns an overlapped step alone before counting it red, and keeps a repeated
   expect(calls).toEqual(['a', 'b', 'b']);
   const real = await runSteps(pair as never, false, async step => ({ code: step.name === 'b' ? 1 : 0, output: '' }));
   expect(real.results.map(result => result.code)).toEqual([0, 1]);
+});
+
+
+it('measures all census contexts but gates only desktop contexts on landing', () => {
+  const landing = gateCli([]);
+  expect(landing.stdout).toContain('ui:census -- --port 10900 --desktop-only');
+  const full = gateCli(['--full']);
+  expect(full.stdout).toContain('ui:census -- --port 10900 ===');
+  expect(full.stdout).not.toContain('--desktop-only');
+});
+
+
+it('defers documentation completeness while retaining truth checks in the landing command', () => {
+  expect(staticSteps({ full: false }).find(step => step.name === 'docs:check')?.args).toEqual(['run', 'docs:check', '--', '--landing']);
+  expect(staticSteps({ full: true }).find(step => step.name === 'docs:check')?.args).toEqual(['run', 'docs:check']);
+  expect(staticSteps({ full: false }).find(step => step.name === 'docs:check')?.env).toEqual({ GATE_SCOPE: 'scoped' });
+  expect(staticSteps({ full: true }).find(step => step.name === 'docs:check')?.env).toEqual({ GATE_SCOPE: 'full' });
+});
+
+
+describe('hosted gate scope', () => {
+  it.each(['src/ui/hosted/HostedAccessGate.tsx', 'src/lib/hosted/api.test.ts', 'supabase/migrations/new.sql', 'tests/e2e/hosted-access.spec.ts', 'scripts/check-hosted-readiness.test.ts', 'src/lib/automation/provider/hostedAgentTransport.ts', '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml'])(
+    'includes hosted proof for %s', path => { expect(selected([path])).toContain('hosted-browser'); },
+  );
+  it('skips hosted static and browser checks for unrelated edits but retains both in full proof', () => {
+    const landing = selected(['src/ui/panels/ColorPanel.tsx']);
+    expect(landing).not.toContain('hosted-browser');
+    expect(testSteps(landing).flatMap(step => step.args)).not.toContain('--project=chromium-hosted');
+    expect(staticSteps({ full: false, selected: landing }).map(step => step.name)).not.toContain('hosted:check');
+    const hosted = selected(['src/lib/hosted/api.ts']);
+    expect(testSteps(hosted).flatMap(step => step.args)).toContain('--project=chromium-hosted');
+    expect(scopeLine('scoped', { related: false, selected: 0, total: 0 }, ['hosted-browser'])).toContain('browser=hosted');
+    expect(staticSteps({ full: false, selected: hosted }).map(step => step.name)).toContain('hosted:check');
+    expect(staticSteps({ full: true, selected: [] }).map(step => step.name)).toContain('hosted:check');
+    expect(testSteps(selected([], { full: true })).flatMap(step => step.args)).toContain('--project=chromium-hosted');
+  });
+  it('includes imported contracts through the existing dependency scope', () => {
+    expect(planGroups({}, ['src/lib/shared.ts'], new Map([['hosted-browser', new Set(['src/lib/shared.ts'])]]))
+      .find(group => group.id === 'hosted-browser')?.selected).toBe(true);
+  });
 });

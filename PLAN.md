@@ -60,6 +60,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 | [Agent engine and UX rounds UX16–UX30](docs/plan/21-agent-engine-ux-september-28-29.md) | 15 | 2026-09-28–29: Stop and intake, accounting, selection observations, review and recovery, layer requests, compound goals, and readable adjustment plans. Dated qualification and limits remain with each entry. |
 | [Agent engine and UX rounds UX31–UX42](docs/plan/22-agent-engine-ux-september-29.md) | 12 | 2026-09-29: explicit effects and numeric bindings, refusal recovery, History containment, continuation and focus, preview cancellation, and the qualified closeout. Interrupted results and dated limits remain with each entry. |
 | [Agent engine and UX chronology UX43–UX254](docs/plan/23-agent-engine-ux-september-30-october-03.md) | 137 | 2026-09-29 → 2026-10-03: preparation, review, recovery, native editor and agent workflows, parallel source checkpoints, and the shared qualified closeout preceding published `94eb32eaf`. Original chronology, evidence, residuals and manual qualification limits are retained. |
+| [Adjustment drag measurements](docs/plan/24-adjustment-feel-measurements.md) | 57 | 2026-11-15: display-preview timings, browser proof and remaining acceptance limits. |
 
 ## Open work
 
@@ -256,6 +257,19 @@ back to the whole corpus on infrastructure changes; `npm run pins` refreshes the
 first; the released-source assertion runs in `gate:full` only; Ask journeys overlap the census (about 96 s saved). A
 gate after an infrastructure change still takes about 18 minutes; a gate for an ordinary change has not been timed yet.
 Open: background blur has no real-portrait evidence; the engine's one-sentence description still says "candidate".
+
+**MAGIC8 — load-order guard, per-photo starting tiles, non-blocking engine Keep, mood roll-off and fast cutouts
+(2026-11-15).** The gate's bundle step loads every built chunk and fails on a load-order crash; Ask shows three starting
+tiles chosen for the photo, with colour-removing looks limited to one (ADR 0126); engine Keep on a large photo no longer
+blocks the main thread (0127; lane-measured 0.7–0.85 s at 24 MP, longest task about 40 ms); Cinematic, Moody and Noir roll
+off instead of clipping and the photo audit counts visible tonal loss (0128); subject cutouts are cached per document
+version and refined on the GPU (0129; background draft about 0.55 s cold at 24 MP). One gate on the combined tree, run
+while the next lanes were starting: static checks, 2,052 unit files, Ask/engine browser suite and census green; default
+browser suite red on twelve cases of one stale test that clicked a tile no longer always shown (now types the request, 12
+of 12 pass); bundle red by 1.3 kB on the 375 kB Ask limit, which is being raised to 450 kB. `gate-green` not moved.
+Process changes the same day: lanes run typecheck and their own tests only, the next batch never waits for the gate, and
+lanes write no ADR, changelog or pins. Open: Cinematic and Moody read weak on high-range photos; local Keep above 24 MP
+takes 1.0–1.35 s; enclosed background is not treated as background; no real paid engine request has exercised any of this.
 
 **MAGIC7 — photo-first start, comparing tiles, a clear engine result, large photos and fast drafts (2026-11-15).** The
 Project Hub starts with a photo and two local samples (ADR 0120); Ask's starting points show the change as a split tile

@@ -4,7 +4,10 @@ import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoveryS
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 
-type Pixels = Pick<SaveTiledRecoverySessionOptions, 'readLayerPixels' | 'readMaskPixels'>;
+type Pixels = Pick<SaveTiledRecoverySessionOptions, 'readLayerPixels' | 'readMaskPixels'> & {
+  prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
+  releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
+};
 type ReadSession = (id: string) => DocumentTabSession['session'];
 
 /** A tab is protected only while its document and saved selections still match the stored write. */
@@ -22,6 +25,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixel
     return latest?.dirty === true && latest.document === document && selections() === savedSelections;
   };
   try {
+    await pixels.prepareDocument?.(document);
     const result = await saveTiledRecoverySession({
       document, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport, ...pixels,
     });
@@ -29,6 +33,8 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixel
     return { tab, saved: result.status === 'saved' || result.status === 'unchanged', current };
   } catch {
     return { tab, saved: false, current };
+  } finally {
+    try { await pixels.releaseDocument?.(document); } catch { /* A failed resource release remains charged to the next visit. */ }
   }
 }
 

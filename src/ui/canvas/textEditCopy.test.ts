@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { CREATIVE_SESSION_COPY } from '@/ui/automation/agentRun/creative/creativeSessionCopy';
 
 import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
 
@@ -16,8 +15,7 @@ describe('inline text editor key hint', () => {
     expect(inlineTextEditorKeyHint).not.toBe('Esc cancels · ⌘Enter commits');
   });
 
-  it('spells the chord the way the shipped precedents already spell it', () => {
-    expect(CREATIVE_SESSION_COPY.shortcut).toContain('⌘/Ctrl');
+  it('spells the cross-platform chord explicitly', () => {
     expect(inlineTextEditorKeyHint).toContain('⌘/Ctrl');
   });
 

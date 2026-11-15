@@ -422,11 +422,11 @@ export function historyBookmarkDefaultName(bookmarks: readonly HistoryBookmark[]
   const usedNames = new Set(bookmarks.map((bookmark) => bookmark.name.toLowerCase()));
   let index = bookmarks.length + 1;
 
-  while (usedNames.has(('Snapshot ' + index.toString()).toLowerCase())) {
+  while (usedNames.has(('Bookmark ' + index.toString()).toLowerCase())) {
     index += 1;
   }
 
-  return 'Snapshot ' + index.toString();
+  return 'Bookmark ' + index.toString();
 }
 
 export function createHistoryBookmark(

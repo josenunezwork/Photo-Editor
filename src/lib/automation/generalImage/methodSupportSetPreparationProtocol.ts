@@ -11,7 +11,7 @@ import { GENERAL_IMAGE_METHOD_SUPPORT_SET_SCHEMA as SCHEMA, GENERAL_IMAGE_METHOD
   GENERAL_IMAGE_METHOD_SUPPORT_SET_LIMITS as LIMIT, type GeneralImageMethodSupportSetPreparation, type GeneralImageMethodSupportSetCapability,
   type GeneralImageMethodSupportSetBounds, type GeneralImageMethodSupportSetGroupProof, type GeneralImageMethodSupportSetRegionLineage } from './methodSupportSetPreparationTypes';
 
-export const GENERAL_IMAGE_METHOD_SUPPORT_SET_JSON_BUDGET = Object.freeze({ maxDepth: 10, maxNodes: 700, maxStringCodeUnits: 12000, maxUtf8Bytes: 24000 });
+export const GENERAL_IMAGE_METHOD_SUPPORT_SET_JSON_BUDGET = /*#__PURE__*/ Object.freeze({ maxDepth: 10, maxNodes: 700, maxStringCodeUnits: 12000, maxUtf8Bytes: 24000 });
 const budget = GENERAL_IMAGE_METHOD_SUPPORT_SET_JSON_BUDGET;
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
 const name = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(value);

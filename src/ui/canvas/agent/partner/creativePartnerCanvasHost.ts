@@ -976,7 +976,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (signal.aborted) return null;
         const env = activeSubjectEnv(source.identity);
         if (!env || typeof env.renderer.refineSubjectCutoutGpu !== 'function') return null;
-        const refined = await env.renderer.refineSubjectCutoutGpu(creativePartnerDocumentWithoutSelectionV1(env.document), seed, grid);
+        const refined = await env.renderer.refineSubjectCutoutGpu(creativePartnerDocumentWithoutSelectionV1(env.document), seed, grid, signal);
         ports.markDirty();
         return refined;
       },

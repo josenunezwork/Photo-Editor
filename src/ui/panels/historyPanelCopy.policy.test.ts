@@ -1,18 +1,3 @@
-/**
- * The History panel's snapshot vocabulary.
- *
- * The feature ships as **Snapshots** — heading, create button, empty state, both dialog titles and
- * all four toasts — but three sentences still called the same object a "bookmark", including the
- * explainer printed directly under the heading. A user reading the panel top to bottom was told two
- * names for one thing in the space of two lines.
- *
- * Renaming the sentences is only half a fix: the word comes back the moment someone adds a fourth
- * sentence at the render site. So this file holds both halves — the copy module exports no
- * "bookmark", and `HistoryPanel.tsx` carries no user-facing literal that says it either. The
- * INTERNAL vocabulary is deliberately untouched (`HistoryBookmark`, `MAX_HISTORY_BOOKMARKS`, the
- * `Bookmark` icon, the persisted store key): those are identifiers, and the assertion below is
- * scoped to string literals so it cannot be satisfied by a storage migration.
- */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -62,23 +47,23 @@ function everyExportedSentence(): string[] {
 function panelStringLiterals(): string[] {
   return [...PANEL_SOURCE.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)]
     .map((match) => match[1])
-    .filter((literal) => !literal.startsWith('@/') && !literal.startsWith('./'));
+    .filter((literal) => !literal.startsWith('@/') && !literal.startsWith('./') && !literal.includes('history-snapshot'));
 }
 
-describe('the History panel says "snapshot", never "bookmark"', () => {
-  it('exports no sentence that calls a snapshot a bookmark', () => {
+describe('the History panel says "bookmark", never "snapshot"', () => {
+  it('exports no sentence that calls a bookmark a snapshot', () => {
     expect(everyExportedSentence().length).toBeGreaterThan(0);
 
     for (const sentence of everyExportedSentence()) {
-      expect(sentence, sentence).not.toMatch(/bookmark/i);
+      expect(sentence, sentence).not.toMatch(/snapshot/i);
     }
   });
 
-  it('leaves no user-facing "bookmark" literal behind at the render site', () => {
-    // Identifiers are untouched by design, so a source-wide /bookmark/i would be red on
+  it('leaves no user-facing "snapshot" literal behind at the render site', () => {
+    // Identifiers are untouched by design, so a source-wide /snapshot/i would be red on
     // `MAX_HISTORY_BOOKMARKS` forever. Only quoted text is user-facing.
     for (const literal of panelStringLiterals()) {
-      expect(literal, literal).not.toMatch(/bookmark/i);
+      expect(literal, literal).not.toMatch(/snapshot/i);
     }
   });
 
@@ -106,8 +91,8 @@ describe('the History panel says "snapshot", never "bookmark"', () => {
   });
 
   it('keeps the plural branch and the terminal punctuation the voice asks for', () => {
-    expect(historyStaleSnapshotNotice(1)).toContain('1 history snapshot ');
-    expect(historyStaleSnapshotNotice(2)).toContain('2 history snapshots ');
+    expect(historyStaleSnapshotNotice(1)).toContain('1 history bookmark ');
+    expect(historyStaleSnapshotNotice(2)).toContain('2 history bookmarks ');
 
     // A standalone status sentence ends with a period; a control's name does not.
     for (const sentence of [HISTORY_SNAPSHOT_EXPLAINER, HISTORY_SNAPSHOT_BOUNDARY, historyStaleSnapshotNotice(1)]) {

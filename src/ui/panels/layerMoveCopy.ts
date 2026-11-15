@@ -2,6 +2,8 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_MOVE_COPY = {
   title: 'Move Layer',
+  atTop: 'Already at the top of this stack',
+  atBottom: 'Already at the bottom of this stack',
   selectedTitle: 'Move Selected Layers',
   openTooltip: 'Move Layer — choose where the selected layers go',
   unavailable: 'Select a layer to choose a destination',
