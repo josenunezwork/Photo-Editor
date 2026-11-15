@@ -1,8 +1,9 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
-import { discoverPhotos, globMatches, withLibrary } from './library';
+import { discoverPhotos, globMatches, readPhotoList, withLibrary } from './library';
 it('skips empty or missing libraries without starting the browser or producing output', async () => {
   const root = await mkdtemp(join(tmpdir(), 'photo-judge-test-'));
   try {
@@ -36,4 +37,45 @@ it('reports unsupported AVIF once instead of attempting every Ask request', asyn
     expect(await discoverPhotos(root, '*.JPG', warn)).toEqual([join(root, 'supported.JPG')]);
     expect(warn).not.toHaveBeenCalled();
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+it('loads an ordered relative photo list, rejects path traversal, and skips missing libraries', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'photo-judge-list-'));
+  try {
+    await mkdir(join(root, 'lib', 'open', 'night'), { recursive: true });
+    await mkdir(join(root, 'lib', 'stores', 'shop'), { recursive: true });
+    await writeFile(join(root, 'lib', 'stores', 'shop', 'b.png'), 'fixture');
+    await writeFile(join(root, 'lib', 'open', 'night', 'a.jpg'), 'fixture');
+    const listFile = join(root, 'subset.txt');
+    await writeFile(listFile, '# comment\nstores/shop/b.png\n\nopen/night/a.jpg\nstores/shop/b.png\n');
+    expect(await readPhotoList(join(root, 'lib'), listFile)).toEqual([
+      join(root, 'lib', 'stores', 'shop', 'b.png'),
+      join(root, 'lib', 'open', 'night', 'a.jpg'),
+    ]);
+    expect(await readPhotoList(join(root, 'absent-lib'), listFile)).toEqual([]);
+    const run = vi.fn(async (files: string[]) => files.length);
+    expect(await withLibrary(join(root, 'lib'), '**/*', 1, run, vi.fn(), listFile)).toBe(1);
+    expect(run).toHaveBeenCalledWith([join(root, 'lib', 'stores', 'shop', 'b.png')]);
+    const escapeList = join(root, 'escape.txt');
+    await writeFile(escapeList, '../outside.jpg\n');
+    await expect(readPhotoList(join(root, 'lib'), escapeList)).rejects.toThrow(/inside the library root/);
+    const missingList = join(root, 'missing.txt');
+    await writeFile(missingList, 'open/night/nope.jpg\n');
+    await expect(readPhotoList(join(root, 'lib'), missingList)).rejects.toThrow(/Listed photo not found/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+it('keeps the committed subset list pinned to 60 relative paths across open categories and stores', async () => {
+  const subsetPath = resolve(dirname(fileURLToPath(import.meta.url)), 'subset.txt');
+  const entries = (await readFile(subsetPath, 'utf8'))
+    .split(/\r?\n/u)
+    .map(line => line.trim())
+    .filter(line => line.length > 0 && !line.startsWith('#'));
+  expect(entries).toHaveLength(60);
+  expect(new Set(entries).size).toBe(60);
+  for (const entry of entries) {
+    expect(entry).toMatch(/^(open|stores)\/[a-z0-9._-]+\/[a-z0-9._-]+\.(jpe?g|png|webp)$/iu);
+  }
+  const openCategories = new Set(entries.filter(e => e.startsWith('open/')).map(e => e.split('/')[1]));
+  expect([...openCategories].sort()).toEqual(['backlit', 'food', 'group', 'interior', 'landscape', 'night', 'pet', 'portrait', 'product']);
+  const stores = new Set(entries.filter(e => e.startsWith('stores/')).map(e => e.split('/')[1]));
+  expect(stores.size).toBe(13);
 });

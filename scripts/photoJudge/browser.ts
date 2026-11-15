@@ -6,9 +6,17 @@ import { requireReply } from './observation';
 export const REQUESTS = [...ASK_STARTERS, ...ASK_MORE_MOODS].map(s => ({ id: s.id, label: s.label, text: s.text, starter: true }))
   .concat(['too dark', 'make the colours pop', 'blur the background', 'warmer', 'fix the white balance', 'make it look like the others']
     .map((text, i) => ({ id: `typed-${i + 1}`, label: text, text, starter: false })));
+export function judgePort(): number {
+  const raw = process.env.PHOTO_JUDGE_PORT;
+  if (!raw) return 14300;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('PHOTO_JUDGE_PORT must be an integer in 1024–65535');
+  return port;
+}
 export async function startJudge() {
   process.env.VITE_AGENTIC_BUILD = 'true';
-  const server = await createServer({ server: { host: '127.0.0.1', port: 14300, strictPort: true, hmr: false }, logLevel: 'warn' });
+  const port = judgePort(), origin = `http://127.0.0.1:${port}`;
+  const server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true, hmr: false }, logLevel: 'warn' });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     await server.listen();
@@ -17,21 +25,21 @@ export async function startJudge() {
     const gpu = await cdp.send('SystemInfo.getInfo');
     await cdp.detach();
     const environment = { chromium: browser.version(), renderer: String(gpu.gpu.auxAttributes?.glRenderer ?? 'unknown'), node: process.version };
-    return { browser, environment, close: async () => { try { await browser!.close(); } finally { await server.close(); } } };
+    return { browser, origin, environment, close: async () => { try { await browser!.close(); } finally { await server.close(); } } };
   } catch (error) { await browser?.close(); await server.close(); throw error; }
 }
-export async function openPhoto(browser: Awaited<ReturnType<typeof startJudge>>['browser'], dataUrl: string, name: string) {
+export async function openPhoto(browser: Awaited<ReturnType<typeof startJudge>>['browser'], dataUrl: string, name: string, origin = 'http://127.0.0.1:14300') {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
   const blocked: string[] = [], errors: string[] = [];
   try {
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
-      if (url.origin === 'http://127.0.0.1:14300') return route.continue();
+      if (url.origin === origin) return route.continue();
       blocked.push(url.origin); return route.abort();
     });
     await context.routeWebSocket('**/*', ws => ws.close());
     const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
-    await page.goto('http://127.0.0.1:14300', { waitUntil: 'domcontentloaded' });
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
     await page.locator('[data-hub-open-ask]').click({ timeout: 60000 });
     await page.waitForFunction(() => window.gimpshopAutomation?.readiness.state === 'ready', undefined, { timeout: 60000 });
     await page.evaluate(async payload => { await window.gimpshopAutomation!.openImageDataUrl(payload); }, { dataUrl, name, mode: 'open' as const });

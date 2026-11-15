@@ -1,0 +1,83 @@
+# Fixed 60-photograph audit subset (paths relative to tests/fixtures/photos).
+# Covers all 9 open/ categories (37 photos, 12–27 MP) and all 13 stores/ shops (23 opaque product photos),
+# including white-background studio shots, already-bright scenes, flat/foggy landscapes, portraits, and night scenes.
+
+# open/backlit (4)
+open/backlit/car-tire-tracks-in-snow-under-sodium-light.jpg
+open/backlit/contre-jour-photographs-of-a-handsome-man-with-a-hipsterstyl.jpg
+open/backlit/deep-blue-cozumel-2018.jpg
+open/backlit/golden-sunset-girl-unsplash.jpg
+
+# open/food (4)
+open/food/food-on-a-plate-at-restaurant-saino.jpg
+open/food/sepiring-kek-batik.jpg
+open/food/two-slices-of-cake-at-the-office.jpg
+open/food/wonton-noodle-soup-in-fresno-california.jpg
+
+# open/group (3)
+open/group/a-group-photo-of-a-netball-team-in-tamale.jpg
+open/group/sh-the-fox-family-15165410130.jpg
+open/group/team-photo-1.jpg
+
+# open/interior (4)
+open/interior/bedroom-winchester-mystery-house-with-pictures.jpg
+open/interior/hotel-room-interior-2026-10-13-1.jpg
+open/interior/hotel-room-window-guoman-tower-hotel-2014-03-05.jpg
+open/interior/the-interior-of-an-olive-garden-restaurant-04.jpg
+
+# open/landscape (5)
+open/landscape/backcountry-desert-landscape-54268531959.jpg
+open/landscape/black-sands-beach-on-a-cloudy-morning.jpg
+open/landscape/combe-valley-countryside-park-geograph-org-uk-4769544.jpg
+open/landscape/forest-fog-16089332918.jpg
+open/landscape/mountains-seen-from-unit-13-in-denali-s-backcountry-on-june-.jpg
+
+# open/night (5)
+open/night/candlelight-dinner-flickr-robert-couse-baker.jpg
+open/night/collision-2018-night-summit-monday-harry-s-corner.jpg
+open/night/dfc-0512-dimly-lit-bar-interior-with-neon-signs-and-rows-of-.jpg
+open/night/red-london-buses-patience-at-the-lights-whitehall-2025-09-28.jpg
+open/night/street-corner-xingzhong-night-market-kaohsiung-may-2026.jpg
+
+# open/pet (3)
+open/pet/cat-in-sofa.jpg
+open/pet/gorillawarfare-s-cat-max.jpg
+open/pet/white-cat-in-a-sofa.jpg
+
+# open/portrait (5)
+open/portrait/a-tourist-at-kinkaku-ji-the-golden-pavillion-in-kyoto-takes-.jpg
+open/portrait/portrait-of-an-african-american-woman.jpg
+open/portrait/praying-old-man.jpg
+open/portrait/sitting-and-smiling-unsplash.jpg
+open/portrait/village-girl-madagascar-21031488066.jpg
+
+# open/product (4)
+open/product/chaussure-moisie-1.jpg
+open/product/product-red-converse-4034111954.jpg
+open/product/smirnoff-vodka-bottle-front.jpg
+open/product/toys-in-austrian-grocery-store-03.jpg
+
+# stores/ across all 13 shops (23)
+stores/eastfork.com/chiflik-side-plate-1.jpg
+stores/eastfork.com/chiflik-side-plate-2.jpg
+stores/eatfishwife.com/the-fly-by-jing-zhong-smoked-salmon-trio-3-pack-3.png
+stores/eatfishwife.com/the-fly-by-jing-zhong-smoked-salmon-trio-3-pack-4.jpg
+stores/flybyjing.com/advent-calendar-3.png
+stores/flybyjing.com/advent-calendar-4.png
+stores/imogeneandwillie.com/the-flower-print-sock-2.jpg
+stores/imogeneandwillie.com/the-flower-print-sock-3.jpg
+stores/kotn.com/grid-stitch-wool-throw-in-natural-taupe-2.webp
+stores/kotn.com/grid-stitch-wool-throw-in-natural-taupe-3.webp
+stores/meowmeowtweet.com/rose-geranium-deodorant-cream-3.png
+stores/meowmeowtweet.com/unscented-baking-soda-free-deodorant-cream-3.png
+stores/mociun.com/transformation-ring-moval-diamond-3.jpg
+stores/mociun.com/transformation-ring-moval-diamond-4.jpg
+stores/nisolo.com/womens-huarache-cozy-bootie-3.jpg
+stores/nisolo.com/womens-huarache-cozy-bootie-4.jpg
+stores/sabai.design/organic-crinkled-percale-sheet-set-1-2.jpg
+stores/sabai.design/organic-crinkled-percale-sheet-set-1-3.jpg
+stores/schoolhouse.com/truss-knob-2.jpg
+stores/wwake.com/sapphire-cove-tennis-bracelet-2.jpg
+stores/wwake.com/sapphire-cove-tennis-bracelet-3.jpg
+stores/www.studioneat.com/limited018-2.jpg
+stores/www.tannergoods.com/journeyman-with-money-clip-saddle-tan-2.jpg

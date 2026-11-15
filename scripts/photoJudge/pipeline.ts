@@ -5,9 +5,9 @@ import { basename, extname, join, relative, resolve } from 'node:path';
 import { withLibrary } from './library';
 import { measureLook } from './metrics';
 import { contactSheet, summary, writeIndex, type Result } from './report';
-export interface Options { library: string; out: string; limit?: number; match?: string; concurrency?: number }
+export interface Options { library: string; list?: string; out: string; limit?: number; match?: string; concurrency?: number }
 export async function judge(options: Options) {
-  const library = resolve(options.library), out = resolve(options.out);
+  const library = resolve(options.library), out = resolve(options.out), list = options.list ? resolve(options.list) : undefined;
   if (out === library || out.startsWith(library + '/')) throw Error('Output must be outside the photo library');
   return withLibrary(library, options.match ?? '**/*', options.limit, async files => {
     await mkdir(out, { recursive: true });
@@ -20,9 +20,9 @@ export async function judge(options: Options) {
     const persist = (action: () => Promise<void>) => { const next = writes.then(action); writes = next; return next; };
     let cursor = 0;
     try {
-      await writeFile(join(out, 'run.json'), JSON.stringify({ startedAt: new Date().toISOString(), concurrency, library, environment: driver.environment, revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), files: files.map(f => relative(library, f)),
+      await writeFile(join(out, 'run.json'), JSON.stringify({ startedAt: new Date().toISOString(), concurrency, library, ...(list ? { list } : {}), environment: driver.environment, revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), files: files.map(f => relative(library, f)),
         viewport: { width: 1440, height: 900 }, thumbnailEdge: 512, requests: REQUESTS, timing: 'Real input to first draft indicator, after two animation frames; reply readiness fallback if no observed timestamp',
-        network: 'Only owned http://127.0.0.1:14300 origin; service workers and WebSockets blocked' }, null, 2));
+        network: `Only owned ${driver.origin} origin; service workers and WebSockets blocked` }, null, 2));
       const worker = async () => {
       while (cursor < files.length) {
         const index = cursor++, file = files[index]!;
@@ -41,7 +41,7 @@ export async function judge(options: Options) {
             draft: false, timeToDraftMs: null, responseMs: null, reply: '', error: null, flags: [], metrics: null, before: null, after: null, sheet };
           try {
             if (!bytes) throw readError;
-            target = await openPhoto(driver.browser, `data:image/${mime};base64,${bytes.toString('base64')}`, basename(file));
+            target = await openPhoto(driver.browser, `data:image/${mime};base64,${bytes.toString('base64')}`, basename(file), driver.origin);
             Object.assign(row, target.dimensions);
             const original = await documentStamp(target.page);
             const before = await capturePhoto(target.page); row.before = `${photoId}-${request.id}-before.png`;
@@ -75,5 +75,5 @@ export async function judge(options: Options) {
       await writeIndex(out, rows);
       console.log(JSON.stringify({ out, ...summary(rows) })); return summary(rows);
     } finally { await driver.close(); }
-  });
+  }, console.log, list);
 }
