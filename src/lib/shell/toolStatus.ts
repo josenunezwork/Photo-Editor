@@ -30,7 +30,7 @@ import { dimensionText, gridText, shortenName } from './copyFormat';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
-  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
+  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'healAutomatic' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
 > & Partial<Pick<
   ToolOptionsState,
   'blurSharpenMode' | 'blurSharpenRate' | 'brushTipAngle' | 'brushTipFollowDirection' | 'brushTipId' | 'dodgeBurnExposure' | 'dodgeBurnMode' | 'dodgeBurnRange' | 'eraserTipAngle' | 'eraserTipFollowDirection' | 'eraserTipId' | 'smudgeRate' | 'spongeMode' | 'spongeRate'
@@ -955,7 +955,7 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
   const hardness = activeTool === 'pencil' ? 100 : Math.round(options.brushHardness);
   // Heal repairs at most `HEAL_MAX_DIAMETER`, so the chip states the footprint
   // the click reaches rather than the number the Size slider is parked on.
-  const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize) : options.brushSize;
+  const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
   const parts = [
     'Size ' + Math.round(statedSize).toString() + ' px',
     (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hard ' + hardness.toString() + '%',
@@ -1121,22 +1121,13 @@ export function cloneToolGuideText(options: PaintToolOptions): string {
   ].join(' · ');
 }
 
-/**
- * Heal's guide pill states only what a heal click reads.
- *
- * Deliberately not the clone pill: Aligned/Fixed source is a toggle the Heal bar
- * never renders and the bounded-spot path never reads, and Flow and Spc are
- * controls the Heal bar hides — all three describe a drag stroke this tool does
- * not have. What it states instead is whether this brush size finds its own
- * source, the diameter the repair actually reaches, and the three options heal
- * really consumes.
- */
+/** Healing shares bounded source geometry across overlapping dabs, with automatic source selection at small sizes. */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER ? 'Finds its own source' : CLONE_SOURCE_ROUTES_BRIEF,
+    options.healAutomatic === true || options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER ? 'Finds its own source' : CLONE_SOURCE_ROUTES_BRIEF,
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
-    roundedInteger(healEffectiveDiameter(options.brushSize)) + ' px',
+    roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
     'Hard ' + roundedPercent(options.brushHardness),
     'Opac ' + roundedPercent(options.brushOpacity),
   ].join(' · ');

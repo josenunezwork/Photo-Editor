@@ -30,8 +30,16 @@ describe('bounded Spot Heal wiring', () => {
     expect(boundedSpot).toContain('restoreDrawableTilesChecked');
   });
 
+  it('collects dabs before publishing one History command', () => {
+    expect(boundedSpot).toContain('session.tiles.append(diff)');
+    expect(boundedSpot).not.toContain("commitRegionTileCommand('Healing brush'");
+    expect(source).toContain("commitRegionTileCommand('Healing brush', healing.target, diff");
+    expect(source).toContain('healing.spacing.extend(docPoint, applyBoundedSpotHeal)');
+    expect(source).toContain('healStrokeRef.current?.pointerId === event.pointerId) cancelHealStroke()');
+  });
+
   it('keeps automatic source selection to a 32px brush footprint', () => {
-    expect(boundedSpot).toContain('toolOptions.brushSize / 2');
+    expect(boundedSpot).toContain('healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true) / 2');
     // The refusal above the cliff is the copy module's, not a second sentence
     // written here: the constant is what states the 32 px boundary, and it has
     // to state a route a device without an Alt key can take.
