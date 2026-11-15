@@ -5,7 +5,7 @@ export const GENERAL_IMAGE_METHOD_SUPPORT_SET_SCHEMA = 'general-image-method-sup
 export const GENERAL_IMAGE_METHOD_SUPPORT_SET_REVISION = 'sam-support-set-preparation-v1' as const;
 export const GENERAL_IMAGE_METHOD_SUPPORT_SET_RECEIPT_SCHEMA = 'general-image-method-region-preparation-v4' as const;
 export const GENERAL_IMAGE_METHOD_SUPPORT_SET_PROOF_REVISION = 'sam-support-set-v1' as const;
-export const GENERAL_IMAGE_METHOD_SUPPORT_SET_LIMITS = Object.freeze({ groups: 3, groupName: 40, queryParts: 32, queryCharacters: 120, instancesPerGroup: 4, totalInstances: 6, operations: 8, regions: 11 });
+export const GENERAL_IMAGE_METHOD_SUPPORT_SET_LIMITS = /*#__PURE__*/ Object.freeze({ groups: 3, groupName: 40, queryParts: 32, queryCharacters: 120, instancesPerGroup: 4, totalInstances: 6, operations: 8, regions: 11 });
 export interface GeneralImageMethodSupportSetGroup {
   readonly name: string;
   readonly queryParts: readonly GeneralImageMethodPromptPart[];

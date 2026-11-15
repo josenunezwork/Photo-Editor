@@ -69,15 +69,22 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
       let after: Awaited<ReturnType<Compositor['openCreativeNativeCapture']>> = null;
       try {
         renderer.invalidate();
+        const largeSource = width * height > CREATIVE_MAX_SOURCE_PIXELS_V1;
         before = await renderer.openCreativeNativeCapture(beforeDocument,
           { signal: controller.signal, isCurrent: current, maxRetainedBytes: maximumRetainedBytes, localPreview: true });
         if (!before || !current()) return false;
+        if (largeSource) {
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+          if (!current() || !renderer.creativeNativeCaptureIsCurrent(before)) return false;
+        }
         after = await renderer.openCreativeNativeCapture(afterDocument,
           { signal: controller.signal, isCurrent: current, maxRetainedBytes: maximumRetainedBytes, localPreview: true });
         if (!after || !current() || before.width !== width || before.height !== height || after.width !== width || after.height !== height
           || before.storage !== storage || after.storage !== storage) return false;
         const valid = () => current() && renderer.creativeNativeCaptureIsCurrent(before!) && renderer.creativeNativeCaptureIsCurrent(after!);
-        if (width * height > CREATIVE_MAX_SOURCE_PIXELS_V1 && typeof renderer.verifyCreativeNativeComplementGpu === 'function') {
+        if (largeSource && typeof renderer.verifyCreativeNativeComplementGpu === 'function') {
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+          if (!valid()) return false;
           const verified = await renderer.verifyCreativeNativeComplementGpu(before, after, coverageValues, {
             signal: controller.signal,
             isCurrent: valid,

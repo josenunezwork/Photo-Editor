@@ -19,6 +19,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 - Opening Ask downloads less JavaScript by removing the unused predecessor creative-session workspace and Autopilot output runtime; the other-photo review and recipe saver load when you choose Apply to Other Photos.
+- **Keeping on-device Ask background and area edits on 12–50 MP photographs stays fast and responsive.** Local **Keep** verifies full-size layer masks on the GPU instead of reading tens of megabytes back to the main thread, keeping the editor responsive with identical full-resolution pixels, one History step, and exact **Undo**.
 - Ask chooses a stable row of visibly different starting points for each photo, balancing quick fixes, moods and finishing touches; similar and already-satisfied looks disappear. Background choices stay beside the row when supported, and more starting points open on demand.
 - Project edit and open times read naturally within their sentences, including “Edited just now”.
 - **Keeping an image-engine edit on a large photograph stays responsive.** Full-size Keep overlaps async GPU strip readbacks across parallel workers, verifies installed layer pixels on the GPU instead of reading the full layer back to the main thread, and shows `"Applying full-size edit…"` with live progress on the photo whenever Keep takes longer than 300 ms, preserving identical full-resolution pixels, one History step, and exact Undo.

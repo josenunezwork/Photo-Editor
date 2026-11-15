@@ -929,7 +929,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       refineFullFromSource: async (source, seed, grid, signal) => {
         if (signal.aborted || !bound || !environmentCurrent() || bound.document !== source.identity) return null;
         if (typeof bound.renderer.refineSubjectCutoutGpu !== 'function') return null;
-        const refined = await bound.renderer.refineSubjectCutoutGpu(creativePartnerDocumentWithoutSelectionV1(bound.document), seed, grid);
+        const refined = await bound.renderer.refineSubjectCutoutGpu(creativePartnerDocumentWithoutSelectionV1(bound.document), seed, grid, signal);
         ports.markDirty();
         return refined;
       },

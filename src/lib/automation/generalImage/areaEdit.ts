@@ -47,11 +47,25 @@ export interface CompositeAreaEditResult {
   readonly changedPixels: number;
 }
 
-const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
 const LINEAR_BUCKETS = 4096;
-const LINEAR_TO_SRGB8 = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, index) =>
-  Math.round(Math.min(1, Math.max(0, linearToSrgbChannel(index / LINEAR_BUCKETS))) * 255),
-);
+let cachedSrgb8ToLinear: Float64Array | null = null;
+let cachedLinearToSrgb8: Uint8Array | null = null;
+
+function getSrgb8ToLinear(): Float64Array {
+  if (!cachedSrgb8ToLinear) {
+    cachedSrgb8ToLinear = Float64Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+  }
+  return cachedSrgb8ToLinear;
+}
+
+function getLinearToSrgb8(): Uint8Array {
+  if (!cachedLinearToSrgb8) {
+    cachedLinearToSrgb8 = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, index) =>
+      Math.round(Math.min(1, Math.max(0, linearToSrgbChannel(index / LINEAR_BUCKETS))) * 255),
+    );
+  }
+  return cachedLinearToSrgb8;
+}
 
 // Ten aspect canvases shared by every Gemini 3 image model (including Lite) at 1K.
 const GEMINI_1K_CANVASES: readonly Readonly<{ width: number; height: number }>[] = [
@@ -67,7 +81,7 @@ const GEMINI_1K_CANVASES: readonly Readonly<{ width: number; height: number }>[]
   { width: 1584, height: 672 },
 ];
 
-const GEMINI_2K_CANVAS = Object.freeze({ width: 2528, height: 1696 });
+const GEMINI_2K_CANVAS = /*#__PURE__*/ Object.freeze({ width: 2528, height: 1696 });
 const OPENAI_MAX_WIDTH = 3840;
 const OPENAI_MAX_HEIGHT = 2160;
 /**
@@ -84,7 +98,7 @@ const MASK_EPSILON = 1 / 512;
 function linearToSrgb8(value: number): number {
   if (value <= 0) return 0;
   if (value >= 1) return 255;
-  return LINEAR_TO_SRGB8[Math.round(value * LINEAR_BUCKETS)] ?? Math.round(linearToSrgbChannel(value) * 255);
+  return getLinearToSrgb8()[Math.round(value * LINEAR_BUCKETS)] ?? Math.round(linearToSrgbChannel(value) * 255);
 }
 
 /** Default soft feather radius in full-document pixels when a sharp binary selection is marked. */
@@ -419,6 +433,7 @@ export function downsampleAreaSourceRgba(
     return new Uint8Array(cropRgba);
   }
   const out = new Uint8Array(targetWidth * targetHeight * 4);
+  const srgb8ToLinear = getSrgb8ToLinear();
   const scaleX = cropWidth / targetWidth;
   const scaleY = cropHeight / targetHeight;
 
@@ -452,9 +467,9 @@ export function downsampleAreaSourceRgba(
           const a = cropRgba[offset + 3]! / 255;
           weightSum += w;
           alphaSum += w * a;
-          premulR += w * SRGB8_TO_LINEAR[cropRgba[offset]!]! * a;
-          premulG += w * SRGB8_TO_LINEAR[cropRgba[offset + 1]!]! * a;
-          premulB += w * SRGB8_TO_LINEAR[cropRgba[offset + 2]!]! * a;
+          premulR += w * srgb8ToLinear[cropRgba[offset]!]! * a;
+          premulG += w * srgb8ToLinear[cropRgba[offset + 1]!]! * a;
+          premulB += w * srgb8ToLinear[cropRgba[offset + 2]!]! * a;
         }
       }
 
@@ -578,6 +593,7 @@ export function compositeAreaEditPatch(
   const scaleX = candidateWidth / cropWidth;
   const scaleY = candidateHeight / cropHeight;
   let changedPixels = 0;
+  const srgb8ToLinear = getSrgb8ToLinear();
 
   for (let y = 0; y < cropHeight; y += 1) {
     const sy = sameSize ? y : Math.max(0, Math.min(candidateHeight - 1, (y + 0.5) * scaleY - 0.5));
@@ -625,9 +641,9 @@ export function compositeAreaEditPatch(
             outA = 0;
           } else {
             const invA = 1 / mixA;
-            outR = linearToSrgb8(((1 - w) * SRGB8_TO_LINEAR[origR]! * oa + w * SRGB8_TO_LINEAR[candR]! * ca) * invA);
-            outG = linearToSrgb8(((1 - w) * SRGB8_TO_LINEAR[origG]! * oa + w * SRGB8_TO_LINEAR[candG]! * ca) * invA);
-            outB = linearToSrgb8(((1 - w) * SRGB8_TO_LINEAR[origB]! * oa + w * SRGB8_TO_LINEAR[candB]! * ca) * invA);
+            outR = linearToSrgb8(((1 - w) * srgb8ToLinear[origR]! * oa + w * srgb8ToLinear[candR]! * ca) * invA);
+            outG = linearToSrgb8(((1 - w) * srgb8ToLinear[origG]! * oa + w * srgb8ToLinear[candG]! * ca) * invA);
+            outB = linearToSrgb8(((1 - w) * srgb8ToLinear[origB]! * oa + w * srgb8ToLinear[candB]! * ca) * invA);
             outA = origA === 255 && candA === 255 ? 255 : Math.round(Math.min(1, Math.max(0, mixA)) * 255);
           }
         }
@@ -653,18 +669,18 @@ export function compositeAreaEditPatch(
         const a11 = candidateRgba[c11 + 3]! / 255;
 
         const candA = w00 * a00 + w10 * a10 + w01 * a01 + w11 * a11;
-        const candPremulR = w00 * SRGB8_TO_LINEAR[candidateRgba[c00]!]! * a00
-          + w10 * SRGB8_TO_LINEAR[candidateRgba[c10]!]! * a10
-          + w01 * SRGB8_TO_LINEAR[candidateRgba[c01]!]! * a01
-          + w11 * SRGB8_TO_LINEAR[candidateRgba[c11]!]! * a11;
-        const candPremulG = w00 * SRGB8_TO_LINEAR[candidateRgba[c00 + 1]!]! * a00
-          + w10 * SRGB8_TO_LINEAR[candidateRgba[c10 + 1]!]! * a10
-          + w01 * SRGB8_TO_LINEAR[candidateRgba[c01 + 1]!]! * a01
-          + w11 * SRGB8_TO_LINEAR[candidateRgba[c11 + 1]!]! * a11;
-        const candPremulB = w00 * SRGB8_TO_LINEAR[candidateRgba[c00 + 2]!]! * a00
-          + w10 * SRGB8_TO_LINEAR[candidateRgba[c10 + 2]!]! * a10
-          + w01 * SRGB8_TO_LINEAR[candidateRgba[c01 + 2]!]! * a01
-          + w11 * SRGB8_TO_LINEAR[candidateRgba[c11 + 2]!]! * a11;
+        const candPremulR = w00 * srgb8ToLinear[candidateRgba[c00]!]! * a00
+          + w10 * srgb8ToLinear[candidateRgba[c10]!]! * a10
+          + w01 * srgb8ToLinear[candidateRgba[c01]!]! * a01
+          + w11 * srgb8ToLinear[candidateRgba[c11]!]! * a11;
+        const candPremulG = w00 * srgb8ToLinear[candidateRgba[c00 + 1]!]! * a00
+          + w10 * srgb8ToLinear[candidateRgba[c10 + 1]!]! * a10
+          + w01 * srgb8ToLinear[candidateRgba[c01 + 1]!]! * a01
+          + w11 * srgb8ToLinear[candidateRgba[c11 + 1]!]! * a11;
+        const candPremulB = w00 * srgb8ToLinear[candidateRgba[c00 + 2]!]! * a00
+          + w10 * srgb8ToLinear[candidateRgba[c10 + 2]!]! * a10
+          + w01 * srgb8ToLinear[candidateRgba[c01 + 2]!]! * a01
+          + w11 * srgb8ToLinear[candidateRgba[c11 + 2]!]! * a11;
 
         const oa = origA / 255;
         const mixA = (1 - w) * oa + w * candA;
@@ -675,9 +691,9 @@ export function compositeAreaEditPatch(
           outA = 0;
         } else {
           const invA = 1 / mixA;
-          outR = linearToSrgb8(((1 - w) * SRGB8_TO_LINEAR[origR]! * oa + w * candPremulR) * invA);
-          outG = linearToSrgb8(((1 - w) * SRGB8_TO_LINEAR[origG]! * oa + w * candPremulG) * invA);
-          outB = linearToSrgb8(((1 - w) * SRGB8_TO_LINEAR[origB]! * oa + w * candPremulB) * invA);
+          outR = linearToSrgb8(((1 - w) * srgb8ToLinear[origR]! * oa + w * candPremulR) * invA);
+          outG = linearToSrgb8(((1 - w) * srgb8ToLinear[origG]! * oa + w * candPremulG) * invA);
+          outB = linearToSrgb8(((1 - w) * srgb8ToLinear[origB]! * oa + w * candPremulB) * invA);
           outA = origA === 255 && candA >= 1 - MASK_EPSILON ? 255 : Math.round(Math.min(1, Math.max(0, mixA)) * 255);
         }
       }

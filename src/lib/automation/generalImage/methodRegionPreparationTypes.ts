@@ -22,7 +22,7 @@ export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_PROOF_REVISION = 'sam-suppo
 export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION = 'sam-text-region-preparation-v2' as const;
 // Saved recipes bind model execution identity independently of the live receipt adapter.
 export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION = 'sam-text-region-preparation-v1' as const;
-export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_LIMITS = Object.freeze({ queryParts: 32, queryCharacters: 120, instances: 4, operations: 3 });
+export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_LIMITS = /*#__PURE__*/ Object.freeze({ queryParts: 32, queryCharacters: 120, instances: 4, operations: 3 });
 export interface GeneralImageMethodRegionPreparationModel {
   readonly modelId: string;
   readonly checkpointSha256: string;

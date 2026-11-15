@@ -4,7 +4,7 @@ export const GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA = 'diagnostic-candidate-v
 export const GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_OUTPUT_PREFIX = 'diagnostic-output-' as const;
 export const GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_MAP_PREFIX = 'diagnostic-map-' as const;
 export const GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_DIGEST_DOMAIN = 'general-image-diagnostic-candidate-raster-v1' as const;
-export const GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_LIMITS = Object.freeze({ maxCropEdge: 512, maxRetained: 2, maxLabelCharacters: 120, maxEncodingCharacters: 300 } as const);
+export const GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_LIMITS = /*#__PURE__*/ Object.freeze({ maxCropEdge: 512, maxRetained: 2, maxLabelCharacters: 120, maxEncodingCharacters: 300 } as const);
 export interface GeneralImageDiagnosticCandidateCapability {
   readonly version: typeof GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA;
   readonly ready: boolean;
