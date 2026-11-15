@@ -30,9 +30,9 @@ import type { WholePhotoScalePlan } from './wholePhotoScale';
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
 export const GENERAL_IMAGE_PROTOCOL = 'general-image-v13' as const;
-export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxPlannerInspectionViews: 4, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 1_200_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
+export const GENERAL_IMAGE_LIMITS = /*#__PURE__*/ Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxPlannerInspectionViews: 4, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 1_200_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
 /** Bounds for an explicit per-task model-call cap (experiments); a task without one uses GENERAL_IMAGE_LIMITS.maxModelCalls. */
-export const GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS = Object.freeze({ min: 8, max: 48 });
+export const GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS = /*#__PURE__*/ Object.freeze({ min: 8, max: 48 });
 export const isGeneralImageModelCallCap = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.min && value <= GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.max;
 /** The effective per-task model-call cap: the explicit cap when present, otherwise the product default. */
 export const generalImageModelCallCap = (value: number | undefined): number => value ?? GENERAL_IMAGE_LIMITS.maxModelCalls;
@@ -78,7 +78,7 @@ export interface GeneralImageTaskJournalEntry extends GeneralImageJournalEntry {
 /** Closed cause for a task's terminal phase; the phase says what happened, the reason says why. */
 export type GeneralImageTaskTerminalReason = 'accepted' | 'deadline-accepted' | 'deadline-minor' | 'budget-minor' | 'deadline-none' | 'expired' | 'uncertain-stopped' | 'relaxed-accepted' | 'provider-unavailable' | 'model-allowance' | 'model-call-limit' | 'repair-limit' | 'invalid-receipt' | 'quality-evidence-unavailable' | 'criteria-unavailable' | 'diagnostic-failed' | 'inspection-limit' | 'method-limit' | 'variants-partial' | 'planner-complete' | 'planner-unsupported' | 'needs-input' | 'stopped' | 'internal';
 /** One line per terminal reason; the Record keeps the table exhaustive when the union grows. */
-export const GENERAL_IMAGE_TASK_TERMINAL_REASONS: Readonly<Record<GeneralImageTaskTerminalReason, string>> = Object.freeze({
+export const GENERAL_IMAGE_TASK_TERMINAL_REASONS: Readonly<Record<GeneralImageTaskTerminalReason, string>> = /*#__PURE__*/ Object.freeze({
   accepted: 'An accepted result ended the task.',
   'deadline-accepted': 'Near or at the deadline the accepted result was delivered.',
   'deadline-minor': 'Near or at the deadline the best reviewed result with only minor findings was delivered.',
@@ -114,7 +114,7 @@ export interface GeneralImageDeliveryGateResult { readonly pass: boolean; readon
 export interface GeneralImageDelivery { readonly candidateId: string; readonly basis: 'accepted' | 'relaxed-accept' | 'minor' | 'best-effort'; readonly source: 'controller' | 'runner'; readonly stopReason: string | null; readonly gate: GeneralImageDeliveryGateResult; readonly rank: readonly number[] }
 export interface GeneralImageTaskSummary { readonly delivery?: GeneralImageDelivery | null; readonly criteriaRevisions?: readonly GeneralImageCriteriaRevisionHistory[]; readonly taskId: string; readonly step: number; readonly outcome: GeneralImageTaskPhase; readonly terminalReason?: GeneralImageTaskTerminalReason | null; readonly startedAt: number; readonly endedAt: number; readonly modelCalls: number; readonly experiments: number; readonly inspections: number; readonly candidates: number; readonly keptStep: number | null; readonly lateResultsIgnored: number }
 export type GeneralImageTaskNotice = Readonly<{ kind: 'continuation-refused' | 'retirement-failed' | 'publication-uncertain' | 'worker-changed' | 'worker-unavailable'; text: string }>;
-export const GENERAL_IMAGE_VIEW_LIMITS = Object.freeze({ maxActivityEntries: 96, maxTaskSummaries: 8, maxAttempts: 16, maxAttemptNoteCharacters: 240, maxAttemptFeedbackLines: 8, maxAttemptFeedbackCharacters: 2400 });
+export const GENERAL_IMAGE_VIEW_LIMITS = /*#__PURE__*/ Object.freeze({ maxActivityEntries: 96, maxTaskSummaries: 8, maxAttempts: 16, maxAttemptNoteCharacters: 240, maxAttemptFeedbackLines: 8, maxAttemptFeedbackCharacters: 2400 });
 export interface GeneralImageProgramReport { readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
 export type GeneralImageRequirementStatus = 'open' | 'met' | 'kept' | 'declined';
 export type GeneralImageRequirementProof = Readonly<{ kind: 'visual' }> | Readonly<{ kind: 'method-tested' | 'method-reused'; visualRequirementIds: readonly string[] }>;

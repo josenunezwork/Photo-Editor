@@ -1,5 +1,5 @@
 export const GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA = 'general-image-localized-quality-v1' as const;
-export const GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS = Object.freeze({ views: 17, findings: 12, findingViews: 4, observationCharacters: 400 });
+export const GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS = /*#__PURE__*/ Object.freeze({ views: 17, findings: 12, findingViews: 4, observationCharacters: 400 });
 export interface GeneralImageQualityEvidenceCapability { readonly version: typeof GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA; readonly ready: boolean }
 export interface GeneralImageQualityBox { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface GeneralImageQualityView {

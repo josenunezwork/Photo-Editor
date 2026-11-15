@@ -29,7 +29,9 @@ interface HostProps {
 
 type TaskHost = ComponentType<HostProps>;
 
-const PhotoWarmup = retryableSurface(async () => ({ default: (await import('./GeneralImagePhotoWarmup')).GeneralImagePhotoWarmup }), 'Photo Preview', 'inline');
+const PhotoWarmup = __AGENTIC_PROVIDERS__
+  ? retryableSurface(async () => ({ default: (await import('./GeneralImagePhotoWarmup')).GeneralImagePhotoWarmup }), 'Photo Preview', 'inline')
+  : () => null;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
 export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend'> & Readonly<{ onOpenChange?: (open: boolean) => void;
