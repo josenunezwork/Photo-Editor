@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
-  "editorRevision": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
+  "qualifiedBase": "59c78c1ccc64ab3171f02904a2d2803925827032",
+  "editorRevision": "59c78c1ccc64ab3171f02904a2d2803925827032",
   "files": [
     {
       "path": "index.html",
@@ -3881,8 +3881,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts",
-      "sha256": "e8359beefed2fbb173f9a48057648769baa7c6b3d9b4902096bc27b17aed37ff",
-      "bytes": 22679
+      "sha256": "e4cecac6e5a208efa06cba3a763feaee2ed02fac7269f3dc822ac3bacb16d58f",
+      "bytes": 23283
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest.ts",
@@ -7230,6 +7230,11 @@
       "bytes": 1494
     },
     {
+      "path": "src/lib/marketplace/cutoutDetails.ts",
+      "sha256": "ecdf78e7a1b891e3803cb1c9edb4115814529f2b5c29fb4d7529899b94f59fda",
+      "bytes": 9854
+    },
+    {
       "path": "src/lib/marketplace/index.ts",
       "sha256": "bf4b5befe32d1a9e5b45c6e84ff98ffd1dac723d5394b2c9ec99ad9fef8eb7eb",
       "bytes": 572
@@ -7246,8 +7251,8 @@
     },
     {
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "sha256": "b0deec6d8dab51a0124d5f7764b907a3a32f7651eb55e0a9676bedc1978faf42",
-      "bytes": 4857
+      "sha256": "42db4a6f5f65bd699e91e9d809e67189e70bff3bf72461d23d1100b4df1a530f",
+      "bytes": 6485
     },
     {
       "path": "src/lib/marketplace/productSeparation.ts",
@@ -13681,8 +13686,8 @@
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/subjectCutout.ts",
-      "sha256": "bac4f7f261fd4f455a1d9e315eab7f56989d6c07aca48c3e050be8587cd5e030",
-      "bytes": 2981
+      "sha256": "b983c625cd79a32cc45a3bd6a8dcff224946cfa8b58b36d0427bbd722d203d6e",
+      "bytes": 4656
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectArchiveReceiptDialog.tsx",
@@ -14071,8 +14076,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "ba671dd8c12e332a1b3857f5a7f90f2999bec256265d715ca48e7aabc0a97483",
-      "bytes": 93368
+      "sha256": "c9e179a5e53a9493c52588925804d80497595fae96ba3fddb1cb784eef216042",
+      "bytes": 93631
     }
   ]
 }
