@@ -71,13 +71,13 @@ export function historyTimelineRowTooltip(entryIndex: number, label: string, act
 }
 
 /**
- * The explainer under the Snapshots heading: one sentence that still says all three facts — it
+ * The explainer under the History Bookmarks heading: one sentence that still says all three facts — it
  * names a retained Undo or Redo state, it lasts for this editor session, and it is not a pixel copy.
  */
 export const HISTORY_SNAPSHOT_EXPLAINER =
   'A bookmark names a retained Undo or Redo state for this editor session, not a copy of its pixels.';
 
-/** The one-line empty state beside the Snapshots heading's **New** button. */
+/** The one-line empty state beside the History Bookmarks heading's **New** button. */
 export const HISTORY_SNAPSHOT_EMPTY_BODY = 'No bookmarks yet.';
 
 /** This runtime-only warning appears when browser storage cannot retain the snapshot names. */
