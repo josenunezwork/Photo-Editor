@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "df62ddbdca5aa1381f40aa9a8a18edbd654beb8e",
-  "editorRevision": "df62ddbdca5aa1381f40aa9a8a18edbd654beb8e",
+  "qualifiedBase": "a07b11601eea3333fe706dcd8ee94b2ac52fb98c",
+  "editorRevision": "a07b11601eea3333fe706dcd8ee94b2ac52fb98c",
   "files": [
     {
       "path": "index.html",
@@ -7911,8 +7911,8 @@
     },
     {
       "path": "src/lib/shell/panelDock.ts",
-      "sha256": "5be8d6191f5afc5c1d61c6bc23966af451485de35c2b129800103c34d9e2c77a",
-      "bytes": 21264
+      "sha256": "11471dab04123bb74ebc71ea35eacfadbdb15ceac1ea6dad7c15a20da6651e8d",
+      "bytes": 21721
     },
     {
       "path": "src/lib/shell/penDraft.ts",
@@ -12141,8 +12141,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "6fadeef579df4dfb62f51d5d196c3037886038f0d0c60e04b55c3aad93f63c11",
-      "bytes": 159257
+      "sha256": "0dbb476ff8bd8a145ed1f14508a1f0751ae8d9844632495877b6f42385c1ad1a",
+      "bytes": 159265
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
