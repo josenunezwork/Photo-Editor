@@ -284,6 +284,19 @@ test(`marks an area from Ask, sends a padded crop + mask to the engine, guarante
   await expect.poll(() => resultImg.evaluate((el) => (el as HTMLElement).style.clipPath)).toMatch(/^inset\(0(?:px)? 0(?:px)? 0(?:px)? 0%\)$/);
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
 
+  // Focusing the offscreen divider must not scroll the clipped preview or its bottom controls.
+  for (let step = 0; step < 8; step += 1) await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  const resultBar = page.locator('[data-general-image-canvas-result-bar]');
+  const bottomPosition = await resultBar.boundingBox();
+  await resultBar.getByRole('button', { name: CANVAS_RESULT_COPY.compare, exact: true }).click();
+  const divider = page.getByRole('slider', { name: CANVAS_RESULT_COPY.slider, exact: true });
+  await divider.focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await expect(divider).toHaveValue('1');
+  expect((await resultBar.boundingBox())!.y).toBe(bottomPosition!.y);
+  await resultBar.getByRole('button', { name: CANVAS_RESULT_COPY.compare, exact: true }).click();
+
   // Keep commits one History command and composites through the feathered mask at full resolution.
   await keepButton.click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
