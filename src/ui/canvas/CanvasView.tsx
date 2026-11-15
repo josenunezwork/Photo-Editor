@@ -10124,7 +10124,7 @@ export function CanvasView() {
       {dragActive ? (
         <div
           aria-label={dropOverlayMeta.ariaLabel}
-          className="pointer-events-none absolute inset-4 z-30 grid place-items-center rounded border border-dashed border-accent bg-accent-veil text-center text-[13px] font-medium text-primary"
+          className="pointer-events-none absolute inset-3 z-[35] grid place-items-center rounded-panel border border-accent bg-app text-center text-[20px] font-medium text-primary"
           role="status"
         >
           {dropOverlayMeta.label}

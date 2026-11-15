@@ -93,13 +93,19 @@ describe('Project Hub Continue ownership', () => {
 
   it('names the open action Open File, once, on the hub sections that show the header actions', () => {
     for (const hubSection of ['projects', 'recents', 'review'] as const) {
-      useLibraryStore.setState({ hubSection });
+      useLibraryStore.setState({ hubSection, hubProjectId: hubSection === 'projects' ? 'selected-project' : null });
       const rendered = renderHub(async () => false);
       const open = rendered.getAllByRole('button', { name: /open/i }).filter((button) => /file|image|pick/i.test(button.textContent ?? ''));
       expect(open.map((button) => button.textContent?.trim())).toEqual(['Open File']);
       expect(rendered.getByRole('button', { name: 'Open File' }).closest('header')).not.toBeNull();
       rendered.unmount();
     }
+  });
+
+  it('leaves photo entry to the project grid rather than repeating it in the header', () => {
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: null });
+    const rendered = renderHub(async () => false);
+    expect(rendered.queryByRole('button', { name: 'Open File', exact: true })).toBeNull();
   });
 
   it('keeps Continue available after a refused or rejected activation', async () => {

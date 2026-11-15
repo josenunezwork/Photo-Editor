@@ -38,6 +38,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
+import { HubPhotoEntry } from './HubPhotoEntry';
+import { START_SECTION_COPY } from './startSectionCopy';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
 
 /** Ties the load-failure card to its own heading, so `role="group"` has a name. */
@@ -591,7 +593,7 @@ export function ProjectsSection() {
         <div
           aria-busy="true"
           aria-live="polite"
-          className="min-h-0 flex-1 overflow-y-auto p-4"
+          className="min-h-0 flex-1 py-2"
           data-projects-loading="true"
         >
           {/* The sentence still carries the announcement; the tiles carry the
@@ -601,7 +603,7 @@ export function ProjectsSection() {
           <p className="sr-only">Loading projects…</p>
           <div
             className="grid gap-3"
-            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}
+            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}
           >
             {[0, 1, 2, 3, 4, 5].map((index) => (
               <div aria-hidden="true" className="aspect-[4/3] animate-pulse rounded bg-panel-raised" key={index} />
@@ -631,7 +633,7 @@ export function ProjectsSection() {
             </p>
             {canRetryLoad ? (
               <button
-                className="focus-ring mt-4 inline-flex h-8 items-center rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+                className="focus-ring mt-4 inline-flex h-8 items-center rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)]"
                 data-projects-retry="true"
                 onClick={() => void hydrateLibrary()}
                 type="button"
@@ -653,12 +655,15 @@ export function ProjectsSection() {
           />
         </Suspense>
       ) : (
-        <>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10">
+          <div className="mx-auto flex min-h-full max-w-[1100px] flex-col">
+          <HubPhotoEntry onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
           {/* Grid-scoped toolbar: renders only over the grid (never above
               ProjectDetail) and only when the library is non-empty — the empty
               state carries its own create CTA, so the toolbar is suppressed there. */}
           {!hasNothing ? (
-            <header className="flex flex-wrap items-center gap-3 gap-y-2 border-b border-border bg-panel px-4 py-2.5">
+            <header className="mt-3 flex flex-wrap items-center gap-3 gap-y-2 py-3">
+              <h2 className="mr-1 text-[15px] font-medium text-primary">{START_SECTION_COPY.recentProjects}</h2>
               <span className="numeric whitespace-nowrap text-[11px] text-muted" data-project-count>
                 {PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)}
               </span>
@@ -723,7 +728,7 @@ export function ProjectsSection() {
                 </div>
                 <button
                   aria-busy={creation.pending}
-                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
                   data-project-create="true"
                   disabled={creation.busy}
                   onClick={event => creation.begin(event.currentTarget)}
@@ -737,7 +742,7 @@ export function ProjectsSection() {
                     absent so the request would fail silently. */}
                 {persisted === false ? (
                   <button
-                    className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10"
+                    className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10"
                     data-project-storage-persist="true"
                     onClick={() => {
                       void requestBrowserStoragePersistence().then((granted) => {
@@ -761,7 +766,7 @@ export function ProjectsSection() {
             </header>
           ) : null}
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="min-h-0 flex-1 py-2">
             {hasNothing ? (
               <div className="grid h-full place-items-center">
                 <div
@@ -775,7 +780,7 @@ export function ProjectsSection() {
                   </p>
                   <button
                     aria-busy={creation.pending}
-                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
                     data-project-create-first="true"
                     disabled={creation.busy}
                     onClick={event => creation.begin(event.currentTarget)}
@@ -790,9 +795,9 @@ export function ProjectsSection() {
               <div className="flex flex-col gap-5">
               {visibleProjects.length > 0 ? (
                 <div
-                  className="grid gap-3"
+                  className="grid gap-x-6 gap-y-7"
                   data-project-grid="true"
-                  style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}
+                  style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}
                 >
                   {visibleProjects.map((project) => (
                     <ProjectCard
@@ -822,7 +827,7 @@ export function ProjectsSection() {
                     ? PROJECTS_SECTION_COPY.filteredEmpty(usedColorTags.filter((tag) => colorFilter.has(tag)))
                     : 'No projects match the current filters.'}</p>
                   <button
-                    className="focus-ring mt-3 inline-flex h-8 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+                    className="focus-ring mt-3 inline-flex h-8 items-center rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
                     data-project-filter-reset="true"
                     onClick={() => setColorFilter(new Set())}
                     type="button"
@@ -840,7 +845,7 @@ export function ProjectsSection() {
                   </h3>
                   <div
                     className="grid gap-3"
-                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}
+                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}
                   >
                     {remoteProjects.map((remote) => (
                       <div
@@ -887,7 +892,8 @@ export function ProjectsSection() {
             </div>
             )}
           </div>
-        </>
+          </div>
+        </div>
       )}
 
       {duplicate.view ? <ProjectDuplicateDialog view={duplicate.view} close={duplicate.close} openCopy={duplicate.openCopy} /> : null}

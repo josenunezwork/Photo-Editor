@@ -1,0 +1,48 @@
+import { useRef, useState } from 'react';
+
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import citrusUrl from './sample-citrus.jpg';
+import hillsUrl from './sample-hills.jpg';
+import { START_SECTION_COPY } from './startSectionCopy';
+
+const SAMPLES = [
+  { name: START_SECTION_COPY.sampleCitrus, url: citrusUrl, file: 'Citrus still life.jpg' },
+  { name: START_SECTION_COPY.sampleLandscape, url: hillsUrl, file: 'Evening hills.jpg' },
+];
+
+/** Small, locally authored scenes use the ordinary file-open path only after a click. */
+export function HubSamplePhotos() {
+  const actions = useOptionalCanvasActions();
+  const opening = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const openSample = async (sample: typeof SAMPLES[number]) => {
+    if (!actions || opening.current) return;
+    opening.current = true;
+    setBusy(true);
+    try {
+      const response = await fetch(sample.url);
+      if (!response.ok) throw new Error('Sample unavailable');
+      await actions.openFileByMode(new File([await response.blob()], sample.file, { type: 'image/jpeg' }), 'open');
+    } catch {
+      actions.showToast(START_SECTION_COPY.sampleFailure, 'error');
+    } finally {
+      opening.current = false;
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-label={START_SECTION_COPY.sampleHeading} className="mt-4">
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="text-[13px] font-medium text-primary">{START_SECTION_COPY.sampleHeading}</h3>
+        <p className="text-[12px] text-muted">{START_SECTION_COPY.sampleDescription}</p>
+      </div>
+      <div className="grid max-w-[480px] grid-cols-2 gap-5">
+        {SAMPLES.map(sample => <button aria-label={START_SECTION_COPY.sampleOpen(sample.name)} className="group focus-ring min-w-0 rounded text-left disabled:opacity-50" disabled={busy || !actions} key={sample.file} onClick={() => void openSample(sample)} type="button">
+          <img alt="" className="aspect-[8/5] w-full rounded object-cover transition-[filter] group-hover:brightness-110" draggable={false} height={400} src={sample.url} width={640} />
+          <span className="mt-2 block text-[12px] text-secondary group-hover:text-primary">{sample.name}</span>
+        </button>)}
+      </div>
+      <p aria-label={START_SECTION_COPY.sampleHeading} aria-live="polite" className="sr-only" role="status">{busy ? START_SECTION_COPY.sampleLoading : ''}</p>
+    </section>
+  );
+}

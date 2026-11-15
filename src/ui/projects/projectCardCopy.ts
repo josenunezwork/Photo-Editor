@@ -2,6 +2,9 @@ import type { ProjectColorTag } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_CARD_COPY = {
+  openAction: 'Open',
+  openProject: (name: string) => `Open project: ${name}`,
+  edited: (time: string) => `Edited ${time}`,
   colorLabel: 'Color Label',
   noColorLabel: 'No Color Label',
   importPreparing: 'Preparing dropped files…',
