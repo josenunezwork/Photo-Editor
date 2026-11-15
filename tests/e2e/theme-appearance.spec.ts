@@ -300,6 +300,8 @@ test('Graphite controls separate by fill and restore outlines with increased con
   await page.mouse.move(400, 400);
   await expect(format).toHaveAttribute('aria-expanded', 'true');
   await expect(format).toHaveCSS('background-color', 'rgb(44, 44, 46)');
+  await page.emulateMedia({ contrast: 'more' });
+  await expect(page.getByRole('textbox', { name: 'File name', includeHidden: true })).toHaveCSS('border-color', 'rgb(150, 150, 155)');
 });
 
 
