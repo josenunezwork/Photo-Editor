@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  documentationCompletenessRequired,
   GUIDE_CATALOG_COUNT,
   GUIDE_OPERATION_COUNT,
   MAINTAINED_ROOT_GUIDES,
@@ -35,12 +36,19 @@ beforeAll(async () => {
 });
 
 describe('AGENTS.md source-directory contract', () => {
-  it('passes against the real repository tree', () => {
+  it.runIf(documentationCompletenessRequired())('passes against the real repository tree', () => {
     expect(sourceDirectoryLayoutDiff(agentsSource, actualDirectories)).toEqual({
       missingFromDocumentation: [],
       staleInDocumentation: [],
     });
     expect(() => assertSourceDirectoryLayout(agentsSource, actualDirectories)).not.toThrow();
+  });
+
+  it('landing defers missing listings while rejecting documented directories that no longer exist', () => {
+    const withoutSecurity = agentsSource.replace(/^\x20{4}security\/.*\n/m, '');
+    expect(() => assertSourceDirectoryLayout(withoutSecurity, actualDirectories, false)).not.toThrow();
+    expect(() => assertSourceDirectoryLayout(agentsSource, actualDirectories.filter(path => path !== 'src/lib/security'), false))
+      .toThrow('Documented directories that no longer exist');
   });
 
   it('fails closed and names a real directory removed from the documentation', () => {
@@ -242,5 +250,17 @@ describe('retired source references', () => {
   ])('rejects missing live-source links from %s', async (file, target) => {
     await expect(checkMarkdownReferences(repoRoot, file, `[source](${target})`))
       .rejects.toThrow('Missing documentation target');
+  });
+});
+
+
+describe('documentation gate scope', () => {
+  it('retains completeness for direct checks and full gates', () => {
+    expect(documentationCompletenessRequired([], '')).toBe(true);
+    expect(documentationCompletenessRequired([], 'full')).toBe(true);
+  });
+  it('defers completeness for both the landing command and its unit-test imports', () => {
+    expect(documentationCompletenessRequired(['--landing'], undefined)).toBe(false);
+    expect(documentationCompletenessRequired([], 'scoped')).toBe(false);
   });
 });

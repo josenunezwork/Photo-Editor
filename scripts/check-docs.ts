@@ -106,15 +106,16 @@ export function sourceDirectoryLayoutDiff(
 export function assertSourceDirectoryLayout(
   agentsSource: string,
   actualDirectories: readonly string[],
+  completeness = true,
 ): void {
   const { missingFromDocumentation, staleInDocumentation } = sourceDirectoryLayoutDiff(
     agentsSource,
     actualDirectories,
   );
-  if (missingFromDocumentation.length === 0 && staleInDocumentation.length === 0) return;
+  if ((!completeness || missingFromDocumentation.length === 0) && staleInDocumentation.length === 0) return;
 
   const message = ['docs/DIRECTORY_LAYOUT.md is out of sync with the real src/ tree.'];
-  if (missingFromDocumentation.length > 0) {
+  if (completeness && missingFromDocumentation.length > 0) {
     message.push(
       'Directories missing from the documented tree:',
       ...missingFromDocumentation.map((path) => `  - ${path}`),
@@ -944,31 +945,53 @@ if (missingTokens.length > 0) {
   );
 }
 
-const actualSourceDirectories = await sourceDirectories(root);
-assertSourceDirectoryLayout(agentsSource, actualSourceDirectories);
-const documentedDirectories = documentedSourceDirectories(agentsSource);
+/** Direct docs:check and full gates retain completeness; landing checks retain document truth. */
+export function documentationCompletenessRequired(
+  argv: readonly string[] = process.argv,
+  scope: string | undefined = process.env.GATE_SCOPE,
+): boolean {
+  return !argv.includes('--landing') && scope !== 'scoped';
+}
+
+// Named architecture paths are citations even when directory coverage is deferred.
 await checkArchitectureMap({
   repositoryRoot: root,
   architectureSource: markdownByFile.get('docs/ARCHITECTURE.md'),
-  documentedDirectories,
+  documentedDirectories: documentedSourceDirectories(agentsSource),
+  completeness: documentationCompletenessRequired(),
 });
-await checkSectionMaps({ repositoryRoot: root });
-const documentedDirectoryCount = documentedDirectories.length;
 
+let documentedDirectoryCount = 0;
 let indexedEntryCount = 0;
-for (const spec of DOCUMENTATION_INDEXES) {
-  const entries = await indexedDirectoryEntries(root, spec);
-  assertIndexComplete(spec, await readFile(resolve(root, spec.index), 'utf8'), entries);
-  indexedEntryCount += entries.length;
-}
-assertPackageScriptAliasesIndexed(
-  await readFile(resolve(root, 'package.json'), 'utf8'),
-  await readFile(resolve(root, 'scripts/README.md'), 'utf8'),
-);
+let glossaryPathCount = 0;
+if (documentationCompletenessRequired()) {
+  const actualSourceDirectories = await sourceDirectories(root);
+  assertSourceDirectoryLayout(agentsSource, actualSourceDirectories);
+  await checkSectionMaps({ repositoryRoot: root });
+  documentedDirectoryCount = documentedSourceDirectories(agentsSource).length;
 
-const glossarySource = await readFile(resolve(root, 'docs/GLOSSARY.md'), 'utf8');
-const glossaryPaths = glossaryReferencePaths(glossarySource);
-assertGlossaryPathsExist(await missingGlossaryPaths(root, glossaryPaths));
+  for (const spec of DOCUMENTATION_INDEXES) {
+    const entries = await indexedDirectoryEntries(root, spec);
+    assertIndexComplete(spec, await readFile(resolve(root, spec.index), 'utf8'), entries);
+    indexedEntryCount += entries.length;
+  }
+  assertPackageScriptAliasesIndexed(
+    await readFile(resolve(root, 'package.json'), 'utf8'),
+    await readFile(resolve(root, 'scripts/README.md'), 'utf8'),
+  );
+
+  const glossarySource = await readFile(resolve(root, 'docs/GLOSSARY.md'), 'utf8');
+  const glossaryPaths = glossaryReferencePaths(glossarySource);
+  assertGlossaryPathsExist(await missingGlossaryPaths(root, glossaryPaths));
+  glossaryPathCount = glossaryPaths.length;
+} else {
+  const documented = documentedSourceDirectories(agentsSource);
+  const existing = await Promise.all(documented.map(async (path) =>
+    await stat(resolve(root, path)).then((entry) => entry.isDirectory() ? path : null, () => null),
+  ));
+  assertSourceDirectoryLayout(agentsSource, existing.filter((path): path is string => path !== null), false);
+  console.log('Documentation completeness deferred to gate:full: source-directory inventory, architecture coverage, section maps, documentation indexes, package-script aliases and glossary paths.');
+}
 
 // ---------------------------------------------------------------------------
 // Source citations from the specification and decision record into the tree.
@@ -1210,5 +1233,5 @@ if (citationFailures.length > 0) {
 }
 
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} entries across ${DOCUMENTATION_INDEXES.length.toString()} indexes, ${glossaryPaths.length.toString()} verified glossary paths, ${citedSourceCount.toString()} checked source citations across ${citingDocuments.length.toString()} specification and decision documents, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} entries across ${DOCUMENTATION_INDEXES.length.toString()} indexes, ${glossaryPathCount.toString()} verified glossary paths, ${citedSourceCount.toString()} checked source citations across ${citingDocuments.length.toString()} specification and decision documents, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );
