@@ -1105,7 +1105,7 @@ function drawDecorations(ctx: CanvasRenderingContext2D, style: ResolvedRunStyle,
 }
 
 /**
- * Render a text layer's content to straight-alpha sRGB RGBA pixels (doc-sized), via canvas2d.
+ * Render a text layer's content to straight-alpha sRGB RGBA pixels (source-sized), via canvas2d.
  * The result is uploaded to the layer texture (the editor treats paint/place bytes as sRGB on import).
  *
  * Canvas 2D here is a source-pixel producer, not layer compositing — the same
@@ -1123,6 +1123,14 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   }
 
   ctx.clearRect(0, 0, width, height);
+  paintText(ctx, text);
+
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  return new Uint8Array(data.buffer.slice(0));
+}
+
+/** Shares the exact paint calls with measurement, including tracking and run decorations. */
+function paintText(ctx: CanvasRenderingContext2D, text: TextContent): void {
   ctx.fillStyle = text.color;
   // Layout measures first and paints second. Ascent metrics are baseline-relative,
   // so the measuring pass must sit on the alphabetic baseline; the uniform paint
@@ -1191,8 +1199,38 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
 
   if ((text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight) ctx.restore();
 
-  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  return new Uint8Array(data.buffer.slice(0));
+}
+
+/** Measures paint commands on a tiny canvas, without allocating a photograph-sized pixel buffer. */
+export function measureTextInkBounds(text: TextContent, fringe = 1): { left: number; top: number; right: number; bottom: number } | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    let left = Infinity;
+    let right = -Infinity;
+    let top = Infinity;
+    let bottom = -Infinity;
+    const include = (x1: number, y1: number, x2: number, y2: number) => {
+      if (![x1, y1, x2, y2].every(Number.isFinite)) throw new Error('Text ink metrics are unavailable.');
+      left = Math.min(left, x1); top = Math.min(top, y1);
+      right = Math.max(right, x2); bottom = Math.max(bottom, y2);
+    };
+    context.fillText = (value, x, y) => {
+      const metrics = context.measureText(value);
+      const { actualBoundingBoxLeft: l, actualBoundingBoxRight: r, actualBoundingBoxAscent: a, actualBoundingBoxDescent: d } = metrics;
+      if ([l, r, a, d].every(value => value === 0)) return;
+      include(x - l, y - a, x + r, y + d);
+    };
+    context.fillRect = (x, y, w, h) => include(x, y, x + w, y + h);
+    paintText(context, text);
+    return left === Infinity ? { left: 0, top: 0, right: 0, bottom: 0 }
+      : { left: left - fringe, top: top - fringe, right: right + fringe, bottom: bottom + fringe };
+  } catch {
+    return null;
+  }
 }
 
 export function measureTextLine(ctx: TextMeasure, line: string, letterSpacing: number): number {

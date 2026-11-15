@@ -1,6 +1,6 @@
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { create } from 'zustand';
@@ -844,6 +844,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   savedColors: string[];
   savedPaletteUndo: string[] | null;
   toolOptions: ToolOptionsState;
+  textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
   panelDockFocusRequest: PanelDockFocusRequest | null;
@@ -1115,6 +1116,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   saveLayerStylePreset: (candidate: LayerStylePreset) => LayerStylePresetSaveResult;
   deleteCustomLayerStylePreset: (presetId: string) => StylePresetDeleteResult;
   addTextLayer: (request?: Point | TextLayerOptions, options?: DocumentMutationOptions) => void;
+  cancelTextLayerCreation: (layerId: string, creationCommand: Command) => boolean;
   applyTextStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customTextStylePresets: TextStylePreset[];
   saveCurrentTextStyleAsPreset: (label?: string) => void;
@@ -2956,6 +2958,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
     executeCommand(command, options);
   };
+
+  const textLayerCreations = new WeakMap<Command, { before: Document; after: Document; epoch: number }>();
 
   const runTextDocumentCommand = (
     label: string,
@@ -5747,7 +5751,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
     },
     addTextLayer: (request, mutationOptions) => {
-      const before = get().document;
+      const beforeState = get();
+      const before = beforeState.document;
 
       if (!before) {
         return;
@@ -5796,13 +5801,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
           }
         : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow };
-      const layer = createRasterLayer({
+      let layer = createRasterLayer({
         name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,
         height: before.height,
         parentId: parentForNewLayer(before),
       });
       layer.text = text;
+      layer = planNewPointTextLayerV1(layer);
+      if (get().document !== before || get().history !== beforeState.history
+        || get().documentReplacementEpoch !== beforeState.documentReplacementEpoch || get().resourceBridge !== beforeState.resourceBridge) return;
+      if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, insertionIndexAboveActive(before, layer.parentId)))) return;
       const index = insertionIndexAboveActive(before, layer.parentId);
 
       runDocumentCommand(
@@ -5829,12 +5838,42 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         { ...mutationOptions, consumesFreshCanvas: true },
       );
 
+      const after = get().document;
+      const creationCommand = after && publishedCommandsByDocument.get(after);
+      if (after && creationCommand && findLayerById(after.layers, layer.id) === layer) {
+        textLayerCreations.set(creationCommand, { before, after, epoch: get().documentReplacementEpoch });
+      }
       set({
         activeLayerId: layer.id,
         selectedLayerIds: [layer.id],
         effectSoloTarget: null,
         selectedEffectId: null,
       });
+    },
+    cancelTextLayerCreation: (layerId, creationCommand) => {
+      assertHistoryTransactionIdle();
+      assertDocumentMutationAllowed();
+      const state = get();
+      const witness = textLayerCreations.get(creationCommand);
+      const created = findLayerById(witness?.after.layers, layerId);
+      // Only the exact, still-unedited creation can be discarded. A later edit
+      // or a substituted document must retain its own layer and timeline.
+      if (state.effectDraft || state.opacityDraft || !witness || witness.epoch !== state.documentReplacementEpoch || !created?.text || findLayerById(witness.before.layers, layerId)
+        || state.history.undoStack.at(-1) !== creationCommand || state.document?.id !== witness.after.id
+        || state.document.layers.length !== witness.after.layers.length
+        || state.document.layers.some((layer, index) => layer !== witness.after.layers[index])) return false;
+      get().undo();
+      const undone = get();
+      if (undone.document !== witness.before || undone.history.redoStack.at(-1) !== creationCommand) return false;
+      const redoStack = undone.history.redoStack.slice(0, -1);
+      const history = { ...undone.history, redoStack,
+        estimatedMemoryBytes: estimateRetainedMemory(undone.history.undoStack, redoStack) };
+      cleanHistory.carry(undone.history, history);
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
+        try { set({ history }); } finally { disposeCommandsThatRemainDetached([creationCommand]); }
+      } finally { activeHistoryTransaction = null; }
+      return get().history === history;
     },
     rasterizeTextLayer: (layerId) => {
       const document = get().document;

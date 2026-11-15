@@ -1,5 +1,6 @@
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
+import type { Command } from '@/state/history';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
@@ -4901,7 +4902,7 @@ export function CanvasView() {
     run();
   }, [commandRegistry, showToast]);
 
-  const beginInlineTextEdit = useCallback((layer: Layer) => {
+  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command) => {
     const currentDocument = useEditorStore.getState().document;
     // The inline plane and pointer hit mapping share the layer's affine or
     // projective transform; the draft still requires an editable live target.
@@ -4931,6 +4932,7 @@ export function CanvasView() {
     };
     dirtyRef.current = true;
     setInlineTextEdit({
+      creationCommand,
       bounds,
       baseContent: editLayer.text.content,
       baseRevision: editDocument.revision,
@@ -4957,6 +4959,8 @@ export function CanvasView() {
   const cancelInlineTextEdit = useCallback(() => {
     if (inlineTextComposingRef.current) return;
     inlineTextCommitQueuedRef.current = false;
+    const edit = inlineTextEditRef.current;
+    if (edit?.creationCommand) useEditorStore.getState().cancelTextLayerCreation(edit.layerId, edit.creationCommand);
     setInlineTextEdit(null);
   }, [setInlineTextEdit]);
 

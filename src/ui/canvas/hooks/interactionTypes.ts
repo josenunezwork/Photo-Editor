@@ -1,3 +1,4 @@
+import type { Command } from '@/state/history';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -140,6 +141,7 @@ export interface LayerPickerState {
 }
 
 export interface InlineTextEditState {
+  creationCommand?: Command;
   bounds: SelectionBounds;
   baseContent: string;
   baseRevision: number;
@@ -236,7 +238,7 @@ interface GradientInteraction {
 
 /**
  * One Shape-tool drag. Geometry is document-space (a fresh vector layer is
- * document-sized with an identity transform, the `addTextLayer` precedent), so
+ * document-sized with an identity transform), so
  * `rect` is both the on-screen preview and the committed shape box.
  */
 export interface ShapeInteraction {

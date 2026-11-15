@@ -1,3 +1,4 @@
+import type { Command } from '@/state/history';
 import {
   useCallback,
   useEffect,
@@ -48,7 +49,7 @@ import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
-import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, startingTextFontSize, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
   rasterizeEllipse,
@@ -1034,7 +1035,7 @@ export interface CanvasInteractionPorts {
   readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   readonly setCursor: EditorState['setCursor'];
-  readonly beginInlineTextEdit: (layer: Layer) => boolean;
+  readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command) => boolean;
   readonly commitInlineTextEdit: () => InlineTextEditSettlement;
   readonly inlineTextEdit: InlineTextEditState | null;
   readonly showZoomReadout: (zoom: number) => void;
@@ -4154,13 +4155,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      useEditorStore.getState().addTextLayer({
+      const beforeTextPlacement = useEditorStore.getState();
+      beforeTextPlacement.addTextLayer({
         align: toolOptions.textAlign,
         bold: toolOptions.textBold,
         color: foregroundColor,
         content: toolOptions.textContent,
         fontFamily: toolOptions.textFontFamily,
-        fontSize: toolOptions.textFontSize,
+        fontSize: beforeTextPlacement.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : toolOptions.textFontSize,
         italic: toolOptions.textItalic,
         letterSpacing: toolOptions.textLetterSpacing,
         lineHeight: toolOptions.textLineHeight,
@@ -4169,8 +4171,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const createdLayerId = useEditorStore.getState().document?.activeLayerId ?? null;
       const createdDocument = useEditorStore.getState().document;
       const createdLayer = findLayerById(createdDocument?.layers, createdLayerId) ?? null;
-      if (createdLayer?.text) {
-        beginInlineTextEdit(createdLayer);
+      const creationCommand = useEditorStore.getState().history.undoStack.at(-1);
+      if (createdLayer?.text && createdLayerId !== beforeTextPlacement.document?.activeLayerId
+        && creationCommand && creationCommand !== beforeTextPlacement.history.undoStack.at(-1)) {
+        beginInlineTextEdit(createdLayer, creationCommand);
       }
       showToast('Text layer added · type on canvas, then commit', 'success');
       event.preventDefault();
