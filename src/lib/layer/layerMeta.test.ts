@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { describe, expect, it } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -99,7 +100,7 @@ describe('layerFilterCountMeta', () => {
 describe('layerListEmptyState', () => {
   it('explains that a missing document cannot show layers yet', () => {
     expect(layerListEmptyState({ hasDocument: false })).toEqual({
-      body: 'Open or create a document to build a layer stack.',
+      body: FIRST_RUN_EMPTY_COPY.layersPhotoBody,
       kind: 'no-document',
       title: 'No document',
     });
@@ -107,7 +108,7 @@ describe('layerListEmptyState', () => {
 
   it('offers creation actions for an empty document layer stack', () => {
     expect(layerListEmptyState({ hasDocument: true })).toEqual({
-      body: 'Add a raster layer or group to start building the stack.',
+      body: FIRST_RUN_EMPTY_COPY.layersEmptyBody,
       kind: 'create-stack',
       title: 'No layers yet',
     });

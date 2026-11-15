@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  appendActiveNotification,
   appendNotificationHistory,
+  retireNotificationLifetime,
   notificationAgeLabel,
   notificationAutoDismissDelay,
   snapshotNotificationDetails,
@@ -59,5 +61,42 @@ describe('notificationAgeLabel', () => {
     expect(notificationAgeLabel(now - 10_000, now)).toBe('Just now');
     expect(notificationAgeLabel(now - 60_000, now)).toBe('1 minute ago');
     expect(notificationAgeLabel(now - 3_600_000, now)).toBe('1 hour ago');
+  });
+});
+
+
+describe('live notification grouping and state retirement', () => {
+  it('groups repeated identical errors while history retains every occurrence', () => {
+    const first: EditorNotification = { ...notice(1), tone: 'error', message: 'Failed' };
+    const second = { ...first, id: 2, createdAt: 2 };
+    const third = { ...first, id: 3, createdAt: 3 };
+    const active = [first, second, third].reduce(appendActiveNotification, [] as EditorNotification[]);
+    const history = [first, second, third].reduce<EditorNotification[]>((items, item) => appendNotificationHistory(items, item), []);
+    expect(active).toEqual([{ ...third, count: 3 }]);
+    expect(history).toEqual([first, second, third]);
+    expect(first.count).toBeUndefined();
+  });
+
+  it('does not conflate remedies, details, lifetimes, tones or messages', () => {
+    const first: EditorNotification = { ...notice(1), tone: 'error', action: { label: 'Retry', run: () => undefined } };
+    for (const changed of [
+      { action: { ...first.action!, run: () => undefined } },
+      { action: { ...first.action!, label: 'Recover' } },
+      { details: [{ message: 'A different layer failed' }] },
+      { lifetime: 'inline-text-draft' as const },
+      { tone: 'info' as const },
+      { message: 'Something else failed' },
+    ]) {
+      expect(appendActiveNotification([first], { ...first, ...changed, id: 2 })).toHaveLength(2);
+    }
+  });
+
+  it('retires state notices without removing other errors or their history', () => {
+    const state: EditorNotification = { ...notice(1), tone: 'error', lifetime: 'inline-text-draft' };
+    const event: EditorNotification = { ...notice(2), tone: 'error' };
+    const history = [state, event];
+    expect(retireNotificationLifetime(history, 'inline-text-draft')).toEqual([event]);
+    expect(history).toEqual([state, event]);
+    expect(retireNotificationLifetime(history, 'annotation-placement')).toEqual(history);
   });
 });

@@ -72,8 +72,8 @@ export function PreferencesDialog({
   const experienceSectionRef = useRef<HTMLElement>(null);
 
   return (
-    <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title="Preferences">
-      <div className="space-y-4">
+    <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title="Preferences" surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <section aria-labelledby="preferences-experience-heading" className="space-y-2" ref={experienceSectionRef} tabIndex={-1}>
           <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-experience-heading">Workspace experience</div>
           <div className="grid grid-cols-2 gap-2">
@@ -212,7 +212,7 @@ export function PreferencesDialog({
           <ColorPreference label="Foreground" onChange={onForegroundChange} value={foregroundColor} />
           <ColorPreference label="Background" onChange={onBackgroundChange} value={backgroundColor} />
         </section>
-        <div className={DIALOG_FOOTER_CLASS}>
+        <div className={DIALOG_FOOTER_CLASS + ' sm:col-span-2'}>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">
             Done
           </button>

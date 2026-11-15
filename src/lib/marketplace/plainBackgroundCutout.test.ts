@@ -47,6 +47,14 @@ describe('cutout admission and plain backgrounds', () => {
     expect(chooseMarketplaceCutout(source, ragged)).toBeNull();
     expect(assessCutout(source.truth, 80, 80).valid).toBe(true);
   });
+  it('admits a thin ring by its outer contour rather than counting its enclosed hole as raggedness', () => {
+    const size = 160, alpha = new Uint8Array(size * size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const radius = Math.hypot(x - 80, y - 80);
+      if (radius >= 52 && radius <= 60) alpha[y * size + x] = 255;
+    }
+    expect(assessCutout(alpha, size, size).valid).toBe(true);
+  });
   it('rejects tiny coverage and mismatched dimensions', () => {
     const alpha = new Uint8Array(6400); alpha[20] = 255;
     expect(assessCutout(alpha, 80, 80).valid).toBe(false);

@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -103,10 +104,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('leads an empty project with tab-free add and drop options', () => {
-    expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(
-      'Add Files, Add Folder, or drop supported images here.',
-    );
-    expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe('You can also use Add Current Document.');
+    expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyTitle);
+    expect(PROJECT_DETAIL_SOURCE).toContain('void handleAddFiles();');
+    expect(PROJECT_DETAIL_SOURCE).toContain('FIRST_RUN_EMPTY_COPY.addPhotos');
+    expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyBody);
   });
 
   it('carries no accessible name on a host ARIA forbids one on', () => {
@@ -235,7 +236,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenDocument'),
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenVersionCopy'),
     );
-    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true });');
+    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true, interactiveOpenFromHub: true });');
     expect(linkedOpen).toContain('if (!opened.opened) {');
     expect(linkedOpen.indexOf('if (!opened.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
   });

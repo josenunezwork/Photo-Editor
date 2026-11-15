@@ -208,6 +208,19 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('agent-ask-draft-extra')).toBe('assets/[name]-[hash].js');
   });
 
+  it('defers the other-photo review and recipe saver until its sheet opens', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const file of ['AskSetSheet.tsx', 'askSetRecipe.ts']) {
+        expect(manualChunkForPinnedSource(`/project/src/ui/automation/agentRun/creative/partner/${file}`, mode))
+          .toBe('agent-ask-set');
+      }
+      expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx', mode))
+        .toBe('agent-run');
+    }
+    expect(emittedChunkFileName('agent-ask-set')).toBe('agent-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('agent-ask-set-extra')).toBe('assets/[name]-[hash].js');
+  });
+
   it('keeps shared Agent goal grammar in the existing optional run chunk', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/lib/automation/core/agentPositiveGoalGrammar.ts', mode))
@@ -719,6 +732,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/series/seriesPreparation.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creativePartner/series/seriesProjection.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creativePartner/series/seriesPutBack.ts': ['agent-project', 'agent-run'],
+  'src/lib/marketplace/cutoutDetails.ts': ['local-segmentation', 'marketplace-batch'],
   'src/lib/marketplace/morphology.ts': ['local-segmentation', 'marketplace-batch'],
   'src/lib/marketplace/plainBackgroundCutout.ts': ['local-segmentation', 'marketplace-batch'],
   'src/lib/pixelOps/anisotropic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -750,7 +764,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-draft', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/reviewedAreaPreview.ts': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageActionBar.tsx': ['agent-image-task', 'agent-run'],
@@ -889,6 +905,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
+  'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
 } as const;
 
@@ -953,6 +970,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
   { chunk: 'marketplace-batch', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts' },
+  { chunk: 'marketplace-batch', match: 'exact', path: 'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
   { chunk: 'layer-photographic-merge', match: 'prefix', path: 'src/ui/panels/layer-photographic-merge-lazy/' },
   { chunk: 'effect-settings-reuse', match: 'prefix', path: 'src/ui/panels/effect-settings-reuse-lazy/' },
@@ -970,6 +988,7 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/morphology.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
 ] as const;
 
@@ -1220,6 +1239,10 @@ describe('vite.config.ts worker-build output route', () => {
     }
   });
 
+  it('inlines dynamic codec imports in the classic worker output', () => {
+    expect(workerOutput.inlineDynamicImports).toBe(true);
+  });
+
   it('excludes application source from worker sourcemaps', () => {
     // Worker builds are a separate Rollup pass, so the main build's hidden-map
     // setting cannot protect maps emitted below worker-lazy/.
@@ -1273,10 +1296,20 @@ interface ViteConfigFactory {
       chunkFileNames?: unknown;
       assetFileNames?: unknown;
       sourcemapExcludeSources?: unknown;
+      inlineDynamicImports?: unknown;
     } } };
   };
 }
 
+
+it('defers subject-background preparation with the shared cutout cache', () => {
+  for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+    expect(manualChunkForPinnedSource('/repo/src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts', mode)).toBe('marketplace-batch');
+    expect(manualChunkForPinnedSource('/repo/src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts', mode)).toBe('local-segmentation');
+  }
+  const host = readFileSync(resolve('src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts'), 'utf8');
+  expect(host).toContain("import('./creativePartnerSubjectBackground')");
+});
 
 it('routes the unchanged shared numerical source into the marketplace root', () => {
   for (const mode of ['standalone', 'hosted', 'agentic'] as const) {

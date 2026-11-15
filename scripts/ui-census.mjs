@@ -48,7 +48,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { censusCoverageFailures } from './ui-census-coverage.mjs';
+import { censusCoverageFailures, partitionCensusFindings, measureCensusContext } from './ui-census-coverage.mjs';
 import { openSampleAndWaitForEditor } from './ui-census-open-sample.mjs';
 import { activateCensusPanel } from './ui-census-panel-activation.mjs';
 
@@ -114,6 +114,7 @@ function parseArgs(argv) {
     baseUrl: null,
     port: 4299,
     update: false,
+    desktopOnly: false,
     out: '.artifacts/ui-census',
     contexts: Object.keys(CONTEXTS),
     concurrency: 2,
@@ -132,6 +133,7 @@ function parseArgs(argv) {
     switch (flag) {
       case '--base-url': options.baseUrl = value(); break;
       case '--port': options.port = Number(value()); break;
+      case '--desktop-only': options.desktopOnly = true; break;
       case '--update': options.update = true; break;
       case '--out': options.out = value(); break;
       case '--contexts': options.contexts = value().split(',').map((name) => name.trim()).filter(Boolean); break;
@@ -162,6 +164,7 @@ function parseArgs(argv) {
   if (!options.contexts.length || new Set(options.contexts).size !== options.contexts.length) {
     throw new Error('--contexts must name one or more distinct viewports.');
   }
+  if (options.update && options.desktopOnly) throw new Error('--update requires gating all five contexts.');
   if (options.update && (new Set(options.contexts).size !== Object.keys(CONTEXTS).length || options.contexts.length !== Object.keys(CONTEXTS).length)) {
     throw new Error('--update requires all five contexts; --contexts subsets are diagnostic tours.');
   }
@@ -174,6 +177,7 @@ const HELP = `ui-census — the five-viewport UI regression census.
   --port <n>         Port for the census's own Vite server (default 4299, --strictPort).
   --update           Rewrite scripts/ui-census.baseline.<platform>.json from this run.
   --out <dir>        Report and screenshot directory (default .artifacts/ui-census).
+  --desktop-only    Measure all requested contexts; gate only desktop findings.
   --contexts <csv>   Subset of ${Object.keys(CONTEXTS).join(',')}.
   --shots <mode>     all (default) | key (one per context) | none.
   --concurrency <n>  Tour this many contexts at once (default 2; 1 is the serial tour, for
@@ -1244,7 +1248,7 @@ async function main() {
     const queue = [...options.contexts];
     const tour = async () => {
       for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
-        await runContext(browser, key, { baseUrl, outDir, shots: options.shots }, report);
+        await measureCensusContext(report, key, () => runContext(browser, key, { baseUrl, outDir, shots: options.shots }, report));
       }
     };
     const outcomes = await Promise.allSettled(Array.from({ length: Math.min(options.concurrency, queue.length) }, tour));
@@ -1268,9 +1272,11 @@ async function main() {
   const baselinePath = resolve(ROOT, `scripts/ui-census.baseline.${process.platform}.json`);
   const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : null;
   const coverage = censusCoverageFailures(report, options.contexts, baseline, MENUS, DIALOGS.map(([menu, pattern]) => `${menu}/${pattern.source}`));
-  printGroup('Coverage failures:', coverage);
-  if (coverage.length) {
-    console.log(`\nUI census: FAIL — ${coverage.length.toString()} failed measurements`);
+  const coverageVerdict = partitionCensusFindings(coverage, options.desktopOnly);
+  printGroup('Coverage failures:', coverageVerdict.gated);
+  printGroup('Informational coverage failures (not gated):', coverageVerdict.informational);
+  if (coverageVerdict.gated.length) {
+    console.log(`\nUI census: FAIL — ${coverageVerdict.gated.length.toString()} failed measurements`);
     return 1;
   }
 
@@ -1283,7 +1289,7 @@ async function main() {
   if (!baseline) {
     console.log(`::warning::UI census: no baseline for ${process.platform}; write one with npm run ui:census:update (${baselinePath})`);
     console.log(options.contexts.length === Object.keys(CONTEXTS).length
-      ? 'UI census: PASS (measurement coverage only; no counter baseline)'
+      ? `UI census: PASS (${options.desktopOnly ? 'desktop ' : ''}measurement coverage only; no counter baseline)`
       : 'UI census: DIAGNOSTIC subset coverage passed (no counter baseline)');
     return 0;
   }
@@ -1292,17 +1298,19 @@ async function main() {
 
   const { regressions, improvements, warnings } = compare(baseline, current);
   console.log(`\nUI census: ${baselinePath} (generated ${String(baseline.generatedAt)} at ${String(baseline.commit).slice(0, 12)})`);
-  printGroup('Regressions:', regressions);
+  const verdict = partitionCensusFindings(regressions, options.desktopOnly);
+  printGroup('Regressions:', verdict.gated);
+  printGroup('Informational regressions (not gated):', verdict.informational);
   printGroup('Improvements (lower the baseline in the commit that earned them):', improvements);
   printGroup('Warnings (not gated):', warnings);
   if (!regressions.length && !improvements.length && !warnings.length) console.log('\nNo differences from the baseline.');
 
-  if (regressions.length) {
-    console.log(`\nUI census: FAIL — ${regressions.length.toString()} regressions`);
+  if (verdict.gated.length) {
+    console.log(`\nUI census: FAIL — ${verdict.gated.length.toString()} regressions`);
     return 1;
   }
   console.log(options.contexts.length === Object.keys(CONTEXTS).length
-    ? '\nUI census: PASS'
+    ? `\nUI census: PASS${options.desktopOnly ? ' (desktop gate; tablet and phone informational)' : ''}`
     : '\nUI census: DIAGNOSTIC subset passed; full qualification requires all five contexts');
   return 0;
 }

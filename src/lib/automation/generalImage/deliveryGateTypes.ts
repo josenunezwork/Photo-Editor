@@ -2,8 +2,8 @@ import type { GeneralImagePixels } from './types';
 
 export const GENERAL_IMAGE_DELIVERY_GATE_SCHEMA = 'general-image-delivery-gate-v1' as const;
 /** The research pool's frozen product prompts are mandatory coverage; people are always segmented separately. */
-export const GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS = Object.freeze(['mailbox', 'mailboxes', 'mailbox units', 'locker', 'storage lockers', 'wall of lockers', 'wall-mounted mailboxes', 'computer monitor'] as const);
-export const GENERAL_IMAGE_DELIVERY_GATE_LIMITS = Object.freeze({ maxProductPrompts: 12, maxPromptCharacters: 120, maxInstances: 16, maxUnmeasuredCharacters: 200 });
+export const GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS = /*#__PURE__*/ Object.freeze(['mailbox', 'mailboxes', 'mailbox units', 'locker', 'storage lockers', 'wall of lockers', 'wall-mounted mailboxes', 'computer monitor'] as const);
+export const GENERAL_IMAGE_DELIVERY_GATE_LIMITS = /*#__PURE__*/ Object.freeze({ maxProductPrompts: 12, maxPromptCharacters: 120, maxInstances: 16, maxUnmeasuredCharacters: 200 });
 
 export interface GeneralImageDeliveryGateStatus {
   readonly version: typeof GENERAL_IMAGE_DELIVERY_GATE_SCHEMA;

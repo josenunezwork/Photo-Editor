@@ -1,3 +1,5 @@
+import type { Document } from '@/model/Document';
+
 /** Layered export review carries immutable metadata; encoded bytes stay with native delivery. */
 export const MAX_REVIEWED_LAYERED_EXPORT_BYTES = 512 * 1024 * 1024;
 export type LayeredExportMode = 'openraster' | 'flattened-openraster' | 'photoshop';
@@ -32,3 +34,11 @@ export type LayeredExportResult =
   | Readonly<{ status: 'discarded' }>
   | Readonly<{ status: 'download-requested' | 'download-unconfirmed'; details: LayeredExportDetails }>;
 export type LayeredExportAction = (fileName?: string, options?: LayeredExportOptions) => Promise<LayeredExportResult>;
+
+/** Capture names while the source document is held; reference reports never consult a later document. */
+export function namedLayeredExportWarnings(document: Document, warnings: readonly LayeredExportWarning[]): readonly LayeredExportWarning[] {
+  return warnings.map(warning => {
+    const layer = document.layers.find(candidate => candidate.id === (warning.layerId ?? warning.path));
+    return Object.freeze(layer ? { ...warning, layerId: layer.id, layerName: layer.name } : { ...warning });
+  });
+}

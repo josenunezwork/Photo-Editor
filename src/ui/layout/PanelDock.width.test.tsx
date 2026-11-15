@@ -70,7 +70,7 @@ describe('Pro panel dock stack floor', () => {
     return dock?.getAttribute('style') ?? '';
   };
 
-  it('floors the stack group at two layer rows, clamped so the Inspector keeps 40% of the dock', () => {
+  it('reserves a compact Layers area and both collapsed sibling headers', () => {
     useEditorStore.setState({
       experienceMode: 'pro',
       collapsedPanels: { ...useEditorStore.getState().collapsedPanels, layers: false },
@@ -78,7 +78,7 @@ describe('Pro panel dock stack floor', () => {
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
     const track = stackTrack();
-    expect(track).toContain('minmax(max(0px, min(314px, 60% - var(--pro-dock-split-handle-size)))');
+    expect(track).toContain('minmax(290px,');
     expect(track).not.toContain('542px');
     // The floor only raises the minimum — the fr split, and therefore the
     // separator's drag/keyboard range, is untouched.
@@ -86,14 +86,14 @@ describe('Pro panel dock stack floor', () => {
     cleanup();
   });
 
-  it('claims no floor for a Layers section the person collapsed', () => {
+  it('reserves the remaining open panel when Layers is collapsed', () => {
     useEditorStore.setState({
       experienceMode: 'pro',
       collapsedPanels: { ...useEditorStore.getState().collapsedPanels, history: false, layers: true },
     });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
-    expect(stackTrack()).toContain('minmax(0px,');
+    expect(stackTrack()).toContain('minmax(158px,');
     expect(stackTrack()).not.toContain('314px');
     cleanup();
   });

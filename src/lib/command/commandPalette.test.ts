@@ -5,7 +5,7 @@ import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCat
 import { COMMAND_PALETTE_SHORTCUT_MATCH_COPY } from './commandPaletteCopy';
 
 import { commandAliasKeywords } from './commandAliases';
-import { joinCommandKeywords } from './commandPaletteCore';
+import { resolvePaletteActionIds, uniquePaletteActions, joinCommandKeywords } from './commandPaletteCore';
 import {
   COMMAND_PALETTE_AGENT_OFFER_GROUP,
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
@@ -1151,5 +1151,24 @@ describe('rankPaletteCommands over the registered catalog', () => {
   ])('no longer returns %s\'s scattered result %s at all', (query, title) => {
     const titles = rankPaletteCommands(catalog, query, catalog.length).map((match) => match.command.title);
     expect(titles).not.toContain(title);
+  });
+});
+
+
+describe('unique command destinations', () => {
+  it('combines menu and tool aliases, retaining the first action and both locations', () => {
+    const edit = command({ id: 'editor.edit.free-transform', actionKey: 'tool:transform', title: 'Free Transform', group: 'Edit' });
+    const tool = command({ id: 'tool:transform', actionKey: 'tool:transform', title: 'Free Transform', group: 'Tools' });
+    const source = [edit, tool, command({ id: 'other', title: 'Other', group: 'Tools' })];
+    const results = uniquePaletteActions(source);
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({ id: edit.id, run: edit.run, menuLocation: 'Edit · Tools' });
+    expect(results[0]!.keywords).toContain('Tools');
+    expect(resolvePaletteActionIds(results, [tool.id, edit.id])).toEqual([edit.id]);
+    expect(commandPaletteRecentCommandItems(results, resolvePaletteActionIds(results, [tool.id]))[0]?.command.id).toBe(edit.id);
+    expect(source).toHaveLength(3);
+  });
+  it('does not combine unrelated actions that happen to have the same title', () => {
+    expect(uniquePaletteActions([command({ id: 'a', title: 'Same', group: 'Edit' }), command({ id: 'b', title: 'Same', group: 'Tools' })])).toHaveLength(2);
   });
 });

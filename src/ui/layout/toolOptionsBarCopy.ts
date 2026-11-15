@@ -6,6 +6,9 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
 
 export const toolOptionsBarCopy = {
+  maskHide: 'Hide · Black',
+  maskReveal: 'Reveal · White',
+  maskSwap: 'Swap Hide and Reveal (X)',
   symmetrySegments: 'Segments',
   controlsLabel: (toolLabel: string) => `${toolLabel} tool options`,
   /** The More button's name; it starts with the visible word (WCAG 2.5.3). */
@@ -99,5 +102,9 @@ export const toolOptionsBarCopy = {
   healBoundedSourceRefusal: `Spot Heal found no bounded source here — ${CLONE_SOURCE_ROUTES}.`,
 
   cloneRecipeTooltip: `Clone setup: ${CLONE_SOURCE_ROUTES} to set the source; Fixed repeats from the original point, Aligned follows brush movement.`,
-  healRecipeTooltip: `Spot Heal finds a bounded local source from the click; ${CLONE_SOURCE_ROUTES} to pin one. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
+  healModeLabel: 'Healing mode',
+  healAutomaticLabel: 'Spot Healing',
+  healSampledLabel: 'Healing Brush',
+  healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
+  healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Heal finds surrounding texture automatically up to 32 px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 } as const;

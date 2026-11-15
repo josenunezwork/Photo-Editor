@@ -23,6 +23,14 @@ export function regionMaskIsAdmittedV1(mask: Uint8Array, width: number, height: 
 export function regionComplementMaskV1(protectedCoverage: Uint8Array): Uint8Array {
   const length = protectedCoverage.length;
   const out = new Uint8Array(length);
-  for (let i = 0; i < length; i += 1) out[i] = 255 - protectedCoverage[i]!;
+  let i = 0;
+  if ((protectedCoverage.byteOffset & 3) === 0) {
+    const words = length >>> 2;
+    const src32 = new Uint32Array(protectedCoverage.buffer, protectedCoverage.byteOffset, words);
+    const dst32 = new Uint32Array(out.buffer, 0, words);
+    for (let w = 0; w < words; w += 1) dst32[w] = ~src32[w]!;
+    i = words << 2;
+  }
+  for (; i < length; i += 1) out[i] = 255 - protectedCoverage[i]!;
   return out;
 }

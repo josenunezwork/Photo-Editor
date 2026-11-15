@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
 import { layerRowMetaText, layerRowMetaTooltip, layerTypeLabel } from '@/lib/layer/layerMeta';
 import { quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -239,7 +240,7 @@ export function statusBarSelectionMeta(selection: Selection | null | undefined):
     return {
       ariaLabel: 'No active selection',
       label: 'No selection',
-      tooltip: 'No active selection mask',
+      tooltip: FIRST_RUN_EMPTY_COPY.selectionHint,
     };
   }
 

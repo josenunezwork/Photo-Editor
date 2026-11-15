@@ -136,4 +136,14 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0127 | [Non-Blocking Full-Size Publication and GPU Residency Proof for Engine Keep](0127-non-blocking-full-size-engine-keep.md) — amends 0123 § 3 for parallel strip composition, async PBO readback, GPU residency proof and delayed photo progress |
 | 0128 | [Perceptual Clipping Diagnostics and Mood Tonal Roll-Off](0128-perceptual-clipping-diagnostics-and-mood-rolloff.md) — amends 0103, 0113 and 0125 |
 | 0129 | [Per-Version Working Subject Cutouts and Edge-Aware Full-Size Keep](0129-working-cutout-cache-and-edge-upsampling.md) — amends 0106 and extends 0124 for cached subject/background cutouts and halo-free full-size Keep |
-| 0130 | [One-Click Local Subject and Background Selection](0130-one-click-local-subject-selection.md) |
+| 0130 | [Retire the Unused Creative Session Gateway](0130-retire-unused-creative-session-gateway.md) — extends 0101 to the predecessor canvas gateway and its exclusive runtime |
+| 0131 | [System Appearance and Neutral Light Chrome](0131-system-and-neutral-light-appearance.md) — completes the light palette deferred by 0112 |
+| 0132 | [Source-set catalogue measurements and local correction candidates](0132-local-catalogue-consistency-candidates.md) — local reports, bounded corrections, original preservation and no new browser authority |
+| 0135 | [GPU-Reduced Mask Install Proof and Non-Blocking Local Keep](0135-gpu-checked-mask-install-for-local-keep.md) — extends 0127's GPU residency pyramid to local layer masks and amends 0129's synchronous cutout and mask readbacks |
+| 0133 | [Conservative Enclosed Background and Attached Subject Details](0133-conservative-cutout-details.md) — extends 0129 for conservative hole recognition and working-size detail seeds |
+| 0136 | [Page Inactive Photo Sources Locally for Ask Sets](0136-local-resource-paging-for-ask-sets.md) — exact local scratch pages retain independent History within the existing admission limits |
+| 0134 | [Crop and Straighten Share One Geometry Command](0134-crop-straighten-geometry.md) |
+| 0138 | [Responsive Raster Export and Honest Encoded Previews](0138-responsive-raster-export.md) |
+| 0137 | [Photo Entry Before Unavailable Looks](0137-photo-entry-before-unavailable-looks.md) |
+| 0139 | [Tone Curves and Split Toning for Cinematic and Moody](0139-mood-curves-for-cinematic-and-moody.md) — amends 0102 and 0128 for filmic shoulder/toe curves, teal-amber split toning and moody vignette |
+| 0141 | [One-Click Local Subject and Background Selection](0141-one-click-local-subject-selection.md) |

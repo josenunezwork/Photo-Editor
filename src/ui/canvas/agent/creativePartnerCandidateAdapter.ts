@@ -28,7 +28,7 @@ import { createCreativePartnerFrozenReferenceResourceOwnerV1, createCreativePart
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
-import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { reviewedSelectionAlpha8DigestAsyncV1, reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { sha256Bytes, canonicalStableJson } from '@/lib/automation/core';
 import { displayedTransientFrameIsLiveV1, type DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { digestCreativePartnerNativeFrameV1, proveCreativePartnerMaskedGraphV1, type CreativePartnerNativeProofV1 } from './creativePartnerNativeProof';
@@ -929,12 +929,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             const alpha8 = refinedMasks.get(mask) ?? (mask.forKeep ? await mask.forKeep(c.controller.signal) : mask.alpha8);
             if (!alpha8 || !current(c) || !regionMaskIsAdmittedV1(alpha8, sourceDocument.width, sourceDocument.height, Number.MAX_SAFE_INTEGER))
               return { code: 'refused', reviewId: review.reviewId, reason: 'stale-region' };
-            const maskDigest = reviewedSelectionAlpha8DigestV1(sourceDocument.width, sourceDocument.height, alpha8);
-            if (!maskDigest) return { code: 'refused', reviewId: review.reviewId, reason: 'stale-region' };
+            const maskDigest = await reviewedSelectionAlpha8DigestAsyncV1(sourceDocument.width, sourceDocument.height, alpha8, c.controller.signal);
+            if (!maskDigest || !current(c)) return { code: 'refused', reviewId: review.reviewId, reason: 'stale-region' };
             refinedMasks.set(mask, alpha8);
             keepMasks.push({ region: { ...mask.region, maskDigest }, alpha8, localPreview: true });
           }
           c.keepMasks = keepMasks;
+          if (sourceDocument.width * sourceDocument.height >= 4_000_000) {
+            await new Promise<void>(resolve => setTimeout(resolve, 0));
+          }
         }
         const result = await executeKeep(ticket);
         if (result.code === 'refused') return { ...result, reviewId: review.reviewId };

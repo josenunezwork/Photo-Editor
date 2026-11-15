@@ -74,6 +74,7 @@ import {
   useAgentWorkspaceStore,
 } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskOnEngineLinkArrival } from '@/lib/shell/askEntryRouting';
+import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
@@ -139,14 +140,13 @@ const AutomationRoot = retryableSurface(async () => ({
 // unregisters any worker and deletes the `gimpshop-*` caches — so a hosted user
 // on a dead network genuinely cannot reach an unfetched chunk. That is what
 // `LazyBoundary` below is for.
-const importEditorChrome = () => import('@/ui/layout/EditorChrome');
-const prefetchEditorChrome = (): void => {
-  const warm = () => void importEditorChrome().catch(() => undefined);
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(warm, { timeout: 2000 });
-  } else {
-    window.setTimeout(warm, 300);
-  }
+let editorChromeImport: Promise<typeof import('@/ui/layout/EditorChrome')> | null = null;
+const importEditorChrome = () => {
+  editorChromeImport ??= import('@/ui/layout/EditorChrome').catch((error: unknown) => {
+    editorChromeImport = null;
+    throw error;
+  });
+  return editorChromeImport;
 };
 const ToolOptionsBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).ToolOptionsBar,
@@ -163,6 +163,22 @@ const StatusBar = retryableSurface(async () => ({
 const PanelDock = retryableSurface(async () => ({
   default: (await importEditorChrome()).PanelDock,
 }), 'Panels', 'inline');
+const warmEditorChromeSurfaces = (): void => {
+  void Promise.all([
+    ToolOptionsBar.preload(),
+    Toolbar.preload(),
+    DocumentTabStrip.preload(),
+    StatusBar.preload(),
+    PanelDock.preload(),
+  ]);
+};
+const prefetchEditorChrome = (): void => {
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(warmEditorChromeSurfaces, { timeout: 250 });
+  } else {
+    window.setTimeout(warmEditorChromeSurfaces, 120);
+  }
+};
 
 // The dedicated Agent workspace. It replaces the right column while it is open
 // and hands the column straight back on close, so it never rewrites the
@@ -792,6 +808,7 @@ export function AppShell() {
   // this only moves the work into idle time.
   useEffect(() => {
     prefetchEditorChrome();
+    return registerEditorEntryWarmup(warmEditorChromeSurfaces);
   }, []);
 
   // UX10 F2 — the engine's printed `#engine=` link lands in Ask, as the Start screen's Open Ask does.

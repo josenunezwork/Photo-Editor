@@ -13,6 +13,7 @@
   --text-primary: #f5f5f7;
   --text-secondary: #aeaeb2;
   --text-muted: #adadb1;
+  --text-on-canvas: #adadb1;
   --accent: #0a84ff;
   --accent-hover: #54a7ff;
   --accent-muted: #0d447c;
@@ -67,42 +68,58 @@
   --checker-tint: rgba(255, 255, 255, 0.045);
 }
 
-/* The existing light palette overrides semantic roles independently; Graphite changes dark only. */
+/* Neutral chrome and an opaque material keep colour judgement independent of the photo. */
 :root[data-theme='light'] {
-  --bg-floating: var(--bg-panel-raised);
-  --ask: #b23c12;
-  --ask-hover: #96300c;
-  --ask-muted: #fbe6dc;
-  --ruler-ink: #63666e;
-  --bg-canvas: #aeb2b9;
-  --bg-app: #e6e7ea;
-  --bg-panel: #f2f3f5;
-  --bg-panel-raised: #f9fafb;
+  --bg-canvas: #404040;
+  --bg-app: #e6e6e6;
+  --bg-panel: #f2f2f2;
+  --bg-panel-raised: #fafafa;
   --bg-input: #ffffff;
-  --bg-hover: #e4e6ea;
-  --bg-active: #d5d8de;
-  --border: #d2d5db;
-  --border-strong: #b0b4bc;
-  --border-control: #777883;
-  --text-primary: #1b1c20;
-  --text-secondary: #52555d;
-  --text-muted: #63666e;
-  --danger: #b91c1c;
+  --bg-hover: #e4e4e4;
+  --bg-active: #d8d8d8;
+  --border: #cccccc;
+  --border-strong: #adadad;
+  --border-control: #707070;
+  --text-primary: #1c1c1c;
+  --text-secondary: #505050;
+  --text-muted: #5e5e5e;
+  --text-on-canvas: #f5f5f5;
+  --accent: #086acb;
+  --accent-hover: #0759aa;
+  --accent-muted: #d2e4f6;
+  --ask: #a63811;
+  --ask-hover: #8f2e0b;
+  --ask-muted: #fbe6dc;
+  --ask-action: #ff7a50;
+  --ask-action-hover: #ff9674;
+  --on-ask-action: #2a160e;
   --action: #316ccc;
   --action-hover: #295bab;
   --action-border: #1d4ed8;
+  --danger: #b91c1c;
   --danger-action: #b91c1c;
   --danger-action-hover: #c62828;
-  --graph-guide: #80818a;
-  --graph-neutral: #52555d;
+  --graph-guide: #808080;
+  --graph-neutral: #505050;
   --graph-red: #b91c1c;
   --graph-green: #065f46;
   --graph-blue: #1d4ed8;
+  --accent-surface: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
+  --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+  --accent-veil: color-mix(in srgb, var(--accent) 18%, transparent);
+  --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
+  --danger-surface-strong: color-mix(in srgb, var(--danger) 24%, var(--bg-panel));
   --success: #065f46;
   --success-surface: #e2f2ec;
   --success-border: #3a8a6f;
   --warn: #854d0e;
   --warn-surface: #fbf3dc;
   --warn-border: #a87f28;
+  --control-fill: var(--bg-input);
+  --control-track-fill: #e4e4e4;
+  --control-hover: #e4e4e4;
+  --control-hairline: #707070;
+  --ruler-ink: #5e5e5e;
+  --bg-floating: var(--bg-panel-raised);
   --checker-tint: rgba(0, 0, 0, 0.06);
 }

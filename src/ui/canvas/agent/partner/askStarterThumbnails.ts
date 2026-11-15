@@ -395,6 +395,11 @@ export async function renderAskStarterThumbnailsBatchV1(
   }
 
   try {
+    if (input.source.document.width * input.source.document.height >= 4_000_000) {
+      if (!(await yieldToMain(input.signal)) || !stillCurrent()) {
+        return;
+      }
+    }
     const scratchCanvas = !input.encodePixels && typeof document !== 'undefined'
       ? document.createElement('canvas')
       : null;

@@ -13,10 +13,10 @@ afterEach(cleanup);
 const button = (starter: AskStarter) => <button key={starter.id} type="button">{starter.label}</button>;
 
 describe('Ask starting point groups', () => {
-  it('starts with Enhance, shows three compact groups, and reveals the remaining moods only by disclosure', () => {
+  it('starts with three photo looks and reveals the alternatives only by disclosure', () => {
     render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} />);
     expect(screen.getAllByRole('button')[0]!.textContent).toBe(ASK_STARTERS[0]!.label);
-    for (const group of [ASK_COPY.fixes, ASK_COPY.moods, ASK_COPY.finishing]) expect(screen.getByRole('group', { name: group })).toBeTruthy();
+    expect(document.querySelector('[data-ask-starter-tiles="recommended"]')?.childElementCount).toBe(3);
     const disclosure = screen.getByText(ASK_COPY.moreMoods).closest('details')!;
     expect(disclosure.open).toBe(false);
     fireEvent.click(screen.getByText(ASK_COPY.moreMoods));
@@ -37,6 +37,7 @@ describe('Ask starting point groups', () => {
     expect(askStarterAvailableInArea({ id: 'unknown', label: 'Unknown', text: 'unknown' })).toBe(false);
     mounted.rerender(<AskStartingPoints area={false} engineStarters={ASK_ENGINE_STARTERS} renderStarter={button} />);
     expect(screen.queryByText(ASK_COPY.areaStarters)).toBeNull();
+    fireEvent.click(screen.getByText(ASK_COPY.moreMoods));
     for (const starter of [...ASK_STARTERS, ...ASK_ENGINE_STARTERS]) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
   });
 });
@@ -92,10 +93,9 @@ it('renders one three-column photo row with alternatives and engine actions as t
   };
   const onMoreMoodsOpenChange = vi.fn();
 
-  const mounted = render(
+  render(
     <AskStartingPoints
       area={false}
-      hasPhoto
       subjectBackground
       engineStarters={ASK_ENGINE_STARTERS}
       onMoreMoodsOpenChange={onMoreMoodsOpenChange}
@@ -125,22 +125,13 @@ it('renders one three-column photo row with alternatives and engine actions as t
   for (const starter of ASK_ENGINE_STARTERS) expect(screen.getByRole('button', { name: starter.label }).getAttribute('data-tile-room')).toBeNull();
   expect(screen.getByRole('group', { name: ASK_COPY.withEngine }).className).not.toContain('border-t');
 
-  mounted.rerender(
-    <AskStartingPoints
-      area={false}
-      hasPhoto={false}
-      engineStarters={ASK_ENGINE_STARTERS}
-      renderStarter={button}
-      renderTileStarter={tileButton}
-    />,
-  );
-  expect(document.querySelector('[data-ask-starter-tiles]')).toBeNull();
+
 });
 
 
 it('uses the photo ranking for the visible row and puts only distinct alternatives in the disclosure', () => {
   const order = [ASK_STARTERS[3]!, ASK_STARTERS[5]!, ASK_STARTERS[8]!, ASK_STARTERS[4]!];
-  render(<AskStartingPoints area={false} hasPhoto subjectBackground engineStarters={[]} renderStarter={button}
+  render(<AskStartingPoints area={false} subjectBackground engineStarters={[]} renderStarter={button}
     renderTileStarter={button} ranked={order.map(starter => starter.text)} />);
   const row = document.querySelector('[data-ask-starter-tiles="recommended"]')!;
   expect([...row.querySelectorAll('button')].map(element => element.textContent)).toEqual(order.slice(0, 3).map(starter => starter.label));

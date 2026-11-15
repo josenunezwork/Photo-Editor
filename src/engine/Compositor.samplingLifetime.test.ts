@@ -104,4 +104,55 @@ describe('composite sampling filter lifetime', () => {
     compositor.captureCompositeSample(editedDoc, 256);
     expect(composite).toHaveBeenCalledOnce();
   });
+
+  it('presents a progressive single-layer preview directly with linear filtering and materializes full size on backup copy', () => {
+    let previewFilter = NEAREST;
+    const previewTexture = {
+      width: 2048,
+      height: 1536,
+      setFilter: vi.fn((value: number) => { previewFilter = value; }),
+      bind: vi.fn(),
+    };
+    const composite = vi.fn();
+    const draw = vi.fn(() => expect(previewFilter).toBe(LINEAR));
+    const resampleDrawableToLayer = vi.fn();
+    const previewTargetSizes = new Map([['photo', { width: 8000, height: 6000 }]]);
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      gl: { NEAREST, LINEAR, FRAMEBUFFER: 3, COLOR_BUFFER_BIT: 4, bindFramebuffer: vi.fn(), viewport: vi.fn(), clearColor: vi.fn(), clear: vi.fn() },
+      backdrop: [0, 0, 0],
+      channelView: 'all',
+      presentProgram: { use: vi.fn(), setUniform: vi.fn() },
+      quad: { drawFullscreen: draw },
+      resources: { getTexture: (id: string) => (id === 'photo' ? previewTexture : null) },
+      previewTargetSizes,
+      cachedComposite: null,
+      pendingDirty: null,
+      perf: { samples: [], compositeModes: { full: 0, incremental: 0 } },
+      composite,
+      syncSelection: vi.fn(),
+      releaseComparisonSnapshot: vi.fn(),
+      startIdleProgramsAfterFrame: vi.fn(),
+      resampleDrawableToLayer,
+    }) as unknown as Compositor;
+
+    const base = createRasterLayer({ id: 'photo', name: 'Photo', width: 8000, height: 6000 });
+    const plainDoc = createDocument({ id: 'doc-48mp', name: 'Photo', width: 8000, height: 6000, layers: [base] });
+
+    // Even at zoom >= 1, a sub-resolution progressive preview samples with LINEAR and skips full-document composite FBOs.
+    compositor.render(plainDoc, { zoom: 1.5, panX: 0, panY: 0 }, { width: 972, height: 760, dpr: 1 });
+    expect(composite).not.toHaveBeenCalled();
+    expect(draw).toHaveBeenCalledOnce();
+    expect(previewFilter).toBe(NEAREST);
+
+    // Starting a stroke backup materializes the preview texture to full layer dimensions once.
+    compositor.copyLayerTexture('photo', 'photo');
+    expect(resampleDrawableToLayer).toHaveBeenCalledWith(
+      'photo',
+      'layer',
+      { x: 0, y: 0, w: 2048, h: 1536 },
+      8000,
+      6000,
+    );
+    expect(previewTargetSizes.has('photo')).toBe(false);
+  });
 });

@@ -261,3 +261,44 @@ it('closes publication when a non-awaiting context defers its synchronous callba
   expect(useEditorStore.getState().document).toBe(h.document);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 });
+
+it('prechecks project context before prepareAsync, commits synchronously after verifyKept, and rolls back if prepareAsync fails', async () => {
+  const order: string[] = [];
+  let installed = false;
+  const owner: CreativePartnerResourceOwnerV1 = {
+    retainedMemoryBytes: 16,
+    prepare: vi.fn(() => { order.push('prepare-sync'); installed = true; return true; }),
+    prepareAsync: vi.fn(async () => { order.push('prepare-async-start'); await Promise.resolve(); order.push('prepare-async-done'); installed = true; return true; }),
+    verifyInstalled: () => installed,
+    rollbackUnpublished: vi.fn(() => { installed = false; return true; }),
+    undo: () => { installed = false; },
+    redo: () => { installed = true; },
+    disposeRetainedData: vi.fn(),
+    isBlocked: () => false,
+  };
+  const verifyKept = vi.fn(async () => { order.push('verify-kept'); await Promise.resolve(); return true; });
+  let phase = 0;
+  const withPublication = vi.fn(async (_preparation: CreativePartnerKeepPreparationV1, action: () => unknown) => {
+    phase += 1;
+    order.push(`context-${phase}`);
+    await Promise.resolve();
+    const value = action();
+    return { status: 'action-ran', value };
+  });
+  const h = await harness({ resources: () => owner, verifyKept, withPublication });
+  expect((await h.keep(h.ticket)).code).toBe('committed');
+  expect(owner.prepare).not.toHaveBeenCalled();
+  expect(owner.prepareAsync).toHaveBeenCalledOnce();
+  expect(order).toEqual(['context-1', 'prepare-async-start', 'prepare-async-done', 'verify-kept', 'context-2']);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+  const rejectedOwner: CreativePartnerResourceOwnerV1 = {
+    ...ownerFixture(),
+    prepareAsync: vi.fn(async () => { await Promise.resolve(); return false; }),
+  };
+  const rejected = await harness({ resources: () => rejectedOwner, verifyKept: vi.fn(async () => true) });
+  expect((await rejected.keep(rejected.ticket)).code).toBe('refused');
+  expect(rejectedOwner.rollbackUnpublished).toHaveBeenCalledOnce();
+  expect(rejectedOwner.disposeRetainedData).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});

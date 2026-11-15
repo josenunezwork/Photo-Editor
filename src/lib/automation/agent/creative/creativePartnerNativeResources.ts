@@ -115,9 +115,38 @@ export function createCreativePartnerNativeResourceRegistryV1(onRecovery: () => 
           return false;
         } finally { busy = false; release(); }
       };
+      const moveAsync = async (from: readonly ResourceEntry[], to: readonly ResourceEntry[], signal?: AbortSignal): Promise<boolean> => {
+        if (retired || busy || blocked || phase === 'blocked' || signal?.aborted || !matches(from)) return false;
+        busy = true;
+        try {
+          for (const entry of [...from].reverse()) if (!to.includes(entry)) {
+            entry.owner.undo();
+            if (retired || state(entry) !== 'absent') throw new Error('cp-resource-remove-unproven');
+          }
+          for (const entry of to) if (!from.includes(entry)) {
+            if (entry.installedOnce) entry.owner.redo();
+            else if (!(entry.owner.prepareAsync ? await entry.owner.prepareAsync(signal) : entry.owner.prepare())) throw new Error('cp-resource-install-refused');
+            if (retired || state(entry) !== 'installed') throw new Error('cp-resource-install-unproven');
+            entry.installedOnce = true;
+          }
+          if (!matches(to) || retired || signal?.aborted) throw new Error('cp-resource-transition-unproven');
+          return true;
+        } catch {
+          let restored = false;
+          try { restored = restore(from); } catch { /* Exact compensation is checked, never inferred from a callback result. */ }
+          if (!restored) { phase = 'blocked'; block(); }
+          return false;
+        } finally { busy = false; release(); }
+      };
       return Object.freeze({
         retainedMemoryBytes,
         prepare() { if (phase !== 'before' || !move(before, after)) return false; phase = 'after'; return true; },
+        ...(all.some(entry => typeof entry.owner.prepareAsync === 'function') ? {
+          async prepareAsync(signal?: AbortSignal) {
+            if (phase !== 'before' || !(await moveAsync(before, after, signal))) return false;
+            phase = 'after'; return true;
+          },
+        } : {}),
         verifyInstalled: () => !retired && !blocked && phase === 'after' && matches(after),
         rollbackUnpublished() {
           if (retired || blocked || phase === 'blocked') return false;
@@ -207,7 +236,7 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     phase = 'installed';
   };
   const rollback = () => {
-    if (!clean() || !safe(sourceCurrent)) { block(); return false; }
+    if (!clean() || !safe(() => bridgeIsCurrent() && sourceIsCurrent())) { block(); return false; }
     phase = 'absent'; return true;
   };
   return Object.freeze({
@@ -216,6 +245,20 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
       if (retired || phase !== 'absent' || ownsAllocation || !safe(sourceCurrent) || !absent()) return false;
       try { install(); return true; } catch { rollback(); return false; }
     },
+    ...(reference === null && typeof bridge.installLayerMaskCheckedAsync === 'function' ? {
+      async prepareAsync(signal?: AbortSignal) {
+        if (retired || phase !== 'absent' || ownsAllocation || signal?.aborted || !safe(sourceCurrent) || !absent()) return false;
+        ownsAllocation = true;
+        try {
+          const ok = await bridge.installLayerMaskCheckedAsync!(layer, width, height, bytes!, { signal });
+          if (!ok || retired || signal?.aborted || !safe(sourceCurrent)) throw new Error('cp-mask-async-install-failed');
+          witness = renderer.captureLayerResourceWitness(id, width, height);
+          if (!witness || !safe(() => sourceCurrent() && renderer.layerResourceWitnessMatches(witness!))) throw new Error('cp-mask-witness-unavailable');
+          phase = 'installed';
+          return true;
+        } catch { rollback(); return false; }
+      },
+    } : {}),
     verifyInstalled,
     rollbackUnpublished: () => !retired && phase !== 'blocked' && rollback(),
     undo() {

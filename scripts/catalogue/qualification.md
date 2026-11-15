@@ -82,3 +82,70 @@ Semantic badge/watermark/title checks, real-photo quality, post-mark/JPEG appear
 cross-platform reproducibility, hundreds-image throughput and automatic concurrent-shard merging
 remain unverified or unimplemented as stated in the manual. Candidate preparation never grants
 Keep, document publication, shop approval, a remote recipient or a paid fallback.
+
+## Source consistency and correction qualification
+
+The consistency extension runs against six anonymous real product sets (22 images, including
+three 16 MP photographs). Inputs and outputs remain under the worktree's untracked `.artifacts/`;
+no original photograph or source identity is committed. The target is white, 1200 × 1200 px,
+7.5% minimum margins. Provider requests and provider cost are zero.
+
+| Set | Images | Report flags | Corrected candidates | Withheld outputs |
+| --- | ---: | ---: | ---: | ---: |
+| 01 | 3 | 18 | 0 | 3 |
+| 02 | 4 | 13 | 1 | 3 |
+| 03 | 3 | 13 | 2 | 1 |
+| 04 | 4 | 17 | 0 | 4 |
+| 05 | 5 | 20 | 0 | 5 |
+| 06 | 3 | 12 | 0 | 3 |
+| Total | 22 | 93 | 3 | 19 |
+
+Six measurable size/framing flags disappear on the three candidates. One candidate retains a
+subject-position flag after resampling translucent source alpha; that remaining flag is recorded
+in the manifest and is not counted as repaired. Unknown colour-reference
+flags are not counted as repaired. All three outputs use supplied source alpha and retain
+explicit white-balance limitations; the fix exits 2 for partial work. The 19 uncertain cutouts
+receive no output. This establishes conservative partial processing, not unattended photographic
+acceptance of all 22 images.
+
+Initial numerical admission allowed four additional heuristic candidates. Visual inspection
+found hard shadow remnants and damaged pale edges. The extension now withholds shadow/reflection
+and uncertain colour-line warnings. The original 16 MP photo and its rejected candidate were
+also inspected at detail scale. No 16 MP correction is claimed visually accepted. Existing
+marketplace heuristics are reused without changing their shared behaviour.
+
+| Measurement over all 22 image attempts | Report | Fix |
+| --- | ---: | ---: |
+| Worker time, total | 72.689 s | 67.600 s |
+| Worker time, mean per image | 3.304 s | 3.073 s |
+| Process time including launch/IPC, total | 97.662 s | 86.725 s |
+| Process time including launch/IPC, mean per image | 4.439 s | 3.942 s |
+| Maximum worker peak RSS | 1148.77 MiB | 1135.16 MiB |
+| Median worker peak RSS | 368.55 MiB | 438.02 MiB |
+
+These are one-run measurements on a shared busy machine, not isolated throughput benchmarks.
+Per-image numbers are in each `performance.json`. A complete second six-set fix produces
+byte-identical PNGs for all three outputs and a byte-identical manifest. Runtime reports vary.
+
+The HTML contact sheet receives real Chromium mouse clicks and keyboard activation at 1440 × 900
+and 1280 × 720: 22 rows, three before/after pairs, no horizontal overflow, no page errors and
+no external HTTP requests. The final outputs retain their product detail at contact-sheet size;
+this is not a comprehensive colour-fidelity or semantic-product validation.
+
+Pipeline proofs include synthetic set statistics, deterministic bytes, fixed size/white/frame
+placement, reference-based casts, exposure bounds, pale-detail preservation, source alpha,
+uncertain cutout withholding, corruption continuation, source hashes, symlinks and output
+isolation. Removing either the source-hash preflight or the output-isolation guard makes its
+process test fail; both guards are restored and the seven new tests pass again.
+
+The changed catalogue/agent-kit scope passes 30 tests across nine files; the final consistency
+changes pass seven tests across two files. No editor Playwright spec pins these CLI additions;
+the contact sheet is inspected through a private Vite server and a single browser script.
+No full unit corpus, full browser suite, census or gate runs in this qualification.
+
+The production build succeeds on Node v26.12.1 / zlib 1.2.12, but the bundle check fails:
+Agent Run is 375.54 kB gzip against 375.00 kB. An untouched baseline build at
+`6e4cf755c94a3b1ab483ea09f0e3aca0478a767d` fails identically. All 11 Agent-family emitted JavaScript
+chunks are byte-identical between baseline and this change. Agent-kit documentation is absent
+from those chunks. The budget is not raised; shared integration still needs to remove at least
+0.54 kB from that family and rerun the checker. This lane is not fully green while that check fails.

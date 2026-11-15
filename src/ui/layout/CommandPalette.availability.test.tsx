@@ -88,6 +88,22 @@ afterEach(() => {
 });
 
 describe('CommandPalette quick-action availability', () => {
+  it('retains favorites and recents saved under an action alias without rewriting storage on open', () => {
+    const command: PaletteCommand = { id: 'edit.transform', aliasIds: ['tool:transform'], title: 'Free Transform',
+      group: 'Edit', menuLocation: 'Edit · Tools', enabled: true, run: vi.fn() };
+    const saved = JSON.stringify(['tool:transform']);
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, saved);
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, saved);
+    renderPalette([command]);
+    expect(screen.getByRole('button', { name: commandPaletteFavoriteCommandAriaLabel(command) })).toBeTruthy();
+    expect(screen.getByRole('button', { name: commandPaletteRecentCommandItems([command], [command.id])[0]!.ariaLabel })).toBeTruthy();
+    expect(localStorage.getItem(FAVORITE_COMMANDS_STORAGE_KEY)).toBe(saved);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'Free Transform' } });
+    fireEvent.keyDown(input, { key: 's', code: 'KeyS', altKey: true });
+    expect(localStorage.getItem(FAVORITE_COMMANDS_STORAGE_KEY)).toBe('[]');
+  });
+
   it('keeps unavailable favorite and recent chips focusable, explained, and inert for click, Enter, and Space', async () => {
     const user = userEvent.setup();
     const { disabled, unavailableRun } = commands();

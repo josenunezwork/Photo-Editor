@@ -10,6 +10,7 @@ import * as tone from '@/engine/shaders/ops/tone';
 import { gaussianHalf, numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
+import { maskedBlurInputFragmentShader, maskedBlurResolveFragmentShader } from '@/engine/shaders/ops/maskedGaussianBlur';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 
 export interface ProgramRecipe { key: string; fragment: string }
@@ -64,7 +65,12 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
     return programs;
   };
   switch (node.type) {
-    case 'gaussian-blur': return gaussian(n('stdDevX', 1.5), n('stdDevY', 1.5));
+    case 'gaussian-blur': {
+      const base = gaussian(n('stdDevX', 1.5), n('stdDevY', 1.5));
+      return node.params.subjectSafeMask === true
+        ? [recipe('subject-safe-blur-input', maskedBlurInputFragmentShader), ...base, recipe('subject-safe-blur-resolve', maskedBlurResolveFragmentShader)]
+        : base;
+    }
     case 'sharpen': case 'unsharp-mask': return [...gaussian(n('stdDev', node.type === 'sharpen' ? 0.75 : 3)), recipe('unsharp', blur.unsharpFragmentShader)];
     case 'shadows-highlights': return n('shadows', 0) === 0 && n('highlights', 0) === 0 ? [recipe('copy', composite.copyFragmentShader)]
       : [...gaussian(shadowsHighlightsRadius(node, width, height)), recipe('shadows-highlights', shadowsHighlightsFragmentShader)];

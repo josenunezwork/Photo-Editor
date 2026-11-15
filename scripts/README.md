@@ -293,3 +293,10 @@ All 20 on-device Quick fixes, Moods (including More Moods), and Finishing touche
 fixed typed requests. Thumbnails show the whole displayed photo at a maximum 512 px edge; the real app opens the
 original dimensions. Flags are review hints, including intentional colour changes. See
 [ADR 0113](../docs/adr/0113-local-ask-photo-diagnostics.md) for the diagnostic observation boundary.
+
+## Catalogue consistency and on-device fixes
+
+| Script | npm alias | Purpose |
+| --- | --- | --- |
+| `catalogue/consistencyCli.ts` | `catalogue:consistency`, `catalogue:fix` | Product folders → measured JSON and an HTML contact sheet; then source-hash-bound local PNG candidates with an exact correction manifest and before/after sheet. See [commands and measurement limits](../docs/manual/catalogue-consistency.md) and [six-set qualification](catalogue/qualification.md#source-consistency-and-correction-qualification). |
+| `catalogue/consistency.ts`, `catalogue/consistencyIO.ts` | *(imported)* | Marketplace cutout/layout/resampling reuse, set medians, bounded linear tone matching, isolated per-image workers and immutable output directories. |

@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { getBlendModeDefinition } from '@/engine/blendModes';
 import {
   passThroughGroupEligibility,
@@ -163,7 +164,7 @@ export function layerListEmptyState({
 }): LayerListEmptyState {
   if (!hasDocument) {
     return {
-      body: 'Open or create a document to build a layer stack.',
+      body: FIRST_RUN_EMPTY_COPY.layersPhotoBody,
       kind: 'no-document',
       title: 'No document',
     };
@@ -183,7 +184,7 @@ export function layerListEmptyState({
   }
 
   return {
-    body: 'Add a raster layer or group to start building the stack.',
+    body: FIRST_RUN_EMPTY_COPY.layersEmptyBody,
     kind: 'create-stack',
     title: 'No layers yet',
   };

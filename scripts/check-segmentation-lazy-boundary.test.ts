@@ -30,6 +30,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutout.ts',
   '../../src/lib/marketplace/plainBackgroundCutout.ts',
   '../../src/lib/marketplace/morphology.ts',
+  '../../src/lib/marketplace/cutoutDetails.ts',
   '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
   '../../src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
   '../../src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx',
