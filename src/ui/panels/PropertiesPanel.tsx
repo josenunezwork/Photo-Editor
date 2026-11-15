@@ -147,9 +147,9 @@ import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/properties/RangeAdjustmentEditor';
 import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
-import { useEffectDraftGesture } from './properties/useEffectDraftGesture';
+import { mapEffectGesture, useEffectDraftGesture } from './properties/useEffectDraftGesture';
 import { HistogramStrip } from './properties/ToneWidgets';
-import { EffectDraftSlider, formatNumber } from './properties/ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
@@ -3860,7 +3860,7 @@ function NodeEditor({
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
       <div className="border-b border-border px-3 py-2">
         <div className="flex items-center justify-between text-[11px] text-muted">
-          <span>Adjustment/filter opacity</span>
+          <EffectParameterLabel createGesture={gestures.opacity} defaultValue={1} label="Adjustment/filter opacity" value={node.opacity ?? 1} />
           <span className="numeric text-secondary">{opacityPercent}%</span>
         </div>
         <div className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2">
@@ -3872,15 +3872,10 @@ function NodeEditor({
             step={0.01}
             value={node.opacity ?? 1}
           />
-          <DraftNumberInput
-            aria-label="Adjustment or filter opacity percent"
-            label=""
-            max={100}
-            min={0}
-            onCommit={(value) => setEffectOpacity(layerId, node.id, clampFinite(value, 0, 100) / 100)}
-            step={1}
-            value={opacityPercent}
-          />
+          <EffectNumberInput createGesture={mapEffectGesture(gestures.opacity, (next: number) => next / 100)}
+            label="Adjustment or filter opacity percent" max={100} min={0}
+            onSet={value => setEffectOpacity(layerId, node.id, clampFinite(value, 0, 100) / 100)}
+            step={1} value={opacityPercent} />
         </div>
       </div>
       <div className="space-y-3 p-3">

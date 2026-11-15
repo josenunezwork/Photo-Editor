@@ -8,12 +8,18 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { ParamControl } from './ParamControl';
 import { useEffectDraftGesture } from './useEffectDraftGesture';
+import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   vi.stubGlobal('PointerEvent', class extends MouseEvent {
     readonly pointerId: number;
     constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+  });
+  Object.defineProperties(HTMLElement.prototype, {
+    setPointerCapture: { configurable: true, value: vi.fn() },
+    hasPointerCapture: { configurable: true, value: vi.fn(() => false) },
+    releasePointerCapture: { configurable: true, value: vi.fn() },
   });
   useEditorStore.getState().setDocument(null);
 });
@@ -224,5 +230,74 @@ describe('property slider native history gestures', () => {
     expect(control.begin).toHaveBeenCalledOnce(); expect(control.commit).toHaveBeenCalledOnce();
     act(() => useEditorStore.getState().undo()); expect(control.value()).toEqual([0, 0, 0]);
     act(() => useEditorStore.getState().redo()); expect(control.value()).toEqual([0.01, 0, 0]);
+  });
+});
+
+
+describe('adjustment label and numeric gestures', () => {
+  it('resets a double-clicked label once and restores the exact value with Undo', () => {
+    const control = fixture();
+    fireEvent.doubleClick(screen.getByRole('button', { name: ADJUSTMENT_CONTROL_COPY.resetLabel(control.spec.label) }));
+    expect(control.value()).toBe(0);
+    expect(historySize()).toBe(1);
+    expect(control.commit).toHaveBeenCalledOnce();
+    fireEvent.doubleClick(screen.getByRole('button', { name: ADJUSTMENT_CONTROL_COPY.resetLabel(control.spec.label) }));
+    expect(historySize()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(control.value()).toBe(0.25);
+  });
+
+  it('resets a range entry without resetting the other ranges', () => {
+    const control = fixture('color-balance');
+    control.slider().focus();
+    fireEvent.keyDown(control.slider(), { key: 'ArrowRight' });
+    fireEvent.keyUp(control.slider(), { key: 'ArrowRight' });
+    const changed = control.value();
+    expect(changed).not.toEqual([0, 0, 0]);
+    const label = screen.getAllByRole('button').find(button => button.getAttribute('aria-label') === ADJUSTMENT_CONTROL_COPY.resetLabel('Shadows'))!;
+    fireEvent.doubleClick(label);
+    expect(control.value()).toEqual([0, 0, 0]);
+    act(() => useEditorStore.getState().undo());
+    expect(control.value()).toEqual(changed);
+  });
+
+  it('uses Shift for a coarse nudge and groups auto-repeat until key release', () => {
+    const control = fixture(); control.slider().focus();
+    fireEvent.keyDown(control.slider(), { key: 'ArrowRight', shiftKey: true });
+    fireEvent.keyDown(control.slider(), { key: 'ArrowRight', shiftKey: true, repeat: true });
+    expect(control.value()).toBe(1.25);
+    expect(historySize()).toBe(0);
+    fireEvent.keyUp(control.slider(), { key: 'ArrowRight', shiftKey: true });
+    expect(historySize()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(control.value()).toBe(0.25);
+  });
+
+  it('scrubs a numeric field through one preview transaction and leaves typing available', () => {
+    const control = fixture();
+    const input = screen.getByRole('spinbutton', { name: control.spec.label + ' value' });
+    let captured = false;
+    Object.defineProperties(input, {
+      setPointerCapture: { value: () => { captured = true; } },
+      hasPointerCapture: { value: () => captured },
+      releasePointerCapture: { value: () => { captured = false; } },
+    });
+    fireEvent.pointerDown(input, { pointerId: 1, clientX: 50, button: 0 });
+    fireEvent.pointerMove(input, { pointerId: 1, clientX: 60, buttons: 1 });
+    fireEvent.pointerMove(input, { pointerId: 1, clientX: 70, buttons: 1 });
+    expect(control.value()).not.toBe(0.25);
+    expect(historySize()).toBe(0);
+    expect(control.begin).toHaveBeenCalledOnce();
+    fireEvent.pointerUp(input, { pointerId: 1 });
+    fireEvent.lostPointerCapture(input, { pointerId: 1 });
+    expect(historySize()).toBe(1);
+    expect(control.commit).toHaveBeenCalledOnce();
+    act(() => useEditorStore.getState().undo());
+    expect(control.value()).toBe(0.25);
+    fireEvent.change(input, { target: { value: '1.75' } });
+    expect(historySize()).toBe(0);
+    fireEvent.blur(input);
+    expect(control.value()).toBe(1.75);
+    expect(historySize()).toBe(1);
   });
 });

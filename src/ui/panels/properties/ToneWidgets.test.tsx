@@ -11,6 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
+import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
 import { curvePointCount, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 afterEach(() => {
@@ -417,5 +418,29 @@ describe('ToneWidgets coarse-pointer targets', () => {
     for (const group of groups) {
       expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
     }
+  });
+});
+
+
+describe('Levels endpoint numeric controls', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+    useEditorStore.getState().setDocument(null);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('types an endpoint and resets the pair with a single undoable label action', () => {
+    const editor = levelsFixture();
+    const input = screen.getByRole('spinbutton', { name: 'Input black value' });
+    fireEvent.change(input, { target: { value: '0.2' } });
+    fireEvent.blur(input);
+    expect(editor.levels().value.lowInput).toBe(0.2);
+    expect(historySize()).toBe(1);
+    fireEvent.doubleClick(screen.getByRole('button', { name: ADJUSTMENT_CONTROL_COPY.resetLabel('Input') }));
+    expect(editor.levels().value.lowInput).toBe(0);
+    expect(editor.levels().value.highInput).toBe(1);
+    expect(historySize()).toBe(2);
+    act(() => useEditorStore.getState().undo());
+    expect(editor.levels().value.lowInput).toBe(0.2);
   });
 });

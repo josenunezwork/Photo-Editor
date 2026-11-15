@@ -979,6 +979,7 @@ export class Compositor {
     const child = this.askDraftRenderer ??= new Compositor(this.canvas);
     child.setBackdrop(this.backdrop);
     child.setChannelView(this.channelView);
+    child.setChannelTarget(this.channelTarget);
     child.ops.setDocumentCoordFrame(
       window.cropped
         ? {
