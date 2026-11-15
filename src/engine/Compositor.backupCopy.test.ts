@@ -98,6 +98,7 @@ describe('Compositor 48 MP stroke backup & revision guards', () => {
 
   it('stages interactive layer backups on GPU without synchronous readback and cleans up on error', () => {
     const copyTexture = vi.fn();
+    const flush = vi.fn();
     const bumpLayerSourceRevision = vi.fn();
     const disposeLayerResource = vi.fn();
     const sourceTex = { width: 8000, height: 6000 } as Texture;
@@ -107,6 +108,7 @@ describe('Compositor 48 MP stroke backup & revision guards', () => {
     const compositor = Object.create(Compositor.prototype) as Record<string, unknown> & {
       stageLayerBackup: (sourceId: string, targetId: string) => boolean;
     };
+    compositor.gl = { flush };
     compositor.resources = {
       getTexture: (id: string) => textures.get(id) ?? null,
       createLayerTexture: (id: string) => {
@@ -120,6 +122,7 @@ describe('Compositor 48 MP stroke backup & revision guards', () => {
 
     expect(compositor.stageLayerBackup('photo', 'paint-backup-1')).toBe(true);
     expect(copyTexture).toHaveBeenCalledExactlyOnceWith(sourceTex, destTex);
+    expect(flush).toHaveBeenCalledTimes(1);
     expect(bumpLayerSourceRevision).toHaveBeenCalledExactlyOnceWith('paint-backup-1');
     expect(disposeLayerResource).not.toHaveBeenCalled();
 
