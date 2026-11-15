@@ -144,3 +144,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0130 | [Page Inactive Photo Sources Locally for Ask Sets](0130-local-resource-paging-for-ask-sets.md) — exact local scratch pages retain independent History within the existing admission limits |
 | 0130 | [Crop and Straighten Share One Geometry Command](0130-crop-straighten-geometry.md) |
 | 0130 | [Responsive Raster Export and Honest Encoded Previews](0130-responsive-raster-export.md) |
+| 0130 | [Photo Entry Before Unavailable Looks](0130-photo-entry-before-unavailable-looks.md) |

@@ -1,20 +1,15 @@
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
-import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_TREATMENT_COPY } from './askCopy';
+import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 
-/**
- * The first-run body promises what Ask can change. `ASK_TREATMENT_COPY` is keyed by the runtime's
- * own operation union, so `tsc` already fences the set of treatments; this fences the sentence
- * built from it, which a hand-written list would otherwise outlive.
- */
 describe('Ask first-run copy policy', () => {
-  it('names every treatment the runtime can apply in the empty-conversation body', () => {
-    const named = Object.values(ASK_TREATMENT_COPY);
-    expect(named.length).toBeGreaterThan(0);
-    for (const treatment of named) expect(ASK_COPY.conversationEmptyBody).toContain(treatment);
+  it('explains preview and Keep without an exhaustive effect catalogue', () => {
+    expect(ASK_COPY.dropPhoto).toContain(ASK_COPY.keep);
+    expect(ASK_COPY.dropPhoto).toMatch(/draft/iu);
+    expect(ASK_COPY.dropPhoto.length).toBeLessThan(120);
   });
 
   it('keeps each starter short, distinct and unable to exceed the brief limit', () => {

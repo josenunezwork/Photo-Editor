@@ -96,13 +96,10 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
   return segments;
 }
 
-// `onJumpToStart` is the Recents empty-state CTA and `onOpenProjects` is Start's
-// empty-library CTA; the hub wires both to its own rail navigation, and it feeds
-// `projectCount` from the library store, so none are part of the public prop
-// surface.
+// Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
   extends Omit<StartSectionProps, 'onOpenProjects' | 'projectCount'>,
-    Omit<RecentsSectionProps, 'onJumpToStart'> {
+    Omit<RecentsSectionProps, 'onOpenFilePicker'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
    * importing the Projects section directly) so this shell compiles standalone in
@@ -971,7 +968,7 @@ export function ProjectHub(props: ProjectHubProps) {
           ) : hubSection === 'recents' ? (
             <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="recents">
               <RecentsSection
-                onJumpToStart={() => navigate('start')}
+                onOpenFilePicker={props.onOpenFilePicker}
                 onOpenRecent={props.onOpenRecent}
                 recentAssets={props.recentAssets}
                 recentPreview={props.recentPreview}

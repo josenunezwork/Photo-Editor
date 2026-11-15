@@ -16,6 +16,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 - Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys and a dark grey canvas surround.
+- Empty Recents opens the photo picker directly. Commands that need a selected area explain the M shortcut and drag gesture. Empty projects give Add Photos the primary action.
+
+- First-run photo entry and empty projects have one prominent next action. Empty layer, Inspector and History panels explain their purpose and offer a way to begin; an empty project can add photos directly. Selection help explains how to mark an area.
+
+- Ask without a photo leads with Open Photo; looks and engine setup appear after opening a photo. Unavailable send explains why on hover and keyboard focus; the request example stays still and More Options no longer repeats the introduction.
+
+- Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
 - Opening Ask downloads less JavaScript by removing the unused predecessor creative-session workspace and Autopilot output runtime; the other-photo review and recipe saver load when you choose Apply to Other Photos.

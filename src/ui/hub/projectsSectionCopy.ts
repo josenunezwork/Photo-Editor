@@ -2,6 +2,8 @@ import type { LibraryHydrationFailure } from '@/state/libraryStore';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECTS_SECTION_COPY = Object.freeze({
+  emptyTitle: 'No projects yet',
+  createFirst: 'Create your first project',
   importFolder: 'Import Folder',
   importFolderLabel: 'Import folder',
   showAll: 'Show All Projects',

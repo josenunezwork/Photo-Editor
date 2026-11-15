@@ -1,5 +1,5 @@
 import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
-import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -8,24 +8,9 @@ import type { AskRequestDraftRefusal } from './askPresentationTypes';
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
 export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-2 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50';
 
-/**
- * What Ask can actually change, in a person's words. Keyed by the runtime's own operation union,
- * so a treatment added to or removed from the workflow fails `tsc` here rather than leaving the
- * first-run explanation quietly over- or under-promising.
- */
-export const ASK_TREATMENT_COPY: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], string>> = {
-  exposure: 'exposure', temperature: 'warmth and tint', 'brightness-contrast': 'brightness and contrast',
-  vibrance: 'vibrance and saturation', clarity: 'clarity', 'gaussian-blur': 'blur', sharpen: 'sharpening',
-  'color-range': 'named colour ranges', 'split-tone': 'split toning',
-  'shadows-highlights': 'shadows and highlights',
-  vignette: 'vignette', 'film-grain': 'film grain', sepia: 'sepia', glow: 'glow', invert: 'inversion',
-};
-const ASK_TREATMENTS = Object.values(ASK_TREATMENT_COPY);
-const ASK_TREATMENT_LIST = `${ASK_TREATMENTS.slice(0, -1).join(', ')}, and ${ASK_TREATMENTS.at(-1) ?? ''}`;
-
 export const ASK_COPY = Object.freeze({
   discarded: 'Discarded',
-  engineDisconnected: 'This change needs the image engine, which is not connected.',
+  engineDisconnected: 'Connect the optional image engine to try this change.',
   connectEngine: 'Connect Image Engine…',
   editorTools: 'That’s a tool in the editor.',
   editorToolsAlternative: 'Or use the editor’s tool',
@@ -40,58 +25,59 @@ export const ASK_COPY = Object.freeze({
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
-  dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
-  starters: 'Starting points', fixes: 'Quick fixes', moods: 'Moods', finishing: 'Finishing touches', moreMoods: 'More Starting Points',
+  dropPhoto: 'Open or drop a photo. Ask previews a draft; Keep applies it.',
+  starters: 'Starting points', moreMoods: 'More Starting Points',
   firstScreen: 'Say what you’d like, or start here; nothing changes until you choose Keep.',
   areaStarters: 'Say what you’d like for your selected area, or start here; nothing changes until you choose Keep.',
   subjectBackground: 'Subject and background', withEngine: 'With the image engine',
   followUpHint: 'Try: more · less · undo that · with grain',
-  quickEditsCan: `Ask’s quick edits can change ${ASK_TREATMENT_LIST}. Try one of these, or reword your request.`,
+  quickEditsCan: 'Try a starting point, or describe another change.',
   // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
-  quickEditsNeedOpaque: 'Ask’s quick edits work on a photo with no transparent areas; put a filled layer beneath this one and choose Flatten Image, then ask again.',
-  sendToEngine: 'Send to the Engine', engineCanMeaning: 'The engine works on the whole document as you see it.',
-  engineReply: 'Ask’s quick edits can’t make this change, but the image engine can, starting from your words.',
+  quickEditsNeedOpaque: 'This photo has transparent areas. Add a filled background, choose Flatten Image, then ask again.',
+  sendToEngine: 'Send to the Engine', engineCanMeaning: 'The engine edits the photo as you see it.',
+  engineReply: 'The image engine can try this change from your words.',
   openInEngine: 'Open in the Engine',
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   markArea: 'Mark Area',
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
-  composerExamples: Object.freeze(['too dark', 'noir with a vignette', 'crop to square', 'fix the colours']),
+  composerExample: 'Try “make it brighter”',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
   useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
-  reviewReplacementMeaning: 'Review an earlier request alongside your unsent words before replacing the draft.',
+  reviewReplacementMeaning: 'Review this request before replacing your unsent words.',
   clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
   tryRevision: 'Try This Revision',
-  revisionDetail: 'Prepare another draft for the unresolved part of your request. Your current result stays available.',
+  revisionDetail: 'Try the unfinished part again. This result stays here.',
   shortcut: 'Shift+Enter for a new line',
-  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'Create Document',
-  noSourceDraft: 'Your words are ready. Choose a photo, then send your request when you are ready.',
-  readyToAdmit: 'Ready to check this photo when you send your request.',
+  writeRequest: 'Describe a change before sending',
+  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'New Canvas',
+  noSourceDraft: 'Open a photo, then send these words.',
+  readyToAdmit: 'Send your request to use this photo.',
   interpretation: 'What I Understood', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',
-  draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'Ready for your next direction.',
-  progressiveShown: 'A draft preview is showing while this draft is checked.',
+  draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
+  progressiveShown: 'Your draft is showing while it is checked.',
   kept: 'Kept', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
-  keepPartialDetail: 'Keep applies the supported changes as one editable change. The parts of your request that were not made stay listed here.',
+  keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
-  successorBlocked: 'Your next direction is retained. Resolve the current issue before continuing.',
+  successorBlocked: 'Your next words are saved. Resolve this issue to continue.',
   stop: 'Stop', resume: 'Continue',
   sourceChanged: 'The photo changed. Your words and the earlier direction are retained.',
   reconcile: 'Continue From This Photo', recovery: 'The last change could not be confirmed. Review the known outcome before continuing.',
-  sourceUnavailable: 'This photo is unavailable. Return to it or choose a photo explicitly.',
-  contextUnavailable: 'Included context is not available in this view yet.',
-  activityUnavailable: 'Activity is not available in this view yet.',
-  seriesUnavailable: 'Series review is not available in this view yet.',
-  decisionUnavailable: 'This review is not available yet. Your request and draft are retained.',
-  clarification: 'Tell me which part you would like to change. Your reply will stay with this request.',
-  noChange: 'No change is recommended for this request. The current photo remains unchanged.',
+  sourceUnavailable: 'Return to this photo or choose another one.',
+  contextUnavailable: 'No project details yet.',
+  activityUnavailable: 'No activity yet.',
+  seriesUnavailable: 'No series yet.',
+  decisionUnavailable: 'Your request and draft are saved. This review is not ready.',
+  clarification: 'Which part would you change? Your answer stays with this request.',
+  noChange: 'This request needs no change. Your photo stays as it is.',
   noChangeAction: 'Use Current Photo',
   pendingMode: 'Applies after this step', involvement: 'How Ask Works With You',
   finishMeaning: 'Prepares a draft; Keep applies it.',
-  failedAction: 'That action could not be completed. Your words are retained; review the current state before trying again.',
-  staleDraft: 'These words refer to an earlier view. Review their context before sending.',
+  failedAction: 'Your words are saved. Check the photo, then try again.',
+  staleDraft: 'These words refer to an earlier view. Review it before sending.',
   useCurrentDraft: 'Use on Current Draft',
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
   draftMoreParts: (count: number) => `…and ${count.toString()} more`,
@@ -102,17 +88,14 @@ export const ASK_COPY = Object.freeze({
   strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',
   strengthValue: (percent: number) => `${percent.toString()} %`,
   samePhoto: 'Same as your photo: nothing to keep', followUps: 'Next words',
-  keepOnPhoto: 'Keep is on the bar over the photo.',
-  conversationEmptyBody: `Ask works with ${ASK_TREATMENT_LIST}. It prepares a draft on your photo and checks it; nothing changes your document until you choose Keep.`,
-  conversationEmptyExample: 'For example: “warm this up and lift the shadows a little.”',
 });
 
 export const ASK_REQUEST_DRAFT_REFUSAL_COPY: Readonly<Record<AskRequestDraftRefusal, string>> = {
-  'unsent-words': 'Send or clear your unsent words before using an earlier request as a draft.',
-  'checking-source': 'Wait for the current photo check before using an earlier request as a draft.',
-  'pending-ingress': 'Another draft is waiting to enter Ask. Use it before choosing an earlier request.',
-  composing: 'Finish composing your words before using an earlier request as a draft.',
-  unavailable: 'This request is unavailable for drafting in the current Ask session.',
+  'unsent-words': 'Send or clear your words before using an earlier request.',
+  'checking-source': 'Wait for the photo check, then use an earlier request.',
+  'pending-ingress': 'Use the waiting draft before choosing an earlier request.',
+  composing: 'Finish typing, then try again',
+  unavailable: 'This request can’t be used as a draft here.',
 };
 
 export function askRequestLabel(ordinal: number): string {
@@ -135,22 +118,22 @@ export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Rea
 
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
   'invalid-input': 'Review your request before sending it.',
-  unsupported: 'This request includes a change this workflow cannot make yet.',
+  unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
   'needs-source': ASK_COPY.noSource,
   'needs-target': 'Choose and review an area for this part of your request.',
   'needs-clarification': 'A detail in your request needs your answer.',
   'stale-source': ASK_COPY.sourceChanged,
-  'stale-attempt': 'The work changed. Review the current direction before continuing.',
+  'stale-attempt': 'The work changed. Review this draft before continuing.',
   'stale-frame': 'The displayed draft is no longer current. Review the current draft before keeping it.',
   'stale-region': 'Review this area again on the current photo.',
   'stale-context': 'The saved context this draft used changed, so the draft was withdrawn. Your words are kept.',
-  'ownership-changed': 'The editable photo changed. Continue from its current state.',
+  'ownership-changed': 'Your photo changed. Continue from the photo you see now.',
   'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
   capacity: 'This photo or draft exceeds the currently supported resource limit.',
   // R110: the clause budget is not a resource limit, and the answer to it is not the same answer.
   'clause-budget': 'This asks for more changes than one request can carry. Send it in smaller parts, or withdraw a part you no longer need.',
   cancelled: 'The action was cancelled. Your request is retained.',
-  busy: 'The current step must settle before this action is available.',
+  busy: 'Wait for this step to finish, then try again.',
   'permission-required': 'Review what will be shared before using a model.',
   'allowance-exhausted': 'This sharing agreement’s limits have been used. Review the retained result before continuing.',
   'provider-unavailable': 'The selected model is unavailable. Your local request and draft are retained.',

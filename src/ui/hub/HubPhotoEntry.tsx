@@ -7,12 +7,13 @@ import { START_SECTION_COPY } from './startSectionCopy';
 
 export interface HubPhotoEntryProps {
   onOpenFilePicker: () => void;
+  prominent?: boolean;
   onPasteImage: () => void;
   onOpenNewDocumentSetup: () => void;
 }
 
 /** The same photo entry on an empty device and above the saved-project grid. */
-export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup }: HubPhotoEntryProps) {
+export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup, prominent = true }: HubPhotoEntryProps) {
   const open = emptyCanvasActionMeta('open');
   const paste = emptyCanvasActionMeta('paste');
   const blank = emptyCanvasActionMeta('new');
@@ -22,7 +23,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       <p className="mt-2 text-[13px] leading-5 text-secondary">{__AGENT_RUNS__ ? START_SECTION_COPY.description : START_SECTION_COPY.manualDescription}</p>
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <Tooltip content={open.tooltip} side="bottom">
-          <button className="focus-ring inline-flex h-7 items-center gap-2 rounded bg-[var(--control-fill)] px-4 text-[13px] font-semibold text-primary transition-colors hover:bg-[var(--control-hover)] [@media(pointer:coarse)]:h-11" onClick={onOpenFilePicker} onFocus={warmEditorEntry} onPointerDown={warmEditorEntry} onPointerEnter={warmEditorEntry} type="button">
+          <button className={`focus-ring inline-flex h-7 items-center gap-2 rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent ? 'bg-action text-white hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} onClick={onOpenFilePicker} onFocus={warmEditorEntry} onPointerDown={warmEditorEntry} onPointerEnter={warmEditorEntry} type="button">
             <FolderOpen aria-hidden="true" className="h-4 w-4" /><span>{open.label}</span>
           </button>
         </Tooltip>

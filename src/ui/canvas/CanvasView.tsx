@@ -139,6 +139,7 @@ import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penDraftToVectorPath } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { shapePathFromRect } from '@/model/VectorContent';
+import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/open';
 import {
@@ -1820,7 +1821,6 @@ export function CanvasView() {
     },
     [commitCompletedResourceCommand],
   );
-  const [dragActive, setDragActive] = useState(false);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<EngineErrorState | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
@@ -9029,6 +9029,14 @@ export function CanvasView() {
     showToast,
     snapshotRgbaToMask,
   });
+  const handleWindowDrop = useCallback((event: DragEvent) => {
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    const handles = Array.from(event.dataTransfer?.items ?? [])
+      .filter(item => item.kind === 'file')
+      .map(item => getHandleFromDataTransferItem(item));
+    void handleCanvasDrop(files, handles);
+  }, [handleCanvasDrop]);
+  const dragActive = useWindowFileDrop(handleWindowDrop);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
 
   const readCreativeStudioEnvironment = useCallback(() => {
@@ -9687,32 +9695,11 @@ export function CanvasView() {
         : undefined}
       id="canvas-workspace"
       tabIndex={-1}
-      onDragEnter={(event) => {
-        if (!Array.from(event.dataTransfer.types).includes('Files')) return;
-        event.preventDefault();
-        setDragActive(true);
-      }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
       onDoubleClick={(event) => { if (isCanvasToolTarget(event)) onCanvasDoubleClick(event); }}
-      onDragLeave={(event) => {
-        if (event.currentTarget === event.target) {
-          setDragActive(false);
-        }
-      }}
-      onDragOver={(event) => {
-        event.preventDefault();
-      }}
       onDrop={(event) => {
         event.preventDefault();
-        setDragActive(false);
-        // Read files and start getAsFileSystemHandle() synchronously — the
-        // DataTransfer and its items are invalidated once this handler returns.
-        const files = Array.from(event.dataTransfer.files ?? []);
-        const handlePromises = Array.from(event.dataTransfer.items ?? [])
-          .filter((item) => item.kind === 'file')
-          .map((item) => getHandleFromDataTransferItem(item));
-
-        void handleCanvasDrop(files, handlePromises);
+        handleWindowDrop(event.nativeEvent);
       }}
       onPointerCancel={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
       onLostPointerCapture={(event) => {
@@ -10317,7 +10304,7 @@ export function CanvasView() {
       {dragActive ? (
         <div
           aria-label={dropOverlayMeta.ariaLabel}
-          className="pointer-events-none absolute inset-3 z-[35] grid place-items-center rounded-panel border border-accent bg-app text-center text-[20px] font-medium text-primary"
+          className="pointer-events-none fixed inset-3 z-[60] grid place-items-center rounded-panel border-2 border-dashed border-accent bg-app px-6 text-center text-[20px] font-medium text-primary"
           role="status"
         >
           {dropOverlayMeta.label}

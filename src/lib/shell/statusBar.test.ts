@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
 import { describe, expect, it } from 'vitest';
 
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
@@ -247,7 +248,7 @@ describe('statusBarSelectionMeta', () => {
     expect(statusBarSelectionMeta(null)).toEqual({
       ariaLabel: 'No active selection',
       label: 'No selection',
-      tooltip: 'No active selection mask',
+      tooltip: FIRST_RUN_EMPTY_COPY.selectionHint,
     });
   });
 
