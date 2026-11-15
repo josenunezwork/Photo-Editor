@@ -8893,30 +8893,6 @@ export function CanvasView() {
     } catch { return null; }
   }, [sourceDocumentEditIsActive]);
 
-  const createCreativeSession: NonNullable<AgentCanvasGatewayCommands['createCreativeSession']> = useCallback(async (input) => {
-    const module = await import('./agent/creativeSessionCanvasHost');
-    const controller = await module.createCreativeCanvasSessionV1({
-      readEnvironment: () => {
-        const live = readCreativeStudioEnvironment();
-        return live ? { document: live.document, history: live.history, bridge: live.resourceBridge,
-          renderer: live.compositor, documentEpoch: live.documentReplacementEpoch, contextGeneration: live.canvasGeneration } : null;
-      },
-      previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame,
-      liveFrame: () => presentedTransientFrameRef.current,
-      subscribeRuntimeInvalidation: (listener) => {
-        const canvas = canvasRef.current;
-        canvas?.addEventListener('webglcontextlost', listener);
-        return () => canvas?.removeEventListener('webglcontextlost', listener);
-      },
-      sourceResourceEnvironmentIsCurrent: (bound) => compositorRef.current === bound.renderer
-        && canvasGenerationRef.current === bound.contextGeneration
-        && useEditorStore.getState().resourceBridge === bound.bridge && !bound.renderer.isContextLost(),
-      requestRegion: requestCreativeRegion, previewRegion: previewSelectionOverlay,
-      markDirty: () => { dirtyRef.current = true; },
-    }, input);
-    return controller;
-  }, [readCreativeStudioEnvironment, previewTransientDocument, previewTransientResources, awaitDisplayedTransientFrame, requestCreativeRegion, previewSelectionOverlay]);
-
   const createCreativePartnerSession: NonNullable<AgentCanvasGatewayCommands['createCreativePartnerSession']> = useCallback(async (options) => {
     const [module, overlay] = await Promise.all([import('./agent/partner/creativePartnerCanvasHost'),
       import('@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay')]);
@@ -9051,7 +9027,6 @@ export function CanvasView() {
     commands: {
       isCanvasEditActive: guideWorkflowEditIsActive,
       reviewOpenDocumentClose: documentCloseReview.reviewOpenDocumentClose,
-      createCreativeSession,
       createCreativePartnerSession,
       createCreativeStudioReview,
       markCreativeStudioPreviewPresented,

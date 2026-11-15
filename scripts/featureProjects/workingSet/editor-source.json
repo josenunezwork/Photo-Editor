@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
-  "editorRevision": "aa6b376a41710c7f385cd4d43db1ec955f7659aa",
+  "qualifiedBase": "6e4cf755c94a3b1ab483ea09f0e3aca0478a767d",
+  "editorRevision": "6e4cf755c94a3b1ab483ea09f0e3aca0478a767d",
   "files": [
     {
       "path": "index.html",
@@ -706,8 +706,8 @@
     },
     {
       "path": "scripts/check-comment-conventions.ts",
-      "sha256": "361d921d0b582cb9c9974044ce3c34de5112a4a65ffb31b37f12e1a108772be3",
-      "bytes": 18269
+      "sha256": "b649eb4bb882f2100c747bca541b86b6c5a347e3b6b136d5bb184781208566b5",
+      "bytes": 18203
     },
     {
       "path": "scripts/check-docs-indexes.ts",
@@ -2705,11 +2705,6 @@
       "bytes": 39892
     },
     {
-      "path": "src/automationRuntime/creativeSessionCoordinator.ts",
-      "sha256": "81da7bb78df77ad57afae20c24f20cecb8440d1412be30d08b905c638231742b",
-      "bytes": 14271
-    },
-    {
       "path": "src/automationRuntime/creativeStudioArtifactController.ts",
       "sha256": "7ed6578f3782b554b8f38f5b5542e6521ed62990bf6784e2dc9c69f32fdb631c",
       "bytes": 35722
@@ -3500,19 +3495,9 @@
       "bytes": 1837
     },
     {
-      "path": "src/lib/automation/agent/creative/candidateDerivationWholePhotoContinuationV1.ts",
-      "sha256": "d4fda6ef09a8b52fbb57286cb020c05fcb9f0e4250e3560226f4420217a40c61",
-      "bytes": 2378
-    },
-    {
       "path": "src/lib/automation/agent/creative/candidateInitialDocumentV1.ts",
       "sha256": "5dec3e5ff2b144919fcba35b1b885a5e3f69b8a3d53b2fbac1bda9d62875fd67",
       "bytes": 2471
-    },
-    {
-      "path": "src/lib/automation/agent/creative/creativeCandidateKeepExecution.ts",
-      "sha256": "3a1a8e66cc220316fdc6d037e9585129ff5539cb23290bf19e30e6523a263cde",
-      "bytes": 25878
     },
     {
       "path": "src/lib/automation/agent/creative/creativeCandidateProposal.ts",
@@ -3523,16 +3508,6 @@
       "path": "src/lib/automation/agent/creative/creativeCandidateTemplate.ts",
       "sha256": "7e69a965d47840a3716722ff5cb96cf487683f2811c64014f78237b85dad02a3",
       "bytes": 2410
-    },
-    {
-      "path": "src/lib/automation/agent/creative/creativeCorrectionCompiler.ts",
-      "sha256": "be0c09866fd1747d00c13a4051ce273a85b92757c94fd144ca3a7fd1b2212f28",
-      "bytes": 5952
-    },
-    {
-      "path": "src/lib/automation/agent/creative/creativeCorrectionKeepExecution.ts",
-      "sha256": "98bbeff162df6abb998c19f5ae21c5832ff079032d05f9d5e926b3ee62057776",
-      "bytes": 15289
     },
     {
       "path": "src/lib/automation/agent/creative/creativeCorrectionResources.ts",
@@ -3568,11 +3543,6 @@
       "path": "src/lib/automation/agent/creative/creativeSeriesManifest.ts",
       "sha256": "a3580fa07856dc6396fccf98d271981961798130f60c2a15194d82e720ab93b4",
       "bytes": 10956
-    },
-    {
-      "path": "src/lib/automation/agent/creative/creativeSessionReducer.ts",
-      "sha256": "a1669029b4e923ab321abea34922d4fedd829530213d0c18eb50db21806af604",
-      "bytes": 17929
     },
     {
       "path": "src/lib/automation/agent/creative/creativeSessionTestFixtures.ts",
@@ -4030,11 +4000,6 @@
       "bytes": 7827
     },
     {
-      "path": "src/lib/automation/agent/creativePlanner/creativePlannerCandidateAdmission.ts",
-      "sha256": "34da4258c3d0a246a0c9541fafe2f3240c160748ee5ed6ab73bd7c3731383ef5",
-      "bytes": 912
-    },
-    {
       "path": "src/lib/automation/agent/creativePlanner/creativePlannerCritique.ts",
       "sha256": "32789a239e56e90b79be0ebae82c17036967152703a2bfa2bef197d90b9c7570",
       "bytes": 1408
@@ -4043,11 +4008,6 @@
       "path": "src/lib/automation/agent/creativePlanner/creativePlannerPrompt.ts",
       "sha256": "e69677d70dce2008d854d026842c058f708088f90c5a1d5d28f8f1432fd339c1",
       "bytes": 3344
-    },
-    {
-      "path": "src/lib/automation/agent/creativePlanner/creativePlannerProviderAdapter.ts",
-      "sha256": "3f017d4232305c6a1f75e9c387729c260f80bf46c68ebfb1a8fa254c6b066181",
-      "bytes": 4937
     },
     {
       "path": "src/lib/automation/agent/delegation/agentAssignmentRecord.ts",
@@ -8640,31 +8600,6 @@
       "bytes": 3203
     },
     {
-      "path": "src/ui/automation/agentRun/creative/CreativeRegionActions.tsx",
-      "sha256": "234226c19d419c305014eff340e8685462da955d3bfd4498e92ee972f847f690",
-      "bytes": 2098
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/CreativeSessionComposer.tsx",
-      "sha256": "2882da33a3993642ee15337e7308694f67c2dd84b32bdd4e6db15a7b0e4e93c0",
-      "bytes": 2818
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/CreativeSessionCorrection.tsx",
-      "sha256": "7cd36fda2e684c1dfbb33530c717b6ff402127fa140944dc378ad185526531be",
-      "bytes": 900
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/CreativeSessionExperience.tsx",
-      "sha256": "4572e46077a3c7edd03f3e417c76a1201b0aac9631ac5c220477dd7d5c461557",
-      "bytes": 10097
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/creativeSessionCopy.ts",
-      "sha256": "fe7f2602a6058624e849e8a42a831ff520bcde067880f5909250c6a806588fbf",
-      "bytes": 6575
-    },
-    {
       "path": "src/ui/automation/agentRun/creative/instruments/InstrumentDeck.tsx",
       "sha256": "e7c8935e444e41f913ccc8f3b30c2c954d578eeed0b970668cdf9bbafbcadf12",
       "bytes": 2214
@@ -9253,36 +9188,6 @@
       "path": "src/ui/automation/agentRun/creative/partner/useAskKeep.ts",
       "sha256": "f5c559ef76124bbf59feae46789d476598388006e84fdabb4dafc54b94173a3c",
       "bytes": 4828
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/planner/CreativePlannerPanel.tsx",
-      "sha256": "7df33df1cca5e987b669e21f04067d1ecc4e53c0cbba9f922d8476a5e62862f2",
-      "bytes": 11383
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/planner/CreativePlannerWorkspacePanel.tsx",
-      "sha256": "75dd584c5462e63b14618bce8890fa81368bf07c4b7723f609c527fba80b03a1",
-      "bytes": 12253
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/planner/creativePlannerHost.ts",
-      "sha256": "e9c11da9f72135876c94a9d110f60a28b7ae8c78d3b0676ba1a9c0c6a72362b6",
-      "bytes": 8436
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/planner/creativePlannerRequestFactory.ts",
-      "sha256": "bdb70a3efd99d60ac60b263a68bbc26881a54cd6bbc2dc3fb2c70446dd9fb39c",
-      "bytes": 6561
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/planner/creativePlannerUiCopy.ts",
-      "sha256": "94a503a132a975cb45d5a9522a8026a0ee4104dfe4be4c965938aaa92b8bb23c",
-      "bytes": 4555
-    },
-    {
-      "path": "src/ui/automation/agentRun/creative/planner/creativePlannerWorkspaceCopy.ts",
-      "sha256": "e94740a21b4e634378852f85e7c21ae7a1feb8f54c5133abbc44947932df7d05",
-      "bytes": 844
     },
     {
       "path": "src/ui/automation/agentRun/creative/references/CreativeReferencesPanel.tsx",
@@ -10035,11 +9940,6 @@
       "bytes": 2331
     },
     {
-      "path": "src/ui/automation/agentRun/run/AgentRunSourceSelector.tsx",
-      "sha256": "097cd2a9c44f38329254f3f15e1524c634884729c8aa79a64015093fde964da1",
-      "bytes": 9446
-    },
-    {
       "path": "src/ui/automation/agentRun/run/agentRunRestorePointMint.ts",
       "sha256": "fe5a9125df6f2206e737f69a2bb4fbc0d0d11f2963e88ad737e78e3eab6f0a06",
       "bytes": 14462
@@ -10456,13 +10356,13 @@
     },
     {
       "path": "src/ui/canvas/CanvasActionsContext.tsx",
-      "sha256": "ed124ea515d037787dcced0f190bb9c072caf6fe32f13c546ee6b50b267cca46",
-      "bytes": 43389
+      "sha256": "5dc96cf229691e28830e05483a4ca60849147a111d0cde21800ae4e42b82fc7e",
+      "bytes": 43031
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "2410fc90d7d21435569697226bbadacd487ff1cc425bd40af0feeaa00950730a",
-      "bytes": 512389
+      "sha256": "29412a129ea51c592592e4aae1be89482fc354da9330d3f659e55cec77a9d410",
+      "bytes": 510757
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -10548,11 +10448,6 @@
       "path": "src/ui/canvas/agent/creativePartnerSourceOpacity.ts",
       "sha256": "a6e0605799e98327d15c39a554a01e3b54eaf476dab5e0a802bcb248bbcecb5e",
       "bytes": 2498
-    },
-    {
-      "path": "src/ui/canvas/agent/creativeSessionCanvasHost.ts",
-      "sha256": "d938cb494bc2c63a1cb5870373ce089de90c7474eb2deb06e6abb53640c2abae",
-      "bytes": 77340
     },
     {
       "path": "src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts",
@@ -14071,8 +13966,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "ba671dd8c12e332a1b3857f5a7f90f2999bec256265d715ca48e7aabc0a97483",
-      "bytes": 93368
+      "sha256": "4b90741561d391ca2ce914dd1a7b00cea3284eb3000c0c93a6f65715575214d1",
+      "bytes": 93165
     }
   ]
 }

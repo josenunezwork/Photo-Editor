@@ -8,7 +8,6 @@ import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcom
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import type { ExportSourceExpectation } from '@/lib/export/exportSource';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
-import type { CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
@@ -250,8 +249,6 @@ export interface CanvasActions extends AutomationCanvasActions {
   documentTabsBusy: boolean;
   canAddDocumentTab: boolean;
   documentTabsMemoryLabel: string;
-  /** Human-only Creative Session controller; never exposed to provider or automation tools. */
-  createCreativeSession?: (input: Readonly<{ expectedDocument: Document; initialText: string }>) => Promise<CreativeWorkspaceSessionControllerV1 | null>;
   /** Opens an unbound, on-device Ask session. Source admission requires a later explicit action. */
   createCreativePartnerSession?: (options?: { deferPreparation?: boolean }) => Promise<CreativePartnerCanvasSessionV1 | null>;
   /** Human-only, local read-only Creative Studio review; absent from AutomationCanvasActions. */

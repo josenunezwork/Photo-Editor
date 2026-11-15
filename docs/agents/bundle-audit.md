@@ -176,6 +176,12 @@ ranking is needed:
   ranking, not a gzip prediction — but the ranking reliably names the
   next-largest eviction candidate.
 
+A dynamic import in a public canvas gateway is still a production root even when no mounted
+UI calls that gateway member. Before concluding every emitted source is needed, trace each
+gateway callback to its callers. Removing an uncalled predecessor callback can remove its
+exclusive graph from the bundle; retain shared contracts and independent guard tests.
+[ADR 0130](../adr/0130-retire-unused-creative-session-gateway.md) records this case.
+
 ## 3. Physics: what splitting can and cannot do
 
 - **Splitting relocates parse/execute off the boot path; it cannot shrink the byte sum.** IMP13
