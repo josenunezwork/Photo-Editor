@@ -257,6 +257,20 @@ first; the released-source assertion runs in `gate:full` only; Ask journeys over
 gate after an infrastructure change still takes about 18 minutes; a gate for an ordinary change has not been timed yet.
 Open: background blur has no real-portrait evidence; the engine's one-sentence description still says "candidate".
 
+**MAGIC5 — large photos, engine Keep on arrival and the command-line catalogue path (2026-11-14).** Ask drafts preview
+at screen size and Keep applies at full size, lifting the 3 MP limit (ADR 0106; drafts measured at 12, 24 and 48 MP); an
+engine result can be kept when it arrives (ADR 0107); parameterised commands report exact outcomes; `catalogue:prepare`,
+`catalogue:tone` (`correctPhotoTone`, ADR 0108) and the cutout stage run a product catalogue unattended behind one
+conductor (ADR 0109); `automation:agent-preflight` and `automation-agent-kit/AGENT_RULES.md` let Codex or the
+Antigravity CLI drive the batch path; AGENTS.md rewritten to 14 kB. Eight lanes were merged before one gate and it came
+back red in every group; an integration lane repaired it: Keep with saved project context (a commit tail had become
+asynchronous), Ask code loading at cold start, radial symmetry controls evicted into More, the Pro layer list collapsing
+at 1280×720, and the conductor rejecting held cutouts. Gate GREEN on the repaired tree: 24,793 unit tests, default
+browser 259, Ask and engine 73, census, bundle (entry 280.5, boot 655.5, install-precache 1467.0 of 1510, Agent 358.9 of
+375, non-Agent 539.0 of 560 kB gzip). Open: no real photographs in the repo, so every look is judged on procedural
+images; the Pro Layers panel shows one row at 1280×720 while a blend-mode note is open; 48 MP recovery is unqualified;
+Keep on arrival is checked only against the fake worker; gate after two or three lanes that share a contract, not eight.
+
 **Scoped landing gate (2026-11-13).** `npm run gate` runs what a change can break — static checks, editor unit tests,
 the default browser suite, the Ask and engine journeys, the census and the bundle budget — and adds the engine-worker
 and offline-pipeline unit tests only when their source paths changed; unknown base or changed test infrastructure

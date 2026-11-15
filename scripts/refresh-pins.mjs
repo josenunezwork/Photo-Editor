@@ -28,6 +28,8 @@ function main() {
   const read = path => readFileSync(resolve(root, path));
   const filesBelow = dir => readdirSync(resolve(root, dir), { withFileTypes: true }).flatMap(entry => {
     const path = `${dir}/${entry.name}`;
+    // Finder writes .DS_Store into any folder a person opens; it is ignored by git and is not source.
+    if (entry.name === '.DS_Store') return [];
     return entry.isDirectory() ? filesBelow(path) : entry.isFile() ? [path] : [];
   }).sort();
   function showDiff(name, before, after) {
