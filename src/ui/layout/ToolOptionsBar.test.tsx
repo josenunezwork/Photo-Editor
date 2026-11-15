@@ -735,6 +735,8 @@ describe('ToolOptionsBar Quick Mask truth', () => {
     render(<TooltipProvider><ToolOptionsBar /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: toolOptionsBarCopy.maskHide }));
     expect(screen.getByRole('button', { name: toolOptionsBarCopy.maskReveal })).toBeTruthy();
+    act(() => useEditorStore.getState().setActiveTool('eraser'));
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.maskReveal })).toBeNull();
   });
 
   it('names selection-mask painting before brush settings and removes settings that do not apply to a mask stroke', () => {

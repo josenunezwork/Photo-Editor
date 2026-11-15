@@ -343,7 +343,7 @@ export function ToolOptionsBar() {
         <QuickMaskStatePill paused={quickMaskPausesTool} />
       ) : null}
 
-      {editingMask && !quickMaskActive && (isPaintTool || activeTool === 'bucket' || activeTool === 'gradient') ? (
+      {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
         <button className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary"
           onClick={() => useEditorStore.getState().swapColors()} type="button"
           title={toolOptionsBarCopy.maskSwap}>
