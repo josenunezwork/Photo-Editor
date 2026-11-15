@@ -422,6 +422,7 @@ import {
   snapshotRgbaToMask,
 } from './snapshot/snapshotEncode';
 import {
+  advanceSelectionBoundary,
   CANVAS_GUIDE_DRAFT_ID,
   drawMarchingAnts,
   drawPenAnchors,
@@ -4203,6 +4204,13 @@ export function CanvasView() {
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
       };
+
+      const boundaryAdvanced = (committedSelectionBoundary ? advanceSelectionBoundary(committedSelectionBoundary) : false)
+        || (wandPreviewBoundary ? advanceSelectionBoundary(wandPreviewBoundary) : false)
+        || (overlayPreviewBoundary ? advanceSelectionBoundary(overlayPreviewBoundary) : false);
+      if (boundaryAdvanced) {
+        paintedOverlaySignature = null;
+      }
 
       if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature, antsPresent)) {
         frame = window.requestAnimationFrame(draw);

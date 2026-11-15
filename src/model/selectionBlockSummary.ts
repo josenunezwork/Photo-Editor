@@ -37,6 +37,7 @@ export interface IncrementalSelectionBlockSummaryBuilder {
 
 const EMPTY_PREVIEW_MASK = new Float32Array(0);
 const summaryCache = new WeakMap<Selection, SelectionBlockSummary>();
+const builderCache = new WeakMap<Selection, IncrementalSelectionBlockSummaryBuilder>();
 const reducedGridCache = new WeakMap<Selection, ReducedSelectionPreviewGrid>();
 
 export function attachSelectionBlockSummary(
@@ -264,7 +265,22 @@ export function advanceSelectionBlockSummaryBuilder(
     states: builder.states,
   };
   attachSelectionBlockSummary(builder.selection, summary);
+  builderCache.delete(builder.selection);
   return summary;
+}
+
+export function getOrCreateSelectionBlockSummaryBuilder(
+  selection: Selection,
+): IncrementalSelectionBlockSummaryBuilder {
+  const existing = builderCache.get(selection);
+  if (existing) {
+    return existing;
+  }
+  const created = createIncrementalSelectionBlockSummaryBuilder(selection);
+  if (!created.done) {
+    builderCache.set(selection, created);
+  }
+  return created;
 }
 
 function blockDisjointFromBounds(bx: number, by: number, bounds: SelectionBounds | null): boolean {
