@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { filterTileRectsByCoverage, tileRectsForDirtyRect } from '@/engine/gl/rawTextureTileSnapshot';
+import {
+  filterTileRectsByCoverage,
+  STROKE_HISTORY_SUBTILE_SIZE,
+  tightenTileRectsByCoverage,
+  tileRectsForDirtyRect,
+} from '@/engine/gl/rawTextureTileSnapshot';
 import { createSelectionFromMask } from '@/model/Selection';
 
 import {
@@ -63,6 +68,29 @@ describe('sparse tile-paged brush coverage at 48 MP', () => {
       denseRef.width,
     );
     expect(sparseRects).toEqual(denseRects);
+
+    const sparseTight = tightenTileRectsByCoverage(
+      filterTileRectsByCoverage(
+        tileRectsForDirtyRect(rect!, sparseSame.width, sparseSame.height, STROKE_HISTORY_SUBTILE_SIZE),
+        reader,
+        sparseSame.width,
+      ),
+      reader,
+      sparseSame.width,
+    );
+    const denseTight = tightenTileRectsByCoverage(
+      filterTileRectsByCoverage(
+        tileRectsForDirtyRect(rect!, denseRef.width, denseRef.height, STROKE_HISTORY_SUBTILE_SIZE),
+        denseRef.coverage,
+        denseRef.width,
+      ),
+      denseRef.coverage,
+      denseRef.width,
+    );
+    expect(sparseTight).toEqual(denseTight);
+    const tightArea = sparseTight.reduce((acc, item) => acc + item.width * item.height, 0);
+    const coarseArea = sparseRects.reduce((acc, item) => acc + item.width * item.height, 0);
+    expect(tightArea).toBeLessThan(coarseArea);
   });
 
   it('shares sparse tiles across symmetry forks and preserves identity if flat coverage is accessed', () => {

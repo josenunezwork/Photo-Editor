@@ -357,6 +357,14 @@ export interface LayerResourceBridge {
     rects: readonly { x: number; y: number; width: number; height: number }[],
     options?: CaptureRawTextureTilesOptions,
   ) => RawTextureTileSnapshot[];
+  captureDrawableTilePair?: (
+    layerId: string,
+    kind: DrawableKind,
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ) => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
   restoreDrawableTiles?: (layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]) => void;
   restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
   flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;

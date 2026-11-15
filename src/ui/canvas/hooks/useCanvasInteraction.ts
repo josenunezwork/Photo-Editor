@@ -13,6 +13,8 @@ import {
 import type { Compositor } from '@/engine/Compositor';
 import {
   filterTileRectsByCoverage,
+  STROKE_HISTORY_SUBTILE_SIZE,
+  tightenTileRectsByCoverage,
   tileRectsForDirtyRect,
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { errorMessage } from '@/lib/platform/errors';
@@ -1661,8 +1663,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const captureOptions = target.kind === 'layer' ? { preferHalfFloat: true } : undefined;
+      const capturePair = bridge?.captureDrawableTilePair;
       return planRegionTileHistoryFromRects(
-        { captureTiles: (sourceId, tileRects) => capture(target.layer.id, target.kind, sourceId, tileRects, captureOptions) },
+        {
+          captureTiles: (sourceId, tileRects) => capture(target.layer.id, target.kind, sourceId, tileRects, captureOptions),
+          captureTilePair: capturePair
+            ? (beforeId, afterId, tileRects) => capturePair(target.layer.id, target.kind, beforeId, afterId, tileRects, captureOptions)
+            : undefined,
+        },
         beforeSourceId,
         target.layer.id,
         rects,
@@ -1945,9 +1953,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // complete, retain exact 256px CPU tile pairs instead of two full GPU
       // drawable copies in history.
       if (dirtyRect) {
-        const rects = filterTileRectsByCoverage(
-          tileRectsForDirtyRect(dirtyRect, target.width, target.height),
-          strokeCoverageSource(session.stroke),
+        const coverageSource = strokeCoverageSource(session.stroke);
+        const rects = tightenTileRectsByCoverage(
+          filterTileRectsByCoverage(
+            tileRectsForDirtyRect(dirtyRect, target.width, target.height, STROKE_HISTORY_SUBTILE_SIZE),
+            coverageSource,
+            target.width,
+          ),
+          coverageSource,
           target.width,
         );
         const plan = planTileHistory(target, backupId, rects);

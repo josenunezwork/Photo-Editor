@@ -140,6 +140,70 @@ function backingRectHasCoverage(backing: StrokeCoverageBacking, rx: number, ry: 
   return false;
 }
 
+function backingRectCoverageBounds(
+  backing: StrokeCoverageBacking,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+): { x: number; y: number; width: number; height: number } | null {
+  if (!backing.hasNonZero && !backing.externalFlatRead) return null;
+  const x0 = Math.max(0, rx);
+  const y0 = Math.max(0, ry);
+  const x1 = Math.min(backing.width, rx + rw);
+  const y1 = Math.min(backing.height, ry + rh);
+  if (x1 <= x0 || y1 <= y0) return null;
+  let minX = x1;
+  let minY = y1;
+  let maxX = -1;
+  let maxY = -1;
+  if (backing.flat) {
+    for (let y = y0; y < y1; y += 1) {
+      const row = y * backing.width;
+      for (let x = x0; x < x1; x += 1) {
+        if ((backing.flat[row + x] ?? 0) > 0) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    return maxX < minX ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  }
+  if (!backing.tiles || backing.tiles.size === 0) return null;
+  const minTileX = x0 >>> SPARSE_COVERAGE_TILE_SHIFT;
+  const maxTileX = (x1 - 1) >>> SPARSE_COVERAGE_TILE_SHIFT;
+  const minTileY = y0 >>> SPARSE_COVERAGE_TILE_SHIFT;
+  const maxTileY = (y1 - 1) >>> SPARSE_COVERAGE_TILE_SHIFT;
+  for (let ty = minTileY; ty <= maxTileY; ty += 1) {
+    const tileBaseY = ty << SPARSE_COVERAGE_TILE_SHIFT;
+    const ly0 = Math.max(0, y0 - tileBaseY);
+    const ly1 = Math.min(SPARSE_COVERAGE_TILE_SIZE, y1 - tileBaseY);
+    for (let tx = minTileX; tx <= maxTileX; tx += 1) {
+      const tile = backing.tiles.get(ty * backing.tilesX + tx);
+      if (!tile) continue;
+      const tileBaseX = tx << SPARSE_COVERAGE_TILE_SHIFT;
+      const lx0 = Math.max(0, x0 - tileBaseX);
+      const lx1 = Math.min(SPARSE_COVERAGE_TILE_SIZE, x1 - tileBaseX);
+      for (let ly = ly0; ly < ly1; ly += 1) {
+        const row = ly << SPARSE_COVERAGE_TILE_SHIFT;
+        const py = tileBaseY + ly;
+        for (let lx = lx0; lx < lx1; lx += 1) {
+          if ((tile[row + lx] ?? 0) > 0) {
+            const px = tileBaseX + lx;
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+          }
+        }
+      }
+    }
+  }
+  return maxX < minX ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
 export type PaintToolKind = 'brush' | 'pencil' | 'eraser';
 
 export interface BrushOptions {
@@ -285,6 +349,7 @@ export function strokeCoverageSource(stroke: BrushStroke): Float32Array | Stroke
       height: backing.height,
       coverageAt: (x, y) => backingCoverageAt(backing, x, y),
       rectHasCoverage: (rx, ry, rw, rh) => backingRectHasCoverage(backing, rx, ry, rw, rh),
+      rectCoverageBounds: (rx, ry, rw, rh) => backingRectCoverageBounds(backing, rx, ry, rw, rh),
     };
     sparseReaderBackings.set(reader, backing);
     return reader;

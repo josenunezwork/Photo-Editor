@@ -1808,8 +1808,14 @@ export function CanvasView() {
         return { status: 'unavailable' };
       }
 
+      const capturePair = bridge?.captureDrawableTilePair;
       return planRegionTileHistory(
-        { captureTiles: (sourceId, rects) => capture(layerId, 'layer', sourceId, rects, { preferHalfFloat: true }) },
+        {
+          captureTiles: (sourceId, rects) => capture(layerId, 'layer', sourceId, rects, { preferHalfFloat: true }),
+          captureTilePair: capturePair
+            ? (beforeId, afterId, rects) => capturePair(layerId, 'layer', beforeId, afterId, rects, { preferHalfFloat: true })
+            : undefined,
+        },
         backupId,
         layerId,
         rect,
@@ -3294,6 +3300,8 @@ export function CanvasView() {
         disposeLayer: (layerId) => compositor.disposeLayerResource(layerId),
         disposeBackup: (backupId) => compositor.disposeBackupResource(backupId),
         captureDrawableTiles: (layerId, kind, sourceId, rects, options) => compositor.captureDrawableTiles(layerId, kind, sourceId, rects, options),
+        captureDrawableTilePair: (layerId, kind, beforeId, afterId, rects, options) =>
+          compositor.captureDrawableTilePair(layerId, kind, beforeId, afterId, rects, options),
         restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
         flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),

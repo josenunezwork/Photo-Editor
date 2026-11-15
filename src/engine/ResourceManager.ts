@@ -15,6 +15,7 @@ import {
 } from './gl/rawTextureSnapshot';
 import { Texture } from './gl/texture';
 import {
+  captureRawTextureTilePair,
   captureRawTextureTiles,
   rawTextureTilesEqual,
   restoreRawTextureTiles,
@@ -247,6 +248,33 @@ export class ResourceManager {
       : this.getTexture(sourceId);
     if (!texture) throw new Error('Cannot capture raster history tiles from a missing drawable.');
     return captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects, options);
+  }
+
+  captureDrawableTilePair(
+    layerId: string,
+    kind: 'layer' | 'mask',
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] } {
+    const beforeTex = kind === 'mask' && beforeSourceId === layerId
+      ? this.getMask(layerId)
+      : this.getTexture(beforeSourceId);
+    const afterTex = kind === 'mask' && afterSourceId === layerId
+      ? this.getMask(layerId)
+      : this.getTexture(afterSourceId);
+    if (!beforeTex || !afterTex) {
+      throw new Error('Cannot capture raster history tiles from a missing drawable.');
+    }
+    return captureRawTextureTilePair(
+      this.gl,
+      beforeTex,
+      afterTex,
+      kind === 'mask' ? 'resource-mask' : 'resource-color',
+      rects,
+      options,
+    );
   }
 
   restoreDrawableTiles(layerId: string, kind: 'layer' | 'mask', tiles: readonly RawTextureTileSnapshot[]): void {

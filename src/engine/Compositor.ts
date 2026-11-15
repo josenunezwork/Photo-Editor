@@ -74,7 +74,11 @@ export interface DocumentResourceResidencyWitnessV1 {
 }
 import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
-import { type CaptureRawTextureTilesOptions, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
+import {
+  releaseCachedTileAtlas,
+  type CaptureRawTextureTilesOptions,
+  type RawTextureTileSnapshot,
+} from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
@@ -1826,6 +1830,7 @@ export class Compositor {
     this.coverageStrokeTexture = null;
     this.imageRegionTexture?.destroy();
     this.imageRegionTexture = null;
+    releaseCachedTileAtlas(this.gl);
   }
 
   /**
@@ -2020,6 +2025,17 @@ export class Compositor {
     options?: CaptureRawTextureTilesOptions,
   ): RawTextureTileSnapshot[] {
     return this.resources.captureDrawableTiles(layerId, kind, sourceId, rects, options);
+  }
+
+  captureDrawableTilePair(
+    layerId: string,
+    kind: DrawableKind,
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ): { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] } {
+    return this.resources.captureDrawableTilePair(layerId, kind, beforeSourceId, afterSourceId, rects, options);
   }
 
   restoreDrawableTiles(layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]): void {
@@ -2856,6 +2872,9 @@ export class Compositor {
     const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
     try {
       this.copyTexture(source, destination);
+      if (typeof (this.gl as Partial<WebGL2RenderingContext>).flush === 'function') {
+        this.gl.flush();
+      }
       this.bumpLayerSourceRevision(targetId);
       return true;
     } catch {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Compositor } from './Compositor';
 import {
+  captureRawTextureTilePair,
   captureRawTextureTiles,
   rawTextureTilesByteLength,
   rawTextureTilesEqual,
@@ -270,6 +271,14 @@ describe('coalesced multi-tile history readback', () => {
     blits.length = 0;
     const individual = diagonalRects.map((rect) => captureRawTextureTiles(gl, texture, 'resource-color', [rect])[0]!);
     expect(rawTextureTilesEqual(packed, individual)).toBe(true);
+
+    reads.length = 0;
+    blits.length = 0;
+    const pair = captureRawTextureTilePair(gl, texture, texture, 'resource-color', diagonalRects);
+    expect(blits).toHaveLength(6);
+    expect(reads).toEqual([{ x: 0, y: 0, w: 4, h: 8 }]);
+    expect(rawTextureTilesEqual(pair.before, individual)).toBe(true);
+    expect(rawTextureTilesEqual(pair.after, individual)).toBe(true);
   });
 
   it('captures and restores native rgba16f-half tiles when preferHalfFloat is enabled and supported', () => {
