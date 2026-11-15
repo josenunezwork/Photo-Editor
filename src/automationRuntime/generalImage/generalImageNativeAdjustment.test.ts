@@ -118,3 +118,78 @@ it('keeps the shown editable draft while a replacement is still being prepared',
   expect(canvas.releaseComposition).toHaveBeenCalledWith('late');
   controller.dispose();
 });
+
+it('retains an earlier native step beyond its task deadline for one chain Keep', async () => {
+  const { worker, canvas } = fixture();
+  const { createGeneralImageFollowupController, generalImageFollowups } = await import('./generalImageFollowupController');
+  let clock = 1;
+  let sequence = 0;
+  const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(worker, canvas, {
+    now: () => clock, createTaskId: () => `task-${++sequence}`,
+    createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }),
+  }), canvas);
+  vi.mocked(worker.propose).mockImplementation(turns([segment, step, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] },
+    { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Refine.' }, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] }]));
+  vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixel(50), report: { summary: 'Refined.', measurements: {} } });
+  const live = new Set<string>();
+  vi.mocked(canvas.stageNativeAdjustmentStep!).mockImplementation(async ({ step }) => { live.add('retained'); return { stagedId: 'retained', pixels: pixel(20), step }; });
+  vi.mocked(canvas.releaseComposition!).mockImplementation(async id => { live.delete(id); });
+  vi.mocked(canvas.publishComposition!).mockImplementation(async () => live.has('retained') ? { status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'overlay', binding: input.binding, sourceKey: 'kept' } : { status: 'stale' });
+  await controller.start(input);
+  const session = generalImageFollowups(controller)!;
+  await session.send('more red');
+  expect(vi.mocked(worker.experiment).mock.calls[0]![0].assets.some(asset => asset.role === 'mask')).toBe(true);
+  clock += 1_300_000;
+  session.select(1); await Promise.resolve();
+  expect(live.has('retained')).toBe(true);
+  await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+  expect(canvas.publishComposition).toHaveBeenCalledOnce();
+  expect(canvas.publish).not.toHaveBeenCalled();
+  controller.dispose();
+});
+
+it('binds the narrow follow-up permission before first announcing a keepable native candidate', async () => {
+  const { controller, worker } = fixture();
+  vi.mocked(worker.propose).mockImplementation(turns([segment, step, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] }]));
+  let firstMask: GeneralImageAsset | null | undefined;
+  const unsubscribe = controller.subscribe(() => {
+    if (firstMask === undefined && controller.getSnapshot().selectedCandidateId) firstMask = controller.followupMask?.() ?? null;
+  });
+  await controller.start(input);
+  expect(firstMask?.role).toBe('mask');
+  expect(firstMask?.rgbaBase64).toBe('AAAA/w==');
+  unsubscribe(); controller.dispose();
+});
+
+it('continues a full-width native result after Keep without treating its preview as the source', async () => {
+  const { worker, canvas } = fixture();
+  const { createGeneralImageFollowupController, generalImageFollowups } = await import('./generalImageFollowupController');
+  const { encodeGeneralImagePixels, bytesToBase64 } = await import('@/lib/automation/generalImage/pixels');
+  const { sha256Bytes } = await import('@/lib/automation/core/digest');
+  const pixels = (red: number) => {
+    const bytes = new Uint8Array(2048 * 4);
+    for (let offset = 0; offset < bytes.length; offset += 4) bytes.set([red, 20, 30, 255], offset);
+    return { bytes, pixels: encodeGeneralImagePixels(2048, 1, bytes)! };
+  };
+  const original = pixels(10), result = pixels(20);
+  const wideSource = { ...source, ...original.pixels };
+  const wideResult = { ...source, ...result.pixels };
+  const alpha = new Uint8Array(2048).fill(255);
+  vi.mocked(worker.region!).mockResolvedValue({ regions: [{ ...region, width: 2048, bounds: { x: 0, y: 0, width: 2048, height: 1 }, sourceSha256: await sha256Bytes(original.bytes), maskSha256: await sha256Bytes(alpha), alpha8Base64: bytesToBase64(alpha) }], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
+  vi.mocked(worker.propose).mockImplementation(turns([segment, step, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] }, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Refine.' }, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] }]));
+  vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels(30).pixels, report: { summary: 'Refined.', measurements: {} } });
+  vi.mocked(canvas.stageNativeAdjustmentStep!).mockImplementation(async ({ step }) => ({ stagedId: 'wide-native', pixels: result.pixels, step }));
+  vi.mocked(canvas.publishComposition!).mockResolvedValue({ status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'overlay', binding: input.binding, sourceKey: 'kept' });
+  vi.mocked(canvas.capture).mockResolvedValue({ asset: wideResult, binding: { ...input.binding, revision: 2 }, sourceKey: 'kept' });
+  let sequence = 0;
+  const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(worker, canvas, { createTaskId: () => `task-${++sequence}`, createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }) }), canvas);
+  await controller.start({ ...input, assets: [wideSource] });
+  const session = generalImageFollowups(controller)!;
+  expect(session.preview()!.width).toBe(1024);
+  await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+  await session.send('more red');
+  expect(worker.experiment).toHaveBeenCalledOnce();
+  expect(vi.mocked(worker.experiment).mock.calls[0]![0].assets.find(asset => asset.role === 'source')!.width).toBe(2048);
+  expect(session.snapshot().notice).toBeNull();
+  controller.dispose();
+});

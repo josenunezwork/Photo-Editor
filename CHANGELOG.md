@@ -18,6 +18,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Apply a kept on-device Ask look to other open photos, with per-photo previews, Same Settings or measured tone matching, Stop, independent Undo, and a named local recipe.
 - Ask finds a running local image engine with one Connect button, shows its status beside the composer and estimates time before sending. First-send sharing choices and spending limits stay visible.
+- Engine results can be refined in Ask through a short step strip, local result strength, and repeat attempts within the same spending limit. Keep applies the shown step once; Discard releases the unkept chain.
 
 - Local `photos:judge` reports compare Ask starting points and typed requests on real photographs, with contact sheets, timings and review flags; nothing is kept or uploaded.
 

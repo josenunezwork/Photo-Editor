@@ -8,6 +8,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
+import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
@@ -87,6 +88,8 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
       // With the identity check ready it decides delivery: it vetoes an accept, and a revise verdict with no critical or major
       // finding ends the task instead of buying another critic cycle (delivered 11 of 12 live, no hard-check failure).
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
-      return { controller: createGeneralImageTaskController(worker, actions.generalImage, deliveryPolicy ? { deliveryPolicy } : {}), status };
+      const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
+      const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, deliveryPolicy ? { deliveryPolicy } : {});
+      return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };
     }} /> : null}</div>;
 }

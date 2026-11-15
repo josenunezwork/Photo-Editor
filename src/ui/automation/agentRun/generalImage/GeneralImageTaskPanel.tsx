@@ -1,5 +1,8 @@
 import { generalImageConnection } from './generalImageConnection';
 import { recordEngineEstimate } from './generalImageEstimate';
+import { useEditorStore } from '@/state/editorStore';
+import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
 import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -272,6 +275,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return controller.subscribe(update);
   }, [state.controller]);
   useEffect(() => () => state.controller?.dispose(), [state.controller]);
+  useEffect(() => useEditorStore.subscribe((next, previous) => {
+    if (generalImageFollowups(state.controller) && previous.document && next.document?.id !== previous.document.id && sourceCapture?.binding.documentId === previous.document.id) {
+      generalImageFollowups(state.controller)?.discard();
+      setDismissed(true); onClose();
+    }
+  }), [onClose, sourceCapture, state.controller]);
   useEffect(() => () => {
     // Strict Mode reattaches before this microtask; an actual unmount releases its capacity.
     queueMicrotask(() => { if (!mounted.current && collectionHandoff?.kind === 'revise-version') collectionHandoff.session.dispose(); });
@@ -522,14 +531,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
       if (mounted.current && publication?.status === 'published') {
         setUndoneStep(null); keptUndo.admit(historyBefore, publication.layerId);
-        if (onComplete && !activeCollectionHandoff) onComplete({ outcome: 'kept', before: historyBefore, layerId: publication.layerId });
+        if (onComplete && !activeCollectionHandoff && !generalImageFollowups(state.controller)) onComplete({ outcome: 'kept', before: historyBefore, layerId: publication.layerId });
       }
     }
   }
   function discardResult() {
     setDismissed(true);
     revisionHandoff?.session.stop();
-    state.controller?.stop();
+    if (generalImageFollowups(state.controller)) generalImageFollowups(state.controller)!.discard();
+    else state.controller?.stop();
     if (onComplete && !activeCollectionHandoff) onComplete({ outcome: 'discarded' });
     else { revokeCapture(); onClose(); }
   }
@@ -566,6 +576,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const controller = state.controller;
     const text = (reason ?? direction).trim();
     if (!controller || !text || state.view?.transitionPending) return;
+    const session = generalImageFollowups(controller);
+    if (session?.snapshot().count) { void session.send(text); setDirection(''); return; }
     if (state.view && ['published', 'stopped', 'expired'].includes(state.view.phase)) {
       void continueAssignment(false);
       return;
@@ -759,6 +771,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return () => generalImageConnection.setWorking(false);
   }, [view?.phase]);
   useEffect(() => { recordEngineEstimate(state.worker, view); }, [state.worker, view]);
+  const followups = generalImageFollowups(state.controller);
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
   const taskError = state.error ?? view?.error ?? null;
   function changeAllowImageServices(allowed: boolean) {
@@ -783,8 +796,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // After Keep the photo is the result: the comparison and attempt detail move into Details (MAGIC1 E4).
   const stageInDetails = !!view?.taskId;
   const stageSection = view?.taskId && stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
-                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
-                  candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
+                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels}
+                  candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null;
   if (dismissed) return null;
   return (
@@ -834,6 +847,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {view?.taskId ? (
             <>
+              {followups ? <GeneralImageFollowups session={followups} /> : null}
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
@@ -897,7 +911,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {stageInDetails && !stageOnPhoto ? stageSection : null}
               {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={allowance} /> : null}
               {generalImagePresentedPhase(view) === 'failed' ? <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.retryNotGuaranteed}</p> : null}
-              {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /> : null}
+              {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /> : null}
               <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} canRetry={canRetry} />
               {view.phase === 'needs-input' ? <GeneralImageRequestContext view={view} /> : null}
               <Outcome view={view} selected={selected} review={review} />
@@ -913,7 +927,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">
                   <p>{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
                   <p>{generalImageMeasurementCopy(selected.measurement)}</p>
-                  <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id} mask={mask} />
+                  <LocalImageReview source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} mask={mask} />
                 </div>
               </details> : null}
               <GeneralImageSetup {...setupProps} mode="summary" pace={view.pace} locked={locked} />
@@ -946,19 +960,19 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId}
         regions={view.regions ?? []} sourceSize={view.source} /> : null}
-      {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing'].includes(view.phase)) ? <GeneralImageCanvasResult
-        candidateId={selected.id} pixels={selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
+      {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing'].includes(view.phase)) ? <GeneralImageCanvasResult key={`${view.taskId}-${String(followups?.snapshot().selected ?? 0)}`}
+        candidateId={selected.id} pixels={followups?.preview() ?? selected.pixels} documentId={sourceCapture.binding.documentId} onPresentedChange={setResultLayerId}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         keepBlockedReason={canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed}
         advice={resultAdvice ?? undefined}
         busy={loadingAsset || pairing || starting || view.transitionPending}
         onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
-        onRequestRetry={() => setRetryOpen(true)}
+        onRequestRetry={() => { if (followups?.snapshot().count) void followups.send('try again'); else setRetryOpen(true); }}
         onTryAgain={reason => sendDirection(reason)}
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
-      {settingUp && cardActive ? null : <GeneralImageActionBar suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+      {settingUp && cardActive ? null : <GeneralImageActionBar suppressDirection={!!followups?.snapshot().count || retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => { if (followups?.snapshot().count) void followups.send('try again'); else setRetryOpen(true); }} resultOnPhoto={resultOnPhoto} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason}
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
