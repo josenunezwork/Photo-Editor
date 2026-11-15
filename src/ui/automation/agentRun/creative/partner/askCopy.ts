@@ -25,7 +25,7 @@ const ASK_TREATMENT_LIST = `${ASK_TREATMENTS.slice(0, -1).join(', ')}, and ${ASK
 
 export const ASK_COPY = Object.freeze({
   discarded: 'Discarded',
-  engineDisconnected: 'This change needs the image engine, which is not connected.',
+  engineDisconnected: 'This change needs the image engine. Choose Connect Image Engine to set it up.',
   connectEngine: 'Connect Image Engine…',
   editorTools: 'That’s a tool in the editor.',
   editorToolsAlternative: 'Or use the editor’s tool',
@@ -40,7 +40,7 @@ export const ASK_COPY = Object.freeze({
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
-  dropPhoto: 'Drop a photo anywhere in the window, or choose one.',
+  dropPhoto: 'Drop a photo anywhere, or open one below. Ask shows a draft before you choose Keep.',
   starters: 'Starting points', fixes: 'Quick fixes', moods: 'Moods', finishing: 'Finishing touches', moreMoods: 'More Starting Points',
   firstScreen: 'Say what you’d like, or start here; nothing changes until you choose Keep.',
   areaStarters: 'Say what you’d like for your selected area, or start here; nothing changes until you choose Keep.',
@@ -64,7 +64,9 @@ export const ASK_COPY = Object.freeze({
   tryRevision: 'Try This Revision',
   revisionDetail: 'Prepare another draft for the unresolved part of your request. Your current result stays available.',
   shortcut: 'Shift+Enter for a new line',
-  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'Create Document',
+  writeRequest: 'Describe a change before sending', finishTyping: 'Finish typing before sending',
+  waitToSend: 'Wait for the current step before sending',
+  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'New Canvas',
   noSourceDraft: 'Your words are ready. Choose a photo, then send your request when you are ready.',
   readyToAdmit: 'Ready to check this photo when you send your request.',
   interpretation: 'What I Understood', assistant: 'Ask',

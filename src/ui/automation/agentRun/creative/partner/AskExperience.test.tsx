@@ -122,7 +122,12 @@ describe('Ask controlled continuity and admission', () => {
 
   it('offers a sample beside Open Photo when there is no photo, and not once there is one', () => {
     const onTrySample = vi.fn();
-    const view = render(<AskExperience {...props({ view: noSource(), onOpenPhoto: vi.fn(), onTrySample })} />);
+    const onOpenPhoto = vi.fn();
+    const view = render(<AskExperience {...props({ view: noSource(), onOpenPhoto, onTrySample, slots: { engineStatus: <p>Engine setup</p> } })} />);
+    expect(screen.queryByText('Engine setup')).toBeNull();
+    expect(document.querySelector('[data-ask-starters]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openPhoto }));
+    expect(onOpenPhoto).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.trySample }));
     expect(onTrySample).toHaveBeenCalledTimes(1);
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onOpenPhoto: vi.fn(), onTrySample })} />);
@@ -1098,7 +1103,7 @@ it('keeps returning starting points below a balanced conversation without repeat
   expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
 });
 
-it('shows decorative live look thumbnails on starting points when a photo is open, and today pills when no photo is open', () => {
+it('shows decorative live look thumbnails on starting points when a photo is open, and a photo entry without unavailable looks when no photo is open', () => {
   const emptyWithPhoto = creativeAssignmentViewFixtureV1({ brief: null });
   const onInput = vi.fn();
   const mounted = render(
@@ -1149,8 +1154,9 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   fireEvent.click(goldenHour);
   expect(onInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'submit', text: 'golden hour' }));
 
-  // With no photo open, Ask shows plain pills and zero thumbnail tiles.
+  // Photo entry takes precedence over looks that cannot yet be previewed.
   mounted.rerender(<AskExperience {...props({ view: noSource(), canAdmitCurrentPhoto: false })} />);
   expect(document.querySelector('[data-ask-starter-tile]')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Golden hour' }).querySelector('[data-ask-starter-thumb]')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Golden hour' })).toBeNull();
+  expect(document.querySelector('[data-ask-starters]')).toBeNull();
 });

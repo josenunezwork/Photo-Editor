@@ -517,11 +517,11 @@ export function AskExperience(props: AskExperienceProps) {
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
           {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
-          {/* The invitation, not a second drop handler: the editor already accepts a photo dropped anywhere in the window. */}
+          {/* The window drop handler owns importing; this card only opens the file picker. */}
           <div data-ask-photo-target="true" className="grid justify-items-center gap-2 rounded border border-dashed border-control px-3 py-4 text-center">
             <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.dropPhoto}</p>
             <div className="flex flex-wrap justify-center gap-2">
-              {onOpenPhoto ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenPhoto}>{ASK_COPY.openPhoto}</button> : null}
+              {onOpenPhoto ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={onOpenPhoto}>{ASK_COPY.openPhoto}</button> : null}
               {onCreateDocument ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onCreateDocument}>{ASK_COPY.createDocument}</button> : null}
               {onTrySample ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onTrySample}>{ASK_COPY.trySample}</button> : null}
             </div>
@@ -542,7 +542,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
-        {!taskWorkspaceActive && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
+        {!taskWorkspaceActive && hasOpenPhoto && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
           hasPhoto={hasOpenPhoto} ranked={starterThumbnails?.ranked} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
           subjectBackground={props.subjectBackgroundEligible} engineStarters={engineStarters} engineEstimate={slots?.engineEstimate}
           measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} /> : null}
@@ -606,17 +606,17 @@ export function AskExperience(props: AskExperienceProps) {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
-      {simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
+      {hasOpenPhoto && simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
         <AskStartingPoints area={areaStarters} introduced={false} hasPhoto={hasOpenPhoto} ranked={starterThumbnails?.ranked}
           onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange} subjectBackground={props.subjectBackgroundEligible}
           engineStarters={engineStarters} engineEstimate={slots?.engineEstimate} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} />
       </div> : null}
-      {slots?.engineStatus}
+      {hasOpenPhoto ? slots?.engineStatus : null}
       <AskComposer estimate={draft.text.trim() ? slots?.engineEstimate : null} text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         areaControls={hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
-        disabledReason={duplicateReason ? null : disabledReason}
+        disabledReason={disabledReason}
         reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}

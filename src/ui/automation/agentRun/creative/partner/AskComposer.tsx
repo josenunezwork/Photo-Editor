@@ -1,3 +1,4 @@
+import { Tooltip, TooltipProvider } from '@/ui/primitives';
 import { GeneralImageCandidateOptions } from '@/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions';
 import { ArrowUp, X } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
@@ -59,7 +60,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     fieldRef.current?.focus({ preventScroll: true });
   };
   const [example, setExample] = useState(0);
-  const describedReason = disabledReason ? `${id}-reason` : reasonId ?? null;
+  const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
+  const sendReason = compositionActive ? ASK_COPY.finishTyping : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_COPY.waitToSend : null);
   return <form className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }}>
     {/* The label keeps naming the field for assistive technology at every height; a
@@ -111,14 +113,18 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           submit();
         }
       }} />
-    <button className={`${primary ? ASK_PRIMARY_CLASS : `${ASK_CONTROL_CLASS} ask-send-quiet`} absolute bottom-1.5 right-1.5 h-11 w-11 !p-0`}
-      type="submit" aria-label={submitLabel} title={submitLabel} disabled={!sendable || compositionActive}>
+    <TooltipProvider><Tooltip content={sendReason ?? submitLabel} side="top"><span
+      className="absolute bottom-1.5 right-1.5 inline-flex h-11 w-11" tabIndex={sendReason ? 0 : -1}
+      role={sendReason ? 'group' : undefined} aria-label={sendReason ?? undefined} aria-describedby={describedReason ?? undefined}>
+    <button className={`${primary ? ASK_PRIMARY_CLASS : `${ASK_CONTROL_CLASS} ask-send-quiet`} h-11 w-11 !p-0`}
+      type="submit" aria-label={submitLabel} title={sendReason ?? submitLabel} aria-describedby={describedReason ?? undefined} disabled={!sendable || compositionActive}>
       <ArrowUp size={18} aria-hidden="true" />
     </button>
+    </span></Tooltip></TooltipProvider>
     </div>
     {estimate}
     {typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={compositionActive} /> : null}
-    {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
+    {disabledReason && !reasonId ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     <div className="flex h-8 min-w-0 items-center gap-2">
       <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
         className="min-h-[1.5em] min-w-0 flex-1 truncate text-[11px] leading-4 text-muted">{showHint ? ASK_COPY.shortcut : null}</p>

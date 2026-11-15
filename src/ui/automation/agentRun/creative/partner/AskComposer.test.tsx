@@ -263,9 +263,10 @@ describe('AskComposer compact presentation', () => {
     const mounted = render(<AskComposer {...props()} />);
     const field = screen.getByRole('textbox');
     const send = screen.getByRole('button', { name: ASK_COPY.submit });
-    expect(send.parentElement).toBe(field.parentElement);
-    expect(send.getAttribute('title')).toBe(ASK_COPY.submit);
-    expect(send.className).toContain('absolute');
+    expect(send.parentElement?.parentElement).toBe(field.parentElement);
+    expect(send.getAttribute('title')).toBe(ASK_COPY.writeRequest);
+    expect(send.parentElement?.tabIndex).toBe(0);
+    expect(send.parentElement?.className).toContain('absolute');
     expect(send.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(screen.getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel }).querySelectorAll('button')).toHaveLength(2);
     const tools = field.closest('form')!.lastElementChild!;
@@ -356,4 +357,20 @@ describe('AskComposer accessible name', () => {
       expect(screen.getByRole('textbox', { name })).toBe(field);
     }
   });
+});
+
+ it('exposes the existing disabled reason to hover and keyboard focus without repeating its paragraph', () => {
+  const input = props({ text: 'warmer', disabledReason: ASK_COPY.noSource, reasonId: 'photo-needed' });
+  const mounted = render(<><p id="photo-needed">{ASK_COPY.noSource}</p><AskComposer {...input} /></>);
+  const send = screen.getByRole('button', { name: ASK_COPY.submit });
+  expect(send.getAttribute('title')).toBe(ASK_COPY.noSource);
+  expect(send.getAttribute('aria-describedby')).toBe('photo-needed');
+  expect(send.parentElement?.tabIndex).toBe(0);
+  expect(screen.getAllByText(ASK_COPY.noSource)).toHaveLength(1);
+  fireEvent.click(send);
+  expect(input.onSubmit).not.toHaveBeenCalled();
+  mounted.rerender(<AskComposer {...input} canSubmit disabledReason={null} reasonId={undefined} />);
+  const ready = screen.getByRole('button', { name: ASK_COPY.submit });
+  expect(ready.parentElement?.tabIndex).toBe(-1);
+  expect(ready.getAttribute('title')).toBe(ASK_COPY.submit);
 });
