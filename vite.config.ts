@@ -1179,6 +1179,8 @@ export default defineConfig(({ command }) => {
     minify: 'terser',
     terserOptions: { compress: { passes: 2 }, maxWorkers: 2 },
     outDir: buildOutDir,
+    // The production evaluation smoke imports each emitted application chunk before warming its peers.
+    manifest: true,
     chunkSizeWarningLimit: 900,
     // Emit sourcemaps but keep them out of the shipped JS (no sourceMappingURL
     // comment): production stacks stay symbolicatable from the .map files

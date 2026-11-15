@@ -28,6 +28,7 @@ const editorScriptTests = new Set([
   'check-automation-artifacts.test.ts',
   'check-bundle-budget.startupResidency.test.ts',
   'check-bundle-budget.test.ts',
+  'check-chunk-evaluation.test.ts',
   'check-command-palette-boundary.test.ts',
   'check-comment-conventions.test.ts',
   'check-docs-indexes.test.ts',
@@ -314,6 +315,7 @@ export const UNIT_GUARDS = [
   ['scripts/gate.test.ts', 'Planner and runner admission must not depend on the changed import graph.'],
   ['scripts/check-bundle-budget.test.ts', 'Protect shipped byte and authority boundaries.'],
   ['scripts/check-bundle-budget.startupResidency.test.ts', 'Protect startup residency.'],
+  ['scripts/check-chunk-evaluation.test.ts', 'Protect cold and entry-first production chunk evaluation orders.'],
   ['scripts/chunk-policy.test.ts', 'Protect emitted roots and precache classification.'],
   ['scripts/vite.config.chunk-policy.test.ts', 'Protect first-match chunk routing.'],
   ['scripts/check-ui-contract.test.ts', 'Protect copy and theme contracts across source text.'],
@@ -536,6 +538,7 @@ export async function main(argv = process.argv.slice(2)) {
     ...(!options.only ? [
       { name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', '10900'], env: {}, overlapGroup: 'ask-census' },
       { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts'], env: {}, needsBuild: true },
+      { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true },
     ] : []),
   ];
   const rest = options.failFast && discoveryFailures.length ? { results: [], skipped: [] } : await runSteps(steps, options.failFast);
