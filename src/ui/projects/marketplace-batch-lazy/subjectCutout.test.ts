@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { computeSubjectCutout } from './subjectCutout';
+import { computeSubjectCutout, resetRetainedSubjectCutoutRuntime } from './subjectCutout';
 import { assessCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { subjectCutoutGrid, refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 
-const runtime = vi.hoisted(() => ({ initialize: vi.fn(), segmentSelectionSet: vi.fn(), dispose: vi.fn(), alpha: null as Uint8Array | null }));
+const runtime = vi.hoisted(() => ({ instances: 0, initialize: vi.fn(), segmentSelectionSet: vi.fn(), dispose: vi.fn(), alpha: null as Uint8Array | null }));
 vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({ LocalSegmentationRuntime: class {
+  constructor() { runtime.instances += 1; }
   initialize = runtime.initialize; segmentSelectionSet = runtime.segmentSelectionSet; dispose = runtime.dispose;
 } }));
 vi.mock('@/lib/automation/spatial/localSegmentation', async importOriginal => ({
@@ -13,7 +14,7 @@ vi.mock('@/lib/automation/spatial/localSegmentation', async importOriginal => ({
 }));
 const source = { documentId: 'photo', width: 20, height: 20,
   rgba: Uint8Array.from({ length: 1600 }, (_, i) => i % 4 === 3 ? 255 : (Math.floor(i / 4) % 2) * 255) };
-beforeEach(() => { vi.clearAllMocks(); runtime.alpha = null; runtime.initialize.mockResolvedValue(undefined); runtime.segmentSelectionSet.mockResolvedValue([]); });
+beforeEach(() => { resetRetainedSubjectCutoutRuntime(); vi.clearAllMocks(); runtime.instances = 0; runtime.alpha = null; runtime.initialize.mockResolvedValue(undefined); runtime.segmentSelectionSet.mockResolvedValue([]); });
 
 describe('shared subject inference outcomes', () => {
   it('refines an admitted model mask but leaves plain-background fallback on its own path', async () => {
@@ -65,5 +66,19 @@ describe('shared subject inference outcomes', () => {
     await expect(computeSubjectCutout(source, new AbortController().signal)).rejects.toThrow('subject-cutout-unavailable');
     await expect(computeSubjectCutout(source, new AbortController().signal)).resolves.toBeNull();
     expect(runtime.dispose).toHaveBeenCalledTimes(2);
+  });
+  it('retains a warm runtime across calls when requested and resets it on failure', async () => {
+    const signal = new AbortController().signal;
+    await expect(computeSubjectCutout(source, signal, undefined, { retainRuntime: true })).resolves.toBeNull();
+    await expect(computeSubjectCutout(source, signal, undefined, { retainRuntime: true })).resolves.toBeNull();
+    expect(runtime.instances).toBe(1);
+    expect(runtime.dispose).not.toHaveBeenCalled();
+
+    runtime.segmentSelectionSet.mockRejectedValueOnce(new Error('delegate lost'));
+    await expect(computeSubjectCutout(source, signal, undefined, { retainRuntime: true })).rejects.toThrow('subject-cutout-unavailable');
+    expect(runtime.dispose).toHaveBeenCalledOnce();
+
+    await expect(computeSubjectCutout(source, signal, undefined, { retainRuntime: true })).resolves.toBeNull();
+    expect(runtime.instances).toBe(2);
   });
 });

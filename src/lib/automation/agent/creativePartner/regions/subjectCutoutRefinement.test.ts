@@ -105,4 +105,53 @@ describe('portrait grid refinement', () => {
     }
     expect(() => featherSubjectCutout(new Uint8Array(1), 2, 2)).toThrow('Invalid subject feather input');
   });
+  it('matches the full-frame separable feather reference bit-for-bit across block boundaries', () => {
+    const width = 101, height = 67;
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (x >= 28 && x <= 71 && y >= 14 && y <= 52) {
+          alpha[y * width + x] = x === 28 || x === 71 ? ((x * 37 + y * 13) % 256) : 255;
+        }
+      }
+    }
+    const radius = Math.max(1, Math.round(Math.min(width, height) / 1400));
+    const denominator = (radius + 1) ** 2;
+    const horiz = new Uint8Array(alpha.length);
+    const oracle = new Uint8Array(alpha.length);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      let sum = 0;
+      for (let dx = -radius; dx <= radius; dx += 1) sum += alpha[y * width + Math.max(0, Math.min(width - 1, x + dx))]! * (radius + 1 - Math.abs(dx));
+      horiz[y * width + x] = Math.round(sum / denominator);
+    }
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      let sum = 0;
+      for (let dy = -radius; dy <= radius; dy += 1) sum += horiz[Math.max(0, Math.min(height - 1, y + dy)) * width + x]! * (radius + 1 - Math.abs(dy));
+      oracle[y * width + x] = Math.round(sum / denominator);
+    }
+    expect(featherSubjectCutout(alpha, width, height)).toEqual(oracle);
+  });
+  it('snaps working-size product-on-white cutouts to the full-size edge without a coarse-grid halo', () => {
+    const fullW = 320, fullH = 160;
+    const workW = 80, workH = 40;
+    const rgba = new Uint8Array(fullW * fullH * 4);
+    for (let y = 0; y < fullH; y += 1) for (let x = 0; x < fullW; x += 1) {
+      const isProduct = x >= 80 && x < 240 && y >= 40 && y < 120;
+      const c = isProduct ? 30 : 252;
+      rgba.set([c, c, c, 255], (y * fullW + x) * 4);
+    }
+    // Simulate a working-size plain-background cutout with a 1-working-pixel feather at the product edge.
+    const workingSeed = new Uint8Array(workW * workH);
+    for (let y = 0; y < workH; y += 1) for (let x = 0; x < workW; x += 1) {
+      const inside = x >= 20 && x < 60 && y >= 10 && y < 30;
+      const border = x >= 19 && x <= 60 && y >= 9 && y <= 30;
+      workingSeed[y * workW + x] = inside ? 255 : border ? 96 : 0;
+    }
+    const upsampled = refineSubjectCutout({ width: fullW, height: fullH, rgba }, workingSeed, { width: workW, height: workH });
+    // White pixels 6 px outside the product box must be 0 (pure background, no white halo).
+    expect(upsampled[80 * fullW + 74]).toBe(0);
+    expect(upsampled[34 * fullW + 160]).toBe(0);
+    // Product pixels inside the box remain solid 255.
+    expect(upsampled[80 * fullW + 84]).toBe(255);
+  });
 });

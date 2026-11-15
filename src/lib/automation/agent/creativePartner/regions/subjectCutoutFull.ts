@@ -1,5 +1,5 @@
 import SubjectCutoutWorker from './subjectCutoutFull.worker?worker';
-import type { SubjectCutoutGrid } from './subjectCutoutRefinement';
+import type { SubjectCutoutGrid } from './subjectCutoutGrid';
 
 export function refineFullSubjectCutout(
   width: number, height: number, rgba: Uint8Array, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal,
