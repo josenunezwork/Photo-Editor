@@ -13,6 +13,9 @@ import {
 } from 'lucide-react';
 import {
   Suspense,
+  Children,
+  cloneElement,
+  isValidElement,
   useCallback,
   useEffect,
   useId,
@@ -784,25 +787,6 @@ function ProDockGroup({
   name: 'stack' | 'inspector';
 }) {
   const detailId = useId();
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  const expandedRef = useRef(new Set<string>());
-  const mountedRef = useRef(false);
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    const headers = [...viewport.querySelectorAll<HTMLButtonElement>(':scope > div > section > header button[aria-expanded="true"]')];
-    const expanded = new Set(headers.map(header => header.getAttribute('aria-controls')!));
-    const opened = headers.find(header => !expandedRef.current.has(header.getAttribute('aria-controls')!));
-    const mounted = mountedRef.current;
-    mountedRef.current = true;
-    expandedRef.current = expanded;
-    const section = opened?.closest('section');
-    // History reveals its exact current row; other disclosures reveal their first controls.
-    if (mounted && section && !section.querySelector('[aria-label="History timeline"]')) {
-      const body = section.querySelector<HTMLElement>(':scope > div');
-      if (body) revealProPanelDockTarget(viewport, body);
-    }
-  }, [children]);
   return (
     <section
       aria-describedby={detailId}
@@ -811,46 +795,9 @@ function ProDockGroup({
       data-pro-dock-group={name}
       role="group"
     >
-      {/*
-        The group's label used to be a 28px header row of its own, in the one
-        dock whose Layers list is starved (see PRO_DOCK_STACK_CHROME_PX): at
-        1280x720 it left room for one whole layer row. Each panel header already
-        says what the group holds, and the split handle's value text names both
-        groups, so the label is now the group's accessible name and its blurb
-        the description, with no visible row.
-      */}
       <span className="sr-only" id={detailId}>{detail}</span>
-      {/*
-        `type="auto"` rather than Radix's default `type="hover"`: this group
-        always overflows (the Layers list is unbounded, and the Inspector group
-        ships five collapsed panels below an expanded Inspector), and a bar that
-        appears only under a pointer tells a touch user nothing at all. The
-        scrollbar is absolutely positioned over the viewport, so the 288px
-        column keeps its full content width.
-      */}
-      <ScrollArea.Root className="min-h-0 min-w-0 w-full flex-1 overflow-hidden" type="auto">
-        {/*
-          `scroll-pt-9` matches `PanelHeader`'s `h-9` (36px, border-box, so the
-          `border-b` is inside it). Without it, a control focused low in a panel
-          is scrolled to the very top of this viewport and parks UNDER the
-          sticky header the round-3 change put there — WCAG 2.2 SC 2.4.11 Focus
-          Not Obscured (Minimum), an AA criterion. Scroll padding changes only
-          where the browser chooses to stop; no layout, colour or token moves.
-        */}
-        <ScrollArea.Viewport
-          className="h-full min-w-0 w-full scroll-pt-9 [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
-          data-pro-dock-scroll={name}
-          ref={viewportRef}
-        >
-          {children}
-        </ScrollArea.Viewport>
-        <ScrollArea.Scrollbar
-          className="flex w-2.5 touch-none select-none bg-panel p-0.5"
-          orientation="vertical"
-        >
-          <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
-        </ScrollArea.Scrollbar>
-      </ScrollArea.Root>
+      {Children.map(children, child => isValidElement<{ scrollGroup?: 'stack' | 'inspector' }>(child)
+        ? cloneElement(child, { scrollGroup: name }) : child)}
     </section>
   );
 }
