@@ -564,6 +564,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-size-pack', match: 'prefix', path: 'src/lib/export/pngSizePack/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/ui/projects/marketplace-batch-lazy/' },
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
+  { chunk: 'marketplace-batch', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
+  { chunk: 'marketplace-batch', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
   { chunk: 'layer-photographic-merge', match: 'prefix', path: 'src/ui/panels/layer-photographic-merge-lazy/' },
   { chunk: 'effect-settings-reuse', match: 'prefix', path: 'src/ui/panels/effect-settings-reuse-lazy/' },

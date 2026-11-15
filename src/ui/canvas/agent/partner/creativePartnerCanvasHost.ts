@@ -37,7 +37,7 @@ import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/c
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
 import { reviewedAreasMatchV1, type ReviewedAreaInspectionResultV1, type ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
-import { askStarterPhotoContentKey, renderAskStarterThumbnailsBatchV1 } from './askStarterThumbnails';
+import { askStarterModelKey, askStarterPhotoContentKey, renderAskStarterThumbnailsBatchV1 } from './askStarterThumbnails';
 import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1,
   CreativePartnerRegionReviewV1, CreativePartnerSelectedAreaControlsV1, CreativePartnerSelectedAreaViewV1, CreativePartnerSourceRefusalDetailV1,
   CreativePartnerStarterThumbnailsJobV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
@@ -451,9 +451,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (targets && native) {
         const adapter = native;
         const preparation = await loadSubjectBackground();
+        let preResolvedBackground: Uint8Array | null = null;
         if (isBackgroundBlurOnlyRequestV1(request.text, request.attempt.origin)) {
-          const alpha8 = await preparation.resolve('background', signal);
-          if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
+          if (!subjectBackgroundRegions.has('background')) {
+            preResolvedBackground = await preparation.resolve('background', signal);
+            if (!preResolvedBackground) return refused(signal.aborted ? 'cancelled' : 'unsupported');
+          } else if (await preparation.prepare() !== 'ready') {
+            return refused(signal.aborted ? 'cancelled' : 'unsupported');
+          }
           if (native !== adapter || !environmentCurrent()) return refused('stale-source');
           if (preparation.isBackgroundFeatureless()) {
             const clauseId = `intent-${request.attempt.intentRevision}-0`;
@@ -474,7 +479,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         for (const target of targets) {
           let region = subjectBackgroundRegions.get(target.target);
           if (!region) {
-            const alpha8 = await preparation.resolve(target.target, signal);
+            const alpha8 = target.target === 'background' && preResolvedBackground
+              ? preResolvedBackground
+              : await preparation.resolve(target.target, signal);
+            if (target.target === 'background') preResolvedBackground = null;
             if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
             const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: target.target, alpha8, forKeep: keepSignal => preparation.forKeep(target.target, keepSignal) }, signal);
@@ -897,7 +905,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       read: () => {
         if (!native || !bound || !environmentCurrent() || !native.sourceIsCurrent()) return null;
         const source = native.getSource();
-        return { identity: bound.document, width: source.width, height: source.height, revision: source.revision, sourceTier: source.sourceTier };
+        const plain = creativePartnerDocumentWithoutSelectionV1(bound.document);
+        const versionKey = typeof bound.renderer.getSourceRevision === 'function' && typeof bound.renderer.resources?.getMaskGeneration === 'function'
+          ? askStarterPhotoContentKey(plain, bound.renderer)
+          : `${plain.revision}#${askStarterModelKey(plain)}`;
+        return { identity: bound.document, width: source.width, height: source.height, revision: source.revision, sourceTier: source.sourceTier, versionKey, cacheScope: bound.renderer };
       },
       capture: source => {
         if (!bound || !environmentCurrent() || bound.document !== source.identity) return null;
@@ -910,13 +922,21 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       capturePreview: source => {
         if (!bound || !environmentCurrent() || bound.document !== source.identity) return null;
         const sample = bound.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(bound.document), 1500);
+        bound.renderer.warmSubjectCutoutGpuRefiner?.();
         ports.markDirty();
         return sample;
+      },
+      refineFullFromSource: async (source, seed, grid, signal) => {
+        if (signal.aborted || !bound || !environmentCurrent() || bound.document !== source.identity) return null;
+        if (typeof bound.renderer.refineSubjectCutoutGpu !== 'function') return null;
+        const refined = await bound.renderer.refineSubjectCutoutGpu(creativePartnerDocumentWithoutSelectionV1(bound.document), seed, grid);
+        ports.markDirty();
+        return refined;
       },
       cutout: async (source, rgba, signal) => {
         const documentId = bound?.document.id ?? '';
         const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-        return (await computeSubjectCutout({ ...source, rgba, documentId }, signal))?.alpha ?? null;
+        return await computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, { retainRuntime: true });
       },
       createReview: () => session.createRegionReview(), cancelReview: review => session.cancelRegionReview(review),
     });

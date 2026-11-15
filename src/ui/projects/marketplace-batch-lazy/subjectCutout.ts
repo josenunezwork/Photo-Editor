@@ -1,6 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 export interface SubjectCutoutSource {
   readonly width: number;
@@ -9,21 +10,34 @@ export interface SubjectCutoutSource {
   readonly documentId: string;
 }
 
+export interface ComputeSubjectCutoutOptions {
+  readonly retainRuntime?: boolean;
+}
+
+let retainedRuntime: LocalSegmentationRuntime | null = null;
+
+export function resetRetainedSubjectCutoutRuntime(): void {
+  retainedRuntime?.dispose();
+  retainedRuntime = null;
+}
+
 /** Shared inference and fallback; callers own source admission and publication. */
 export async function computeSubjectCutout(
   pixels: SubjectCutoutSource,
   signal: AbortSignal,
   onInference: () => void = () => undefined,
+  options?: ComputeSubjectCutoutOptions,
 ): Promise<ReturnType<typeof chooseMarketplaceCutout>> {
   signal.throwIfAborted();
   let alpha: Uint8Array | null = null;
   let unavailable = false;
+  const retain = options?.retainRuntime === true;
   try {
     const [{ LocalSegmentationRuntime }, { readLocalSegmentationSelectionCandidateAlpha8 }] = await Promise.all([
       import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime'),
       import('@/lib/automation/spatial/localSegmentation'),
     ]);
-    const runtime = new LocalSegmentationRuntime();
+    const runtime = retain ? (retainedRuntime ??= new LocalSegmentationRuntime()) : new LocalSegmentationRuntime();
     try {
       await runtime.initialize(signal);
       signal.throwIfAborted();
@@ -35,7 +49,15 @@ export async function computeSubjectCutout(
       const candidates = await runtime.segmentSelectionSet({ binding, rgba: pixels.rgba, kinds: ['subject'], signal });
       const candidate = candidates[0]?.candidate;
       alpha = candidate ? readLocalSegmentationSelectionCandidateAlpha8(candidate) : null;
-    } finally { runtime.dispose(); }
+    } catch (error) {
+      if (retain && !signal.aborted && retainedRuntime === runtime) {
+        runtime.dispose();
+        retainedRuntime = null;
+      }
+      throw error;
+    } finally {
+      if (!retain) runtime.dispose();
+    }
   } catch { signal.throwIfAborted(); unavailable = true; }
   signal.throwIfAborted();
   const chosen = chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, alpha);

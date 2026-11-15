@@ -298,6 +298,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const demonstrations = new WeakMap<object, { selection: DemonstrationSelectionV1; graph: CreativeAssignmentGraphV1; beforeAnchor: CreativePartnerNativeEnvironmentV1; environment: CreativePartnerNativeEnvironmentV1 }>();
   const masks = new Map<string, Mask>();
   const refinedMasks = new WeakMap<Mask, Uint8Array>();
+  const previewMaskData = new WeakMap<Mask, Float32Array>();
   let subjectBackgroundCapability: SubjectBackgroundCapabilityV1 | undefined;
   let subjectBackgroundRegions: CreativeAssignmentRegionV1[] = [];
   const reviews = new WeakMap<object, CreativePartnerKeepTicketV1>();
@@ -448,8 +449,16 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (r.kind === 'frozen-reference') return [];
         if (r.kind !== 'mask-only') throw new Error('cp-resource-strategy-unavailable');
         const mask = c.masks.find(m => m.region.regionId === r.regionId);
-        const resource = mask && buildCreativeRegionMaskResourceV1(creativePartnerRegionSnapshotV1(mask), r.targetLayerId, c.attempt.origin === 'local' ? Number.MAX_SAFE_INTEGER : undefined);
+        if (!mask) throw new Error('cp-region-resource-unavailable');
+        if (mask.localPreview) {
+          const cachedData = previewMaskData.get(mask);
+          if (cachedData) {
+            return [Object.freeze({ kind: 'mask' as const, layerId: r.targetLayerId, width: mask.region.width, height: mask.region.height, data: cachedData })];
+          }
+        }
+        const resource = buildCreativeRegionMaskResourceV1(creativePartnerRegionSnapshotV1(mask), r.targetLayerId, c.attempt.origin === 'local' ? Number.MAX_SAFE_INTEGER : undefined);
         if (!resource) throw new Error('cp-region-resource-unavailable');
+        if (mask.localPreview) previewMaskData.set(mask, resource.data);
         return [resource];
       });
       if (resourceRequests.length && ports.previewTransientResources({ ownerToken: ports.ownerToken, leaseToken: shown.leaseToken, resources: resourceRequests }).code !== 'installed') {
@@ -542,13 +551,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async verifyKept(p, built) {
       const c = claimCandidates.get(p);
       if (!c || c.attempt.origin !== 'local' || c.protection) return !!c;
+      let provenNativeDigest: string | null = null;
       if (!await proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
-        isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal })) return false;
-      const kept = await digestCreativePartnerNativeFrameV1({ renderer, document: built.document,
+        isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
+        onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
+      const keptDigest = provenNativeDigest ?? (await digestCreativePartnerNativeFrameV1({ renderer, document: built.document,
         width: sourceDocument.width, height: sourceDocument.height, storage, localPreview: true,
-        isCurrent: () => current(c) && c.releasedForKeep && absent(c) });
-      if (!kept || !c.proof) return false;
-      c.proof = { ...c.proof, nativeDigest: kept.nativeDigest };
+        isCurrent: () => current(c) && c.releasedForKeep && absent(c) }))?.nativeDigest ?? null;
+      if (!keptDigest || !c.proof) return false;
+      c.proof = { ...c.proof, nativeDigest: keptDigest };
       return true;
     },
     onPublication(p, publication) {

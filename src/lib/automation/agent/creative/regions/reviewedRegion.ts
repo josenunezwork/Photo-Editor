@@ -17,7 +17,13 @@ export function creativeAcceptedRegionIsValidV1(snapshot: CreativeAcceptedRegion
     if (!(approvedAlpha8 instanceof Uint8Array) || approvedAlpha8.length !== binding.width * binding.height) return false;
     if (reviewedSelectionAlpha8DigestV1(binding.width, binding.height, approvedAlpha8) !== binding.maskDigest) return false;
     // A keep-complement proof needs both affected support and protected support.
-    return approvedAlpha8.some(value => value > 0) && approvedAlpha8.some(value => value === 0);
+    let hasAffected = false, hasProtected = false;
+    for (let i = 0; i < approvedAlpha8.length; i += 1) {
+      if (approvedAlpha8[i]! > 0) hasAffected = true;
+      else hasProtected = true;
+      if (hasAffected && hasProtected) return true;
+    }
+    return false;
   } catch { return false; }
 }
 

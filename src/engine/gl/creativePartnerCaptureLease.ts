@@ -69,6 +69,14 @@ export function createCreativePartnerCaptureRegistryV1(gl: WebGL2RenderingContex
     },
     isCurrent: current,
     release,
+    take(ticket: CreativePartnerNativeCaptureV1): Framebuffer | null {
+      if (!current(ticket)) return null;
+      const entry = entries.get(ticket);
+      if (!entry) return null;
+      entries.delete(ticket); ownedTextures.delete(entry.framebuffer.texture); retainedBytes -= ticket.retainedBytes;
+      entry.signal.removeEventListener('abort', entry.revoke);
+      return entry.framebuffer;
+    },
     revokeAll,
     snapshot: () => Object.freeze({ captures: entries.size, retainedBytes, disposed }),
     dispose() { if (disposed) return; disposed = true; revokeAll(); gl.canvas.removeEventListener('webglcontextlost', contextLost); },

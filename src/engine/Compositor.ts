@@ -1,5 +1,6 @@
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
 import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV1 } from './gl/creativePartnerGpuProof';
+import type { SubjectCutoutGpuRefiner } from './gl/subjectCutoutGpuRefine';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import type { Document } from '@/model/Document';
 import { recordFrameTiming } from './gl/programDiagnostics';
@@ -750,6 +751,7 @@ export class Compositor {
   private contentGeneration = 0;
   private creativeCaptures: CreativePartnerCaptureRegistryV1 | null = null;
   private creativeGpuProof: CreativePartnerGpuProofV1 | null = null;
+  private subjectCutoutGpuRefiner: SubjectCutoutGpuRefiner | null = null;
   private disposed = false;
   private backdropGeneration = 0;
   /**
@@ -1894,6 +1896,8 @@ export class Compositor {
     this.programWarmup?.dispose();
     this.creativeGpuProof?.dispose();
     this.creativeGpuProof = null;
+    this.subjectCutoutGpuRefiner?.dispose();
+    this.subjectCutoutGpuRefiner = null;
     this.creativeCaptures?.dispose();
     this.releaseComparisonSnapshot();
     this.releaseTransientComparisonCheckpoint();
@@ -2255,7 +2259,93 @@ export class Compositor {
     return !this.disposed && (this.creativeCaptures?.isCurrent(ticket) ?? false);
   }
 
-  releaseCreativeNativeCapture(ticket: CreativePartnerNativeCaptureV1): void { this.creativeCaptures?.release(ticket); }
+  releaseCreativeNativeCapture(ticket: CreativePartnerNativeCaptureV1): void {
+    if (!this.creativeCaptures) return;
+    if (!this.disposed && !this.isContextLost()) {
+      const fb = this.creativeCaptures.take(ticket);
+      if (fb) {
+        if (fb.texture.internalFormat === this.formats.internalFormat) {
+          if (!this.accumulatorA && fb !== this.accumulatorB) {
+            this.accumulatorA = fb;
+            return;
+          }
+          if (
+            !this.accumulatorB
+            && fb !== this.accumulatorA
+            && (!this.accumulatorA || (fb.texture.width === this.accumulatorA.texture.width && fb.texture.height === this.accumulatorA.texture.height))
+          ) {
+            this.accumulatorB = fb;
+            return;
+          }
+        }
+        fb.destroy();
+        return;
+      }
+    }
+    this.creativeCaptures.release(ticket);
+  }
+
+  /**
+   * Reclaims a proven final Keep capture as the live composite cache for `revision`, avoiding
+   * a second full-resolution Gaussian blur or adjustment pass when Keep commits immediately after.
+   */
+  promoteCreativeNativeCaptureToComposite(
+    ticket: CreativePartnerNativeCaptureV1,
+    document: Document,
+    revision: number,
+  ): void {
+    if (this.disposed || this.isContextLost() || !this.creativeCaptures) {
+      this.creativeCaptures?.release(ticket);
+      return;
+    }
+    const fb = this.creativeCaptures.take(ticket);
+    if (!fb) return;
+    if (
+      fb.texture.internalFormat !== this.formats.internalFormat
+      || fb.texture.width !== document.width
+      || fb.texture.height !== document.height
+    ) {
+      fb.destroy();
+      return;
+    }
+    if (this.accumulatorA && this.accumulatorA !== fb) {
+      if (
+        !this.accumulatorB
+        && this.accumulatorA.texture.width === document.width
+        && this.accumulatorA.texture.height === document.height
+      ) {
+        this.accumulatorB = this.accumulatorA;
+      } else {
+        this.accumulatorA.destroy();
+      }
+    }
+    this.accumulatorA = fb;
+    if (
+      this.accumulatorB
+      && (this.accumulatorB.texture.width !== document.width || this.accumulatorB.texture.height !== document.height)
+    ) {
+      this.accumulatorB.destroy();
+      this.accumulatorB = null;
+    }
+    this.accumulatorB ??= Framebuffer.create(this.gl, {
+      width: document.width,
+      height: document.height,
+      internalFormat: this.formats.internalFormat,
+      format: this.formats.format,
+      type: this.formats.type,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    this.cachedComposite = fb;
+    this.cachedDocumentId = document.id;
+    this.cachedLayers = document.layers;
+    this.cachedSelection = document.selection;
+    this.cachedRevision = revision;
+    this.cachedVariant = 'full';
+    this.cachedWidth = document.width;
+    this.cachedHeight = document.height;
+    this.pendingDirty = null;
+  }
 
   /**
    * Exhaustive GPU native-frame reduction for large local Ask sessions (ADR 0124).
@@ -2344,6 +2434,35 @@ export class Compositor {
       return false;
     }
     return (await gpuProof.finishComplement(pending)) && check();
+  }
+
+  warmSubjectCutoutGpuRefiner(): void {
+    if (this.disposed || this.isContextLost() || this.subjectCutoutGpuRefiner) return;
+    void import('./gl/subjectCutoutGpuRefine').then(({ createSubjectCutoutGpuRefiner }) => {
+      if (!this.disposed && !this.isContextLost()) {
+        this.subjectCutoutGpuRefiner ??= createSubjectCutoutGpuRefiner(this.gl);
+      }
+    }).catch(() => undefined);
+  }
+
+  /**
+   * Refines a working-size subject cutout seed directly against `document`'s resident GPU composite,
+   * returning canonical top-left alpha8 bytes without reading back a full-resolution RGBA8 copy.
+   */
+  async refineSubjectCutoutGpu(
+    document: Document,
+    seed: Uint8Array,
+    grid: Readonly<{ width: number; height: number }>,
+  ): Promise<Uint8Array | null> {
+    if (this.disposed || this.isContextLost() || document.width < 1 || document.height < 1) {
+      return null;
+    }
+    const { createSubjectCutoutGpuRefiner } = await import('./gl/subjectCutoutGpuRefine');
+    if (this.disposed || this.isContextLost()) return null;
+    this.subjectCutoutGpuRefiner ??= createSubjectCutoutGpuRefiner(this.gl);
+    const texture = this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture;
+    if (texture.width !== document.width || texture.height !== document.height) return null;
+    return this.subjectCutoutGpuRefiner.refine(texture, seed, grid);
   }
 
   /** Main native pixel allocations. Driver/shader overhead and incidental presentation owners are separate. */
@@ -3296,17 +3415,18 @@ export class Compositor {
     const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
     const width = Math.max(1, Math.round(document.width * scale));
     const height = Math.max(1, Math.round(document.height * scale));
-    // A single unedited opaque raster layer equals its resident texture; downsampling it directly avoids
-    // reallocating and rendering a full-resolution float accumulator when native capture just leased the previous one.
-    if (width < document.width || height < document.height) {
-      const direct = this.directSingleLayerSampleTexture(document);
-      if (direct) {
-        try {
-          direct.setFilter(this.gl.LINEAR);
-          return this.readTextureSrgb(direct, width, height, false);
-        } finally {
-          direct.setFilter(this.gl.NEAREST);
-        }
+    // A single unedited opaque raster layer equals its resident texture; reading or downsampling it
+    // directly avoids reallocating and rendering a full-resolution float accumulator.
+    const direct = this.directSingleLayerSampleTexture(document);
+    if (direct) {
+      if (width === document.width && height === document.height) {
+        return this.readTextureSrgb(direct, width, height, false);
+      }
+      try {
+        direct.setFilter(this.gl.LINEAR);
+        return this.readTextureSrgb(direct, width, height, false);
+      } finally {
+        direct.setFilter(this.gl.NEAREST);
       }
     }
     const composite = this.composite(document);

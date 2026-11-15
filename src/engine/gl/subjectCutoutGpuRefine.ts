@@ -1,0 +1,461 @@
+import { colorManagementGLSL } from '@/engine/shaders/common';
+import { withCreativePartnerCaptureGlStateV1 } from './creativePartnerCaptureLease';
+import type { Texture } from './texture';
+
+const quadVertexShader = `#version 300 es
+void main() {
+  vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  gl_Position = vec4(pos, 0.0, 1.0);
+}`;
+
+const coarseCellFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D uSource;
+uniform sampler2D uSeed;
+uniform ivec2 uSize;
+uniform ivec2 uGrid;
+uniform ivec2 uSeedSize;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  ivec2 cell = ivec2(gl_FragCoord.xy);
+  int px = min(uSize.x - 1, int(floor((float(cell.x) + 0.5) * float(uSize.x) / float(uGrid.x))));
+  int py = min(uSize.y - 1, int(floor((float(cell.y) + 0.5) * float(uSize.y) / float(uGrid.y))));
+  vec4 src = texelFetch(uSource, ivec2(px, uSize.y - 1 - py), 0);
+  vec3 srgb = clamp(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), 0.0, 1.0);
+  ivec2 seedCoord = (uSeedSize.x == uGrid.x && uSeedSize.y == uGrid.y) ? cell : ivec2(px, py);
+  float alpha = texelFetch(uSeed, seedCoord, 0).r;
+  outColor = vec4(srgb, alpha);
+}`;
+
+const refinePassFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D uSource;
+uniform sampler2D uCoarse;
+uniform ivec2 uSize;
+uniform ivec2 uGrid;
+out float outAlpha;
+${colorManagementGLSL}
+void main() {
+  ivec2 coord = ivec2(gl_FragCoord.xy);
+  float gx = clamp((float(coord.x) + 0.5) * float(uGrid.x) / float(uSize.x) - 0.5, 0.0, float(uGrid.x - 1));
+  float gy = clamp((float(coord.y) + 0.5) * float(uGrid.y) / float(uSize.y) - 0.5, 0.0, float(uGrid.y - 1));
+  int x0 = int(floor(gx));
+  int x1 = min(uGrid.x - 1, x0 + 1);
+  int y0 = int(floor(gy));
+  int y1 = min(uGrid.y - 1, y0 + 1);
+  float fx = gx - float(x0);
+  float fy = gy - float(y0);
+
+  float c00 = floor(texelFetch(uCoarse, ivec2(x0, y0), 0).a * 255.0 + 0.5);
+  float c01 = floor(texelFetch(uCoarse, ivec2(x1, y0), 0).a * 255.0 + 0.5);
+  float c10 = floor(texelFetch(uCoarse, ivec2(x0, y1), 0).a * 255.0 + 0.5);
+  float c11 = floor(texelFetch(uCoarse, ivec2(x1, y1), 0).a * 255.0 + 0.5);
+  if (c00 == 0.0 && c01 == 0.0 && c10 == 0.0 && c11 == 0.0) {
+    outAlpha = 0.0;
+    return;
+  }
+  float smoothAlpha = mix(mix(c00, c01, fx), mix(c10, c11, fx), fy);
+  if (smoothAlpha <= 0.0) {
+    outAlpha = 0.0;
+    return;
+  }
+  if (smoothAlpha >= 255.0) {
+    outAlpha = 1.0;
+    return;
+  }
+
+  vec3 srcLin = clamp(texelFetch(uSource, ivec2(coord.x, uSize.y - 1 - coord.y), 0).rgb, 0.0, 1.0);
+  vec3 srcSrgb255 = floor(clamp(linear_to_srgb(srcLin), 0.0, 1.0) * 255.0 + 0.5);
+  vec3 pixLin = srgb_to_linear(srcSrgb255 / 255.0);
+
+  int yyMin = max(0, y0 - 1);
+  int yyMax = min(uGrid.y - 1, y0 + 2);
+  int xxMin = max(0, x0 - 1);
+  int xxMax = min(uGrid.x - 1, x0 + 2);
+
+  float weighted = 0.0;
+  float total = 0.0;
+  float fw = 0.0;
+  float bw = 0.0;
+  vec3 fLin = vec3(0.0);
+  vec3 bLin = vec3(0.0);
+
+  for (int dy = 0; dy < 4; dy++) {
+    int yy = yyMin + dy;
+    if (yy > yyMax) break;
+    float dy2 = (float(yy) - gy) * (float(yy) - gy);
+    for (int dx = 0; dx < 4; dx++) {
+      int xx = xxMin + dx;
+      if (xx > xxMax) break;
+      vec4 cell = texelFetch(uCoarse, ivec2(xx, yy), 0);
+      vec3 cellSrgb255 = floor(cell.rgb * 255.0 + 0.5);
+      float sampleAlpha = floor(cell.a * 255.0 + 0.5);
+      vec3 diffSrgb = srcSrgb255 - cellSrgb255;
+      int distBin = min(6099, int(dot(diffSrgb, diffSrgb)) >> 5);
+      float spatial = (float(xx) - gx) * (float(xx) - gx) + dy2;
+      float spBin = min(32.0, floor(spatial * 2.0 + 0.5));
+      float weight = exp(-float(distBin) * 32.0 / 3200.0) * exp(-spBin / 3.0);
+      total += weight;
+      weighted += weight * sampleAlpha;
+      vec3 cellLin = srgb_to_linear(cellSrgb255 / 255.0);
+      float fraction = sampleAlpha / 255.0;
+      float fg = weight * fraction;
+      float bg = weight * (1.0 - fraction);
+      fw += fg;
+      bw += bg;
+      fLin += fg * cellLin;
+      bLin += bg * cellLin;
+    }
+  }
+
+  float val = total > 0.00001 ? weighted / total : smoothAlpha;
+  if (fw > 0.0 && bw > 0.0) {
+    vec3 bMean = bLin / bw;
+    vec3 line = fLin / fw - bMean;
+    float contrast = dot(line, line);
+    if (contrast > (20.0 / 255.0) * (20.0 / 255.0)) {
+      val = 255.0 * clamp(dot(pixLin - bMean, line) / contrast, 0.0, 1.0);
+    }
+  }
+  outAlpha = floor(clamp(val, 0.0, 255.0) + 0.5) / 255.0;
+}`;
+
+const featherHorizontalFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D uInput;
+uniform ivec2 uSize;
+uniform int uRadius;
+out float outAlpha;
+void main() {
+  ivec2 coord = ivec2(gl_FragCoord.xy);
+  int r = uRadius;
+  int denom = (r + 1) * (r + 1);
+  int sum = 0;
+  for (int dx = -32; dx <= 32; dx++) {
+    if (dx < -r) continue;
+    if (dx > r) break;
+    int sx = clamp(coord.x + dx, 0, uSize.x - 1);
+    int a = int(floor(texelFetch(uInput, ivec2(sx, coord.y), 0).r * 255.0 + 0.5));
+    sum += a * (r + 1 - abs(dx));
+  }
+  int rounded = (sum * 2 + denom) / (2 * denom);
+  outAlpha = float(rounded) / 255.0;
+}`;
+
+const featherVerticalPackFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D uInput;
+uniform ivec2 uSize;
+uniform int uRadius;
+out vec4 outColor;
+void main() {
+  ivec2 outCoord = ivec2(gl_FragCoord.xy);
+  int baseX = outCoord.x * 4;
+  int x0 = min(baseX, uSize.x - 1);
+  int x1 = min(baseX + 1, uSize.x - 1);
+  int x2 = min(baseX + 2, uSize.x - 1);
+  int x3 = min(baseX + 3, uSize.x - 1);
+  int r = uRadius;
+  int denom = (r + 1) * (r + 1);
+  ivec4 sums = ivec4(0);
+  for (int dy = -32; dy <= 32; dy++) {
+    if (dy < -r) continue;
+    if (dy > r) break;
+    int sy = clamp(outCoord.y + dy, 0, uSize.y - 1);
+    int w = r + 1 - abs(dy);
+    int a0 = int(floor(texelFetch(uInput, ivec2(x0, sy), 0).r * 255.0 + 0.5));
+    int a1 = int(floor(texelFetch(uInput, ivec2(x1, sy), 0).r * 255.0 + 0.5));
+    int a2 = int(floor(texelFetch(uInput, ivec2(x2, sy), 0).r * 255.0 + 0.5));
+    int a3 = int(floor(texelFetch(uInput, ivec2(x3, sy), 0).r * 255.0 + 0.5));
+    sums += ivec4(a0, a1, a2, a3) * w;
+  }
+  ivec4 rounded = (sums * 2 + ivec4(denom)) / (2 * denom);
+  outColor = vec4(rounded) / 255.0;
+}`;
+
+interface ScratchFbo {
+  readonly framebuffer: WebGLFramebuffer;
+  readonly texture: WebGLTexture;
+  readonly width: number;
+  readonly height: number;
+}
+
+function compileProgram(gl: WebGL2RenderingContext, fragmentSrc: string): WebGLProgram | null {
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  const fs = gl.createShader(gl.FRAGMENT_SHADER);
+  const program = gl.createProgram();
+  if (!vs || !fs || !program) {
+    if (vs) gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
+    if (program) gl.deleteProgram(program);
+    return null;
+  }
+  try {
+    gl.shaderSource(vs, quadVertexShader);
+    gl.compileShader(vs);
+    if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
+      gl.deleteProgram(program);
+      return null;
+    }
+    gl.shaderSource(fs, fragmentSrc);
+    gl.compileShader(fs);
+    if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+      gl.deleteProgram(program);
+      return null;
+    }
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program);
+      return null;
+    }
+    return program;
+  } finally {
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+  }
+}
+
+function createTarget(
+  gl: WebGL2RenderingContext,
+  width: number,
+  height: number,
+  internalFormat: number,
+  format: number,
+): ScratchFbo | null {
+  const texture = gl.createTexture();
+  const framebuffer = gl.createFramebuffer();
+  if (!texture || !framebuffer) {
+    if (texture) gl.deleteTexture(texture);
+    if (framebuffer) gl.deleteFramebuffer(framebuffer);
+    return null;
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, format, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer);
+  gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  if (gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteTexture(texture);
+    return null;
+  }
+  return { framebuffer, texture, width, height };
+}
+
+function destroyTarget(gl: WebGL2RenderingContext, target: ScratchFbo | null): void {
+  if (!target) return;
+  gl.deleteFramebuffer(target.framebuffer);
+  gl.deleteTexture(target.texture);
+}
+
+/**
+ * Evaluates edge-aware subject cutout refinement and separable triangular feathering on the GPU
+ * directly from the resident linear-light source texture, reading back a single packed 1-byte-per-pixel
+ * alpha buffer (`ceil(W / 4) × H` RGBA8) instead of a full-resolution RGBA8 image copy.
+ */
+export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
+  let vao: WebGLVertexArrayObject | null = null;
+  let coarseProg: WebGLProgram | null = null;
+  let refineProg: WebGLProgram | null = null;
+  let featherHProg: WebGLProgram | null = null;
+  let featherVProg: WebGLProgram | null = null;
+  let disposed = false;
+
+  return {
+    refine(
+      sourceTexture: Texture,
+      seed: Uint8Array,
+      grid: Readonly<{ width: number; height: number }>,
+    ): Uint8Array | null {
+      const width = sourceTexture.width;
+      const height = sourceTexture.height;
+      if (
+        disposed
+        || gl.isContextLost()
+        || !Number.isSafeInteger(width)
+        || !Number.isSafeInteger(height)
+        || width < 1
+        || height < 1
+        || !Number.isSafeInteger(grid.width)
+        || !Number.isSafeInteger(grid.height)
+        || grid.width < 1
+        || grid.height < 1
+        || grid.width > width
+        || grid.height > height
+        || (seed.length !== grid.width * grid.height && seed.length !== width * height)
+      ) {
+        return null;
+      }
+      if (grid.width === width && grid.height === height) {
+        return seed.slice();
+      }
+      const radius = Math.max(1, Math.round(Math.min(width, height) / 1400));
+      if (radius > 32) return null;
+
+      return withCreativePartnerCaptureGlStateV1(gl, () => {
+        // Clear any sticky error before validating our own pipeline passes.
+        while (gl.getError() !== gl.NO_ERROR) {
+          // drain
+        }
+        vao ??= gl.createVertexArray();
+        coarseProg ??= compileProgram(gl, coarseCellFragmentShader);
+        refineProg ??= compileProgram(gl, refinePassFragmentShader);
+        featherHProg ??= compileProgram(gl, featherHorizontalFragmentShader);
+        featherVProg ??= compileProgram(gl, featherVerticalPackFragmentShader);
+        if (!vao || !coarseProg || !refineProg || !featherHProg || !featherVProg) return null;
+
+        let seedTex: WebGLTexture | null = null;
+        let coarseTarget: ScratchFbo | null = null;
+        let refinedTarget: ScratchFbo | null = null;
+        let horizTarget: ScratchFbo | null = null;
+        let packedTarget: ScratchFbo | null = null;
+        const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+        const packFields = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_PIXELS, gl.PACK_SKIP_ROWS];
+        const previousPack = packFields.map(field => gl.getParameter(field) as number);
+
+        try {
+          const seedW = seed.length === grid.width * grid.height ? grid.width : width;
+          const seedH = seed.length === grid.width * grid.height ? grid.height : height;
+          seedTex = gl.createTexture();
+          if (!seedTex) return null;
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, seedTex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, seedW, seedH, 0, gl.RED, gl.UNSIGNED_BYTE, seed);
+
+          coarseTarget = createTarget(gl, grid.width, grid.height, gl.RGBA8, gl.RGBA);
+          refinedTarget = createTarget(gl, width, height, gl.R8, gl.RED);
+          horizTarget = createTarget(gl, width, height, gl.R8, gl.RED);
+          const packedWidth = Math.ceil(width / 4);
+          packedTarget = createTarget(gl, packedWidth, height, gl.RGBA8, gl.RGBA);
+          if (!coarseTarget || !refinedTarget || !horizTarget || !packedTarget) return null;
+
+          gl.bindVertexArray(vao);
+
+          // Pass 0: sample cell-center sRGB colours and seed alphas into gw × gh RGBA8.
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, coarseTarget.framebuffer);
+          gl.viewport(0, 0, grid.width, grid.height);
+          gl.useProgram(coarseProg);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, sourceTexture.handle);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, seedTex);
+          gl.uniform1i(gl.getUniformLocation(coarseProg, 'uSource'), 0);
+          gl.uniform1i(gl.getUniformLocation(coarseProg, 'uSeed'), 1);
+          gl.uniform2i(gl.getUniformLocation(coarseProg, 'uSize'), width, height);
+          gl.uniform2i(gl.getUniformLocation(coarseProg, 'uGrid'), grid.width, grid.height);
+          gl.uniform2i(gl.getUniformLocation(coarseProg, 'uSeedSize'), seedW, seedH);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          // Pass 1: edge-aware colour-line + spatial refinement at full W × H into R8.
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, refinedTarget.framebuffer);
+          gl.viewport(0, 0, width, height);
+          gl.useProgram(refineProg);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, sourceTexture.handle);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, coarseTarget.texture);
+          gl.uniform1i(gl.getUniformLocation(refineProg, 'uSource'), 0);
+          gl.uniform1i(gl.getUniformLocation(refineProg, 'uCoarse'), 1);
+          gl.uniform2i(gl.getUniformLocation(refineProg, 'uSize'), width, height);
+          gl.uniform2i(gl.getUniformLocation(refineProg, 'uGrid'), grid.width, grid.height);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          destroyTarget(gl, coarseTarget);
+          coarseTarget = null;
+          gl.deleteTexture(seedTex);
+          seedTex = null;
+
+          // Pass 2: horizontal triangular feather into R8.
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, horizTarget.framebuffer);
+          gl.viewport(0, 0, width, height);
+          gl.useProgram(featherHProg);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, refinedTarget.texture);
+          gl.uniform1i(gl.getUniformLocation(featherHProg, 'uInput'), 0);
+          gl.uniform2i(gl.getUniformLocation(featherHProg, 'uSize'), width, height);
+          gl.uniform1i(gl.getUniformLocation(featherHProg, 'uRadius'), radius);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          destroyTarget(gl, refinedTarget);
+          refinedTarget = null;
+
+          // Pass 3: vertical triangular feather + 4-pixel byte pack into ceil(W / 4) × H RGBA8.
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, packedTarget.framebuffer);
+          gl.viewport(0, 0, packedWidth, height);
+          gl.useProgram(featherVProg);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, horizTarget.texture);
+          gl.uniform1i(gl.getUniformLocation(featherVProg, 'uInput'), 0);
+          gl.uniform2i(gl.getUniformLocation(featherVProg, 'uSize'), width, height);
+          gl.uniform1i(gl.getUniformLocation(featherVProg, 'uRadius'), radius);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          destroyTarget(gl, horizTarget);
+          horizTarget = null;
+
+          const rawStride = packedWidth * 4;
+          const raw = new Uint8Array(rawStride * height);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, packedTarget.framebuffer);
+          gl.readBuffer(gl.COLOR_ATTACHMENT0);
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+          for (const field of packFields) gl.pixelStorei(field, field === gl.PACK_ALIGNMENT ? 1 : 0);
+          gl.readPixels(0, 0, packedWidth, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+          if (gl.getError() !== gl.NO_ERROR) return null;
+
+          if (rawStride === width) return raw;
+          const out = new Uint8Array(width * height);
+          for (let y = 0; y < height; y += 1) {
+            const srcOffset = y * rawStride;
+            out.set(raw.subarray(srcOffset, srcOffset + width), y * width);
+          }
+          return out;
+        } catch {
+          return null;
+        } finally {
+          for (let i = 0; i < packFields.length; i += 1) gl.pixelStorei(packFields[i]!, previousPack[i]!);
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
+          destroyTarget(gl, packedTarget);
+          destroyTarget(gl, horizTarget);
+          destroyTarget(gl, refinedTarget);
+          destroyTarget(gl, coarseTarget);
+          if (seedTex) gl.deleteTexture(seedTex);
+        }
+      });
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      if (!gl.isContextLost()) {
+        if (vao) gl.deleteVertexArray(vao);
+        if (coarseProg) gl.deleteProgram(coarseProg);
+        if (refineProg) gl.deleteProgram(refineProg);
+        if (featherHProg) gl.deleteProgram(featherHProg);
+        if (featherVProg) gl.deleteProgram(featherVProg);
+      }
+      vao = null;
+      coarseProg = null;
+      refineProg = null;
+      featherHProg = null;
+      featherVProg = null;
+    },
+  };
+}
+
+export type SubjectCutoutGpuRefiner = ReturnType<typeof createSubjectCutoutGpuRefiner>;
