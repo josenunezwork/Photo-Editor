@@ -27,6 +27,13 @@ Cutout compactness measures the outside contour when the total perimeter would r
 an enclosed hole. Eight-connected exterior traversal preserves rejection of diagonal
 scatter; coverage and dominant-component requirements do not change.
 
+Subject/background preparation and its host follow their existing dynamic import into
+the optional marketplace cutout chunk. Tone-only Ask sessions do not download this
+preparation code. This pays for the detail work within the existing bundle budgets.
+
+If detail recovery fails the existing coverage or connectivity checks, preserve the
+admitted original cutout rather than refusing a previously usable photograph.
+
 ## Limits
 
 This is conservative image evidence, not semantic recognition. A uniformly white printed

@@ -25,9 +25,10 @@ export function cutoutBorderStatistics({ width, height, data }: PixelBuffer): Bo
 }
 
 /** Border-colour islands need a sharp enclosing contour; flat labels and gradual highlights stay opaque. */
-export function removeEnclosedBackground(source: PixelBuffer, subject: Float32Array, stats: BorderStatistics): void {
+export function removeEnclosedBackground(source: PixelBuffer, subject: Float32Array, stats: BorderStatistics): boolean {
   const { width, height, data } = source;
   const { mean, variance, sigma } = stats;
+  let changed = false;
   const candidates = new Uint8Array(subject.length);
   const tolerance = Math.min(6, Math.max(2, sigma * 2));
   for (let i = 0; i < subject.length; i += 1) {
@@ -53,7 +54,7 @@ export function removeEnclosedBackground(source: PixelBuffer, subject: Float32Ar
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
         const j = ny * width + nx;
-        if (candidates[j]) {
+        if (candidates[j] && candidates[j] !== 3) {
           if (candidates[j] === 1) { candidates[j] = 2; queue[tail++] = j; }
         } else {
           perimeter += 1;
@@ -75,8 +76,29 @@ export function removeEnclosedBackground(source: PixelBuffer, subject: Float32Ar
       const average = sums[c]! / tail, spread = Math.max(0, squares[c]! / tail - average * average);
       if (Math.abs(average - mean[c]!) > Math.max(1.5, sigma * 0.5) || spread > variance[c]! + 2) matches = false;
     }
-    if (matches) for (let n = 0; n < tail; n += 1) subject[queue[n]!] = 0;
+    if (matches) {
+      changed = true;
+      for (let n = 0; n < tail; n += 1) { subject[queue[n]!] = 0; candidates[queue[n]!] = 3; }
+      // Include only the antialiased fringe of an already-proven hole, never a new colour island.
+      let first = 0;
+      for (let pass = 0; pass < 2; pass += 1) {
+        const end = tail;
+        for (let n = first; n < end; n += 1) {
+          const i = queue[n]!, x = i % width, y = (i - x) / width;
+          for (let d = 0; d < 4; d += 1) {
+            const nx = x + (d === 0 ? -1 : d === 1 ? 1 : 0), ny = y + (d === 2 ? -1 : d === 3 ? 1 : 0);
+            if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+            const j = ny * width + nx, p = j * 4;
+            if (candidates[j] === 3 || subject[j]! < 0.5 || data[p + 3] !== 255) continue;
+            if (Math.max(Math.abs(data[p]! - mean[0]!), Math.abs(data[p + 1]! - mean[1]!), Math.abs(data[p + 2]! - mean[2]!)) > 12) continue;
+            subject[j] = 0; candidates[j] = 3; queue[tail++] = j;
+          }
+        }
+        first = end;
+      }
+    }
   }
+  return changed;
 }
 
 /** Recover small colour-coherent pieces with a sharp boundary and direct contact with the original subject. */
@@ -91,7 +113,7 @@ export function preserveAttachedCutoutParts(source: PixelBuffer, alpha: Uint8Arr
   for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) {
     const start = y * width + x;
     if (seen[start] || alpha[start]! >= 128 || data[start * 4 + 3] !== 255) continue;
-    if (alpha[start - 1]! < 192 && alpha[start + 1]! < 192 && alpha[start - width]! < 192 && alpha[start + width]! < 192) continue;
+    if (alpha[start - 1]! < 160 && alpha[start + 1]! < 160 && alpha[start - width]! < 160 && alpha[start + width]! < 160) continue;
     let head = 0, tail = 1, boundary = 0, sharp = 0, contact = 0, rejected = false;
     queue[0] = start; seen[start] = 2;
     while (head < tail && !rejected) {
@@ -99,7 +121,7 @@ export function preserveAttachedCutoutParts(source: PixelBuffer, alpha: Uint8Arr
       if (px === 0 || px === width - 1 || py === 0 || py === height - 1) { rejected = true; break; }
       for (let d = 0; d < 4; d += 1) {
         const j = i + (d === 0 ? -1 : d === 1 ? 1 : d === 2 ? -width : width);
-        if (alpha[j]! >= 128) { boundary += 1; if (alpha[j]! >= 192) contact += 1; continue; }
+        if (alpha[j]! >= 128) { boundary += 1; if (alpha[j]! >= 160) contact += 1; continue; }
         if (difference(start, j) <= 16 && data[j * 4 + 3] === 255) {
           if (seen[j] === 1) { rejected = true; break; }
           if (!seen[j]) {

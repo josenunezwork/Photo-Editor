@@ -707,6 +707,7 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 });
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
+  'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['marketplace-batch', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts': ['marketplace-batch', 'agent-run'],
   'src/lib/automation/agent/creativePartner/series/seriesArtifactRegistry.ts': ['agent-project', 'agent-run'],
@@ -885,6 +886,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
+  'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
 } as const;
 
 function sourceFiles(root: string): string[] {
@@ -949,6 +951,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'marketplace-batch', match: 'prefix', path: 'src/lib/marketplace/' },
   { chunk: 'marketplace-batch', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'marketplace-batch', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts' },
+  { chunk: 'marketplace-batch', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts' },
+  { chunk: 'marketplace-batch', match: 'exact', path: 'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
   { chunk: 'layer-photographic-merge', match: 'prefix', path: 'src/ui/panels/layer-photographic-merge-lazy/' },
   { chunk: 'effect-settings-reuse', match: 'prefix', path: 'src/ui/panels/effect-settings-reuse-lazy/' },
@@ -1258,6 +1262,17 @@ interface ViteConfigFactory {
   };
 }
 
+
+it('defers subject-background preparation with the cutout implementation', () => {
+  for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+    for (const path of [
+      'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts',
+      'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts',
+    ]) expect(manualChunkForPinnedSource(`/repo/${path}`, mode)).toBe('marketplace-batch');
+  }
+  const host = readFileSync(resolve('src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts'), 'utf8');
+  expect(host).toContain("import('./creativePartnerSubjectBackground')");
+});
 
 it('routes the unchanged shared numerical source into the marketplace root', () => {
   for (const mode of ['standalone', 'hosted', 'agentic'] as const) {

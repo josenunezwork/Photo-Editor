@@ -69,12 +69,17 @@ export async function computeSubjectCutout(
     let detailed = preserveAttachedCutoutParts(source, refined);
     const statistics = cutoutBorderStatistics(source);
     if (statistics) {
-      const normalized = Float32Array.from(detailed, value => value / 255);
-      removeEnclosedBackground(source, normalized, statistics);
-      const holes = Uint8Array.from(normalized, value => Math.round(value * 255));
-      if (holes.some((value, i) => value !== detailed[i])) detailed = holes;
+      const normalized = new Float32Array(detailed.length);
+      for (let i = 0; i < detailed.length; i += 1) normalized[i] = detailed[i]! / 255;
+      if (removeEnclosedBackground(source, normalized, statistics)) {
+        detailed = new Uint8Array(detailed.length);
+        for (let i = 0; i < detailed.length; i += 1) detailed[i] = Math.round(normalized[i]! * 255);
+      }
     }
-    if (!assessCutout(detailed, pixels.width, pixels.height).valid) return null;
+    if (!assessCutout(detailed, pixels.width, pixels.height).valid) {
+      return assessCutout(refined, pixels.width, pixels.height).valid
+        ? { alpha: refined, method: 'portrait' } : chooseMarketplaceCutout(source, null);
+    }
     return { alpha: detailed, method: 'portrait', ...(detailed !== refined ? { seedAlpha: detailed } : {}) };
   }
   return chosen;

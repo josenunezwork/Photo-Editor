@@ -83,7 +83,15 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer): { alpha: Uint8Ar
   }
   const inverted = new Float32Array(background.length);
   for (let i = 0; i < background.length; i += 1) inverted[i] = 1 - background[i]!;
-  removeEnclosedBackground(source, inverted, statistics);
+  const changed = removeEnclosedBackground(source, inverted, statistics);
+  const detailed = cutoutPairFromMask(inverted, width, height);
+  if (detailed || !changed) return detailed;
+  // Ambiguous islands must not turn a previously usable product cutout into a refusal.
+  for (let i = 0; i < background.length; i += 1) inverted[i] = 1 - background[i]!;
+  return cutoutPairFromMask(inverted, width, height);
+}
+
+function cutoutPairFromMask(inverted: Float32Array, width: number, height: number): { alpha: Uint8Array; unfeathered: Uint8Array } | null {
   const subject = createSelectionFromNormalizedMask(width, height, inverted);
   const closed = shrinkSelection(growSelection(subject, 1), 1);
   const closedData = closed.data;

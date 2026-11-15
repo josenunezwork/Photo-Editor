@@ -23,6 +23,16 @@ describe('conservative cutout details', () => {
     expect(mask).not.toBeNull(); expect(mask[48 * 100 + 45]).toBe(0);
     expect(mask[25 * 100 + 45]).toBe(255); expect(source.data).toEqual(before);
   });
+  it('retains an admitted original mask when opening an ambiguous island would fail connectivity admission', () => {
+    const source = photo();
+    for (let y = 20; y < 40; y += 1) for (let x = 75; x < 90; x += 1) source.paint(x, y, 80);
+    for (let y = 29; y < 65; y += 1) for (let x = 27; x < 64; x += 1) {
+      if ((x - 45) ** 2 + (y - 47) ** 2 < 17 ** 2) source.paint(x, y, 255);
+    }
+    const mask = plainBackgroundCutout(source);
+    expect(mask).not.toBeNull();
+    expect(mask![47 * 100 + 45]).toBe(255);
+  });
   it.each(['white shoe', 'ceramic highlight', 'label', 'textured white', 'different white'] as const)('preserves a %s inside the product', kind => {
     const source = photo();
     for (let y = 30; y < 65; y += 1) for (let x = 28; x < 63; x += 1) {
@@ -36,9 +46,10 @@ describe('conservative cutout details', () => {
     removeEnclosedBackground(source, normalized, cutoutBorderStatistics(source)!);
     expect(normalized[47 * 100 + 45]).toBe(1);
   });
-  it('recovers a small sharp tag touching the subject, without growing into the background', () => {
+  it.each([255, 180])('recovers a small sharp tag touching a subject edge with alpha %s, without growing into the background', edgeAlpha => {
     const source = photo();
     for (let y = 42; y < 48; y += 1) for (let x = 70; x < 75; x += 1) source.paint(x, y, 20, false);
+    for (let y = 42; y < 48; y += 1) source.alpha[y * 100 + 69] = edgeAlpha;
     const before = source.alpha.slice();
     const result = preserveAttachedCutoutParts(source, source.alpha);
     expect(result[45 * 100 + 73]).toBe(255);
