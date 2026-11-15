@@ -29,7 +29,7 @@ import {
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodeOwnedPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { errorMessage } from '@/lib/platform/errors';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
@@ -242,7 +242,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         const flattenAlpha = background === 'white' || background === 'black';
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
-        const blob = await encodeOwnedPixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha });
+        const blob = await encodePixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha }, true);
         assertExportByteLimit(blob.size, maxBytes);
         const fileName = requestedFileName
           ? normalizeExportFileName(requestedFileName, format)

@@ -310,8 +310,8 @@ describe('Export delivery safety across changing settings and recovery', () => {
     renderExportDialog({ onSubmit });
     await user.click(screen.getByRole('button', { name: /Metadata/ }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Local author');
-    await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata, exact: true }), 'strip-all');
-    await user.click(screen.getByRole('button', { name: exportSelectedActionLabel(1), exact: true }));
+    await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata }), 'strip-all');
+    await user.click(screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     const submission = onSubmit.mock.calls[0]![0] as ExportSubmission;
     expect(submission.metadata).toBeUndefined();

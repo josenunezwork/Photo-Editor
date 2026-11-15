@@ -22,6 +22,22 @@ The legacy reviewed Agent Run and Autopilot workspace is retired under [ADR 0101
 
 ## Shipped And Local-First
 
+### Raster Export Preview
+
+**Status:** shipped, with explicit preview limits
+
+**What works:** File ▸ Export for Web opens one dialog for PNG, JPEG, WebP, supported AVIF, TIFF, BMP and PDF.
+Worker encoding keeps the form responsive. Up to 64 MP source and output, a full encoded file supplies its exact
+size and a scrollable 100% preview. Large document previews first show an explicitly approximate size from a
+small region. Long-edge, percent and proportional width/height controls share an alpha-aware linear-light
+resampler; For Web and Full Quality presets and per-format last-used settings stay local. Recipe export steps
+also accept resize, preset and metadata-policy options. See [ADR 0130](adr/0130-responsive-raster-export.md).
+
+**Boundary:** TIFF, PDF and 16-bit TIFF use labelled source previews; 16-bit TIFF does not claim an encoded size.
+Above 64 MP the preview remains bounded while export remains available. Output is sRGB; source profiles and
+location/camera metadata are never copied. Keep and Strip location retain only explicitly authored copyright
+fields. Strip all omits those fields. A browser download request does not prove where a file was saved.
+
 ### Smart Objects
 
 **Status:** shipped
