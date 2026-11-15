@@ -1072,15 +1072,18 @@ it.each(['offered', 'connected'] as const)('offers the engine for a subject limi
 });
 
 
-it('explains a typed subject request refused at source admission without dispatch or a flatten offer', async () => {
+it.each([[9, 5], [4000, 3000]])('explains a typed subject request refused at source admission at %i × %i without dispatch or a flatten offer', async (width, height) => {
   const { admitSource, dispatch } = sessionFixture();
   admitSource.mockResolvedValue({ code: 'refused', reason: 'unsupported', source: 'translucent' });
-  useEditorStore.setState({ document: createBlankDocument(9, 5, 'Transparent photo') });
+  useEditorStore.setState({ document: createBlankDocument(width, height, 'Transparent photo') });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: 'blur the background' } });
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
   await waitFor(() => expect(screen.getAllByText(SUBJECT_BACKGROUND_REFUSAL_COPY.translucent).length).toBeGreaterThan(0));
+  const status = screen.getAllByRole('status').find(element => element.textContent === SUBJECT_BACKGROUND_REFUSAL_COPY.translucent);
+  expect(status).toBeTruthy();
+  expect(status!.classList.contains('sr-only')).toBe(false);
   expect(dispatch).not.toHaveBeenCalled();
   expect(screen.queryByText(ASK_COPY.quickEditsNeedOpaque)).toBeNull();
   expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();

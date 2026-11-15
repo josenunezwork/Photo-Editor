@@ -7,6 +7,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "photos:judge": "vite-node scripts/photoJudge/cli.ts",
     "catalogue:prepare": "vite-node scripts/catalogue/cli.ts",
     "studio:working-files": "node scripts/featureProjects/workingSet/cli.mjs",
     "studio:feature-projects": "vite-node scripts/featureProjects/cli.ts",

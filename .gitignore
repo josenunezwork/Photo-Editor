@@ -38,3 +38,6 @@ __pycache__/
 # never committed. Only the README is tracked.
 tests/fixtures/photos/*
 !tests/fixtures/photos/README.md
+
+# Local photograph review output, never uploaded or committed.
+/.artifacts/photo-judge/

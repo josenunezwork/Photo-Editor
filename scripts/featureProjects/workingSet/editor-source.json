@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "94245772da25a171822f6b879bf3851700b6c7cc",
-  "editorRevision": "94245772da25a171822f6b879bf3851700b6c7cc",
+  "qualifiedBase": "6e0c497fc31d2c9830211cdd516aefa960d32db7",
+  "editorRevision": "6e0c497fc31d2c9830211cdd516aefa960d32db7",
   "files": [
     {
       "path": "index.html",
@@ -911,8 +911,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "53f6aa8d51536c28460948ef462cfcfa0b366c1781e27362dee3e5fc347b3e10",
-      "bytes": 31814
+      "sha256": "f299be9ea6f3c201ebd165c11c29e30e1ba9e092709c40b1acfde47918a3333c",
+      "bytes": 31828
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -8671,8 +8671,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "08bdc2a3e996ea2a8276a5476b4626e85d6c04def6224da443a4751a52db5b20",
-      "bytes": 57623
+      "sha256": "88b4ed0ecef298d0f2ec0d41daa1a1724678a03804905b9ab06803b30dbeee80",
+      "bytes": 57737
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -8966,8 +8966,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "832abe0c40307ff02be826a062b47d3e7d47e407c5b7fe7db0a4c55652b1f282",
-      "bytes": 64762
+      "sha256": "bdd4cf7015e179108d147705234bed6be60ef90782bd9754d49c4f27173d9946",
+      "bytes": 64750
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy.ts",

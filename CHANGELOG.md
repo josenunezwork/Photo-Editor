@@ -16,11 +16,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- Local `photos:judge` reports compare Ask starting points and typed requests on real photographs, with contact sheets, timings and review flags; nothing is kept or uploaded.
+
 - Bounded, provider-free catalogue tone correction with explicit policies, native editable effects, per-image operation reports and failure continuation.
 
 ### Changed
 
 - **Graphite structure.** Filled fields and quiet secondary actions replace bright outlines in dark mode; increased contrast restores them. Continuous top chrome, inset layer selection and calmer panel cards keep attention on the photo. Shared compact controls follow a 28px rhythm.
+- Ask visibly explains subject and background requests it cannot prepare, including transparent photos, instead of leaving the reason only in a screen reader announcement. The reason follows the actual source refusal rather than guessing from the photo’s size.
 
 - Opening Ask folds the right dock to reachable panel icons, enlarges and refits the photo, and gives the canvas controls one quiet row. Panels you open stay open for that Ask session; closing Ask restores the dock.
 - **Graphite chrome.** Quiet dark surfaces, system typography with a 13px base, softer control and panel corners, and translucent floating chrome keep attention on the photo. Selection uses system blue; action labels and dense text retain measured contrast, with solid material when reduced transparency is requested.

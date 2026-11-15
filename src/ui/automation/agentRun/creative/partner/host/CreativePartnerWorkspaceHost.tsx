@@ -604,10 +604,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
       if (!mounted.current || sessionRef.current !== live) return false;
       if (result.code !== 'admitted') {
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
-          setSubjectSourceFailure({ document, message: document.width * document.height > 3_000_000 ? SUBJECT_BACKGROUND_REFUSAL_COPY['too-large']
-            : 'source' in result && result.source === 'translucent'
+          setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
             ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered'
-              ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported });
+              ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered : result.reason === 'capacity'
+                ? SUBJECT_BACKGROUND_REFUSAL_COPY['too-large'] : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported });
         } else setFailure(askSourceRefusalCopy(result));
         return false;
       }

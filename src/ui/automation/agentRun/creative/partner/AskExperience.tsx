@@ -367,10 +367,11 @@ export function AskExperience(props: AskExperienceProps) {
     && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
   const replySettled = view.successor === null && !['interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
-  const replyLine = undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
+  // Source admission can fail before a conversation exists; the visible status owns that refusal.
+  const replyLine = subjectBackgroundFailure !== null ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : disconnectedEngineReply && (latestMessage?.replyDrafted === false || view.reply?.kind !== 'draft') ? ASK_COPY.engineDisconnected
     : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
-    : !view.currentDraft && hasTools && !engineReply ? ASK_COPY.editorTools : subjectBackgroundFailure ?? askReplyLineV1(view);
+    : !view.currentDraft && hasTools && !engineReply ? ASK_COPY.editorTools : askReplyLineV1(view);
   const requestDrafted = replySettled && !kept && !undone && view.reply?.kind === 'draft' && latestMessage?.replyDrafted !== false;
   useEffect(() => { if (replySettled && replyLine && !kept && !undone && view.reply) onReply?.(replyLine, requestDrafted); }, [onReply, replyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, replySettled]);
   const replyKind = undone ? 'undone' : kept ? 'kept' : view.reply?.kind === 'hint' ? 'hint' : 'reply';
@@ -455,7 +456,7 @@ export function AskExperience(props: AskExperienceProps) {
   // in the accessibility tree because the composer may point at it.
   // MAGIC1 A2: a hint is Ask's line in the conversation; a refusal the view also carries still says its reason here
   // (R27: an attempt announces the reason it actually has).
-  const statusShown = !disconnectedEngineReply && subjectBackgroundFailure === null && !hasTools && (currentFailure !== null || engineReply);
+  const statusShown = subjectBackgroundFailure !== null || !disconnectedEngineReply && !hasTools && (currentFailure !== null || engineReply);
   const replyRequestKey = `${view.sessionId}:${latestMessage?.id ?? view.assignmentId}`;
   const announcedReply = useRef<{ key: string; text: string } | null>(null);
   const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
@@ -481,7 +482,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : disconnectedEngineReply ? <span key={`engine-disconnected-${replyRequestKey}`}>{ASK_COPY.engineDisconnected}</span> : subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : disconnectedEngineReply ? <span key={`engine-disconnected-${replyRequestKey}`}>{ASK_COPY.engineDisconnected}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : requestReply ? <span key={`reply-${replyRequestKey}`}>{requestReply}</span>

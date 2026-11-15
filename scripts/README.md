@@ -270,3 +270,24 @@ The local listing-folder conductor is documented in [catalogue preparation](../d
 |---|---|---|
 | `catalogueTone/cli.ts` | `catalogue:tone` | Applies an explicit local tone policy to a folder through headless native WebGL, retaining editable projects, source hashes, per-image reports and a set summary; no provider calls. See [automation tone correction](../docs/AUTOMATION.md#bounded-local-catalogue-tone). |
 | `catalogueTone/browser.ts`, `catalogueTone/renderer.ts`, `catalogueTone/run.ts` | *(imported)* | Shared photo statistics and policy planning, native shader rendering and failure-continuing filesystem orchestration. |
+
+## Local photograph diagnostics
+
+| Script | Alias | Purpose |
+|---|---|---|
+| `photoJudge/cli.ts` | `photos:judge` | Runs the real Ask UI in private local Chromium against a local library; saves reply/timing JSONL, before/after thumbnails, labelled contact sheets and a flagged HTML index. |
+| `photoJudge/pipeline.ts` | *(module)* | Independent request contexts, trial lifecycle and incremental report persistence. |
+| `photoJudge/browser.ts` | *(module)* | Owns loopback Vite, imports through the automation bridge and drives the real Ask controls without Keep. |
+| `photoJudge/observation.ts` | *(module)* | Reads settled conversation replies and visible source-admission refusals without mistaking hidden stage announcements for results. |
+| `photoJudge/library.ts` | *(module)* | Sorted recursive local PNG/JPEG/WebP discovery, glob filtering and empty-library skip; reports unsupported AVIF once per file. |
+| `photoJudge/metrics.ts` | *(module)* | Pure MAD, newly clipped pixels, neutral-border cast heuristics and megapixel timing summaries. |
+| `photoJudge/images.ts` | *(module)* | Downscales diagnostic screen captures, never editor pixels. |
+| `photoJudge/report.ts` | *(module)* | Escaped private HTML index, contact sheets and summary counts. |
+
+`npm run photos:judge -- --library <dir> [--out <fresh dir>] [--limit N] [--match "**/*.webp"] [--concurrency 1–3]`
+defaults to serial trials; bounded concurrency is recorded in `run.json` because shared load affects timing. It uses port 14300 and closes its browser and server. Empty or missing libraries exit successfully before starting either.
+Output defaults to a fresh timestamped child of `.artifacts/photo-judge/`. Existing `results.jsonl` is never overwritten.
+All 20 on-device Quick fixes, Moods (including More Moods), and Finishing touches run independently, followed by six
+fixed typed requests. Thumbnails show the whole displayed photo at a maximum 512 px edge; the real app opens the
+original dimensions. Flags are review hints, including intentional colour changes. See
+[ADR 0113](../docs/adr/0113-local-ask-photo-diagnostics.md) for the diagnostic observation boundary.

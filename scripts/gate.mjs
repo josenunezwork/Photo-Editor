@@ -10,7 +10,7 @@ const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const offlineDirectories = [
   'automationAgentKit', 'cameraIntake', 'campaignEditions', 'campaignLocations', 'campaignReviewChanges',
   'catalogCards', 'catalogue', 'catalogueTone', 'featureAnnotate', 'featureProjects', 'graphicsIntake', 'graphicsPack',
-  'marketplaceBatch', 'photoCrops', 'productFeatures', 'retailReprints', 'retailTickets',
+  'marketplaceBatch', 'photoCrops', 'photoJudge', 'productFeatures', 'retailReprints', 'retailTickets',
   'studioAssets', 'studioProof', 'webDelivery',
 ].map(name => `scripts/${name}/`);
 const editorScriptTests = new Set([
