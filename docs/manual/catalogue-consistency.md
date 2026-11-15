@@ -1,0 +1,106 @@
+# Compare and normalize a product catalogue locally
+
+Group PNG/JPEG photographs into one folder per product. Nested directories are supported: the
+relative parent directory is the product ID. Files directly under the input root form one `root`
+set. The commands never infer product identity from filenames or call a network/model service.
+Originals stay untouched. These commands need only the installed Node/npm dependencies; no
+Python, browser, native image library, provider account or additional download is required.
+
+```sh
+npm run catalogue:consistency -- --input /catalogue/products --out /catalogue/review \
+  --width 1200 --height 1200 --margin 0.075
+# Inspect review/report.json and review/contact-sheet.html, then:
+npm run catalogue:fix -- --report /catalogue/review/report.json --out /catalogue/candidates
+```
+
+Each output directory must be new and outside the original input tree. Re-running into an
+existing destination fails without changing it; run again into a fresh directory. Fixed PNGs
+and the correction manifest are byte-identical for the same input bytes, grouping, report,
+policy and installed implementation. Runtime measurements live in a separate file and vary.
+Neither command changes an editor document, approves a candidate or publishes to a shop.
+
+## Existing coverage and this extension
+
+`catalogue:prepare` already coordinates listing continuity, marketplace cutouts, sizing, marks,
+hash-bound resume and an exception ledger. It summarizes prepared-candidate geometry and
+background across a set. `marketplace:batch` already implements source decoding, alpha and
+plain-background separation, linear-light resampling, marketplace quality checks and contact
+sheets. `catalogue:tone` already applies explicit local tone policies with editable projects.
+
+This extension reuses the marketplace decoder, local plain-background cutout, centred layout
+and linear-light resampler. It adds **source** measurements per product, inferred bounded tone
+matching and an independent second command for corrections. Its outputs are flattened PNG
+candidates with operation records; use `catalogue:tone` when an editable tone project is needed.
+It does not duplicate listing scraping, marks, campaign editions, web delivery, photo crops or
+marketplace release checks. Each report includes the existing-coverage explanation.
+
+## What the report measures
+
+`report.json` uses schema `catalogue-consistency-v1`, records source SHA-256 digests and the
+explicit target policy, and includes every image, decode error and per-product target. The
+HTML contact sheet retains local thumbnails, measured outlier numbers, tolerances and expandable
+measurement details. It uses no external fonts, images or scripts.
+
+| Measurement | Units / reference | Flag threshold |
+| --- | --- | --- |
+| Background colour | Median border sRGB triplet, nominal target `[255,255,255]` | Any channel differs by more than 3 |
+| Background evenness | RMS channel deviation from border median, over sampled matte-defined exterior; border-only when separation is uncertain | More than 4 sRGB code values |
+| Subject size / margins | Bounding box at alpha ≥ 128; fill is maximum relative side; margins are left, top, right, bottom fractions | Fill differs by more than 0.04 from `1 − 2 × margin` |
+| Subject position | Bounding-box centre as fractions of image width/height | Either axis differs from 0.5 by more than 0.025 |
+| Aspect ratio | Oriented width / height | Relative difference from target exceeds 1% |
+| Pixel size | Oriented width and height; megapixels also retained | Any difference from target |
+| White balance against set | `log2(Rlinear/Glinear)`, `log2(Blinear/Glinear)` of a pale near-neutral border, compared with per-product medians; neutral cast also compares with `[0,0]` | Any difference exceeds 0.04 stops |
+| Exposure against set | `log2` median unclipped subject linear luminance, after reference-based neutralization, compared with product median | More than 0.2 EV |
+
+The report samples at most about 65,536 image positions on a deterministic regular grid for
+colour/exposure statistics; cutout and bounds use the full source grid. Set targets are medians
+of available measured values. `sets.images` counts exposure-measurable images. A reference must
+have a plain border, all channels ≥ 160 and a channel range ≤ 30. Product colour is never used
+as a grey card. Source alpha has no inferred neutral reference. Unavailable white balance,
+exposure or subject measurements are explicit flags, not zero-valued passes. Transparent inputs
+have no background samples; the border triplet in that case is unused storage colour.
+
+The layout policy supports 16–4000 px per side, at most 8 MP total, and margins 0.025–0.4.
+The margin is a minimum per side on the subject's limiting axis; differently shaped products
+retain larger margins on the other axis. Fixed-size framing may enlarge a small product;
+the exact scale is recorded and should be reviewed for softness.
+
+## What the fix does and withholds
+
+Before creating its output directory, the fix verifies every original SHA-256 against the
+report. Changed/missing sources, symlinks, duplicate sources, escaping paths or invalid policy
+fail closed. Both commands refuse all input symlinks. Output directories cannot contain or be
+contained by the input directory. Files are written exclusively, never over existing files.
+
+For a usable source alpha or single-component plain-background cutout, the fix:
+
+1. Neutralizes a measured pale background cast with recorded linear RGB gains, preserving mean
+   reference luminance. A coloured or absent reference leaves white balance unchanged.
+2. Matches subject exposure towards the product median with a maximum ±0.5 EV change. It needs
+   two measured images. The requested and applied EV and clipped-channel count are recorded.
+3. Fits and centres the cutout in the exact target aspect/size with the target minimum margin,
+   then composites onto exact white using the shipped linear-light tent resampler.
+4. Encodes deterministic PNGs, decodes them and measures their colour/exposure. Post-fix geometry
+   uses the actual output matte, avoiding errors from re-segmenting antialiased edges.
+
+Textured backgrounds, preserved full frames, multiple components and detected thin parts require
+review and receive no corrected output. Enclosed pale details are preserved rather than cut out.
+The heuristic can still misidentify products, shadows, holes or reflections. A uniform border is
+not semantic evidence of a correct cutout. Exposure varies legitimately with view, product contents
+and composition; a measured match is a candidate, not proof of faithful colour. Inspect the
+before/after sheet and full-size edges, detail and clipping before using outputs.
+
+`manifest.json` (`catalogue-consistency-fix-v1`) binds the input report hash and each source/output
+hash. Each row records exact gains, EV, clipping, source box, transform, separation route, before/
+after flags and withheld corrections. `images/` contains candidates; `previews/` retains original
+thumbnails; `contact-sheet.html` compares before and after. Per-image exceptions continue to the
+next image. `performance.json` holds worker wall time and peak process RSS per image, including
+runtime and codecs; wall time excludes worker launch. Each image gets a fresh sequential worker,
+so peak memory is not a cumulative high-water mark from earlier images. Decode failures have an
+exception row and no worker cost record. No concurrent image workers are launched.
+
+Exit **0** means the command completed without errors/withheld corrections; report outlier flags
+alone do not cause a nonzero exit. Exit **2** means an image error, withheld output or partial
+correction; inspect JSON rather than treating exit 0 as photographic approval. Exit **1** means
+usage, invalid/stale report or fatal setup failure. A crash may leave partial files in the fresh
+output directory; retain those receipts and rerun into another directory.

@@ -1861,3 +1861,10 @@ passed. Native SAM inference and real-photo quality were not exercised.
 Browser automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.
 
 The Automation panel batch runner is browser-native (offline command-line pipelines are listed above): choose multiple PNG/JPEG/WebP files in the Automation panel, then Run Batch opens each file locally, applies the selected recipe, and triggers that recipe's export steps. Browser download prompts may still ask where files should land.
+
+## Product-set consistency from the shell
+
+Use `catalogue:consistency` to measure grouped local source photographs, then `catalogue:fix`
+to write source-hash-bound PNG candidates with per-image operation manifests. Both commands
+use only installed local code; no provider requests or editor document changes occur. See
+[measurements, commands and limits](manual/catalogue-consistency.md).

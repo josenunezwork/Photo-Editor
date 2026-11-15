@@ -1,0 +1,155 @@
+import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isRecord } from '@/lib/guards';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeSource } from '../marketplaceBatch/decode';
+import { correct, findings, measure, setTarget, thumbnail, validatePolicy, type ConsistencyPolicy, type Measurement, type SetTarget } from './consistency';
+
+const SCHEMA = 'catalogue-consistency-v1';
+export const COVERAGE = [
+  'catalogue:prepare already conducts marketplace separation, exact sizes, optional marks, source hashes, resume, exceptions and candidate set geometry/background summaries.',
+  'marketplace:batch already supplies PNG/JPEG decoding with orientation, alpha/plain-background cutouts, linear-light resampling, marketplace QC and contact sheets.',
+  'catalogue:tone already applies explicit local tone policies through native WebGL and retains editable projects. This report adds source-set measurements and bounded inferred tone matching; its PNG candidates are flattened exports.',
+];
+const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)); };
+const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
+const escapeHtml = (value: unknown) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+interface SourceRow { path: string; product: string; sha256: string; measurement: Measurement | null; error: string | null; preview: string | null }
+interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; localOnly: true; providerRequests: 0; coverage: string[]; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget> }
+interface Cost { path: string; wallMs: number; peakRssMiB: number }
+interface Work { source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; policy: ConsistencyPolicy }
+type Correction = ReturnType<typeof correct>;
+interface WorkResult { sha256: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations']; withheld: string[]; wallMs: number; peakRssMiB: number }
+export async function worker(work: Work): Promise<WorkResult> {
+  const start = performance.now(), bytes = await readFile(work.source), sha256 = hash(bytes);
+  if (work.expectedHash && sha256 !== work.expectedHash) throw new Error('Source hash changed since report');
+  const decoded = decodeSource(bytes);
+  if (!decoded.ok) throw new Error(decoded.reason);
+  const source = decoded.source, measurement = measure(source);
+  const preview = 'previews/' + work.id + '-before.png';
+  const scale = Math.min(240 / source.width, 180 / source.height, 1);
+  await writeFile(join(work.out, preview), encodeRgba8Png({ width: Math.max(1, Math.round(source.width * scale)), height: Math.max(1, Math.round(source.height * scale)), data: thumbnail(source) }), { flag: 'wx' });
+  let output: string | null = null, outputSha256: string | null = null, after: Measurement | null = null;
+  let operations: Correction['operations'] = null, withheld: string[] = [];
+  if (work.target) {
+    const result = correct(source, work.target, work.policy);
+    operations = result.operations; withheld = result.withheld;
+    if (result.image) {
+      output = 'images/' + work.id + '.png';
+      const encoded = encodeRgba8Png({ ...result.image.size, data: result.image.rgba });
+      outputSha256 = hash(encoded);
+      await writeFile(join(work.out, output), encoded, { flag: 'wx' });
+      const back = decodeSource(encoded);
+      if (!back.ok) throw new Error(back.reason);
+      after = measure(back.source, { alpha: Uint8Array.from(result.image.alpha, v => Math.round(v * 255)), foreground: back.source.rgba, route: 'rendered-output-matte', reasons: [], usable: true });
+    }
+  }
+  return { sha256, measurement, preview, output, outputSha256, after, operations, withheld, wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 };
+}
+async function workInProcess(work: Work): Promise<WorkResult> {
+  return new Promise((accept, reject) => {
+    const child = spawn(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), resolve('scripts/catalogue/consistencyCli.ts'), '--worker'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let output = '', error = '';
+    const timeout = setTimeout(() => { child.kill('SIGKILL'); }, 180000);
+    child.stdout.on('data', chunk => { output += String(chunk); });
+    child.stderr.on('data', chunk => { error += String(chunk); });
+    child.once('error', cause => { clearTimeout(timeout); reject(cause); });
+    child.once('close', code => { clearTimeout(timeout); if (code !== 0) reject(new Error(error.trim() || 'Image worker failed: ' + code)); else { try { accept(JSON.parse(output) as WorkResult); } catch (cause) { reject(cause); } } });
+    child.stdin.end(JSON.stringify(work));
+  });
+}
+async function sources(root: string): Promise<{ path: string; product: string }[]> {
+  const result: { path: string; product: string }[] = [];
+  async function walk(directory: string) {
+    const entries = (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) throw new Error('Input symlinks are refused: ' + entry.name);
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else if (entry.isFile() && /\.(png|jpe?g)$/iu.test(extname(path))) {
+        const rel = relative(root, path), parent = relative(root, dirname(path));
+        result.push({ path: rel, product: parent || 'root' });
+      }
+    }
+  }
+  await walk(root);
+  if (!result.length) throw new Error('No PNG/JPEG files found; group images in one directory per product');
+  return result;
+}
+async function freshOutput(input: string, out: string) {
+  const absolute = resolve(out);
+  let ancestor = dirname(absolute);
+  const tail: string[] = [relative(ancestor, absolute)];
+  for (;;) {
+    try { ancestor = await realpath(ancestor); break; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; tail.unshift(relative(dirname(ancestor), ancestor)); ancestor = dirname(ancestor); }
+  }
+  const canonical = join(ancestor, ...tail);
+  if (inside(input, canonical) || inside(canonical, input)) throw new Error('Output must be separate from input');
+  await mkdir(dirname(canonical), { recursive: true });
+  await mkdir(canonical);
+  await mkdir(join(canonical, 'previews'));
+  await mkdir(join(canonical, 'images'));
+  return canonical;
+}
+function contactSheet(report: Report, results?: Map<string, WorkResult>, manifestRows?: unknown[]): string {
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Catalogue consistency</title><style>body{font:16px system-ui;margin:24px;color:#182226;background:#f1f3f5}article{background:white;border:1px solid #ccd3db;padding:16px;margin:16px 0;border-radius:8px}img{width:240px;height:180px;object-fit:contain;border:1px solid #ddd}figure{display:inline-block;margin:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}h2{overflow-wrap:anywhere}</style><h1>Catalogue consistency</h1><p>Local candidates; inspect product edges, colour and detail before use. Zero network/model requests. Numbers flag differences; they do not certify product identity or colour fidelity.</p><p>Targets: white, ' + report.policy.width + ' × ' + report.policy.height + ' px, ' + (report.policy.margin * 100) + '% minimum margins. Exposure uses median subject luminance; different views can legitimately differ. Neutral balance uses a pale background reference only.</p><h2>Existing coverage</h2><ul>' + COVERAGE.map(s => '<li>' + escapeHtml(s) + '</li>').join('') + '</ul>' + report.rows.map(row => {
+    const result = results?.get(row.path);
+    return '<article><h2>' + escapeHtml(row.product + ' / ' + row.path) + '</h2>' + (row.preview ? '<figure><img alt="Before" src="' + escapeHtml(result?.preview ?? row.preview) + '"><figcaption>Before</figcaption></figure>' : '') + (result?.output ? '<figure><a href="' + escapeHtml(result.output) + '"><img alt="After" src="' + escapeHtml(result.output) + '"></a><figcaption>After — open full size</figcaption></figure>' : results ? '<p>Withheld: ' + escapeHtml(result?.withheld.join('; ') ?? 'worker failed') + '</p>' : '') + '<p>' + escapeHtml(row.error ?? (row.flags.map(f => f.metric + ': ' + JSON.stringify(f.measured) + ' → ' + JSON.stringify(f.target) + ' (tolerance ' + f.tolerance + ')').join('; ') || 'No numeric flags')) + '</p><details><summary>Measured numbers and corrections</summary><pre>' + escapeHtml(json({ before: row.measurement, setTarget: report.sets[row.product], after: result?.after, operations: result?.operations, withheld: result?.withheld })) + '</pre></details></article>';
+  }).join('') + (manifestRows ? '<p>See manifest.json for original/output SHA-256 and all exceptions.</p>' : '') + '</html>';
+}
+export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy) {
+  validatePolicy(policy);
+  const input = await realpath(inputPath), files = await sources(input), out = await freshOutput(input, outPath);
+  const rows: SourceRow[] = [], costs: Cost[] = [];
+  for (const [index, file] of files.entries()) {
+    const source = join(input, file.path);
+    try {
+      const result = await workInProcess({ source, out, id: String(index).padStart(6, '0'), policy });
+      rows.push({ ...file, sha256: result.sha256, measurement: result.measurement, error: null, preview: result.preview });
+      costs.push({ path: file.path, wallMs: result.wallMs, peakRssMiB: result.peakRssMiB });
+    } catch (error) { rows.push({ ...file, sha256: hash(await readFile(source)), measurement: null, error: String(error), preview: null }); }
+  }
+  const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product, setTarget(rows.flatMap(r => r.product === product && r.measurement ? [r.measurement] : []))]));
+  const report: Report = { schema: SCHEMA, input, policy, localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, rows: rows.map(row => ({ ...row, flags: row.measurement ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
+  await writeFile(join(out, 'report.json'), json(report), { flag: 'wx' });
+  await writeFile(join(out, 'contact-sheet.html'), contactSheet(report), { flag: 'wx' });
+  await writeFile(join(out, 'performance.json'), json({ scope: 'One fresh image worker per row; wallMs excludes process startup; peakRssMiB is the worker process high-water RSS including runtime, decode, analysis and encoding', images: costs }), { flag: 'wx' });
+  return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0), errors: rows.filter(r => r.error).length, out };
+}
+function parseReport(value: unknown): Report {
+  if (!isRecord(value) || value.schema !== SCHEMA || typeof value.input !== 'string' || !isRecord(value.policy) || !Array.isArray(value.rows) || !isRecord(value.sets)) throw new Error('Invalid consistency report');
+  const policy = { width: Number(value.policy.width), height: Number(value.policy.height), margin: Number(value.policy.margin) };
+  validatePolicy(policy);
+  for (const row of value.rows) {
+    if (!isRecord(row) || typeof row.path !== 'string' || !row.path || isAbsolute(row.path) || row.path.split(/[\\/]/u).includes('..') || typeof row.product !== 'string' || typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(row.sha256)) throw new Error('Invalid source row');
+    const target = value.sets[row.product];
+    if (!isRecord(target) || !Number.isSafeInteger(target.images) || Number(target.images) < 0 || (target.exposure !== null && (typeof target.exposure !== 'number' || !Number.isFinite(target.exposure) || target.exposure < -16 || target.exposure > 0))) throw new Error('Invalid set target');
+  }
+  return { ...value, policy } as unknown as Report;
+}
+export async function fixCatalogue(reportPath: string, outPath: string) {
+  const report = parseReport(JSON.parse(await readFile(reportPath, 'utf8'))), input = await realpath(report.input);
+  const available = new Map((await sources(input)).map(file => [file.path, file.product]));
+  if (new Set(report.rows.map(row => row.path)).size !== report.rows.length) throw new Error('Duplicate report source');
+  // Verify every source before creating candidates; a stale report cannot mix revisions.
+  for (const row of report.rows) {
+    if (available.get(row.path) !== row.product || !inside(input, await realpath(join(input, row.path))) || hash(await readFile(join(input, row.path))) !== row.sha256) throw new Error('Source changed or escaped input: ' + row.path);
+  }
+  const out = await freshOutput(input, outPath), results = new Map<string, WorkResult>(), rows: unknown[] = [], costs: Cost[] = [];
+  for (const [index, row] of report.rows.entries()) {
+    try {
+      const result = await workInProcess({ source: join(input, row.path), expectedHash: row.sha256, out, id: String(index).padStart(6, '0'), policy: report.policy, target: report.sets[row.product]! });
+      results.set(row.path, result);
+      rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, operations: result.operations, withheld: result.withheld, beforeFlags: findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? findings(result.after, { ...report.sets[row.product]!, whiteBalance: [0, 0] }, report.policy) : null });
+      costs.push({ path: row.path, wallMs: result.wallMs, peakRssMiB: result.peakRssMiB });
+    } catch (error) { rows.push({ path: row.path, sourceSha256: row.sha256, output: null, error: String(error) }); }
+  }
+  await writeFile(join(out, 'manifest.json'), json({ schema: 'catalogue-consistency-fix-v1', reportSha256: hash(await readFile(reportPath)), policy: report.policy, localOnly: true, providerRequests: 0, rows }), { flag: 'wx' });
+  await writeFile(join(out, 'contact-sheet.html'), contactSheet(report, results, rows), { flag: 'wx' });
+  await writeFile(join(out, 'performance.json'), json({ scope: 'One fresh image worker per row; wallMs excludes process startup; peakRssMiB includes runtime, decode, correction, encode and output analysis', images: costs }), { flag: 'wx' });
+  return { images: rows.length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.output && r.withheld.length > 0).length, out };
+}
