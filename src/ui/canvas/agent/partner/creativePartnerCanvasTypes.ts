@@ -262,6 +262,8 @@ export interface CreativePartnerCanvasSessionV1 {
   renderStarterThumbnails?(job: CreativePartnerStarterThumbnailsJobV1): Promise<void>;
   /** MAGIC1 S3 — see `CreativePartnerBeforeImageV1`. */
   captureBeforeImage?(signal?: AbortSignal): Promise<CreativePartnerBeforeImageV1 | CreativeAssignmentRefusedV1>;
+  /** Detached native values of the kept whole-photo nodes, including their original pixel units. */
+  readKeptLookEffects?(): readonly import('@/model/AdjustmentNode').AdjustmentNode[] | null;
   /** Consumes only the exact live review prepared by the private native host. */
   keep(review: CreativeAssignmentPublicationReviewV1): Promise<CreativeAssignmentPublicationOutcomeV1>;
   createRegionReview(): CreativePartnerRegionReviewV1 | null;

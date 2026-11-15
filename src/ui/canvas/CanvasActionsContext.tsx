@@ -1,3 +1,4 @@
+import type { AskSetReferenceStatistics, AskSetMode, AskSetPreview, KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
 import type { CollectionIndividualSourceRequest, OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
 import type { CollectionLearningSourceRequest, OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
@@ -270,6 +271,9 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Autopilot-only native output boundary; absent from automation/provider tools. */
   prepareAgentAutopilotOutputV1: (input: AgentAutopilotOutputInputV1) => Promise<AgentAutopilotOutputResultV1>;
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
+  /** Human-only local previews; absent from the closed automation command surface. */
+  previewAskSetLook?: (document: Document, look: KeptAskLook, mode: AskSetMode) => Promise<AskSetPreview>;
+  captureAskSetReference?: (document: Document) => Promise<AskSetReferenceStatistics>;
   switchDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
   closeDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
   reviewOpenDocumentClose?: (opener?: HTMLElement) => void;

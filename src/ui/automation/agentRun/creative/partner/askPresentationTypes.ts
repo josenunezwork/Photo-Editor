@@ -181,5 +181,6 @@ export interface AskExperienceProps {
   /** MAGIC1 A1: present while Ask may audition and picture the photo (an active session beside the canvas). */
   readonly photo?: AskPhotoPorts;
   /** MAGIC1 A1: Undo of the one History command the last Keep added, while it is the newest. */
+  readonly onApplyToOtherPhotos?: () => void;
   readonly keptUndo?: Readonly<{ available: boolean; onUndo: () => void; /** That Undo ran; Ask says so once. */ undone?: boolean }> | null;
 }
