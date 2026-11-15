@@ -188,7 +188,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
     if (!active || !preparationEnabled || currentDocumentId === null) { setPhotoPreviewUrl(null); return undefined; }
     // After paint and after edits settle, so neither opening Ask nor a Keep is held up by the readback, and the
     // picture is of the photo as it is now (a live run showed the pre-Keep photo after a Keep).
-    const timer = window.setTimeout(() => { setPhotoPreviewUrl(createAskPhotoPreviewUrl(actionsRef.current?.sampleMergedPixels?.() ?? null)); }, 300);
+    const timer = window.setTimeout(() => { setPhotoPreviewUrl(createAskPhotoPreviewUrl(actionsRef.current?.sampleMergedPixels?.(480) ?? null)); }, 300);
     return () => window.clearTimeout(timer);
   }, [active, preparationEnabled, currentDocumentId, currentDocumentRevision]);
   const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);

@@ -8368,7 +8368,7 @@ export function CanvasView() {
       : canvasActionApplied('Extract palette', revisionBefore, 'workspace');
   }, [deferHeavyWork, showToast]);
 
-  const sampleMergedPixels = useCallback(() => {
+  const sampleMergedPixels = useCallback((maxEdge?: number) => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
 
@@ -8376,7 +8376,9 @@ export function CanvasView() {
       ? readPixelOnlyDocumentOutput(
         'editor-composite-readback',
         currentDocument,
-        (target) => compositor.readCompositePixelsSrgb(target),
+        (target) => maxEdge !== undefined
+          ? compositor.captureCompositeSample(target, maxEdge)
+          : compositor.readCompositePixelsSrgb(target),
       )
       : null;
   }, []);
