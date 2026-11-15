@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Changed
+- **Subject and background requests in Ask draft as fast as tone edits and keep cleaner edges at full size.** On-device background blur, darken, and colour-pop requests compute the subject cutout once per document version on a working copy, reuse it across follow-up steering, Ask re-entry, and Undo, and refine edges at full resolution on Keep without white halos around studio product shots.
 - JPEG and WebP opening skip loading the optional PNG decoder.
 - The opening screen puts Open File, paste, and a blank canvas together, explains Ask, and offers two local illustrated samples. Recent projects have a roomier thumbnail grid with edit times and actions on hover; project management and storage controls remain available.
 
