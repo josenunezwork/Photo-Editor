@@ -4,6 +4,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Radix's positioning wrapper must pass clicks through along with its tooltip content. */
+[data-radix-popper-content-wrapper]:has(> [data-gimpshop-tooltip]) {
+  pointer-events: none;
+}
+
 @layer base {
   * {
     box-sizing: border-box;

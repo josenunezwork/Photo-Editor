@@ -20,6 +20,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 
+- Tooltip positioning wrappers let clicks reach nearby controls, including panel tabs and blend guidance.
 - Ask look tile labels wrap at phone widths so the complete look name stays readable.
 - **Pro controls stay reachable.** Rounded panel cards preserve sticky headers and the Layers footer; tool rail targets retain their 36px size and two-column Pro layout.
 
