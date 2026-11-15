@@ -19,7 +19,7 @@ can be overridden independently for appearance themes; the existing light palett
 --bg-active:             #48484a;
 --border:                rgba(255, 255, 255, 0.09);
 --border-strong:         rgba(255, 255, 255, 0.09);
---border-control:        #8e8e93;
+--border-control:        #96969b;
 --text-primary:          #f5f5f7;
 --text-secondary:        #aeaeb2;
 --text-muted:            #adadb1;
@@ -67,7 +67,7 @@ tabular figures. Controls use `--radius` (8px); panels and dialogs use `rounded-
 chrome `rounded-floating` (10px), and primary dialog actions `rounded-full`.
 
 Separation comes from tone steps and a 9% white hairline. Field and segmented-control outlines keep
-the stronger `--border-control`, with at least 3:1 against input, panel, raised and hover surfaces.
+the stronger `--border-control`, with at least 3:1 against input, panel, raised, hover and active surfaces (the minimum is 3.10:1 on active).
 Floating popovers and the canvas overlay hooks use `.floating-material`: an 85% canvas-tone fill
 and 20px backdrop blur. Without filter support, or with reduced transparency requested, they use an
 opaque raised fill. Panels and dialogs stay opaque. Toasts keep their state-coloured frames and icons.
