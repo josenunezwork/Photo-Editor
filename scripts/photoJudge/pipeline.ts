@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { withLibrary } from './library';
-import { measureLook } from './metrics';
+import { expectedCastDirection, measureLook } from './metrics';
 import { contactSheet, summary, writeIndex, type Result } from './report';
 export interface Options { library: string; list?: string; out: string; limit?: number; match?: string; concurrency?: number }
 export async function judge(options: Options) {
@@ -49,7 +49,9 @@ export async function judge(options: Options) {
             Object.assign(row, await requestLook(target.page, request));
             if (row.draft) {
               const after = await capturePhoto(target.page); row.after = `${photoId}-${request.id}.png`;
-              await writeFile(join(out, row.after), after.png); row.metrics = measureLook(before, after); row.flags.push(...row.metrics.flags);
+              await writeFile(join(out, row.after), after.png);
+              row.metrics = measureLook(before, after, { expectedCast: expectedCastDirection(request.text) });
+              row.flags.push(...row.metrics.flags);
               if (row.timeToDraftMs! > 3000) row.flags.push('slow');
             } else { row.after = row.before; row.flags.push('refusal'); }
             if (target.blocked.length || target.errors.length) throw Error([...target.blocked, ...target.errors].join('; '));

@@ -364,15 +364,17 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const [r, g, b] = stats.neutralMean, rb = (r + b) / 2;
     const warmth = r + b > 0 ? clamp((b - r) / (0.3 * (r + b)) * 0.5, -0.3, 0.3) : 0;
     const tint = g + rb > 0 ? clamp((g - rb) / (0.12 * g + 0.06 * rb) * 0.5, -0.15, 0.15) : 0;
-    const warmthThreshold = cleanRef ? 0.065 : 0.025;
-    const tintThreshold = cleanRef ? 0.055 : 0.025;
-    const rawTemperature = Math.abs(warmth) >= warmthThreshold ? Math.round(warmth * 1000) : 0;
-    const rawTint = Math.abs(tint) >= tintThreshold ? Math.round(tint * 1000) : 0;
-    const tintPermille = safeTintPermille(stats, rawTint);
-    const temperaturePermille = safeTemperaturePermille(stats, rawTemperature, tintPermille);
-    const minVisible = cleanRef ? 65 : 25;
-    if (Math.abs(temperaturePermille) >= minVisible || Math.abs(tintPermille) >= (cleanRef ? 55 : 25)) {
-      operations.push({ kind: 'temperature', temperaturePermille, tintPermille });
+    // Gate cast detection on combined 2D warmth+tint magnitude so a marginal warm-green vector
+    // on an off-white studio backdrop never zeroes warmth and applies a false green tint alone.
+    const castMagnitude = Math.hypot(warmth, tint);
+    if (castMagnitude >= (cleanRef ? 0.075 : 0.032)) {
+      const rawTemperature = Math.round(warmth * 1000);
+      const rawTint = Math.round(tint * 1000);
+      const tintPermille = safeTintPermille(stats, rawTint);
+      const temperaturePermille = safeTemperaturePermille(stats, rawTemperature, tintPermille);
+      if (Math.hypot(temperaturePermille, tintPermille) >= (cleanRef ? 65 : 30)) {
+        operations.push({ kind: 'temperature', temperaturePermille, tintPermille });
+      }
     }
   }
 

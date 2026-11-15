@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { measureLook, megapixelBand, timingSummary } from './metrics';
+import { expectedCastDirection, measureLook, megapixelBand, timingSummary } from './metrics';
 const image = (r: number, g = r, b = r) => ({ width: 10, height: 10, data: Uint8Array.from(Array.from({ length: 100 }, () => [r, g, b, 255]).flat()) });
 describe('photo flags', () => {
   it('uses a strict normalized one-byte MAD threshold', () => {
@@ -23,6 +23,25 @@ describe('photo flags', () => {
     const m = measureLook(image(200, 195, 190), image(190, 200, 195));
     expect(m.neutralHueShiftDegrees).toBeCloseTo(120); expect(m.flags).toContain('colour-cast');
     expect(measureLook(image(208, 200, 193), image(200, 200, 200)).flags).not.toContain('colour-cast');
+  });
+  it('distinguishes intended warm and cool requests from accidental or wrong-direction casts', () => {
+    expect(expectedCastDirection('Make it warmer')).toBe('warm');
+    expect(expectedCastDirection('golden hour')).toBe('warm');
+    expect(expectedCastDirection('winter')).toBe('cool');
+    expect(expectedCastDirection('cinematic')).toBe('cool');
+    expect(expectedCastDirection('matte fade')).toBeNull();
+    expect(expectedCastDirection('enhance')).toBeNull();
+    expect(expectedCastDirection('fix the white balance')).toBeNull();
+
+    const warmShift = image(224, 204, 180);
+    const coolShift = image(182, 202, 224);
+    const greenShift = image(192, 214, 194);
+    expect(measureLook(image(204), warmShift, { expectedCast: 'warm' }).flags).not.toContain('colour-cast');
+    expect(measureLook(image(204), coolShift, { expectedCast: 'cool' }).flags).not.toContain('colour-cast');
+    // Wrong-direction or unrequested casts still raise colour-cast.
+    expect(measureLook(image(204), greenShift, { expectedCast: 'warm' }).flags).toContain('colour-cast');
+    expect(measureLook(image(204), coolShift, { expectedCast: 'warm' }).flags).toContain('colour-cast');
+    expect(measureLook(image(204), warmShift, { expectedCast: null }).flags).toContain('colour-cast');
   });
   it('rejects mismatched dimensions and summarizes only actual drafts', () => {
     expect(() => measureLook(image(20), { ...image(20), width: 9 })).toThrow();

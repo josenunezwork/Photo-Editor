@@ -194,6 +194,12 @@ describe('studio product backgrounds and neutral white-balance references', () =
     expect(wb).toHaveLength(1);
     expect(wb[0]?.kind === 'temperature' && wb[0].temperaturePermille).toBeGreaterThan(0);
 
+    // Off-white studio sweep with a slight warm-magenta paper tone ([245, 244, 241] + warm gold accent)
+    // stays below the 2D cast threshold instead of dropping warmth and applying a false green tint alone.
+    const goldRingOnWarmWhite = studioProduct([245, 244, 241], [208, 178, 124]);
+    expect(autoCorrection(goldRingOnWarmWhite, 'colour')).toEqual([]);
+    expect(autoCorrection(goldRingOnWarmWhite, 'all').some(op => op.kind === 'temperature')).toBe(false);
+
     // Near-white backdrop with slight green cast caps positive tint before pushing R/B = 254 to 255.
     const greenNearWhite = studioProduct([252, 254, 252], [85, 110, 88]);
     expect(safeTintPermille(greenNearWhite, 120)).toBeLessThanOrEqual(150);

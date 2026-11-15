@@ -465,7 +465,12 @@ function look(entry: CreativeAssignmentLookV1, request: InterpretInput, scope: C
   // A look the seven native operations cannot express is not approximated: the reply names it in Looks.
   // ADR 0099: a look is projected on the native ranges; the model route still may not set past CP2 § 2.
   if (!entry.operations || entry.operations.some(operation => !parseValueFor(request.attempt.origin, operation))) return one({ operation: null, scope, support: 'unsupported', look: entry });
-  return entry.operations.map(operation => ({ operation, scope, look: entry,
+  // On photos with a light neutral border, Matte Fade lifts blacks and softens contrast/saturation without staining white borders yellow-pink.
+  const operations = entry.id === 'matte-fade' && request.attempt.origin === 'local' && scope.kind === 'whole-photo'
+    && (request.photoStatistics?.borderLightNeutralFraction ?? 0) >= 0.5
+    ? entry.operations.filter(operation => operation.kind !== 'temperature')
+    : entry.operations;
+  return operations.map(operation => ({ operation, scope, look: entry,
     support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) }));
 }
 
@@ -556,10 +561,11 @@ function planPhotoAwareValues(
     const alreadyOpposite = complaint && !large
       && ((direction < 0 && stats.neutralCount >= 8 && stats.neutralMean[2] > stats.neutralMean[0] * 1.06)
         || (direction > 0 && stats.neutralCount >= 8 && stats.neutralMean[0] > stats.neutralMean[2] * 1.06));
-    const wanted = (alreadyOpposite ? 200 : small ? 160 : 480 * boost) * direction;
+    const neutralBorder = !alreadyOpposite && !small && !studio && (stats.borderLightNeutralFraction ?? 0) >= 0.5;
+    const wanted = (alreadyOpposite ? 200 : small ? 160 : (neutralBorder ? 260 : 480) * boost) * direction;
     const safeT = safeTemperaturePermille(stats, wanted, 0);
     if (Math.abs(safeT) >= Math.min(220, Math.abs(wanted))) {
-      return safeT === wanted && !alreadyOpposite ? null : [['temperature', { temperaturePermille: safeT, tintPermille: 0 }]];
+      return safeT === wanted && !alreadyOpposite && !neutralBorder ? null : [['temperature', { temperaturePermille: safeT, tintPermille: 0 }]];
     }
     if (!singleClause) return [['temperature', { temperaturePermille: Math.abs(safeT) >= 40 ? safeT : 40 * direction, tintPermille: 0 }]];
     const targetMag = Math.min(Math.abs(wanted), studio ? 140 : 260);
@@ -741,6 +747,22 @@ function planPhotoAwareValues(
     out.push(['temperature', { temperaturePermille: finalT, tintPermille: 0 }]);
     out.push(['vibrance', { vibrancePermille: 0, saturationPermille: small ? -40 : -120 }]);
     return out;
+  }
+
+  if (property === 'vintage' && direction > 0 && singleClause && studio) {
+    return [
+      ['brightness-contrast', { brightnessPermille: small ? 15 : 40, contrastPermille: small ? -40 : -120 }],
+      ['temperature', { temperaturePermille: small ? 45 : 110, tintPermille: 0 }],
+      ['vibrance', { vibrancePermille: 0, saturationPermille: small ? -50 : -150 }],
+    ];
+  }
+
+  if (property === 'cinematic' && direction > 0 && singleClause && studio) {
+    return [
+      ['brightness-contrast', { brightnessPermille: 0, contrastPermille: small ? 50 : 150 }],
+      ['temperature', { temperaturePermille: small ? -30 : -70, tintPermille: 0 }],
+      ['vibrance', { vibrancePermille: 0, saturationPermille: small ? -35 : -100 }],
+    ];
   }
 
   return null;

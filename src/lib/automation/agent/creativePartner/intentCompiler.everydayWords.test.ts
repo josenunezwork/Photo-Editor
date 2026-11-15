@@ -578,5 +578,31 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
       }
       expect(diffSum / 1000).toBeGreaterThanOrEqual(5);
     }
+
+    // Matte Fade omits yellow-pink temperature tinting on light neutral borders while preserving it on full-bleed scenes.
+    const studioBorderRgba = makeSyntheticImage(40, 40, (x, y) =>
+      x >= 12 && x < 28 && y >= 12 && y < 28 ? [92, 68, 54] : [250, 250, 249]);
+    const studioBorderStats = analysePhotoStatistics(studioBorderRgba, undefined, { width: 40, height: 40 })!;
+    const matteNeutral = interpretCreativeAssignmentLocallyV1({ ...request('matte fade'), photoStatistics: studioBorderStats });
+    expect(matteNeutral.code).toBe('interpreted');
+    if (matteNeutral.code === 'interpreted') {
+      expect(matteNeutral.graph.operations.some(op => op.kind === 'temperature')).toBe(false);
+      expect(matteNeutral.graph.operations.some(op => op.kind === 'brightness-contrast')).toBe(true);
+    }
+    const matteFullBleed = interpretCreativeAssignmentLocallyV1({ ...request('matte fade'), photoStatistics: dullStats });
+    expect(matteFullBleed.code).toBe('interpreted');
+    if (matteFullBleed.code === 'interpreted') {
+      expect(matteFullBleed.graph.operations.some(op => op.kind === 'temperature')).toBe(true);
+    }
+
+    // Studio backdrops moderate vintage warmth and cinematic cooling while keeping every recipe operation.
+    const studioVintage = interpretCreativeAssignmentLocallyV1({ ...request('vintage'), photoStatistics: studioBorderStats });
+    const studioCinematic = interpretCreativeAssignmentLocallyV1({ ...request('cinematic'), photoStatistics: studioBorderStats });
+    expect(studioVintage.code === 'interpreted' && studioVintage.graph.operations).toMatchObject([
+      { kind: 'brightness-contrast' }, { kind: 'temperature', temperaturePermille: 110 }, { kind: 'vibrance' },
+    ]);
+    expect(studioCinematic.code === 'interpreted' && studioCinematic.graph.operations).toMatchObject([
+      { kind: 'brightness-contrast' }, { kind: 'temperature', temperaturePermille: -70 }, { kind: 'vibrance' },
+    ]);
   });
 });
