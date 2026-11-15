@@ -38,8 +38,6 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
   return (a === null && b === null) || assignmentInputContextsMatchV1(a, b);
 }
 
-/** MAGIC1 A1: how long a pointer rests on a starting point before its draft is auditioned on the photo. */
-export const ASK_STARTER_HOVER_MS = 120;
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
@@ -280,12 +278,15 @@ export function AskExperience(props: AskExperienceProps) {
   const auditionStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS].map(starter => starter.id));
   const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS].map(starter => starter.id));
   const starterTimer = useRef<number | null>(null);
-  const cancelStarterHover = () => { if (starterTimer.current !== null) { window.clearTimeout(starterTimer.current); starterTimer.current = null; } };
+  const activeStarter = useRef<string | null>(null);
+  const cancelStarterHover = () => { if (starterTimer.current !== null) { window.cancelAnimationFrame(starterTimer.current); starterTimer.current = null; } };
   useEffect(() => () => cancelStarterHover(), []);
+  useEffect(() => { activeStarter.current = null; }, [view.currentDraft]);
   const starterSendable = (Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission)
     && (unboundAdmission || view.sourceStatus === 'current') && view.publication !== 'uncertain' && action === 'submit';
   const chooseStarter = (starter: AskStarter) => {
     cancelStarterHover();
+    activeStarter.current = null;
     if (!onDeviceStarterIds.has(starter.id) && props.onOpenEngineStarter) { props.onOpenEngineStarter(starter.text); return; }
     if (!onDeviceStarterIds.has(starter.id) || !starterSendable || draft.text.length > 0) { writeStarter(starter.text); return; }
     photo?.endAudition();
@@ -294,22 +295,31 @@ export function AskExperience(props: AskExperienceProps) {
     emit({ type: 'submit', text: starter.text, context: unboundAdmission ? null : view.inputContext });
     inputRef.current?.focus({ preventScroll: true });
   };
-  const canAuditionStarter = useRef(false);
-  canAuditionStarter.current = view.currentDraft === null && progressive === null && !areaStarters;
   const hoverStarter = (starter: AskStarter) => {
     cancelStarterHover();
     if (!photo || !auditionStarterIds.has(starter.id) || view.currentDraft !== null || progressive !== null
       || areaStarters) return;
-    starterTimer.current = window.setTimeout(() => { starterTimer.current = null; if (canAuditionStarter.current) photo.audition(starter.text); }, ASK_STARTER_HOVER_MS);
+    if (activeStarter.current === starter.id) return;
+    activeStarter.current = starter.id;
+    photo.audition(starter.text);
   };
-  const leaveStarter = () => { cancelStarterHover(); photo?.endAudition(); };
+  const leaveStarter = () => {
+    cancelStarterHover();
+    // Crossing directly to another tile replaces the preview without flashing the original.
+    starterTimer.current = window.requestAnimationFrame(() => {
+      starterTimer.current = null;
+      activeStarter.current = null;
+      photo?.endAudition();
+    });
+  };
   const hasOpenPhoto = Boolean(view.source && view.sourceStatus !== 'unavailable') || canAdmitCurrentPhoto;
   const starterThumbnails = photo?.starterThumbnails ?? null;
   const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring inline-flex min-h-6 min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
-    onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onBlur={leaveStarter}
+    onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
     onClick={() => chooseStarter(starter)}>{starter.label}</button>;
   const starterTileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
+    if (starterThumbnails?.looks[starter.text] === null) return null;
     const lookUrl = starterThumbnails?.looks[starter.text] ?? null;
     const plainUrl = starterThumbnails?.plainUrl ?? null;
     const imageUrl = lookUrl ?? plainUrl;
@@ -322,13 +332,15 @@ export function AskExperience(props: AskExperienceProps) {
       data-ask-starter-tile={room}
       onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }}
       onPointerLeave={leaveStarter}
+      onFocus={() => hoverStarter(starter)}
       onBlur={leaveStarter}
       onClick={() => chooseStarter(starter)}>
       <span aria-hidden="true"
         data-ask-starter-thumb={lookUrl ? 'ready' : plainUrl ? 'placeholder' : 'empty'}
         className={`relative w-full overflow-hidden rounded-t bg-canvas ${frameHeight}`}>
         {imageUrl ? <img src={imageUrl} alt="" decoding="async"
-          className={`h-full w-full object-cover transition-opacity duration-150 ${lookUrl ? 'opacity-100' : 'opacity-65'}`} /> : null}
+          className={`h-full w-full object-cover ${lookUrl ? 'opacity-100' : 'opacity-65'}`} /> : null}
+        {lookUrl ? <span data-ask-starter-split="true" className="absolute inset-y-0 left-1/2 w-px bg-graph-neutral" /> : null}
       </span>
       <span className="flex w-full flex-1 items-center justify-center whitespace-normal px-0.5 py-0.5 text-center text-[11px] leading-3.5 tracking-tight text-primary">{!onDeviceStarterIds.has(starter.id) ? <span aria-hidden="true" className="mr-1 text-ask">✦</span> : null}{starter.label}</span>
     </button>;

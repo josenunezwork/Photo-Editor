@@ -64,7 +64,7 @@ export function AskStartingPoints({
       return <Fragment key={group}><div role="group" aria-label={ASK_COPY[group]} className="grid gap-1">
         <p className="text-[11px] leading-4 text-secondary">{ASK_COPY[group]}</p>
         {tilesActive ? (
-          <div className="grid grid-cols-4 gap-1" data-ask-starter-tiles={group}>
+          <div className={`grid grid-cols-4 gap-1 content-start ${room === 'featured' ? 'min-h-[88px] [@media(max-height:820px)]:min-h-14' : 'min-h-[68px] [@media(max-height:820px)]:min-h-11'}`} data-ask-starter-tiles={group}>
             {starters.map(starter => renderTileStarter(starter, room))}
           </div>
         ) : (

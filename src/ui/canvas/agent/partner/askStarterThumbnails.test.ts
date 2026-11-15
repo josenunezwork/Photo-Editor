@@ -12,6 +12,8 @@ import { ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/
 import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
 
 import {
+  chooseAskStarterCrop,
+  splitAskStarterPixels,
   askStarterModelKey,
   askStarterPhotoContentKey,
   compileAskStarterDocumentV1,
@@ -286,5 +288,49 @@ describe('Ask starter thumbnail compiler and batch runner', () => {
     const afterSourceBump = askStarterPhotoContentKey(document, renderer);
     maskGeneration = 3;
     expect(askStarterPhotoContentKey(document, renderer)).not.toBe(afterSourceBump);
+  });
+});
+
+function pixels(width: number, height: number, level: number) {
+  const data = new Uint8Array(width * height * 4).fill(level);
+  for (let index = 3; index < data.length; index += 4) data[index] = 255;
+  return { width, height, data };
+}
+
+describe('Ask difference crops and visible-change admission', () => {
+  it('finds a changed corner instead of always centring the crop', () => {
+    const before = pixels(100, 80, 60);
+    const after = pixels(100, 80, 60);
+    for (let y = 0; y < 25; y += 1) for (let x = 75; x < 100; x += 1) {
+      after.data[(y * 100 + x) * 4] = 140;
+    }
+    const crop = chooseAskStarterCrop(before, after)!;
+    expect(crop.x + crop.width).toBe(100);
+    expect(crop.y).toBe(0);
+  });
+
+  it('drops exact no-ops, invisible RGB, and differences below two display levels', () => {
+    expect(chooseAskStarterCrop(pixels(40, 30, 90), pixels(40, 30, 90))).toBeNull();
+    expect(chooseAskStarterCrop(pixels(40, 30, 90), pixels(40, 30, 91))).toBeNull();
+    const transparent = pixels(40, 30, 90);
+    const changed = pixels(40, 30, 180);
+    for (let index = 3; index < transparent.data.length; index += 4) {
+      transparent.data[index] = 0;
+      changed.data[index] = 0;
+    }
+    expect(chooseAskStarterCrop(transparent, changed)).toBeNull();
+    expect(chooseAskStarterCrop(pixels(40, 30, 90), pixels(40, 30, 94))).not.toBeNull();
+  });
+
+  it('centres equal-score windows and preserves the same coordinates on both halves', () => {
+    const before = pixels(100, 80, 60);
+    const after = pixels(100, 80, 90);
+    const crop = chooseAskStarterCrop(before, after)!;
+    expect(Math.abs(crop.x + crop.width / 2 - 50)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(crop.y + crop.height / 2 - 40)).toBeLessThanOrEqual(0.5);
+    const split = splitAskStarterPixels(before, after, crop);
+    expect(split.data[0]).toBe(60);
+    expect(split.data[(split.width - 1) * 4]).toBe(90);
+    expect(split.width).toBe(crop.width);
   });
 });

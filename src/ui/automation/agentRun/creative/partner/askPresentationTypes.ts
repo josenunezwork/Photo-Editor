@@ -80,7 +80,7 @@ export interface AskStarterThumbnailsView {
   /** Quiet plain-photo placeholder rendered first from the shared downscaled source. */
   readonly plainUrl: string | null;
   /** Keyed by `starter.text` so identical wording always shows the identical look. */
-  readonly looks: Readonly<Record<string, string>>;
+  readonly looks: Readonly<Record<string, string | null>>;
 }
 
 /**

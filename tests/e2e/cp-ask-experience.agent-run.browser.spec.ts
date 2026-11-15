@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PNG } from 'pngjs';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
@@ -566,7 +566,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const host = await openPublicAsk(page);
     const starters = host.locator('[data-ask-starters]');
     const chips = starters.locator('[data-ask-starter]');
+    await expect(starters.locator('[data-ask-starter-thumb]:not([data-ask-starter-thumb="ready"])')).toHaveCount(0);
     await expect(chips.first()).toHaveText(ASK_STARTERS[0]!.label);
+    await expect(starters.locator('[data-ask-starter-split]')).toHaveCount(await starters.locator('[data-ask-starter-tile]').count());
     const layout = await host.locator('[data-ask-experience]').evaluate(element => ({
       height: element.clientHeight, scrollHeight: element.scrollHeight, width: element.getBoundingClientRect().width,
       composerBottom: element.querySelector('textarea')!.getBoundingClientRect().bottom,
@@ -586,19 +588,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await expect(host.getByRole('group', { name: ASK_COPY.withEngine })).toHaveCount(0);
     expect(layout.composerBottom).toBeLessThan(viewport.height);
     await chips.first().focus();
-    const lastMood = ASK_STARTERS.filter(starter => starter.group === 'moods').at(-1)!;
-    for (const starter of ASK_STARTERS) {
-      await expect(page.locator(':focus')).toHaveText(starter.label);
-      await page.keyboard.press('Tab');
-      // The rest of the moods open directly under the Moods row.
-      if (starter === lastMood) {
-        await expect(page.locator(':focus')).toHaveText(ASK_COPY.moreMoods);
-        await page.keyboard.press('Tab');
-      }
-    }
-    for (const starter of ASK_SUBJECT_STARTERS) {
-      await expect(page.locator(':focus')).toHaveText(starter.label);
-      if (starter !== ASK_SUBJECT_STARTERS.at(-1)) await page.keyboard.press('Tab');
+    const visibleLabels = await starters.locator('button, summary').evaluateAll(elements => elements
+      .filter(element => !element.closest('details') || element.tagName === 'SUMMARY')
+      .map(element => element.textContent));
+    for (let index = 0; index < visibleLabels.length; index += 1) {
+      await expect(page.locator(':focus')).toHaveText(visibleLabels[index]!);
+      if (index + 1 < visibleLabels.length) await page.keyboard.press('Tab');
     }
     await attachCpEvidence(testInfo, 'starting-points.png', await page.screenshot(), 'image/png');
     const started = Date.now();
@@ -646,7 +641,9 @@ test('Ask keeps starting points after a balanced reply without creating History'
   await importAskRamp(page, true);
   const source = await readCcDocument(page);
   const host = await openPublicAsk(page);
-  await host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true }).click();
+  await expect(host.locator('[data-ask-starter-thumb]:not([data-ask-starter-thumb="ready"])')).toHaveCount(0);
+  await expect(host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true })).toHaveCount(0);
+  await submitPublicAsk(page, ASK_STARTERS[0]!.text);
   await expect(host.locator('[data-ask-reply]')).toHaveText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedPhoto);
   await expect(host.locator('[data-ask-starters]')).toBeVisible();
   await expect(page.locator('[data-ask-draft-bar]')).toHaveCount(0);
@@ -670,6 +667,10 @@ test('Ask auditions a starter and restores the photo without a request or Histor
     await expect(page.locator('[data-ask-draft-bar]')).toHaveCount(0);
     await page.mouse.move(10, 10);
     await expect.poll(async () => (await canvasArtifact(page, testInfo, `${id}-restored`)).hash).toBe(original.hash);
+    await host.getByRole('button', { name: starter.label, exact: true }).focus();
+    await expect.poll(async () => (await canvasArtifact(page, testInfo, `${id}-focused`)).hash).not.toBe(original.hash);
+    await host.getByRole('textbox').focus();
+    await expect.poll(async () => (await canvasArtifact(page, testInfo, `${id}-blurred`)).hash).toBe(original.hash);
     expect(await readCcDocument(page)).toEqual(source);
   }
 });

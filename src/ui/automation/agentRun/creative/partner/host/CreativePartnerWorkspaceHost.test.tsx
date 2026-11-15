@@ -751,13 +751,8 @@ describe('Ask production workspace host', () => {
       return { ...fixture, rendered, starter };
     }
 
-    it('auditions on a 120 ms hover with the planner\'s own graph and clears on leave', async () => {
+    it('auditions on immediate hover with the planner\'s own graph and clears on leave', async () => {
       const { audition, auditionClear, starter, dispatch } = await mount();
-      fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
-      fireEvent.pointerLeave(starter, { pointerType: 'mouse' });
-      await new Promise(resolve => setTimeout(resolve, 160));
-      // A pass-through shorter than the dwell shows nothing.
-      expect(audition).not.toHaveBeenCalled();
       fireEvent.pointerEnter(starter, { pointerType: 'mouse' });
       await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
       const graph = audition.mock.calls[0]![0];
@@ -769,12 +764,11 @@ describe('Ask production workspace host', () => {
       expect(dispatch).not.toHaveBeenCalled();
     });
 
-    it('does not audition on focus, and Enter acts like a click', async () => {
+    it('auditions on focus, and Enter acts like a click', async () => {
       const { audition, starter, admitSource, dispatch } = await mount();
-      // Tabbing onto a starting point changes nothing on the photo.
       fireEvent.focus(starter);
-      await new Promise(resolve => setTimeout(resolve, 160));
-      expect(audition).not.toHaveBeenCalled();
+      await waitFor(() => expect(audition).toHaveBeenCalledTimes(1));
+      expect(dispatch).not.toHaveBeenCalled();
       // A native button turns Enter and Space into a click; the click is the act.
       fireEvent.click(starter, { detail: 0 });
       await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));

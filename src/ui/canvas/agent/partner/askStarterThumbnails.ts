@@ -46,12 +46,12 @@ export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly signal: AbortSignal;
   readonly encodePixels?: (pixels: ReadbackPixels) => string | null;
   readonly onPlain?: (plainUrl: string) => void;
-  readonly onLook: (starterText: string, url: string) => void;
+  readonly onLook: (starterText: string, url: string | null) => void;
 }
 
 const SELECTION_NEUTRAL_COMPILER = createCreativePartnerSelectionNeutralCompilerV1(CREATIVE_ASSIGNMENT_COMPILER_V1);
 const PHOTO_STATISTICS_MAX_EDGE = 256;
-const DEFAULT_SLICE_SIZE = 4;
+const DEFAULT_SLICE_SIZE = 1;
 
 const modelKeyCache = new WeakMap<Document, string>();
 const binaryTokens = new WeakMap<object, number>();
@@ -246,6 +246,66 @@ export function computeAskStarterFallbackStatistics(document: Document, sample: 
   return analysePhotoStatistics(rgba, coverage);
 }
 
+export interface AskStarterCrop {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Finds the most changed window; transparent RGB and sub-byte noise cannot offer a fix. */
+export function chooseAskStarterCrop(before: ReadbackPixels, after: ReadbackPixels): AskStarterCrop | null {
+  const { width, height } = before;
+  if (width < 1 || height < 1 || after.width !== width || after.height !== height
+    || before.data.length !== width * height * 4 || after.data.length !== before.data.length) return null;
+  const stride = width + 1;
+  const sums = new Float64Array(stride * (height + 1));
+  for (let y = 0; y < height; y += 1) {
+    let row = 0;
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 4;
+      const alpha = Math.min(before.data[offset + 3]!, after.data[offset + 3]!) / 255;
+      const difference = Math.max(Math.abs(before.data[offset]! - after.data[offset]!), Math.abs(before.data[offset + 1]! - after.data[offset + 1]!), Math.abs(before.data[offset + 2]! - after.data[offset + 2]!)) * alpha;
+      row += difference;
+      sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1]! + row;
+    }
+  }
+  const cropHeight = Math.max(1, Math.floor(Math.min(height * 0.65, width / 1.4)));
+  const cropWidth = Math.max(1, Math.min(width, Math.round(cropHeight * 1.4)));
+  let best: AskStarterCrop | null = null;
+  let bestScore = -1;
+  let bestDistance = Infinity;
+  for (let y = 0; y <= height - cropHeight; y += 1) {
+    for (let x = 0; x <= width - cropWidth; x += 1) {
+      const sum = sums[(y + cropHeight) * stride + x + cropWidth]! - sums[y * stride + x + cropWidth]!
+        - sums[(y + cropHeight) * stride + x]! + sums[y * stride + x]!;
+      const score = sum / (cropWidth * cropHeight);
+      const distance = (x + cropWidth / 2 - width / 2) ** 2 + (y + cropHeight / 2 - height / 2) ** 2;
+      if (score > bestScore + 1e-6 || Math.abs(score - bestScore) <= 1e-6 && distance < bestDistance) {
+        bestScore = score;
+        bestDistance = distance;
+        best = { x, y, width: cropWidth, height: cropHeight };
+      }
+    }
+  }
+  // Two display levels averaged over the best window excludes imperceptible corrections.
+  return bestScore >= 2 ? best : null;
+}
+
+/** Copies display readbacks only; all colour operations remain in the GL sampler. */
+export function splitAskStarterPixels(before: ReadbackPixels, after: ReadbackPixels, crop: AskStarterCrop): ReadbackPixels {
+  const data = new Uint8Array(crop.width * crop.height * 4);
+  const middle = Math.floor(crop.width / 2);
+  for (let y = 0; y < crop.height; y += 1) {
+    for (let x = 0; x < crop.width; x += 1) {
+      const source = x < middle ? before.data : after.data;
+      const offset = ((crop.y + y) * before.width + crop.x + x) * 4;
+      data.set(source.subarray(offset, offset + 4), (y * crop.width + x) * 4);
+    }
+  }
+  return { width: crop.width, height: crop.height, data };
+}
+
 export function encodeAskStarterThumbnailUrl(
   pixels: ReadbackPixels,
   scratchCanvas?: HTMLCanvasElement | null,
@@ -355,17 +415,16 @@ export async function renderAskStarterThumbnailsBatchV1(
         continue;
       }
       if (compiled === input.source.document) {
-        input.onLook(starter.text, plainUrl);
+        input.onLook(starter.text, null);
         continue;
       }
       const lookPixels = sampler.sample(compiled);
-      const lookUrl = encode(lookPixels);
+      const crop = chooseAskStarterCrop(plainPixels, lookPixels);
+      const lookUrl = crop ? encode(splitAskStarterPixels(plainPixels, lookPixels, crop)) : null;
       if (!stillCurrent()) {
         return;
       }
-      if (lookUrl) {
-        input.onLook(starter.text, lookUrl);
-      }
+      input.onLook(starter.text, lookUrl);
       renderedInSlice += 1;
       if (renderedInSlice >= sliceSize && index + 1 < input.starters.length) {
         renderedInSlice = 0;
