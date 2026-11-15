@@ -58,7 +58,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   };
   const [example, setExample] = useState(0);
   const describedReason = disabledReason ? `${id}-reason` : reasonId ?? null;
-  return <form className={`grid shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
+  return <form className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }}>
     {/* The label keeps naming the field for assistive technology at every height; a
         short viewport just stops spending a visible line on it, and the placeholder
@@ -115,7 +115,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </button>
     </div>
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
-    <div className="flex h-8 items-center gap-2">
+    <div className="flex h-8 min-w-0 items-center gap-2">
       <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
         className="min-h-[1.5em] min-w-0 flex-1 truncate text-[11px] leading-4 text-muted">{showHint ? ASK_COPY.shortcut : null}</p>
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric shrink-0 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}

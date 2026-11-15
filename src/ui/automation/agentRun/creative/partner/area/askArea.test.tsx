@@ -122,6 +122,36 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(hatMask![32 * w + 80]).toBeGreaterThan(0.9);
     expect(hatMask![80 * w + 80]).toBe(0);
     expect(hatMask![10 * w + 10]).toBe(0);
+
+    // 3. Matching-colour garments separated by skin (crimson hat y:22..44 + crimson blouse y:65..105, skin y:44..65):
+    // local perimeter contrast isolates ONLY the hat rather than falling back to the whole person.
+    const matchingGarments = new Uint8Array(fixture.data);
+    for (let y = 20; y < 105; y += 1) {
+      for (let x = 45; x < 115; x += 1) {
+        const p = (y * w + x) * 4;
+        const inCap = x >= 55 && x < 105 && y >= 22 && y < 42;
+        const inBlouse = y >= 62;
+        if (inCap || inBlouse) {
+          matchingGarments[p] = 195;
+          matchingGarments[p + 1] = 22;
+          matchingGarments[p + 2] = 28;
+        }
+      }
+    }
+    const capOnlyMask = await pickObjectAtPoint({
+      sample: { width: w, height: h, data: matchingGarments },
+      docWidth: w,
+      docHeight: h,
+      docX: 80,
+      docY: 30,
+      documentId: 'doc-2',
+      signal: new AbortController().signal,
+      computeCutout: cutoutRunner,
+    });
+    expect(capOnlyMask).not.toBeNull();
+    expect(capOnlyMask![30 * w + 80]).toBeGreaterThan(0.9);
+    expect(capOnlyMask![52 * w + 80]).toBe(0);
+    expect(capOnlyMask![85 * w + 80]).toBe(0);
   });
 
   it('rasterizes rough brush strokes with feathered ramp and exact zero beyond compact support', () => {

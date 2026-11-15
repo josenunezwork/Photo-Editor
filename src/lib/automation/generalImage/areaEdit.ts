@@ -69,6 +69,11 @@ const GEMINI_1K_CANVASES: readonly Readonly<{ width: number; height: number }>[]
 const GEMINI_2K_CANVAS = Object.freeze({ width: 2528, height: 1696 });
 const OPENAI_MAX_WIDTH = 3840;
 const OPENAI_MAX_HEIGHT = 2160;
+/**
+ * Every masked engine task budgets `source + selectionMask + candidate` (`3 * width * height`) against
+ * `GENERAL_IMAGE_LIMITS.maxTotalPixels` (`8,388,608`), so a masked area request may never exceed `floor(maxTotalPixels / 3)`.
+ */
+export const MAX_MASKED_AREA_REQUEST_PIXELS = Math.floor(GENERAL_IMAGE_LIMITS.maxTotalPixels / 3);
 const MIN_CONTEXT_PADDING_PX = 64;
 const CONTEXT_PADDING_FRACTION = 0.25;
 const MASK_EPSILON = 1 / 512;
@@ -196,7 +201,14 @@ export function measureAreaMaskSupport(
 }
 
 function openaiEditAdmissible(width: number, height: number): boolean {
-  if (width < 1 || height < 1 || generalImageByteLength(width, height) === null) return false;
+  if (
+    width < 1
+    || height < 1
+    || width * height > MAX_MASKED_AREA_REQUEST_PIXELS
+    || generalImageByteLength(width, height) === null
+  ) {
+    return false;
+  }
   let paddedWidth = Math.max(1024, Math.ceil(width / 16) * 16);
   let paddedHeight = Math.max(1024, Math.ceil(height / 16) * 16);
   if (paddedWidth / paddedHeight < 1 / 3) paddedWidth = Math.ceil(paddedHeight / 3 / 16) * 16;
@@ -222,11 +234,11 @@ function fitFixedCanvases(
       1,
       canvas.width / cropWidth,
       canvas.height / cropHeight,
-      Math.sqrt(GENERAL_IMAGE_LIMITS.maxPixels / (cropWidth * cropHeight)),
+      Math.sqrt(MAX_MASKED_AREA_REQUEST_PIXELS / (cropWidth * cropHeight)),
     );
     const candidateW = Math.max(1, Math.min(canvas.width, Math.floor(cropWidth * maxScale)));
     const candidateH = Math.max(1, Math.min(canvas.height, Math.floor(cropHeight * maxScale)));
-    if (generalImageByteLength(candidateW, candidateH) === null) continue;
+    if (candidateW * candidateH > MAX_MASKED_AREA_REQUEST_PIXELS || generalImageByteLength(candidateW, candidateH) === null) continue;
     const pixels = candidateW * candidateH;
     const aspectDelta = Math.abs(Math.log((canvas.width / canvas.height) / cropAspect));
     if (pixels > bestPixels || (pixels === bestPixels && aspectDelta < bestAspectDelta)) {
@@ -248,7 +260,7 @@ function fitOpenAiOrMaxPixels(cropWidth: number, cropHeight: number): Readonly<{
     1,
     OPENAI_MAX_WIDTH / cropWidth,
     OPENAI_MAX_HEIGHT / cropHeight,
-    Math.sqrt(GENERAL_IMAGE_LIMITS.maxPixels / (cropWidth * cropHeight)),
+    Math.sqrt(MAX_MASKED_AREA_REQUEST_PIXELS / (cropWidth * cropHeight)),
   );
   let bestW = 1;
   let bestH = 1;

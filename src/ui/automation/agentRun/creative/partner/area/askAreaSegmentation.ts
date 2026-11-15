@@ -258,16 +258,75 @@ function connectedComponentAt(
   return out;
 }
 
-function closeBinaryMask(mask: Float32Array, width: number, height: number): Float32Array {
+function closeBinaryMask(mask: Float32Array, width: number, height: number, radius = 2): Float32Array {
   const sel = createSelectionFromNormalizedMask(width, height, mask);
-  return shrinkSelection(growSelection(sel, 1), 1).data;
+  return shrinkSelection(growSelection(sel, radius), radius).data;
 }
 
-function meanRgbSeparation(
+/** Fills small weave, fold, and highlight pinholes inside an isolated object mask without closing large open loops. */
+function fillSmallInteriorHoles(mask: Float32Array, width: number, height: number): Float32Array {
+  const total = width * height;
+  const maxHolePixels = Math.max(16, Math.round(total * 0.015));
+  const out = new Float32Array(mask);
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+
+  for (let start = 0; start < total; start += 1) {
+    if (visited[start] || out[start]! >= 0.5) continue;
+    let head = 0;
+    let tail = 0;
+    let touchesBorder = false;
+    visited[start] = 1;
+    queue[tail++] = start;
+
+    while (head < tail) {
+      const idx = queue[head++]!;
+      const x = idx % width;
+      const y = (idx - x) / width;
+      if (x === 0 || x === width - 1 || y === 0 || y === height - 1) touchesBorder = true;
+      if (x > 0 && !visited[idx - 1] && out[idx - 1]! < 0.5) {
+        visited[idx - 1] = 1;
+        queue[tail++] = idx - 1;
+      }
+      if (x + 1 < width && !visited[idx + 1] && out[idx + 1]! < 0.5) {
+        visited[idx + 1] = 1;
+        queue[tail++] = idx + 1;
+      }
+      if (y > 0 && !visited[idx - width] && out[idx - width]! < 0.5) {
+        visited[idx - width] = 1;
+        queue[tail++] = idx - width;
+      }
+      if (y + 1 < height && !visited[idx + width] && out[idx + width]! < 0.5) {
+        visited[idx + width] = 1;
+        queue[tail++] = idx + width;
+      }
+    }
+
+    if (!touchesBorder && tail <= maxHolePixels) {
+      for (let i = 0; i < tail; i += 1) {
+        out[queue[i]!] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Measures colour contrast right across the perimeter of `insideMask` (inner 4px rim vs outer 5px collar
+ * inside `domainMask`), so a distinct object (e.g. a red cap separated from a red coat by hair/face) is
+ * judged by its real edge contrast rather than diluted by matching colours elsewhere on the subject.
+ */
+function localBoundaryRgbSeparation(
   rgba: Uint8Array,
   insideMask: Float32Array,
   domainMask: Uint8Array,
+  width: number,
+  height: number,
 ): number {
+  const baseSel = createSelectionFromNormalizedMask(width, height, insideMask);
+  const innerEroded = shrinkSelection(baseSel, 4).data;
+  const outerDilated = growSelection(baseSel, 5).data;
+
   let inCount = 0;
   let outCount = 0;
   let inR = 0;
@@ -276,21 +335,37 @@ function meanRgbSeparation(
   let outR = 0;
   let outG = 0;
   let outB = 0;
+
   for (let i = 0; i < insideMask.length; i += 1) {
-    if (domainMask[i]! < 64) continue;
+    if (domainMask[i]! < 48) continue;
     const p = i * 4;
     if (insideMask[i]! >= 0.5) {
-      inCount += 1;
-      inR += rgba[p]!;
-      inG += rgba[p + 1]!;
-      inB += rgba[p + 2]!;
-    } else {
+      if (innerEroded[i]! < 0.5) {
+        inCount += 1;
+        inR += rgba[p]!;
+        inG += rgba[p + 1]!;
+        inB += rgba[p + 2]!;
+      }
+    } else if (outerDilated[i]! >= 0.5) {
       outCount += 1;
       outR += rgba[p]!;
       outG += rgba[p + 1]!;
       outB += rgba[p + 2]!;
     }
   }
+
+  // Tiny objects eroded away completely fall back to their full interior against the outer collar.
+  if (inCount === 0) {
+    for (let i = 0; i < insideMask.length; i += 1) {
+      if (insideMask[i]! < 0.5) continue;
+      const p = i * 4;
+      inCount += 1;
+      inR += rgba[p]!;
+      inG += rgba[p + 1]!;
+      inB += rgba[p + 2]!;
+    }
+  }
+
   if (inCount === 0 || outCount === 0) return 0;
   const dr = inR / inCount - outR / outCount;
   const dg = inG / inCount - outG / outCount;
@@ -381,16 +456,17 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
   }
   if (signal.aborted) return null;
 
-  const fuzzyCandidates = [20, 32, 46].map((threshold) => {
+  const fuzzyCandidates = [14, 21, 28, 38].map((threshold) => {
     const selected = fuzzySelect(workBuffer, wx, wy, {
       threshold,
       criterion: 'composite',
       antialias: true,
       diagonal: true,
     });
-    const closed = closeBinaryMask(selected.data, work.width, work.height);
-    const component = connectedComponentAt(closed, work.width, work.height, wx, wy, 0.35) ?? closed;
-    return { threshold, mask: component, stats: measureBinaryMask(component, work.width, work.height) };
+    const rawComp = connectedComponentAt(selected.data, work.width, work.height, wx, wy, 0.35) ?? selected.data;
+    const closed = closeBinaryMask(rawComp, work.width, work.height, 1);
+    const filled = fillSmallInteriorHoles(closed, work.width, work.height);
+    return { threshold, mask: filled, stats: measureBinaryMask(filled, work.width, work.height) };
   });
 
   let chosenWorkMask: Float32Array | null = null;
@@ -423,26 +499,51 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
       for (let i = 0; i < cutout.alpha.length; i += 1) {
         if (cutout.alpha[i]! >= 96) subjectPixels += 1;
       }
+      let bestSubMask: Float32Array | null = null;
+      let bestSubScore = -Infinity;
       for (const cand of fuzzyCandidates) {
+        const selected = fuzzySelect(workBuffer, wx, wy, {
+          threshold: cand.threshold,
+          criterion: 'composite',
+          antialias: true,
+          diagonal: false,
+        });
         const clipped = new Float32Array(work.width * work.height);
         for (let i = 0; i < clipped.length; i += 1) {
-          if (cand.mask[i]! >= 0.5 && cutout.alpha[i]! >= 48) clipped[i] = 1;
+          if (selected.data[i]! >= 0.5 && cutout.alpha[i]! >= 48) clipped[i] = 1;
         }
         const comp = connectedComponentAt(clipped, work.width, work.height, wx, wy, 0.5);
         if (!comp) continue;
-        const closedComp = closeBinaryMask(comp, work.width, work.height);
+        const closedComp = fillSmallInteriorHoles(
+          closeBinaryMask(comp, work.width, work.height, 1),
+          work.width,
+          work.height,
+        );
         const stats = measureBinaryMask(closedComp, work.width, work.height);
         const subjectShare = subjectPixels > 0 ? stats.area / subjectPixels : 1;
+        const sep = localBoundaryRgbSeparation(
+          work.rgba,
+          closedComp,
+          cutout.alpha,
+          work.width,
+          work.height,
+        );
         if (
           stats.coverage >= 0.002
-          && subjectShare >= 0.015
-          && subjectShare <= 0.62
-          && stats.compactness <= 18
-          && meanRgbSeparation(work.rgba, closedComp, cutout.alpha) >= 26
+          && subjectShare >= 0.008
+          && subjectShare <= 0.65
+          && stats.compactness <= 26
+          && sep >= Math.max(26, cand.threshold * 1.15)
         ) {
-          chosenWorkMask = closedComp;
-          break;
+          const score = sep * 1.15 - stats.compactness * 1.3;
+          if (score > bestSubScore) {
+            bestSubScore = score;
+            bestSubMask = closedComp;
+          }
         }
+      }
+      if (bestSubMask) {
+        chosenWorkMask = bestSubMask;
       }
       if (!chosenWorkMask) {
         const normalizedSubject = Float32Array.from(cutout.alpha, (v) => v / 255);

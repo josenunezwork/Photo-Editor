@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLength } from './pixels';
+import { GENERAL_IMAGE_LIMITS } from './types';
 import {
+  MAX_MASKED_AREA_REQUEST_PIXELS,
   chooseAreaProviderSize,
   clampServiceCandidateOutsideMask,
   compositeAreaEditPatch,
@@ -81,14 +83,17 @@ describe('areaEdit', () => {
     expect(generalImageByteLength(openai!.requestWidth, openai!.requestHeight)).not.toBeNull();
   });
 
-  it('keeps OpenAI request dimensions admissible after 16-pixel and 1024-minimum carrier padding', () => {
+  it('keeps OpenAI and Gemini 2K request dimensions inside the 3x masked task asset budget on 16 MP full-background masks', () => {
     for (const [cropW, cropH] of [
+      [4000, 4000],
       [3400, 2600],
       [1900, 3200],
       [4200, 1500],
       [640, 480],
     ] as const) {
       const chosen = chooseAreaProviderSize(cropW, cropH, { provider: 'openai' });
+      expect(chosen.width * chosen.height).toBeLessThanOrEqual(MAX_MASKED_AREA_REQUEST_PIXELS);
+      expect(chosen.width * chosen.height * 3).toBeLessThanOrEqual(GENERAL_IMAGE_LIMITS.maxTotalPixels);
       let paddedW = Math.max(1024, Math.ceil(chosen.width / 16) * 16);
       let paddedH = Math.max(1024, Math.ceil(chosen.height / 16) * 16);
       if (paddedW / paddedH < 1 / 3) paddedW = Math.ceil(paddedH / 3 / 16) * 16;
@@ -96,6 +101,12 @@ describe('areaEdit', () => {
       expect(paddedW).toBeLessThanOrEqual(3840);
       expect(paddedH).toBeLessThanOrEqual(2160);
       expect(generalImageByteLength(paddedW, paddedH)).not.toBeNull();
+
+      const gemini2k = chooseAreaProviderSize(cropW, cropH, {
+        provider: 'gemini',
+        executionRevision: 'gemini-image-jpeg-2k-v3',
+      });
+      expect(gemini2k.width * gemini2k.height * 3).toBeLessThanOrEqual(GENERAL_IMAGE_LIMITS.maxTotalPixels);
     }
   });
 

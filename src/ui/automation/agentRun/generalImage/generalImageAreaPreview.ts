@@ -1,9 +1,39 @@
 import { useEffect, useMemo, useState } from 'react';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import type { AreaEditCropPlan, AreaEditRect } from '@/lib/automation/generalImage/areaEdit';
+import {
+  downsampleAreaSourceRgba,
+  type AreaEditCropPlan,
+  type AreaEditRect,
+} from '@/lib/automation/generalImage/areaEdit';
 import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { renderGeneralImageAreaPreviewPatch } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
+
+/**
+ * Screen-stage PNG preview cap per ADR 0106: Keep composites directly at full native document resolution,
+ * while the ephemeral `<img>` preview before Keep avoids multi-second JS deflate on 16–48 MP full-frame masks.
+ */
+export const MAX_AREA_PREVIEW_EDGE = 1600;
+
+export function scaleAreaPreviewPatch(
+  compositedCropRgba: Uint8Array,
+  cropWidth: number,
+  cropHeight: number,
+  maxEdge: number = MAX_AREA_PREVIEW_EDGE,
+): Readonly<{ data: Uint8Array; width: number; height: number }> {
+  const longest = Math.max(cropWidth, cropHeight);
+  if (longest <= maxEdge || maxEdge < 1) {
+    return { data: compositedCropRgba, width: cropWidth, height: cropHeight };
+  }
+  const scale = maxEdge / longest;
+  const width = Math.max(1, Math.round(cropWidth * scale));
+  const height = Math.max(1, Math.round(cropHeight * scale));
+  return {
+    data: downsampleAreaSourceRgba(compositedCropRgba, cropWidth, cropHeight, width, height),
+    width,
+    height,
+  };
+}
 
 export type GeneralImageAreaFrameStyle = Readonly<{
   left: string;
@@ -132,11 +162,12 @@ export function useGeneralImageAreaPreview(
       setPatchUrl(null);
       return undefined;
     }
-    const png = encodeRgba8Png({
-      data: rendered.compositedCropRgba,
-      width: rendered.plan.cropRect.width,
-      height: rendered.plan.cropRect.height,
-    });
+    const previewPatch = scaleAreaPreviewPatch(
+      rendered.compositedCropRgba,
+      rendered.plan.cropRect.width,
+      rendered.plan.cropRect.height,
+    );
+    const png = encodeRgba8Png(previewPatch);
     const nextUrl = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
     setPatchUrl(nextUrl);
     return () => {

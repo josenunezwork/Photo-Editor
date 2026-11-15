@@ -8,9 +8,11 @@ import { useEditorStore } from '@/state/editorStore';
 import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { GeneralImageCanvasResult } from './GeneralImageCanvasResult';
 import {
+  MAX_AREA_PREVIEW_EDGE,
   generalImageAreaClipPath,
   generalImageAreaCropFrame,
   generalImageAreaRegionFrame,
+  scaleAreaPreviewPatch,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 
@@ -83,6 +85,19 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
         },
       ),
     ).toEqual({ left: '50%', top: '35%', width: '50%', height: '50%' });
+
+    const small = new Uint8Array(200 * 100 * 4).fill(180);
+    expect(scaleAreaPreviewPatch(small, 200, 100)).toEqual({
+      data: small,
+      width: 200,
+      height: 100,
+    });
+    const large = new Uint8Array(400 * 300 * 4).fill(140);
+    const downscaled = scaleAreaPreviewPatch(large, 400, 300, 200);
+    expect(downscaled.width).toBe(200);
+    expect(downscaled.height).toBe(150);
+    expect(downscaled.data).toHaveLength(200 * 150 * 4);
+    expect(MAX_AREA_PREVIEW_EDGE).toBe(1600);
   });
 
   it('presents a cropped area result over a wide photo, states Only the marked area changed, and supports Hold-Before', async () => {

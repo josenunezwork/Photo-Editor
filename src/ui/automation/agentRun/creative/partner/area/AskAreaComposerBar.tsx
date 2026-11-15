@@ -39,6 +39,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       <button
         type="button"
         data-ask-area-tool="point"
+        aria-label={ASK_AREA_COPY.pointTool}
         aria-pressed={area.toolMode === 'point'}
         title={ASK_AREA_COPY.pointToolTooltip}
         disabled={disabled || area.finding}
@@ -46,11 +47,12 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         onClick={() => toggleAskAreaToolMode('point')}
       >
         <MousePointerClick size={12} aria-hidden="true" />
-        <span>{ASK_AREA_COPY.pointTool}</span>
+        <span>{ASK_AREA_COPY.pointToolShort}</span>
       </button>
       <button
         type="button"
         data-ask-area-tool="brush"
+        aria-label={ASK_AREA_COPY.brushTool}
         aria-pressed={area.toolMode === 'brush'}
         title={ASK_AREA_COPY.brushToolTooltip}
         disabled={disabled || area.finding}
@@ -58,7 +60,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         onClick={() => toggleAskAreaToolMode('brush')}
       >
         <Brush size={12} aria-hidden="true" />
-        <span>{ASK_AREA_COPY.brushTool}</span>
+        <span>{ASK_AREA_COPY.brushToolShort}</span>
       </button>
     </div>
   );
