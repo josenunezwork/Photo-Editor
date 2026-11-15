@@ -287,18 +287,18 @@ export function AskExperience(props: AskExperienceProps) {
   const chooseStarter = (starter: AskStarter) => {
     cancelStarterHover();
     activeStarter.current = null;
+    photo?.endAudition();
     if (!onDeviceStarterIds.has(starter.id) && props.onOpenEngineStarter) { props.onOpenEngineStarter(starter.text); return; }
     if (!onDeviceStarterIds.has(starter.id) || !starterSendable || draft.text.length > 0) { writeStarter(starter.text); return; }
-    photo?.endAudition();
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     emit({ type: 'submit', text: starter.text, context: unboundAdmission ? null : view.inputContext });
     inputRef.current?.focus({ preventScroll: true });
   };
   const hoverStarter = (starter: AskStarter) => {
-    cancelStarterHover();
     if (!photo || !auditionStarterIds.has(starter.id) || view.currentDraft !== null || progressive !== null
       || areaStarters) return;
+    cancelStarterHover();
     if (activeStarter.current === starter.id) return;
     activeStarter.current = starter.id;
     photo.audition(starter.text);
@@ -335,7 +335,7 @@ export function AskExperience(props: AskExperienceProps) {
       ? `h-[68px] ${ASK_SHORT_CHROME.starterMoodThumb}`
       : `h-12 ${ASK_SHORT_CHROME.starterThumb}`;
     return <button type="button" key={starter.id}
-      className="focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted"
+      className={`focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted ${lookUrl ? '' : 'invisible'}`}
       data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
       data-ask-starter-tile={room}
       onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }}

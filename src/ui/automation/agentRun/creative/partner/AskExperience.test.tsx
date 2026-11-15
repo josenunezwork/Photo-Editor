@@ -294,6 +294,17 @@ describe('Ask controlled continuity and admission', () => {
     await waitFor(() => expect(photo.endAudition).toHaveBeenCalledOnce());
   });
 
+  it('restores a local audition when crossing onto a non-previewing engine choice', async () => {
+    const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), photo, onOpenEngineStarter: vi.fn() })} />);
+    const local = screen.getByRole('button', { name: ASK_STARTERS[0]!.label });
+    const engine = screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label });
+    fireEvent.pointerEnter(local);
+    fireEvent.pointerLeave(local);
+    fireEvent.pointerEnter(engine);
+    await waitFor(() => expect(photo.endAudition).toHaveBeenCalledOnce());
+  });
+
   it('withdraws the starters once the composer holds words', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     render(<AskExperience {...props({ view, draft: { text: 'Warmer', context: view.inputContext } })} />);
@@ -1126,6 +1137,8 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   const cinematic = screen.getByRole('button', { name: 'Cinematic' });
   const cinematicThumb = cinematic.querySelector('[data-ask-starter-thumb="placeholder"]')!;
   expect(cinematicThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,PLAIN');
+  expect(cinematic.className).toContain('invisible');
+  expect(goldenHour.className).not.toContain('invisible');
 
   // Engine work has no local result to compare before the person chooses sharing.
   const whiteBg = screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label });

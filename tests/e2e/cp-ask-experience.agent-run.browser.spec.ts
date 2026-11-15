@@ -566,7 +566,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const host = await openPublicAsk(page);
     const starters = host.locator('[data-ask-starters]');
     const chips = starters.locator('[data-ask-starter]');
-    await expect(starters.locator('[data-ask-starter-thumb]:not([data-ask-starter-thumb="ready"]):visible')).toHaveCount(0);
+    await expect(starters.locator('[data-ask-starter-tiles]:not([data-ask-starter-tiles="more-moods"]) [data-ask-starter-thumb]:not([data-ask-starter-thumb="ready"])')).toHaveCount(0);
     await expect(chips.first()).toHaveText(ASK_STARTERS[0]!.label);
     await expect(starters.locator('[data-ask-starter-split]:visible')).toHaveCount(await starters.locator('[data-ask-starter-tile]:visible').count());
     const layout = await host.locator('[data-ask-experience]').evaluate(element => ({
@@ -641,7 +641,7 @@ test('Ask keeps starting points after a balanced reply without creating History'
   await importAskRamp(page, true);
   const source = await readCcDocument(page);
   const host = await openPublicAsk(page);
-  await expect(host.locator('[data-ask-starter-thumb]:not([data-ask-starter-thumb="ready"]):visible')).toHaveCount(0);
+  await expect(host.locator('[data-ask-starter-tiles]:not([data-ask-starter-tiles="more-moods"]) [data-ask-starter-thumb]:not([data-ask-starter-thumb="ready"])')).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_STARTERS[0]!.label, exact: true })).toHaveCount(0);
   await host.locator('[data-ask-composer]').fill(ASK_STARTERS[0]!.text);
   await host.locator('form button[type="submit"]').click();

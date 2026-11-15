@@ -22,7 +22,8 @@ a frame or Keep token. A bound draft retains the adapter restoration path. This 
 Moving between tiles replaces the audition; leaving restores the photo on the
 next animation frame. Click still requests the same planner draft, and only Keep
 publishes it. Suggestion rows reserve their height while thumbnails arrive and
-ineffective options are removed. Batches yield between looks and cancel when a
+ineffective options are removed. Pending choices stay invisible until their split
+is ready, so removing an earlier no-op cannot move a visible later tile. Batches yield between looks and cancel when a
 request begins, so a first draft does not wait for the tiles.
 
 ## Consequences
