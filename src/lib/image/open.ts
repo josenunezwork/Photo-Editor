@@ -8,6 +8,7 @@ import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { PNG_SIGNATURE } from './encodedDimensions';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
@@ -93,7 +94,7 @@ export async function openImageFile(
   const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize);
 
-  if (!target.resized) {
+  if (!target.resized && PNG_SIGNATURE.every((byte, index) => sourceBytes[index] === byte)) {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
     if (canDecodePngWithoutColorConversion(sourceBytes)) {
       const pixels = await decodePngPixels(sourceBytes);
@@ -181,12 +182,15 @@ export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
   }
 
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
-  if (canDecodePngWithoutColorConversion(bytes)) {
-    const pixels = await decodePngPixels(bytes);
-    return createImageBitmap(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' }), {
-      colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none',
-    });
+  // JPEG and WebP use the browser decoder; only a PNG needs the exact-alpha codec chunk.
+  if (PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
+    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
+    if (canDecodePngWithoutColorConversion(bytes)) {
+      const pixels = await decodePngPixels(bytes);
+      return createImageBitmap(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' }), {
+        colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none',
+      });
+    }
   }
 
   const decoded = await createImageBitmap(blob, {

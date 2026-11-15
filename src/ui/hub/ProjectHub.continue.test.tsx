@@ -105,7 +105,7 @@ describe('Project Hub Continue ownership', () => {
   it('leaves photo entry to the project grid rather than repeating it in the header', () => {
     useLibraryStore.setState({ hubSection: 'projects', hubProjectId: null });
     const rendered = renderHub(async () => false);
-    expect(rendered.queryByRole('button', { name: 'Open File', exact: true })).toBeNull();
+    expect(rendered.queryByRole('button', { name: 'Open File' })).toBeNull();
   });
 
   it('keeps Continue available after a refused or rejected activation', async () => {
