@@ -18,9 +18,11 @@ interface PanelProps {
 
 export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children, scrollGroup }: PanelProps) {
   const contentId = useId();
+  const expandedClassName = title === 'Layers' ? 'min-h-[216px] flex-[2]' : 'min-h-[84px] flex-1';
+  const layoutClassName = scrollGroup ? ' flex flex-col ' + (collapsed ? 'shrink-0' : expandedClassName) : '';
 
   return (
-    <section className={"min-h-0 min-w-0 w-full overflow-clip graphite-panel rounded-panel border-b border-strong bg-panel" + (scrollGroup ? " flex flex-col " + (collapsed ? "shrink-0" : title === "Layers" ? "min-h-[156px] flex-[2]" : "flex-1") : "")}>
+    <section className={'min-h-0 min-w-0 w-full overflow-clip graphite-panel rounded-panel border-b border-strong bg-panel' + layoutClassName}>
       <PanelHeader
         badge={badge}
         collapsed={collapsed}
@@ -29,7 +31,7 @@ export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, chil
         onToggle={onToggle}
         title={title}
       />
-      <div className={"min-h-0 min-w-0 w-full" + (scrollGroup ? " flex-1 overflow-y-auto overscroll-contain" : "")} data-pro-dock-scroll={scrollGroup} aria-label={scrollGroup ? title : undefined} role={scrollGroup ? "region" : undefined} hidden={collapsed} id={contentId}>
+      <div className={'min-h-0 min-w-0 w-full' + (scrollGroup ? ' flex-1 overflow-y-auto overscroll-contain' : '')} data-pro-dock-scroll={scrollGroup} aria-label={scrollGroup ? title : undefined} role={scrollGroup ? 'region' : undefined} hidden={collapsed} id={contentId}>
         {collapsed ? null : children}
       </div>
     </section>

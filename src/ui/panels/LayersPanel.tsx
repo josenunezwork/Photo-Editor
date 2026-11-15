@@ -1994,7 +1994,7 @@ export function LayersPanel() {
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
+    <div className="flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
         <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 px-2 py-1.5">
           <LayerBlendModeControl document={document} activeLayer={activeLayer}
@@ -2421,7 +2421,7 @@ export function LayersPanel() {
 
       <ScrollArea.Root
         className={clsx(
-          'relative min-h-0 flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
+          'relative min-h-[53px] flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
           fileDragActive ? 'border-accent bg-accent-surface' : 'border-border',
         )}
         onDragLeave={handleFileListDragLeave}

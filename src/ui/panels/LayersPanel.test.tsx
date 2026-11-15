@@ -632,6 +632,14 @@ describe('LayersPanel document and row presentation', () => {
     expect(announcedRaw()).not.toBe(firstPress);
   });
 
+  it('keeps an actual layer row in a bounded panel instead of shrinking its list to zero', () => {
+    installStandardDocument();
+    renderPanel();
+    const viewport = document.querySelector('[data-layer-list-scroll]')!;
+    expect(viewport.parentElement?.className).toContain('min-h-[53px]');
+    expect(document.querySelector('[data-layer-search-query]')?.className).toContain('h-full');
+  });
+
   it('disables moves at sibling stack boundaries and explains each refusal on focus', async () => {
     const base = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 32, height: 32 });
     const top = createRasterLayer({ id: 'top', name: 'Top', width: 32, height: 32 });

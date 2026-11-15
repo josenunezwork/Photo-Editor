@@ -128,17 +128,6 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   color: Palette,
 };
 
-// Saved divider positions retain the existing two-row floor and Inspector cap.
-// The default instead measures its chrome and row height before rounding the stack.
-const PRO_DOCK_LAYER_ROW_PX = 53;
-const PRO_DOCK_LAYER_ROW_FLOOR = 2;
-const PRO_DOCK_STACK_CHROME_PX = 208;
-const PRO_DOCK_STACK_FLOOR_PX =
-  PRO_DOCK_STACK_CHROME_PX + PRO_DOCK_LAYER_ROW_FLOOR * PRO_DOCK_LAYER_ROW_PX;
-// …and the floor never takes the Inspector group below 40% of the dock.
-// `max(0px, …)` keeps the track valid on a dock too short for any floor.
-const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 60% - var(--pro-dock-split-handle-size)))`;
-
 function canFocusPanelDockTarget(target: HTMLButtonElement | null | undefined): target is HTMLButtonElement {
   return Boolean(
     target
@@ -239,6 +228,7 @@ export function PanelDock({
   const [customProSplit, setCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
   const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -257,7 +247,9 @@ export function PanelDock({
         + parseFloat(getComputedStyle(panel).rowGap) + 1;
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
       const rowHeight = row.getBoundingClientRect().height;
-      const height = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount);
+      const desiredHeight = defaultProPanelDockStackHeight(dock.clientHeight, handle, chrome, rowHeight, layerCount);
+      // Six Inspector headers and a usable control row must survive a short desktop.
+      const height = Math.max(stackMinimum, Math.min(desiredHeight, dock.clientHeight - handle - 6 * 37 - 64));
       setDefaultStackHeight(height);
       setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
     };
@@ -267,7 +259,7 @@ export function PanelDock({
     const panel = dock.querySelector<HTMLElement>('[data-layer-search-query]');
     if (panel) observer.observe(panel);
     return () => observer.disconnect();
-  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId]);
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum]);
   useLayoutEffect(() => {
     if (customProSplit) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
@@ -278,7 +270,7 @@ export function PanelDock({
     if (customProSplit || collapsedPanels.properties) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
     const editor = viewport?.querySelector<HTMLElement>('[data-inspector-primary="effects"] [data-effect-editor]');
-    if (viewport && editor) revealProPanelDockTarget(viewport, editor);
+    if (viewport && editor) revealProPanelDockTarget(viewport, editor, 0);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
   const essentialPanelTabRefs = useRef<Partial<Record<EssentialPanelDockPanelId, HTMLButtonElement | null>>>({});
@@ -602,9 +594,9 @@ export function PanelDock({
             && collapsedPanels.navigator && collapsedPanels.channels && collapsedPanels.project
             ? 'minmax(0, 1fr) var(--pro-dock-split-handle-size) auto'
             : !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers
-              ? `${defaultStackHeight}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
+              ? `${Math.max(defaultStackHeight, stackMinimum)}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : `minmax(${
-              collapsedPanels.layers ? '0px' : PRO_DOCK_STACK_MIN_TRACK
+              stackMinimum.toString() + 'px'
             }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
@@ -791,7 +783,7 @@ function ProDockGroup({
     <section
       aria-describedby={detailId}
       aria-label={label}
-      className="flex min-h-0 min-w-0 w-full flex-col overflow-hidden"
+      className={'flex min-h-0 min-w-0 w-full flex-col ' + (name === 'inspector' ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden')}
       data-pro-dock-group={name}
       role="group"
     >

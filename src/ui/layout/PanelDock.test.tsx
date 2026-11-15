@@ -82,7 +82,7 @@ describe('Pro dock content reveal', () => {
     expect(history).not.toBe(layers);
     expect(history.className).toContain('overflow-y-auto');
     expect(layers.scrollTop).toBe(100);
-    expect(layers.parentElement?.className).toContain('min-h-[156px]');
+    expect(layers.parentElement?.className).toContain('min-h-[216px]');
   });
 
   it('starts Inspector at its first section when the selected layer changes', () => {
