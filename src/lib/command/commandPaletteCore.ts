@@ -12,6 +12,8 @@ export interface PaletteCommand {
   id: string;
   title: string;
   group: string;
+  actionKey?: string;
+  menuLocation?: string;
   shortcut?: string;
   keywords?: string;
   enabled: boolean;
@@ -21,6 +23,23 @@ export interface PaletteCommand {
   run: () => unknown | Promise<unknown>;
   automation?: EditorCommandAutomationMeta;
   humanOnly?: boolean;
+}
+
+/** Presentation aliases share one result; the command registry retains every original id. */
+export function uniquePaletteActions(commands: readonly PaletteCommand[]): PaletteCommand[] {
+  const results = new Map<string, PaletteCommand>();
+  for (const command of commands) {
+    const key = command.actionKey ?? command.id;
+    const previous = results.get(key);
+    if (!previous) {
+      results.set(key, command);
+      continue;
+    }
+    const locations = [...new Set([...(previous.menuLocation ?? previous.group).split(' · '), command.menuLocation ?? command.group])];
+    results.set(key, { ...previous, menuLocation: locations.join(' · '),
+      keywords: joinCommandKeywords(previous.keywords, command.group + ' ' + (command.keywords ?? '')) });
+  }
+  return [...results.values()];
 }
 
 /**

@@ -976,7 +976,7 @@ export function CommandPalette({
                           >
                             {agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.draft : ASK_ENTRY_COPY.draftOnly}
                           </span>
-                          <span className="max-w-[90px] truncate text-[11px] text-muted">{command.group}</span>
+                          <span className="max-w-[90px] truncate text-[11px] text-muted">{command.menuLocation ?? command.group}</span>
                         </span>
                       </div>
                     </li>
@@ -1046,7 +1046,7 @@ export function CommandPalette({
                             {COMMAND_PALETTE_EFFECT_COPY.applies}
                           </span>
                         ) : null}
-                        <span className={clsx('max-w-[90px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.group}</span>
+                        <span className={clsx('max-w-[90px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>
                         {command.shortcut ? <span className={clsx('numeric text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.shortcut}</span> : null}
                       </span>
                     </div>
