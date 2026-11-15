@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_METHOD_SCHEMA, type GeneralImageMethodDefinition } from '
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { GENERAL_IMAGE_COPY as COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageActionCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageMethodsCopy';
 
 const worker = 'http://127.0.0.1:48732';
@@ -134,7 +135,8 @@ test('created method is independently reviewed and reused with a fresh trial and
   await keep.click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
   if (!await panel.isVisible()) await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
-  await panel.getByRole('textbox', { name: COPY.continuationDirection, exact: true }).fill('Apply a stronger version of the treatment.');
+  // After a Keep the panel has one text box, named for steering this request; Continue Request reads its words.
+  await panel.getByRole('textbox', { name: ACTION_COPY.direction, exact: true }).fill('Apply a stronger version of the treatment.');
   await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
   await expect(keep).toBeEnabled();
   expect(experiments).toHaveLength(2);

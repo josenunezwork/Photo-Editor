@@ -1816,13 +1816,21 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
     await expect(partialLayer.locator('[data-general-image-partial-support="changed"]')).toBeVisible();
     await expect(page.locator('[data-general-image-photo-sheen="full"]')).toHaveCount(0);
     await expect(page.locator('[data-general-image-photo-sheen="changed"]')).toBeVisible();
-    const maskBase64 = await partialLayer.locator('[data-general-image-partial-support="changed"]').evaluate(async element => {
+    // The mask is an object URL. This build's policy lets images load one but refuses fetch() of one, so the mask is
+    // read the way the page uses it: decoded as an image. A revoked URL would fail the decode.
+    const support = await partialLayer.locator('[data-general-image-partial-support="changed"]').evaluate(async element => {
       const maskImage = (element as HTMLElement).style.maskImage;
-      const url = maskImage.slice(maskImage.indexOf('"') + 1, maskImage.lastIndexOf('"'));
-      const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
-      return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
+      const image = new Image();
+      image.src = maskImage.slice(maskImage.indexOf('"') + 1, maskImage.lastIndexOf('"'));
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return { width: canvas.width, height: canvas.height, data: Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data) };
     });
-    const support = PNG.sync.read(Buffer.from(maskBase64, 'base64'));
+    expect([support.width, support.height]).toEqual([120, 90]);
     expect(support.data[3]).toBe(255);
     expect(support.data[support.data.length - 1]).toBe(0);
 
