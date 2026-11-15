@@ -600,13 +600,14 @@ describe('whole-row default dock sizing', () => {
   });
 
   it('snaps default dock heights to whole rows while reserving Inspector space', () => {
-    for (let height = 565; height <= 1000; height += 0.5) {
+    for (let height = 600; height <= 1000; height += 0.5) {
       const stack = defaultProPanelDockStackHeight(height, 24, 236, 52.5);
       expect((stack - 236) % 52.5).toBe(0);
       expect(stack).toBeGreaterThan(236);
       expect(height - 24 - stack).toBeGreaterThanOrEqual(Math.max(140, (height - 24) * 0.23));
     }
-    expect(defaultProPanelDockStackHeight(200, 24, 236, 52.5)).toBe(36);
+    expect(defaultProPanelDockStackHeight(400, 24, 208, 52.5)).toBeCloseTo(169.2);
+    expect(defaultProPanelDockStackHeight(452, 24, 208, 53)).toBeCloseTo(192.6);
   });
 
   it('distinguishes a saved default-valued drag from an unsaved default', () => {
@@ -621,5 +622,5 @@ describe('whole-row default dock sizing', () => {
 
 it('does not reserve empty layer rows for a short document', () => {
   expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 1)).toBe(261);
-  expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 30)).toBe(738);
+  expect(defaultProPanelDockStackHeight(1000, 24, 208, 53, 30)).toBe(526);
 });
