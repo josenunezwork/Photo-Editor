@@ -1,5 +1,6 @@
 import { createServer } from 'vite';
 import { chromium, type Page } from '@playwright/test';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { thumbnail } from './images';
 import { requireReply } from './observation';
@@ -33,8 +34,9 @@ export async function openPhoto(browser: Awaited<ReturnType<typeof startJudge>>[
   const blocked: string[] = [], errors: string[] = [];
   try {
     await context.route('**/*', route => {
-      const url = new URL(route.request().url());
+      const req = route.request(), url = new URL(req.url());
       if (url.origin === origin) return route.continue();
+      if (req.method() === 'GET' && url.href === `${GENERAL_IMAGE_WORKER_ORIGIN}/v1/discover` && !req.postDataBuffer()) return route.abort();
       blocked.push(url.origin); return route.abort();
     });
     await context.routeWebSocket('**/*', ws => ws.close());
