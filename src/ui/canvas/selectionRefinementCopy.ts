@@ -21,7 +21,7 @@ export const SELECTION_REFINEMENT_COPY = {
   absent: 'No active selection is available to refine. Create or restore a selection, then review it.',
   guide: 'Estimated result bounds',
   preview: 'Live selection preview',
-  previewBusy: 'Updating selection preview…',
+  previewBusy: 'Updating preview; preparing the full-size selection…',
   previewFailed: 'The preview could not be prepared. Try a smaller radius or another adjustment.',
   view: 'View',
   viewHint: 'Press V to switch views. Drag the title to move this panel; use arrow keys when the title is focused.',

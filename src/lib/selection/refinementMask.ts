@@ -21,3 +21,19 @@ export function edgeRefinementSeed(source: Selection): Uint8Array {
 export function edgeRefinementMask(source: Selection, alpha: Uint8Array): Selection {
   return createSelectionFromNormalizedMask(source.width, source.height, Float32Array.from(alpha, (value) => value / 255));
 }
+
+/** Samples a bounded display grid; full-size coverage is prepared separately before Apply is enabled. */
+export function screenRefinementSource(source: Selection, maxSide: number): Selection {
+  const scale = Math.min(1, Math.max(1, maxSide) / Math.max(source.width, source.height));
+  if (scale === 1) return source;
+  const width = Math.max(1, Math.round(source.width * scale)), height = Math.max(1, Math.round(source.height * scale));
+  const data = new Float32Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const sy = Math.min(source.height - 1, Math.floor((y + 0.5) * source.height / height));
+    for (let x = 0; x < width; x++) {
+      const sx = Math.min(source.width - 1, Math.floor((x + 0.5) * source.width / width));
+      data[y * width + x] = source.data[sy * source.width + sx];
+    }
+  }
+  return createSelectionFromNormalizedMask(width, height, data, source.feather * scale);
+}

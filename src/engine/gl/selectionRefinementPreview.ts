@@ -18,7 +18,7 @@ uniform int uMode;
 out vec4 color;
 float coverage(vec2 p) {
   if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, uSize))) return 0.0;
-  return texelFetch(uMask, ivec2(p), 0).r;
+  return texelFetch(uMask, min(textureSize(uMask, 0) - 1, ivec2(p / uSize * vec2(textureSize(uMask, 0)))), 0).r;
 }
 void main() {
   vec2 screen = vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y);
@@ -70,7 +70,7 @@ export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   let uploaded: Selection | null = null;
   return {
-    draw(mask: Selection, mode: RefinementViewMode, viewport: { panX: number; panY: number; zoom: number }, phase: number) {
+    draw(mask: Selection, mode: RefinementViewMode, viewport: { panX: number; panY: number; zoom: number }, phase: number, documentSize: { width: number; height: number } = mask) {
       if (uploaded !== mask) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, mask.width, mask.height, 0, gl.RED, gl.FLOAT, mask.data);
         if (gl.getError() !== gl.NO_ERROR) throw new Error('Preview mask upload failed');
@@ -78,7 +78,7 @@ export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
       }
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(gl.getUniformLocation(program, 'uScreen'), canvas.width, canvas.height);
-      gl.uniform2f(gl.getUniformLocation(program, 'uSize'), mask.width, mask.height);
+      gl.uniform2f(gl.getUniformLocation(program, 'uSize'), documentSize.width, documentSize.height);
       gl.uniform2f(gl.getUniformLocation(program, 'uPan'), viewport.panX, viewport.panY);
       gl.uniform1f(gl.getUniformLocation(program, 'uZoom'), viewport.zoom);
       gl.uniform1f(gl.getUniformLocation(program, 'uPhase'), phase);

@@ -372,12 +372,12 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
       || after.savedSelectionDialog !== 'save') { retire(visit, COPY.saveFailed); return; }
     close(token, false);
   }, [close, publish, retire]);
-  const preview = useCallback((token: object, decision: object, mask: Selection | null) => {
+  const preview = useCallback((token: object, decision: object, mask: Selection | null, draft = false) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready) return;
     visit.drain();
     if (!visit.claim || !exact(visit.claim, useEditorStore.getState())) { retire(visit); return; }
-    publish(visit, { ...visit.view, preview: mask, previewBusy: false, message: mask ? visit.view.message : COPY.previewFailed });
+    publish(visit, { ...visit.view, preview: mask, previewBusy: draft, message: mask ? visit.view.message : COPY.previewFailed });
   }, [publish, retire]);
   const mode = useCallback((token: object, mode: RefinementViewMode) => {
     const visit = visitRef.current;

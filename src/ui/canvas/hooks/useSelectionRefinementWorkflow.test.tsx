@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { type Selection, createSelectionFromMask, featherSelection, growSelection, shrinkSelection, borderSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -53,6 +54,38 @@ describe('selection refinement publication', () => {
   ] as const)('%s preview matches the existing native adjustment', (kind, native) => {
     const source = useEditorStore.getState().document!.selection!;
     expect(refinementMask(source, kind, 2).data).toEqual(native(source, 2).data);
+  });
+  it('uses a softened unknown band and a finer grid for image-aware edge refinement', async () => {
+    const source = useEditorStore.getState().document!.selection!;
+    const soft = featherSelection(source, 8, true);
+    const refineSubjectCutoutGpu = vi.fn(async () => Uint8Array.from(soft.data, (value) => Math.round(value * 255)));
+    const hook = renderHook(() => useSelectionRefinementWorkflow({ current: { refineSubjectCutoutGpu } as unknown as Compositor }));
+    const result = await hook.result.current.refineEdge(source, 8, soft);
+    expect(refineSubjectCutoutGpu).toHaveBeenCalledWith(useEditorStore.getState().document,
+      Uint8Array.from(soft.data, (value) => Math.round(value * 255)), { width: 10, height: 7 });
+    expect(result?.data).toEqual(Float32Array.from(soft.data, (value) => Math.round(value * 255) / 255));
+  });
+  it('keeps the compact adjustment fallback reversible without a live display', async () => {
+    const hook = open(), view = hook.result.current.view!;
+    await act(async () => hook.result.current.applyCompact(view.token, view.decision));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().document?.selection?.data).toEqual(featherSelection(view.source!, view.radii.feather, true).data);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document?.selection).toBe(view.source);
+  });
+  it('never publishes the screen-resolution draft before the exact mask is ready', () => {
+    const hook = open(), view = hook.result.current.view!;
+    const draft = createSelectionFromMask(2, 2, new Float32Array([0, 0.5, 0.75, 1]));
+    act(() => hook.result.current.preview(view.token, view.decision, draft, true));
+    expect(hook.result.current.view?.preview).toBe(draft);
+    expect(hook.result.current.view?.previewBusy).toBe(true);
+    act(() => hook.result.current.apply(view.token, view.decision));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document?.selection).toBe(view.source);
+    const exact = refinementMask(view.source!, view.kind as 'feather', view.radii.feather);
+    act(() => hook.result.current.preview(view.token, view.decision, exact));
+    act(() => hook.result.current.apply(view.token, view.decision));
+    expect(useEditorStore.getState().document?.selection).toBe(exact);
   });
   it('rejects a late preview from an older value and cannot apply while updating', () => {
     const hook = open(), view = hook.result.current.view!;
