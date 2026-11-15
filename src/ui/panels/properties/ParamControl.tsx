@@ -193,7 +193,7 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, index, la
         <div className={track ? 'color-balance-track relative' : undefined} data-color-balance-axis={track ? spec.name : undefined}
           style={track ? { '--balance-gradient': track } as CSSProperties : undefined}>
           <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
-          {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-3 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
+          {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
         </div>
         <DraftNumberInput
           aria-label={spec.label + ' ' + label + ' value'}
