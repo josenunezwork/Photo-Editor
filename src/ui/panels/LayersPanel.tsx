@@ -1380,6 +1380,10 @@ export function LayersPanel() {
         tooltip: 'Delete ' + selectionCount.toString() + ' selected layers in one step',
       }
     : layerPanelFooterActionMeta('delete', footerActionContext);
+  const moveSiblings = document?.layers.filter(layer => layer.parentId === activeLayer?.parentId) ?? [];
+  const moveSiblingIndex = moveSiblings.findIndex(layer => layer.id === activeLayer?.id);
+  const canMoveLayerDown = moveSiblingIndex > 0;
+  const canMoveLayerUp = moveSiblingIndex >= 0 && moveSiblingIndex < moveSiblings.length - 1;
   const moveLayerDownMeta = layerPanelFooterActionMeta('move-down', footerActionContext);
   const moveLayerUpMeta = layerPanelFooterActionMeta('move-up', footerActionContext);
 
@@ -2679,8 +2683,8 @@ export function LayersPanel() {
               <MoveVertical aria-hidden="true" className="h-4 w-4" />
             </IconButton>
           </Tooltip>
-          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.tooltip} />
-          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.tooltip} />
+          <PanelButton disabled={!canMoveLayerDown || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : moveLayerDownMeta.tooltip} />
+          <PanelButton disabled={!canMoveLayerUp || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : moveLayerUpMeta.tooltip} />
         </div>
       </div>
       {groupingWorkflow.presentation && !GroupingDialog ? (
