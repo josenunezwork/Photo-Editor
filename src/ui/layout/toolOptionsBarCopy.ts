@@ -101,9 +101,7 @@ export const toolOptionsBarCopy = {
   cloneRecipeTooltip: `Clone setup: ${CLONE_SOURCE_ROUTES} to set the source; Fixed repeats from the original point, Aligned follows brush movement.`,
   healModeLabel: 'Healing mode',
   healAutomaticLabel: 'Spot Healing',
-  healAutomaticTooltip: 'Find surrounding texture automatically, up to 32 px',
   healSampledLabel: 'Healing Brush',
-  healSampledTooltip: 'Use a source chosen with Alt-click or Set source',
   healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
   healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Heal finds surrounding texture automatically up to 32 px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 } as const;

@@ -969,6 +969,7 @@ describe('paint controls', () => {
     expect(screen.getByRole('radio', { name: toolOptionsBarCopy.healAutomaticLabel }).getAttribute('aria-checked')).toBe('true');
     await user.click(screen.getByRole('radio', { name: toolOptionsBarCopy.healSampledLabel }));
     expect(useEditorStore.getState().toolOptions.healAutomatic).toBe(false);
+    expect(screen.getByRole('radio', { name: toolOptionsBarCopy.healSampledLabel }).getAttribute('data-state')).toBe('on');
     await user.click(screen.getByRole('radio', { name: toolOptionsBarCopy.healAutomaticLabel }));
     expect(useEditorStore.getState().toolOptions.healAutomatic).toBe(true);
     expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuemax')).toBe('32');

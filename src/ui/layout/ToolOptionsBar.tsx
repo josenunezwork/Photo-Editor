@@ -527,8 +527,8 @@ export function ToolOptionsBar() {
           {activeTool === 'heal' && !quickMaskPausesTool ? (
             <ToggleGroup
               items={[
-                { value: 'automatic', label: toolOptionsBarCopy.healAutomaticLabel, tooltip: toolOptionsBarCopy.healAutomaticTooltip },
-                { value: 'sampled', label: toolOptionsBarCopy.healSampledLabel, tooltip: toolOptionsBarCopy.healSampledTooltip },
+                { value: 'automatic', label: toolOptionsBarCopy.healAutomaticLabel },
+                { value: 'sampled', label: toolOptionsBarCopy.healSampledLabel },
               ]}
               label={toolOptionsBarCopy.healModeLabel}
               onValueChange={(value) => updateToolOptions({ healAutomatic: value === 'automatic', cloneSourceArmed: false })}
