@@ -518,30 +518,25 @@ test('the Ask canvas card shows only when Ask needs the person, states the truth
  */
 
 
-test('Ask and the dock share a row while the panel button toggles only the dock', async ({ page }) => {
+test('Ask opens with the panel rail and its panel button expands only the dock', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFreshEditor(page);
   await importCcFixture(page, 'Ask beside panels');
   const host = await openPublicAsk(page);
-  const dock = page.locator('#editor-panel-dock');
-  const hide = host.getByRole('button', { name: ASK_COPY.hidePanels, exact: true });
-  await expect(hide).toHaveAttribute('aria-pressed', 'true');
-  await expect(dock).toBeVisible();
-  const askBox = await host.boundingBox();
-  const dockBox = await dock.boundingBox();
-  expect(askBox).not.toBeNull(); expect(dockBox).not.toBeNull();
-  expect(Math.abs(askBox!.y - dockBox!.y)).toBeLessThan(4);
-  expect(askBox!.x + askBox!.width).toBeLessThanOrEqual(dockBox!.x + 2);
+  const rail = page.locator('[data-ask-panel-rail]');
+  await expect(rail).toBeVisible();
   const composer = host.locator('[data-ask-composer="true"]');
   await composer.fill('Keep these words');
-  await hide.click();
-  await expect(dock).toBeHidden();
-  await expect(host).toBeVisible();
   const show = host.getByRole('button', { name: ASK_COPY.showPanels, exact: true });
   await expect(show).toHaveAttribute('aria-pressed', 'false');
   await show.click();
-  await expect(dock).toBeVisible();
+  await expect(rail).toBeHidden();
+  await expect(page.locator('#editor-panel-dock')).toBeVisible();
   await expect(host).toBeVisible();
+  const hide = host.getByRole('button', { name: ASK_COPY.hidePanels, exact: true });
+  await expect(hide).toHaveAttribute('aria-pressed', 'true');
+  await hide.click();
+  await expect(rail).toBeVisible();
   await expect(composer).toHaveValue('Keep these words');
 });
 
@@ -579,10 +574,10 @@ for (const screen of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }
         });
         await expect.poll(async () => (await getStatus(page)).document?.width).toBe(photo.width);
         const host = await openPublicAsk(page);
-        if (dock && !await page.locator('#editor-panel-dock').isVisible()) await host.getByRole('button', { name: ASK_COPY.showPanels, exact: true }).click();
-        if (!dock && await page.locator('#editor-panel-dock').isVisible()) await host.getByRole('button', { name: ASK_COPY.hidePanels, exact: true }).click();
+        if (dock && await page.locator('[data-ask-panel-rail]').isVisible()) await host.getByRole('button', { name: ASK_COPY.showPanels, exact: true }).click();
+        if (!dock && !await page.locator('[data-ask-panel-rail]').isVisible()) await host.getByRole('button', { name: ASK_COPY.hidePanels, exact: true }).click();
         if (dock) await expect(page.locator('#editor-panel-dock')).toBeVisible();
-        else await expect(page.locator('#editor-panel-dock')).toBeHidden();
+        else await expect(page.locator('[data-ask-panel-rail]')).toBeVisible();
         const settled = async () => {
           await expect.poll(() => page.evaluate(async () => {
             const { useEditorStore } = await import('/src/state/editorStore.ts');

@@ -1130,6 +1130,22 @@ describe('Ask gives the photo the stage', () => {
     expect(document.activeElement).toBe(goal);
   });
 
+  it('returns focus to the Ask button when its preserved desktop column closes', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask' });
+    const entry = document.createElement('button');
+    entry.dataset.agentRunTopbarShortcut = 'true';
+    document.body.append(entry);
+    try {
+      render(<AppShell />);
+      const composer = await screen.findByRole('textbox', { name: 'Agent Run goal' });
+      composer.focus();
+      act(() => { useAgentWorkspaceStore.getState().closeWorkspace(); });
+      await waitFor(() => expect(document.activeElement).toBe(entry));
+    } finally { entry.remove(); }
+  });
+
   it('keeps the existing manual-panel escape below 1280 px', async () => {
     setViewportWidth(1279);
     useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true });

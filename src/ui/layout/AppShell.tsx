@@ -1067,6 +1067,21 @@ export function AppShell() {
     window.requestAnimationFrame(() => document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
   };
 
+  const previousAskOpenRef = useRef(agentWorkspaceOpen);
+  useEffect(() => {
+    const closed = previousAskOpenRef.current && !agentWorkspaceOpen;
+    previousAskOpenRef.current = agentWorkspaceOpen;
+    if (!closed || agentWorkspaceSurface !== 'ask' || agentSheetViewport) return;
+    // The sheet frame owns modal focus; a preserved desktop column needs its own close handoff.
+    const frame = window.requestAnimationFrame(() => {
+      const entry = document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]');
+      if (entry?.isConnected && !entry.closest('[hidden], [inert], [aria-hidden="true"]')) {
+        entry.focus({ preventScroll: true });
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [agentWorkspaceOpen, agentWorkspaceSurface, agentSheetViewport]);
+
   const previousHubOpenRef = useRef(hubOpen);
   const previousZenModeRef = useRef(zenMode);
 
