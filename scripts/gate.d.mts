@@ -26,7 +26,7 @@ export function browserWorkers(maximum: number, environment?: Record<string, str
 export function unitGroups(value?: string): string[];
 
 export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; }
-export function staticSteps(options?: { full: boolean }): GateStep[];
+export function staticSteps(options?: { full: boolean; selected?: string[] }): GateStep[];
 export function failureReasons(output: string, code: number): string[];
 export function runSteps(steps: GateStep[], failFast: boolean, execute?: (step: GateStep) => Promise<{code: number; output: string}>): Promise<{ results: {name: string; code: number; reasons: string[]; seconds: number}[]; skipped: string[] }>;
 export function main(argv?: string[]): Promise<void>;
