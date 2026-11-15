@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
-import { correct, findings, measure, setTarget, summarizeMeasurements, validatePolicy } from './consistency';
+import { correct, cutout, findings, measure, setTarget, summarizeMeasurements, validatePolicy } from './consistency';
 
 const policy = { width: 100, height: 80, margin: 0.1 };
 function photo(background = [250, 244, 240], colour = [100, 60, 40], x0 = 15): DecodedSource {
@@ -24,7 +24,7 @@ describe('catalogue source consistency and correction', () => {
     expect(flags.every(f => Object.hasOwn(f, 'measured') && Object.hasOwn(f, 'tolerance'))).toBe(true);
   });
   it('makes exact white, centred fixed-size candidates and bounded linear tone operations deterministically', () => {
-    const source = photo(), m = measure(source), target = { ...setTarget([m, m]), exposure: m.exposure! + 1 };
+    const source = photo(), m = measure(source), target = { ...setTarget([m, m]), whiteBalance: [0, 0], exposure: m.exposure! + 1 };
     const a = correct(source, target, policy), b = correct(source, target, policy);
     expect(a.image?.rgba).toEqual(b.image?.rgba);
     expect(a.image?.size).toEqual({ width: 100, height: 80 });
@@ -49,14 +49,94 @@ describe('catalogue source consistency and correction', () => {
     const m = measure({ ...alpha, alphaInput: true });
     expect(m.separation).toBe('source-alpha'); expect(m.whiteBalance).toBeNull();
   });
-  it('withholds uncertain cutouts and rejects unbounded target allocations', () => {
+  it('preserves uncertain edges while correcting bounds, tone and size, and rejects unbounded allocations', () => {
     const shadow = photo([255, 255, 255]);
     for (let y = 60; y < 66; y++) for (let x = 15; x < 45; x++) shadow.rgba.set([230, 230, 230, 255], (y * 100 + x) * 4);
-    expect(correct(shadow, setTarget([measure(shadow)]), policy).image).toBeNull();
+    const matte = { ...cutout(photo()), usable: false, boundsUsable: true };
+    const m = measure(shadow, matte);
+    const partial = correct(shadow, setTarget([m, m]), policy, { ...matte, usable: false, boundsUsable: true }, m);
+    expect(partial.image).not.toBeNull();
+    expect(partial.status).toBe('corrected-partly');
+    expect(partial.grades.background.applied).toBe(false);
+    expect(partial.grades.framing.confidence).toBe('medium');
+    expect(partial.grades.whiteBalance.applied).toBe(true);
+    expect(partial.grades.exposure.applied).toBe(true);
+    expect(partial.operations.background).toBe('source-preserved');
     const source = photo(); source.rgba.fill(255);
     const result = correct(source, { exposure: null, whiteBalance: null, images: 0 }, policy);
-    expect(result.image).toBeNull(); expect(result.withheld.length).toBeGreaterThan(0);
+    expect(result.image).not.toBeNull(); expect(result.operations.mode).toBe('tone-and-size-only'); expect(result.withheld.length).toBeGreaterThan(0);
     expect(() => validatePolicy({ width: 5000, height: 5000, margin: 0.1 })).toThrow();
     expect(() => validatePolicy({ width: 100, height: 100, margin: NaN })).toThrow();
   });
+  it('handles lifestyle photographs as tone and size only, with a separate frame exposure target', () => {
+    const source = photo();
+    for (let i = 0; i < source.width * source.height; i++) source.rgba.set(i % 2 ? [130, 100, 50, 255] : [40, 100, 150, 255], i * 4);
+    const m = measure(source), target = setTarget([m, m]);
+    expect(m.subject).toBeNull();
+    expect(m.exposureBasis).toBe('frame');
+    expect(target.images).toBe(0);
+    const result = correct(source, { ...target, frameExposure: m.exposure! + 1 }, policy);
+    expect(result.operations.mode).toBe('tone-and-size-only');
+    expect(result.operations.exposureEv).toBe(0.25);
+    expect(result.grades.exposure.confidence).toBe('low');
+    expect(result.grades.whiteBalance.applied).toBe(false);
+    expect(result.image!.size).toEqual({ width: 100, height: 80 });
+    expect(result.image!.rgba).toEqual(correct(source, { ...target, frameExposure: m.exposure! + 1 }, policy).image!.rgba);
+  });
+  it('skips fully transparent inputs with an exact reason', () => {
+    const source = photo(); source.rgba.fill(0);
+    const result = correct({ ...source, alphaInput: true }, { exposure: null, whiteBalance: null, images: 0 }, policy);
+    expect(result.status).toBe('skipped');
+    expect(result.image).toBeNull();
+    expect(result.withheld).toContain('No visible pixels in source alpha');
+    expect(Object.values(result.grades).every(grade => !grade.applied)).toBe(true);
+  });
+
+  it('reuses conservative enclosed-background recovery without erasing rectangular pale labels', () => {
+    const source = photo([255, 255, 255]);
+    for (let y = 20; y < 60; y++) for (let x = 15; x < 45; x++) {
+      if ((x - 30) ** 2 + (y - 40) ** 2 < 64) source.rgba.set([255, 255, 255, 255], (y * 100 + x) * 4);
+    }
+    const matte = cutout(source);
+    expect(matte.usable).toBe(true);
+    expect(matte.alpha[40 * 100 + 30]).toBe(0);
+    const label = photo([255, 255, 255]);
+    for (let y = 30; y < 45; y++) for (let x = 20; x < 35; x++) label.rgba.set([255, 255, 255, 255], (y * 100 + x) * 4);
+    expect(cutout(label).alpha[35 * 100 + 25]).toBe(255);
+  });
+
+  it('does not turn a retained white backdrop grey when partially lowering product exposure', () => {
+    const source = photo([255, 255, 255]);
+    const matte = { ...cutout(source), usable: false, boundsUsable: true };
+    const m = measure(source, matte);
+    const result = correct(source, { ...setTarget([m, m]), exposure: m.exposure! - 0.5 }, policy, matte, m);
+    expect(result.operations.exposureEv).toBe(-0.5);
+    expect(result.operations.exposureBackgroundProtection).toMatchObject({ unchangedDistance: 12, fullCorrectionDistance: 48 });
+    expect([...result.image!.rgba.slice(0, 4)]).toEqual([255, 255, 255, 255]);
+    expect(result.image!.rgba[(40 * 100 + 50) * 4]).toBeLessThan(100);
+  });
+
+  it('pads uncertain plain-background frames with their measured background instead of white bars', () => {
+    const source = photo([240, 238, 236]);
+    const matte = { ...cutout(source), usable: false, boundsUsable: false };
+    const m = measure(source, matte);
+    const result = correct(source, setTarget([m, m]), { ...policy, width: 100, height: 100 }, matte, m);
+    expect(result.operations.paddingRgb).toEqual([240, 238, 236]);
+    expect([...result.image!.rgba.slice(0, 4)]).toEqual([240, 238, 236, 255]);
+    expect(result.grades.framing.applied).toBe(false);
+  });
+
+  it('preserves white highlights when a textured border cannot supply a plain reference', () => {
+    const source = photo();
+    for (let i = 0; i < source.width * source.height; i++) source.rgba.set(i % 2 ? [130, 100, 50, 255] : [40, 100, 150, 255], i * 4);
+    for (let y = 30; y < 50; y++) for (let x = 40; x < 60; x++) source.rgba.set([255, 255, 255, 255], (y * 100 + x) * 4);
+    const m = measure(source);
+    const result = correct(source, { ...setTarget([m, m]), frameExposure: m.exposure! - 0.25 }, policy);
+    expect(m.neutralReference).toBe(false);
+    expect(result.operations.mode).toBe('tone-and-size-only');
+    expect(result.operations.exposureEv).toBe(-0.25);
+    expect([...result.image!.rgba.slice((40 * 100 + 50) * 4, (40 * 100 + 50) * 4 + 4)]).toEqual([255, 255, 255, 255]);
+    expect(result.image!.rgba[0]).toBeLessThan(source.rgba[0]!);
+  });
+
 });

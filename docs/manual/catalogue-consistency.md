@@ -50,11 +50,13 @@ measurement details. It uses no external fonts, images or scripts.
 | Aspect ratio | Oriented width / height | Relative difference from target exceeds 1% |
 | Pixel size | Oriented width and height; megapixels also retained | Any difference from target |
 | White balance against set | `log2(Rlinear/Glinear)`, `log2(Blinear/Glinear)` of a pale near-neutral border, compared with per-product medians; neutral cast also compares with `[0,0]` | Any difference exceeds 0.04 stops |
-| Exposure against set | `log2` median unclipped subject linear luminance, after reference-based neutralization, compared with product median | More than 0.2 EV |
+| Exposure against set | `log2` median unclipped subject linear luminance, after reference-based neutralization, compared with the comparable product median | More than 0.2 EV |
 
 The report samples at most about 65,536 image positions on a deterministic regular grid for
-colour/exposure statistics; cutout and bounds use the full source grid. Set targets are medians
-of available measured values. `sets.images` counts exposure-measurable images. A reference must
+colour/exposure statistics; cutout and bounds use the full source grid. Full-frame exposure is
+recorded separately when subject bounds are unavailable; it is never matched to a subject-only
+median. Set targets are medians of available measured values. `sets.images` counts subject-exposure
+measurements; `sets.frameImages` counts full-frame measurements. A reference must
 have a plain border, all channels ≥ 160 and a channel range ≤ 30. Product colour is never used
 as a grey card. Source alpha has no inferred neutral reference. Unavailable white balance,
 exposure or subject measurements are explicit flags, not zero-valued passes. Transparent inputs
@@ -74,8 +76,8 @@ contained by the input directory. Files are written exclusively, never over exis
 
 For a usable source alpha or single-component plain-background cutout, the fix:
 
-1. Neutralizes a measured pale background cast with recorded linear RGB gains, preserving mean
-   reference luminance. A coloured or absent reference leaves white balance unchanged.
+1. Matches a measured pale background cast to the product-set median with recorded linear RGB
+   gains, preserving mean reference luminance. A coloured or absent reference leaves white balance unchanged.
 2. Matches subject exposure towards the product median with a maximum ±0.5 EV change. It needs
    two measured images. The requested and applied EV and clipped-channel count are recorded.
 3. Fits and centres the cutout in the exact target aspect/size with the target minimum margin,
@@ -83,8 +85,30 @@ For a usable source alpha or single-component plain-background cutout, the fix:
 4. Encodes deterministic PNGs, decodes them and measures their colour/exposure. Post-fix geometry
    uses the actual output matte, avoiding errors from re-segmenting antialiased edges.
 
-Textured backgrounds, preserved full frames, multiple components, detected thin parts, shadow/reflection warnings and uncertain colour-line edges require
-review and receive no corrected output. Enclosed pale details are preserved rather than cut out.
+Each correction is independent. A cutout warning withholds background replacement, while white
+balance, exposure and exact sizing can still proceed. A usable subject box permits a crop to the
+target aspect and margin while preserving original edges and background. When that crop cannot
+fit inside the source, the full frame is fitted with measured plain-background padding (white
+for textured backgrounds); the manifest says that
+framing was withheld. Multiple components may still supply conservative enclosing bounds.
+
+Textured/lifestyle backgrounds and preserved frames receive `tone-and-size-only` candidates:
+no background removal or inferred subject crop. Full-frame exposure uses only other full-frame
+measurements in that product set, needs two comparable images and is bounded to ±0.25 EV;
+subject exposure remains bounded to ±0.5 EV. On a partial plain-background correction, exposure
+leaves pixels within 12 sRGB channel values of the measured backdrop unchanged and smoothly
+reaches its full strength at distance 48. This avoids turning retained white backgrounds grey
+without trusting their exact edges; the thresholds and smoothstep interpolation are recorded.
+Partial corrections also roll exposure strength off smoothly for neutral highlights between
+0.75 and 1 in the minimum linear RGB channel, including frames without a plain backdrop.
+Pure white stays white; saturated colours retain the requested exposure. The curve is recorded
+and numerical exposure matching can remain incomplete. Without a neutral reference, white balance is
+unchanged. An uncertain cutout alone never withholds all output. Empty source alpha and decode
+failures do skip output, with exact reasons.
+
+Admitted plain-background cutouts reuse the conservative enclosed-background and attached-detail
+recovery. Sharp nonrectangular holes matching the border can be removed, while rectangular pale
+labels and ambiguous detail stay protected.
 The heuristic can still misidentify products, shadows, holes or reflections. A uniform border is
 not semantic evidence of a correct cutout. Exposure varies legitimately with view, product contents
 and composition; a measured match is a candidate, not proof of faithful colour. Inspect the
@@ -92,7 +116,15 @@ before/after sheet and full-size edges, detail and clipping before using outputs
 
 `manifest.json` (`catalogue-consistency-fix-v1`) binds the input report hash and each source/output
 hash. Each row records exact gains, EV, clipping, source box, transform, separation route, before/
-after flags and withheld corrections. `images/` contains candidates; `previews/` retains original
+after flags and withheld corrections. Additive fields retain the v1 schemas: each row has
+`status` (`corrected-fully`, `corrected-partly`, `skipped`) and `confidence`, with separate
+`applied`, `confidence` (`high`, `medium`, `low`, `unavailable`) and `reason` records for background,
+framing, white balance, exposure and size. “Fully” means all five correction paths were available
+without a bounded exposure shortfall; it is not photographic approval. The operations record
+also identifies `cutout`, `bounds-and-tone` or `tone-and-size-only` mode. Older reports without
+full-frame set targets still produce size candidates and explicitly withhold frame exposure.
+
+`images/` contains candidates; `previews/` retains original
 thumbnails; `contact-sheet.html` compares before and after. Per-image exceptions continue to the
 next image. `performance.json` holds worker wall time and peak process RSS per image, including
 runtime and codecs; worker wall time excludes launch; `processWallMs` includes launch and IPC. Each image gets a fresh sequential worker,
