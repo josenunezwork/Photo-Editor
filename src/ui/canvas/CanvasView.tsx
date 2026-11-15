@@ -1,3 +1,4 @@
+import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
@@ -9209,9 +9210,9 @@ export function CanvasView() {
     onWheel,
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
+  const canvasPointerBoundary = useCanvasPointerBoundary();
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    // Portaled surfaces bubble through React, but only this DOM surface starts canvas gestures.
-    if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return;
+    if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
     if (document && shouldEvaluatePixelProvenance(pixelProvenancePlacementActive, 'down', event.button)) {
       const bounds = event.currentTarget.getBoundingClientRect();
       const x = (event.clientX - bounds.left - viewport.panX) / viewport.zoom;
@@ -9245,7 +9246,7 @@ export function CanvasView() {
     }
 
     onPointerDown(event);
-  }, [addAnnotation, annotationPlacementActive, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
+  }, [addAnnotation, annotationPlacementActive, canvasPointerBoundary, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
   const horizontalRulerTicks = document && showRulers
     ? buildRulerTicks({
         documentLength: document.width,
@@ -9510,8 +9511,8 @@ export function CanvasView() {
         event.preventDefault();
         setDragActive(true);
       }}
-      onContextMenu={onCanvasContextMenu}
-      onDoubleClick={onCanvasDoubleClick}
+      onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
+      onDoubleClick={(event) => { if (isCanvasToolTarget(event)) onCanvasDoubleClick(event); }}
       onDragLeave={(event) => {
         if (event.currentTarget === event.target) {
           setDragActive(false);
@@ -9532,8 +9533,9 @@ export function CanvasView() {
 
         void handleCanvasDrop(files, handlePromises);
       }}
-      onPointerCancel={endPointer}
+      onPointerCancel={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
       onLostPointerCapture={(event) => {
+        if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
         zoomRegionGesture.gesture.cancel(event.pointerId);
         if (event.target === event.currentTarget) cancelPaintGesture(event.pointerId);
       }}
@@ -9548,11 +9550,12 @@ export function CanvasView() {
           straightPaintGesture.gesture.shift(event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey);
         }
       }}
+      onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}
       onPointerDown={handleCanvasPointerDown}
       onPointerLeave={clearPointerCursor}
-      onPointerMove={onPointerMove}
-      onPointerUp={endPointer}
-      onWheel={onWheel}
+      onPointerMove={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event); }}
+      onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
+      onWheel={(event) => { if (isCanvasToolTarget(event)) onWheel(event); }}
       ref={containerRef}
     >
       {CreativePartnerRegionOverlay && creativePartnerRegionReview ? <div className="pointer-events-none absolute inset-0 z-[14]" data-creative-partner-region-overlay="true"><CreativePartnerRegionOverlay
@@ -9605,6 +9608,7 @@ export function CanvasView() {
       </div>
       <canvas
         className="absolute inset-0 h-full w-full"
+        data-canvas-tool-surface="true"
         data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
         data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}
         key={`webgl-canvas-${canvasGeneration.toString()}`}
