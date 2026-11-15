@@ -128,6 +128,9 @@ export function classifyUnitTest(file) {
     || file === 'tests/e2e/live-gemini-evidence-publication.test.ts') return 'editor-unit';
   const groups = TEST_GROUPS.filter(group => group.kind === 'unit'
     && (group.testPrefixes.some(prefix => file.startsWith(prefix)) || group.testFiles.includes(file)));
+  // A test beside the repository's own scripts (not under a pipeline directory) guards the editor's tooling: it
+  // runs with the editor units by default, so a new one never stops the gate before it starts.
+  if (groups.length === 0 && /^scripts\/[^/]+$/.test(file)) return 'editor-unit';
   if (groups.length !== 1) throw new Error(`Unclassified or overlapping test: ${file}`);
   return groups[0].id;
 }

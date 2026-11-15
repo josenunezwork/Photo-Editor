@@ -82,9 +82,10 @@ describe('gate scope', () => {
 });
 
 describe('test inventory', () => {
-  it('classifies every script test and refuses a new unclassified file', () => {
+  it('classifies every script test, defaults a top-level one to the editor units and refuses a new pipeline directory', () => {
     expect(() => assertClassified(listFiles())).not.toThrow();
-    expect(() => assertClassified(['scripts/new-test.test.ts'])).toThrow('Unclassified');
+    expect(classifyUnitTest('scripts/new-test.test.ts')).toBe('editor-unit');
+    expect(() => assertClassified(['scripts/newPipeline/new-test.test.ts'])).toThrow('Unclassified');
     expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
     expect(classifyUnitTest('tests/e2e/agent-run-live-score.test.ts')).toBe('editor-unit');
     expect(classifyUnitTest('tests/e2e/live-gemini-evidence-publication.test.ts')).toBe('editor-unit');
