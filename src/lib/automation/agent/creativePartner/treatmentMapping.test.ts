@@ -10,6 +10,23 @@ describe('Creative Partner native treatment mapping', () => {
     expect(mapCreativeAssignmentTreatmentV1({ kind: 'temperature', temperaturePermille: -120, tintPermille: 0 }, 't')).toEqual({
       id: 't', type: 'color-temperature', params: { temperature: -.12, tint: 0 }, enabled: true, opacity: 1,
     });
+    expect(mapCreativeAssignmentTreatmentV1({
+      kind: 'curves', blackPermille: 24, toePermille: -84, midPermille: -18, shoulderPermille: 24, whitePermille: -68,
+    }, 'c')).toMatchObject({
+      id: 'c', type: 'curves', enabled: true, opacity: 1,
+      params: {
+        space: 'perceptual',
+        curves: {
+          value: [
+            { x: 0, y: 0.024 },
+            { x: 0.22, y: 0.136 },
+            { x: 0.5, y: 0.482 },
+            { x: 0.78, y: 0.804 },
+            { x: 1, y: 0.932 },
+          ],
+        },
+      },
+    });
   });
 
   // ADR 0099: the on-device boundaries are the native effect's own (exposure −8…8 stops).

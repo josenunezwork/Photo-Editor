@@ -58,25 +58,18 @@ export function AskStartingPoints({
   const extraMoods = ranked ? [...ordered.filter(starter => !featured.includes(starter)), ...ASK_MORE_MOODS.filter(starter => !ranked.includes(starter.text) && available(starter))]
     : [...ASK_STARTERS.filter(starter => !featured.includes(starter)), ...ASK_MORE_MOODS].filter(available);
   const tilesActive = hasPhoto && renderTileStarter !== undefined;
-  const engineGroup = !area && engineStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.withEngine}
-      className="grid gap-1">
-      <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.withEngine}</p>
-      {engineEstimate}
-      <div className="flex flex-wrap gap-1">{engineStarters.map(renderStarter)}</div>
-    </div> : null;
+  const chipGroup = (label: string, items: readonly AskStarter[], key?: string, extra?: ReactNode) => <div key={key} role="group" aria-label={label} className="grid gap-1">
+    <p className="text-[11px] leading-4 text-secondary">{label}</p>
+    {extra}
+    <div className="flex flex-wrap gap-1">{items.map(renderStarter)}</div>
+  </div>;
   return <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className={`grid gap-2 ${ASK_SHORT_CHROME.starterGap}`}>
     {introduced ? <p data-ask-intro="true" className="text-[12px] leading-4 text-secondary">{area ? ASK_COPY.areaStarters : ASK_COPY.firstScreen}</p> : null}
     {tilesActive ? <div className="grid min-h-[88px] grid-cols-3 content-start gap-1 [@media(max-height:820px)]:min-h-14" data-ask-starter-tiles="recommended">
       {featured.map(starter => renderTileStarter(starter, 'featured'))}
-    </div> : (['fixes', 'moods', 'finishing'] as const).map(group => <div key={group} role="group" aria-label={ASK_COPY[group]} className="grid gap-1">
-      <p className="text-[11px] leading-4 text-secondary">{ASK_COPY[group]}</p>
-      <div className="flex flex-wrap gap-1">{ASK_STARTERS.filter(starter => starter.group === group && available(starter)).map(renderStarter)}</div>
-    </div>)}
-    {engineGroup}
-    {!area && subjectBackground ? <div role="group" aria-label={ASK_COPY.subjectBackground} className="grid gap-1">
-      <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.subjectBackground}</p>
-      <div className="flex flex-wrap gap-1">{ASK_SUBJECT_STARTERS.map(renderStarter)}</div>
-    </div> : null}
+    </div> : (['fixes', 'moods', 'finishing'] as const).map(group => chipGroup(ASK_COPY[group], ASK_STARTERS.filter(starter => starter.group === group && available(starter)), group))}
+    {!area && engineStarters.length > 0 ? chipGroup(ASK_COPY.withEngine, engineStarters, undefined, engineEstimate) : null}
+    {!area && subjectBackground ? chipGroup(ASK_COPY.subjectBackground, ASK_SUBJECT_STARTERS) : null}
     {extraMoods.length > 0 ? <details className="text-[12px] text-secondary"
       onToggle={event => onMoreMoodsOpenChange?.(event.currentTarget.open)}>
       <summary className={`focus-ring w-fit cursor-pointer rounded py-1 hover:text-primary ${ASK_SHORT_CHROME.starterSummary}`}>{ASK_COPY.moreMoods}</summary>

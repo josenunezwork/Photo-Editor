@@ -5,8 +5,9 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
 
-export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
-export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-2 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50';
+const ASK_BTN_BASE = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border px-3 py-2 text-[12px] transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50';
+export const ASK_CONTROL_CLASS = `${ASK_BTN_BASE} border-border bg-panel text-primary hover:bg-hover`;
+export const ASK_PRIMARY_CLASS = `${ASK_BTN_BASE} ask-focus-ring border-ask-action bg-ask-action font-medium text-on-ask-action hover:bg-ask-action-hover`;
 
 /**
  * What Ask can actually change, in a person's words. Keyed by the runtime's own operation union,
@@ -14,7 +15,7 @@ export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11
  * first-run explanation quietly over- or under-promising.
  */
 export const ASK_TREATMENT_COPY: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], string>> = {
-  exposure: 'exposure', temperature: 'warmth and tint', 'brightness-contrast': 'brightness and contrast',
+  exposure: 'exposure', curves: 'tone curve', temperature: 'warmth and tint', 'brightness-contrast': 'brightness and contrast',
   vibrance: 'vibrance and saturation', clarity: 'clarity', 'gaussian-blur': 'blur', sharpen: 'sharpening',
   'color-range': 'named colour ranges', 'split-tone': 'split toning',
   'shadows-highlights': 'shadows and highlights',
@@ -107,11 +108,12 @@ export const ASK_COPY = Object.freeze({
   conversationEmptyExample: 'For example: “warm this up and lift the shadows a little.”',
 });
 
+const beforeEarlierDraft = (prefix: string) => `${prefix} before using an earlier request as a draft.`;
 export const ASK_REQUEST_DRAFT_REFUSAL_COPY: Readonly<Record<AskRequestDraftRefusal, string>> = {
-  'unsent-words': 'Send or clear your unsent words before using an earlier request as a draft.',
-  'checking-source': 'Wait for the current photo check before using an earlier request as a draft.',
+  'unsent-words': beforeEarlierDraft('Send or clear your unsent words'),
+  'checking-source': beforeEarlierDraft('Wait for the current photo check'),
   'pending-ingress': 'Another draft is waiting to enter Ask. Use it before choosing an earlier request.',
-  composing: 'Finish composing your words before using an earlier request as a draft.',
+  composing: beforeEarlierDraft('Finish composing your words'),
   unavailable: 'This request is unavailable for drafting in the current Ask session.',
 };
 
@@ -258,40 +260,44 @@ export function askComposerLabel(continuation: boolean): string {
 /** First-request wording; local chips draft on click and engine chips open a send card. */
 export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing'; property?: CreativeAssignmentPropertyV1; look?: string }>;
 
+const st = (id: string, label: string, text = id, property?: CreativeAssignmentPropertyV1, group?: AskStarter['group'], look?: string): AskStarter =>
+  Object.freeze({ id, label, text, ...(group ? { group } : {}), ...(property ? { property } : {}), ...(look ? { look } : {}) });
+const stp = (id: CreativeAssignmentPropertyV1, label: string, group?: AskStarter['group'], text: string = id): AskStarter => st(id, label, text, id, group);
+
 /**
  * Requests Ask's own on-device edits serve, word for word. A starter must never lead to a refusal, so the policy test
  * runs each one through the on-device interpreter.
  */
 export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
-  { id: 'enhance', label: 'Enhance', text: 'enhance', group: 'fixes' },
-  { id: 'brighter', label: 'Brighter', text: 'Make it brighter', group: 'fixes', property: 'exposure' },
-  { id: 'warmer', label: 'Warmer', text: 'Make it warmer', group: 'fixes', property: 'temperature' },
-  { id: 'contrast', label: 'More contrast', text: 'Increase contrast', group: 'fixes', property: 'contrast' },
-  { id: 'golden-hour', label: 'Golden hour', text: 'golden hour', group: 'moods', property: 'goldenHour' },
-  { id: 'noir', label: 'Noir', text: 'noir', group: 'moods', property: 'noir' },
-  { id: 'cinematic', label: 'Cinematic', text: 'cinematic', group: 'moods', property: 'cinematic' },
-  { id: 'pastel', label: 'Pastel', text: 'pastel', group: 'moods', property: 'pastel' },
-  { id: 'vignette', label: 'Vignette', text: 'vignette', group: 'finishing', property: 'vignette' },
-  { id: 'grain', label: 'Grain', text: 'grain', group: 'finishing', property: 'grain' },
-  { id: 'glow', label: 'Glow', text: 'glow', group: 'finishing', property: 'glow' },
-  { id: 'sepia', label: 'Sepia', text: 'sepia', group: 'finishing', property: 'sepia' },
+  st('enhance', 'Enhance', 'enhance', undefined, 'fixes'),
+  st('brighter', 'Brighter', 'Make it brighter', 'exposure', 'fixes'),
+  st('warmer', 'Warmer', 'Make it warmer', 'temperature', 'fixes'),
+  st('contrast', 'More contrast', 'Increase contrast', 'contrast', 'fixes'),
+  st('golden-hour', 'Golden hour', 'golden hour', 'goldenHour', 'moods'),
+  stp('noir', 'Noir', 'moods'),
+  stp('cinematic', 'Cinematic', 'moods'),
+  stp('pastel', 'Pastel', 'moods'),
+  stp('vignette', 'Vignette', 'finishing'),
+  stp('grain', 'Grain', 'finishing'),
+  stp('glow', 'Glow', 'finishing'),
+  stp('sepia', 'Sepia', 'finishing'),
 ]);
 
 export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
-  { id: 'blur-background', label: 'Blur background', text: 'Blur the background' },
-  { id: 'darken-background', label: 'Darken background', text: 'Darken the background' },
-  { id: 'colour-pop', label: 'Colour pop', text: 'Colour pop' },
+  st('blur-background', 'Blur background', 'Blur the background'),
+  st('darken-background', 'Darken background', 'Darken the background'),
+  st('colour-pop', 'Colour pop', 'Colour pop'),
 ]);
 
 export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([
-  { id: 'vintage', label: 'Vintage', text: 'vintage', property: 'vintage' },
-  { id: 'night', label: 'Night look', text: 'night look', property: 'night' },
-  { id: 'high-key', label: 'High key', text: 'high key', property: 'highKey' },
-  { id: 'low-key', label: 'Low key', text: 'low key', property: 'lowKey' },
-  { id: 'winter', label: 'Winter', text: 'winter', property: 'winter' },
-  { id: 'autumn', label: 'Autumn', text: 'autumn', property: 'autumn' },
-  { id: 'moody', label: 'Moody', text: 'moody', property: 'moody' },
-  { id: 'matte-fade', label: 'Matte Fade', text: 'matte fade', look: 'matte fade' },
+  stp('vintage', 'Vintage'),
+  stp('night', 'Night look', undefined, 'night look'),
+  st('high-key', 'High key', 'high key', 'highKey'),
+  st('low-key', 'Low key', 'low key', 'lowKey'),
+  stp('winter', 'Winter'),
+  stp('autumn', 'Autumn'),
+  stp('moody', 'Moody'),
+  st('matte-fade', 'Matte Fade', 'matte fade', undefined, undefined, 'matte fade'),
 ]);
 
 /**
@@ -299,16 +305,16 @@ export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([
  * exactly what typing them does (the language lane's follow-up reader decides).
  */
 export const ASK_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'more', label: 'A bit more', text: 'A bit more' }),
-  Object.freeze({ id: 'less', label: 'A bit less', text: 'A bit less' }),
-  Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
+  st('more', 'A bit more', 'A bit more'),
+  st('less', 'A bit less', 'A bit less'),
+  st('undo', 'Undo that', 'Undo that'),
 ]);
 
 /** Requests for the image engine; offered only while it is connected, because the on-device edits cannot serve them. */
 export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'white-background', label: 'White Background', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
-  Object.freeze({ id: 'contact-shadow', label: 'Add a Shadow', text: 'Add a soft, natural contact shadow under the product.' }),
-  Object.freeze({ id: 'recolor', label: 'Recolor…', text: 'Recolor the product to ' }),
+  st('white-background', 'White Background', 'Put the product on a pure white background, centered, filling most of the frame.'),
+  st('contact-shadow', 'Add a Shadow', 'Add a soft, natural contact shadow under the product.'),
+  st('recolor', 'Recolor…', 'Recolor the product to '),
 ]);
 
 /**
@@ -317,8 +323,8 @@ export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
  * cursor where the person names the scene or the thing to remove.
  */
 export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'place-in-scene', label: 'Place in a Scene…', text: 'Place the product in ' }),
-  Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ' }),
+  st('place-in-scene', 'Place in a Scene…', 'Place the product in '),
+  st('remove', 'Remove…', 'Remove '),
 ]);
 
 
@@ -336,7 +342,7 @@ const ASK_LAYER_REASON_COPY = {
 export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusalV1 } & Partial<CreativePartnerSourceRefusalDetailV1>): string {
   if (result.source === 'translucent') return ASK_COPY.quickEditsNeedOpaque;
   if (result.source !== 'layered') return ASK_REFUSAL_COPY[result.reason];
-  const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : 'a layer structure quick edits cannot handle';
+  const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : ASK_LAYER_REASON_COPY['layer-topology'];
   const count = result.layers === undefined ? '' : ` with ${countNoun(result.layers, 'layer')}`;
   const editable = result.editableLayers ? ` Its ${countNoun(result.editableLayers, 'editable layer')} would lose editability if flattened.` : '';
   return `This document${count} has ${reason}.${editable}`;

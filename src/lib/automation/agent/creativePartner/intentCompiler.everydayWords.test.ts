@@ -1,3 +1,4 @@
+import { bakeCurve } from '@/engine/ops/curveMath';
 import { analysePhotoStatistics } from './photoStatistics';
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
@@ -153,7 +154,7 @@ const combinations = [
   ['sepia and vignette', ['vignette', 'sepia'], 'Sepia, with a vignette'],
   ['warmer with a soft glow', ['temperature', 'glow'], 'Warmer, with a soft glow'],
   ['vintage plus grain', ['brightness-contrast', 'temperature', 'vibrance', 'film-grain'], 'Vintage feel, with grain'],
-  ['cinematic and vignette', ['brightness-contrast', 'temperature', 'vibrance', 'vignette'], 'Cinematic feel, with a vignette'],
+  ['cinematic and vignette', ['curves', 'temperature', 'vibrance', 'vignette', 'split-tone'], 'Cinematic feel, with a vignette'],
   ['pastel plus glow', ['brightness-contrast', 'vibrance', 'glow'], 'Pastel, with a glow'],
   ['autumn tones with sepia', ['temperature', 'vibrance', 'sepia'], 'Autumn tones, with sepia'],
   ['high key and grain', ['exposure', 'brightness-contrast', 'film-grain'], 'High key, with grain'],
@@ -472,26 +473,48 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
     const srgbToLin = (c: number) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
     const linToSrgb = (c: number) => c <= 0.0031308 ? c * 12.92 : 1.055 * (c ** (1 / 2.4)) - 0.055;
     const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+    const evalLut = (lut: Float32Array, v: number) => {
+      const x = clamp01(v) * 255;
+      const idx = Math.floor(Math.min(x, 254));
+      const f = x - idx;
+      return lut[idx]! * (1 - f) + lut[idx + 1]! * f;
+    };
+    const S_COL = [0x20 / 255, 0x8c / 255, 0x99 / 255];
+    const H_COL = [0xf0 / 255, 0xa0 / 255, 0x50 / 255];
+    const normTint = (col: readonly number[]) => {
+      const l = 0.2126 * col[0]! + 0.7152 * col[1]! + 0.0722 * col[2]!;
+      return [col[0]! / l, col[1]! / l, col[2]! / l] as const;
+    };
+    const S_NORM = normTint(S_COL), H_NORM = normTint(H_COL);
 
-    function newlyClippedShare(ops: CreativeAssignmentGraphV1['operations']): number {
-      const n = width * height;
+    function renderSynthetic(src: Uint8Array, ops: CreativeAssignmentGraphV1['operations'], w = 40, h = 40): Uint8Array {
+      const n = src.length / 4;
       const buf = new Float64Array(n * 3);
       for (let i = 0; i < n; i++) {
-        buf[i * 3] = srgbToLin(rgba[i * 4]! / 255);
-        buf[i * 3 + 1] = srgbToLin(rgba[i * 4 + 1]! / 255);
-        buf[i * 3 + 2] = srgbToLin(rgba[i * 4 + 2]! / 255);
+        buf[i * 3] = srgbToLin(src[i * 4]! / 255);
+        buf[i * 3 + 1] = srgbToLin(src[i * 4 + 1]! / 255);
+        buf[i * 3 + 2] = srgbToLin(src[i * 4 + 2]! / 255);
       }
       for (const op of ops) {
         if (op.kind === 'exposure') {
           const g = 2 ** (op.exposureMilliEv / 1000);
           for (let j = 0; j < n * 3; j++) buf[j] = Math.max(0, buf[j]! * g);
+        } else if (op.kind === 'curves') {
+          const lut = bakeCurve([
+            { x: 0, y: clamp01(op.blackPermille / 1000) },
+            { x: 0.22, y: clamp01(0.22 + op.toePermille / 1000) },
+            { x: 0.5, y: clamp01(0.5 + op.midPermille / 1000) },
+            { x: 0.78, y: clamp01(0.78 + op.shoulderPermille / 1000) },
+            { x: 1, y: clamp01(1 + op.whitePermille / 1000) },
+          ]);
+          for (let j = 0; j < n * 3; j++) buf[j] = srgbToLin(clamp01(evalLut(lut, linToSrgb(clamp01(buf[j]!)))));
         } else if (op.kind === 'brightness-contrast') {
           const b = (op.brightnessPermille / 1000) * 0.5;
           const slant = Math.tan(((op.contrastPermille / 1000) + 1) * Math.PI / 4);
-          for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) {
-            let v = linToSrgb(clamp01(buf[i * 3 + c]!));
+          for (let j = 0; j < n * 3; j++) {
+            let v = linToSrgb(clamp01(buf[j]!));
             v = b < 0 ? v * (1 + b) : v + (1 - v) * b;
-            buf[i * 3 + c] = srgbToLin(clamp01((v - 0.5) * slant + 0.5));
+            buf[j] = srgbToLin(clamp01((v - 0.5) * slant + 0.5));
           }
         } else if (op.kind === 'temperature') {
           const t = op.temperaturePermille / 1000, ti = op.tintPermille / 1000;
@@ -512,14 +535,48 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
             buf[i * 3 + 1] = srgbToLin(clamp01(luma + (pg - luma) * k));
             buf[i * 3 + 2] = srgbToLin(clamp01(luma + (pb - luma) * k));
           }
+        } else if (op.kind === 'vignette') {
+          const amt = op.vignettePermille / 1000;
+          const xScale = (w / Math.max(1, h)) * 0.5 + 0.5;
+          for (let i = 0; i < n; i++) {
+            const ux = (((i % w) + 0.5) / w - 0.5) * xScale;
+            const uy = ((Math.floor(i / w) + 0.5) / h - 0.5);
+            const u = clamp01((Math.hypot(ux, uy) * Math.SQRT2 - 0.5) / 0.4);
+            const factor = Math.max(0, 1 + amt * u * u * (3 - 2 * u));
+            buf[i * 3] = Math.max(0, buf[i * 3]! * factor);
+            buf[i * 3 + 1] = Math.max(0, buf[i * 3 + 1]! * factor);
+            buf[i * 3 + 2] = Math.max(0, buf[i * 3 + 2]! * factor);
+          }
+        } else if (op.kind === 'split-tone') {
+          const amt = Math.abs(op.splitTonePermille) / 1000;
+          const sCol = op.splitTonePermille < 0 ? H_NORM : S_NORM;
+          const hCol = op.splitTonePermille < 0 ? S_NORM : H_NORM;
+          for (let i = 0; i < n; i++) {
+            const pr = linToSrgb(clamp01(buf[i * 3]!)), pg = linToSrgb(clamp01(buf[i * 3 + 1]!)), pb = linToSrgb(clamp01(buf[i * 3 + 2]!));
+            const luma = clamp01(0.2126 * pr + 0.7152 * pg + 0.0722 * pb);
+            buf[i * 3] = srgbToLin(clamp01(pr * (1 + (sCol[0] + (hCol[0] - sCol[0]) * luma - 1) * amt)));
+            buf[i * 3 + 1] = srgbToLin(clamp01(pg * (1 + (sCol[1] + (hCol[1] - sCol[1]) * luma - 1) * amt)));
+            buf[i * 3 + 2] = srgbToLin(clamp01(pb * (1 + (sCol[2] + (hCol[2] - sCol[2]) * luma - 1) * amt)));
+          }
         }
       }
+      const out = new Uint8Array(src.length);
+      for (let i = 0; i < n; i++) {
+        out[i * 4] = Math.round(linToSrgb(clamp01(buf[i * 3]!)) * 255);
+        out[i * 4 + 1] = Math.round(linToSrgb(clamp01(buf[i * 3 + 1]!)) * 255);
+        out[i * 4 + 2] = Math.round(linToSrgb(clamp01(buf[i * 3 + 2]!)) * 255);
+        out[i * 4 + 3] = 255;
+      }
+      return out;
+    }
+
+    function newlyClippedShare(ops: CreativeAssignmentGraphV1['operations']): number {
+      const n = width * height;
+      const out = renderSynthetic(rgba, ops, width, height);
       let newly = 0;
       for (let i = 0; i < n; i++) {
         const sr = rgba[i * 4]!, sg = rgba[i * 4 + 1]!, sb = rgba[i * 4 + 2]!;
-        const dr = Math.round(linToSrgb(clamp01(buf[i * 3]!)) * 255);
-        const dg = Math.round(linToSrgb(clamp01(buf[i * 3 + 1]!)) * 255);
-        const db = Math.round(linToSrgb(clamp01(buf[i * 3 + 2]!)) * 255);
+        const dr = out[i * 4]!, dg = out[i * 4 + 1]!, db = out[i * 4 + 2]!;
         const sClip = sr === 0 || sg === 0 || sb === 0 || sr === 255 || sg === 255 || sb === 255;
         const dClip = dr === 0 || dg === 0 || db === 0 || dr === 255 || dg === 255 || db === 255;
         if (!sClip && dClip) newly++;
@@ -605,86 +662,83 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
       expect(matteFullBleed.graph.operations.some(op => op.kind === 'temperature')).toBe(true);
     }
 
-    // Studio backdrops moderate vintage warmth and cinematic cooling while keeping every recipe operation.
+    // Studio backdrops moderate vintage warmth and cinematic split-toning while keeping every recipe operation.
     const studioVintage = interpretCreativeAssignmentLocallyV1({ ...request('vintage'), photoStatistics: studioBorderStats });
     const studioCinematic = interpretCreativeAssignmentLocallyV1({ ...request('cinematic'), photoStatistics: studioBorderStats });
     expect(studioVintage.code === 'interpreted' && studioVintage.graph.operations).toMatchObject([
       { kind: 'brightness-contrast' }, { kind: 'temperature', temperaturePermille: 110 }, { kind: 'vibrance' },
     ]);
     expect(studioCinematic.code === 'interpreted' && studioCinematic.graph.operations).toMatchObject([
-      { kind: 'brightness-contrast' }, { kind: 'temperature', temperaturePermille: -70 }, { kind: 'vibrance' },
+      { kind: 'curves' }, { kind: 'temperature', temperaturePermille: -210 }, { kind: 'vibrance' }, { kind: 'split-tone', splitTonePermille: 90 },
     ]);
 
-    function renderSynthetic(src: Uint8Array, ops: CreativeAssignmentGraphV1['operations']): Uint8Array {
-      const n = src.length / 4;
-      const buf = new Float64Array(n * 3);
-      for (let i = 0; i < n; i++) {
-        buf[i * 3] = srgbToLin(src[i * 4]! / 255);
-        buf[i * 3 + 1] = srgbToLin(src[i * 4 + 1]! / 255);
-        buf[i * 3 + 2] = srgbToLin(src[i * 4 + 2]! / 255);
+    // High-range sunset, backlit portrait, and bright-windowed interior get genuine Cinematic and Moody shape from curves without clipping.
+    const sunsetRgba = makeSyntheticImage(40, 40, (x, y) => {
+      if (y < 14) return [246, 232 + (x % 8), 206 + (y % 10)];
+      if (y >= 26) {
+        const s = 12 + Math.round(((39 - y) / 13) * 48) + (x % 6);
+        return [s + 8, s + 4, Math.max(12, s - 8)];
       }
-      for (const op of ops) {
-        if (op.kind === 'exposure') {
-          const g = 2 ** (op.exposureMilliEv / 1000);
-          for (let j = 0; j < n * 3; j++) buf[j] = Math.max(0, buf[j]! * g);
-        } else if (op.kind === 'brightness-contrast') {
-          const b = (op.brightnessPermille / 1000) * 0.5;
-          const slant = Math.tan(((op.contrastPermille / 1000) + 1) * Math.PI / 4);
-          for (let j = 0; j < n * 3; j++) {
-            let v = linToSrgb(clamp01(buf[j]!));
-            v = b < 0 ? v * (1 + b) : v + (1 - v) * b;
-            buf[j] = srgbToLin(clamp01((v - 0.5) * slant + 0.5));
-          }
-        } else if (op.kind === 'temperature') {
-          const t = op.temperaturePermille / 1000, ti = op.tintPermille / 1000;
-          const gr = 1 + 0.3 * t + 0.06 * ti, gg = 1 - 0.12 * ti, gb = 1 - 0.3 * t + 0.06 * ti;
-          for (let i = 0; i < n; i++) {
-            buf[i * 3] = srgbToLin(clamp01(linToSrgb(clamp01(buf[i * 3]!)) * gr));
-            buf[i * 3 + 1] = srgbToLin(clamp01(linToSrgb(clamp01(buf[i * 3 + 1]!)) * gg));
-            buf[i * 3 + 2] = srgbToLin(clamp01(linToSrgb(clamp01(buf[i * 3 + 2]!)) * gb));
-          }
-        } else if (op.kind === 'vibrance') {
-          const vib = op.vibrancePermille / 1000, sat = op.saturationPermille / 1000;
-          for (let i = 0; i < n; i++) {
-            const pr = linToSrgb(clamp01(buf[i * 3]!)), pg = linToSrgb(clamp01(buf[i * 3 + 1]!)), pb = linToSrgb(clamp01(buf[i * 3 + 2]!));
-            const luma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
-            const s = Math.max(pr, pg, pb) - Math.min(pr, pg, pb);
-            const k = Math.max(0, 1 + sat + vib * (1 - clamp01(s)));
-            buf[i * 3] = srgbToLin(clamp01(luma + (pr - luma) * k));
-            buf[i * 3 + 1] = srgbToLin(clamp01(luma + (pg - luma) * k));
-            buf[i * 3 + 2] = srgbToLin(clamp01(luma + (pb - luma) * k));
-          }
+      const m = 68 + Math.round(((25 - y) / 12) * 86);
+      return [m + 14, m + 4, Math.max(14, m - 10)];
+    });
+    const backlitRgba = makeSyntheticImage(40, 40, (x, y) => {
+      if (y < 12) return [246, 238, 214];
+      if (x >= 10 && x < 30 && y >= 14 && y < 36) {
+        const shade = 14 + Math.round(((x - 10 + y - 14) / 40) * 58);
+        return [shade + 10, shade + 3, Math.max(12, shade - 8)];
+      }
+      const bg = 54 + Math.round(((39 - y) / 28) * 76);
+      return [bg + 6, bg + 14, Math.max(12, bg - 14)];
+    });
+    const windowInteriorRgba = makeSyntheticImage(40, 40, (x, y) => {
+      if (x >= 24 && y < 18) return [246, 240, 218];
+      if (x < 16 && y >= 22) {
+        const c = 12 + Math.round(((x + 39 - y) / 32) * 46);
+        return [c + 8, c + 3, Math.max(12, c - 8)];
+      }
+      const wall = 48 + Math.round(((x + (39 - y)) / 78) * 84);
+      return [wall + 14, wall + 3, Math.max(12, wall - 12)];
+    });
+    for (const sceneRgba of [sunsetRgba, backlitRgba, windowInteriorRgba]) {
+      const sceneStats = analysePhotoStatistics(sceneRgba, undefined, { width: 40, height: 40 })!;
+      expect(sceneStats.borderNeutralFraction).toBeLessThan(0.45);
+      for (const [phrase, reply] of [['cinematic', 'Cinematic feel'], ['moody', 'Moodier']] as const) {
+        const res = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: sceneStats });
+        expect(res.code).toBe('interpreted');
+        if (res.code !== 'interpreted') continue;
+        expect(describeCreativeAssignmentDraftReplyV1({ text: phrase, before: EMPTY, after: res.graph })?.text).toBe(reply);
+        const curveOp = res.graph.operations.find(op => op.kind === 'curves');
+        expect(curveOp?.kind).toBe('curves');
+        if (curveOp?.kind === 'curves') {
+          expect(curveOp.blackPermille).toBeGreaterThan(0);
+          expect(curveOp.toePermille).toBeLessThan(0);
+          expect(curveOp.whitePermille).toBeLessThan(0);
+        }
+        if (phrase === 'cinematic') expect(res.graph.operations.some(op => op.kind === 'split-tone' && op.splitTonePermille > 0)).toBe(true);
+        if (phrase === 'moody') expect(res.graph.operations.some(op => op.kind === 'vignette' && op.vignettePermille < 0)).toBe(true);
+        const rendered = renderSynthetic(sceneRgba, res.graph.operations, 40, 40);
+        const withoutCurve = renderSynthetic(sceneRgba, res.graph.operations.filter(op => op.kind !== 'curves'), 40, 40);
+        let clipped = 0, clippedNoCurve = 0, diff = 0, lumaBefore = 0, lumaAfter = 0, lumaNoCurve = 0;
+        for (let i = 0; i < 1600; i++) {
+          const sr = sceneRgba[i * 4]!, sg = sceneRgba[i * 4 + 1]!, sb = sceneRgba[i * 4 + 2]!;
+          const dr = rendered[i * 4]!, dg = rendered[i * 4 + 1]!, db = rendered[i * 4 + 2]!;
+          const nr = withoutCurve[i * 4]!, ng = withoutCurve[i * 4 + 1]!, nb = withoutCurve[i * 4 + 2]!;
+          if (dr === 0 || dg === 0 || db === 0 || dr === 255 || dg === 255 || db === 255) clipped++;
+          if (nr === 0 || ng === 0 || nb === 0 || nr === 255 || ng === 255 || nb === 255) clippedNoCurve++;
+          diff += Math.abs(dr - sr) + Math.abs(dg - sg) + Math.abs(db - sb);
+          lumaBefore += 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
+          lumaAfter += 0.2126 * dr + 0.7152 * dg + 0.0722 * db;
+          lumaNoCurve += 0.2126 * nr + 0.7152 * ng + 0.0722 * nb;
+        }
+        expect(clipped).toBe(0);
+        expect(diff / (1600 * 3)).toBeGreaterThanOrEqual(phrase === 'moody' ? 14 : 11);
+        if (phrase === 'cinematic') expect(clippedNoCurve).toBeGreaterThan(0);
+        if (phrase === 'moody') {
+          expect((lumaAfter - lumaBefore) / 1600).toBeLessThanOrEqual(-14);
+          expect((lumaNoCurve - lumaBefore) / 1600).toBeGreaterThan(-8);
         }
       }
-      const out = new Uint8Array(src.length);
-      for (let i = 0; i < n; i++) {
-        out[i * 4] = Math.round(linToSrgb(clamp01(buf[i * 3]!)) * 255);
-        out[i * 4 + 1] = Math.round(linToSrgb(clamp01(buf[i * 3 + 1]!)) * 255);
-        out[i * 4 + 2] = Math.round(linToSrgb(clamp01(buf[i * 3 + 2]!)) * 255);
-        out[i * 4 + 3] = 255;
-      }
-      return out;
-    }
-
-    // Cinematic and Moody preserve bright sunset skies, cream studio backdrops and dark interiors without timid edits.
-    const sunsetRgba = makeSyntheticImage(40, 40, (x, y) =>
-      y < 14 ? [238, 233, 228] : y >= 30 ? [8, 7, 9] : [142, 114, 96]);
-    const sunsetStats = analysePhotoStatistics(sunsetRgba, undefined, { width: 40, height: 40 })!;
-    for (const [phrase, reply] of [['cinematic', 'Cinematic feel'], ['moody', 'Moodier']] as const) {
-      const res = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: sunsetStats });
-      expect(res.code).toBe('interpreted');
-      if (res.code !== 'interpreted') continue;
-      expect(describeCreativeAssignmentDraftReplyV1({ text: phrase, before: EMPTY, after: res.graph })?.text).toBe(reply);
-      const rendered = renderSynthetic(sunsetRgba, res.graph.operations);
-      let clipped = 0, diff = 0;
-      for (let i = 0; i < 1600; i++) {
-        const dr = rendered[i * 4]!, dg = rendered[i * 4 + 1]!, db = rendered[i * 4 + 2]!;
-        if (dr === 0 || dg === 0 || db === 0 || dr === 255 || dg === 255 || db === 255) clipped++;
-        diff += Math.abs(dr - sunsetRgba[i * 4]!) + Math.abs(dg - sunsetRgba[i * 4 + 1]!) + Math.abs(db - sunsetRgba[i * 4 + 2]!);
-      }
-      expect(clipped / 1600).toBeLessThan(0.02);
-      expect(diff / (1600 * 3)).toBeGreaterThanOrEqual(phrase === 'moody' ? 6 : 3.5);
-      if (phrase === 'moody') expect(rendered[0]!).toBeLessThan(sunsetRgba[0]!);
     }
 
     const creamStudioRgba = makeSyntheticImage(40, 40, (x, y) =>

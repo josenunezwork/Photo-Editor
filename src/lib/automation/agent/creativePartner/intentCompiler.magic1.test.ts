@@ -100,14 +100,24 @@ describe('MAGIC1 L4: more ways to say it, from one table', () => {
     ['more pop', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 120 }, { kind: 'vibrance', vibrancePermille: 250, saturationPermille: 0 }]],
     ['Make it pop', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 120 }, { kind: 'vibrance', vibrancePermille: 250, saturationPermille: 0 }]],
     ['softer', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: -80 }, { kind: 'clarity', amountPermille: -200, radiusPixels: 8 }]],
-    ['Make it moody', [{ kind: 'exposure', exposureMilliEv: -250 }, { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 150 },
-      { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -120 }]],
+    ['Make it moody', [
+      { kind: 'curves', blackPermille: 16, toePermille: -68, midPermille: -106, shoulderPermille: -98, whitePermille: -82 },
+      { kind: 'vibrance', vibrancePermille: 70, saturationPermille: -195 },
+      { kind: 'vignette', vignettePermille: -200 },
+    ]],
     ['Give it a vintage look', [{ kind: 'brightness-contrast', brightnessPermille: 40, contrastPermille: -120 },
       { kind: 'temperature', temperaturePermille: 250, tintPermille: 0 }, { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -150 }]],
-    ['Make it cinematic', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 150 },
-      { kind: 'temperature', temperaturePermille: -120, tintPermille: 0 }, { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -100 }]],
-    ['a little less moody', [{ kind: 'exposure', exposureMilliEv: 80 }, { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: -50 },
-      { kind: 'vibrance', vibrancePermille: 0, saturationPermille: 40 }]],
+    ['Make it cinematic', [
+      { kind: 'curves', blackPermille: 24, toePermille: -84, midPermille: -18, shoulderPermille: 24, whitePermille: -68 },
+      { kind: 'temperature', temperaturePermille: -85, tintPermille: 0 },
+      { kind: 'vibrance', vibrancePermille: 85, saturationPermille: -175 },
+      { kind: 'split-tone', splitTonePermille: 320 },
+    ]],
+    ['a little less moody', [
+      { kind: 'curves', blackPermille: -6, toePermille: 24, midPermille: 35, shoulderPermille: 32, whitePermille: 28 },
+      { kind: 'vibrance', vibrancePermille: -25, saturationPermille: 65 },
+      { kind: 'vignette', vignettePermille: 65 },
+    ]],
   ] as const)('resolves %s', (text, expected) => {
     expect(ops(text)).toEqual(expected);
     expect(supports(text).every(support => support === 'executable')).toBe(true);

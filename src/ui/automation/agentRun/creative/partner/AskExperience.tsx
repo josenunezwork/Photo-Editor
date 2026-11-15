@@ -26,6 +26,8 @@ import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/
 
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
+const TXT_SEC = 'text-[12px] leading-5 text-secondary';
+const TXT_PRI = 'text-[12px] leading-5 text-primary';
 
 export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void }>;
 
@@ -459,7 +461,6 @@ export function AskExperience(props: AskExperienceProps) {
   const quietStage = stageLine === ASK_COPY.checkedDraft || stageLine === ASK_COPY.draftPreview || stageLine === ASK_COPY.checkingDraft
     || stageLine === ASK_COPY.readyNext;
   const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
-  const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
   const satisfiedWithoutDraft = view.currentDraft === null && view.brief !== null && view.brief.clauses.length > 0
     && view.brief.clauses.every(clause => clause.support === 'already-satisfied');
   const simplifiedEmpty = view.brief === null && messages.length === 0 || satisfiedWithoutDraft;
@@ -499,11 +500,11 @@ export function AskExperience(props: AskExperienceProps) {
       {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} `}>
         {/* MAGIC1 A1: a routine stage (a draft showing, checking, checked, ready) is said by the photo and the bar, so the
             line leaves the view; it stays for assistive technology and for the composer's reason. */}
-        <p id={stageId} className={subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
+        <p id={stageId} className={subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage ? 'sr-only' : TXT_SEC}>{stageLine}</p>
         {showProgressive && !draftOnPhoto ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
-        <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
+        <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? TXT_PRI : 'sr-only'}>
           {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : disconnectedEngineReply ? <span key={`engine-disconnected-${replyRequestKey}`}>{ASK_COPY.engineDisconnected}</span> : hasTools ? <span>{onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
@@ -514,12 +515,12 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The engine reply's one button, directly under its sentence. It opens the engine's panel; it sends nothing. */}
         {engineReply && !hasTools ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
-        {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
+        {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className={TXT_SEC}>{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {!view.source && !unboundAdmission ? <div className="grid gap-2">
-          {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
+          {draft.text ? <p className={TXT_SEC}>{ASK_COPY.noSourceDraft}</p> : null}
           {/* The invitation, not a second drop handler: the editor already accepts a photo dropped anywhere in the window. */}
           <div data-ask-photo-target="true" className="grid justify-items-center gap-2 rounded border border-dashed border-control px-3 py-4 text-center">
-            <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.dropPhoto}</p>
+            <p className={TXT_SEC}>{ASK_COPY.dropPhoto}</p>
             <div className="flex flex-wrap justify-center gap-2">
               {onOpenPhoto ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenPhoto}>{ASK_COPY.openPhoto}</button> : null}
               {onCreateDocument ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onCreateDocument}>{ASK_COPY.createDocument}</button> : null}
@@ -541,13 +542,13 @@ export function AskExperience(props: AskExperienceProps) {
         <div className={!taskWorkspaceActive && hasRequests ? 'mt-auto shrink-0' : 'contents'}>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
-        {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
+        {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className={TXT_PRI}>{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!taskWorkspaceActive && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
           hasPhoto={hasOpenPhoto} ranked={starterThumbnails?.ranked} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
           subjectBackground={props.subjectBackgroundEligible} engineStarters={engineStarters} engineEstimate={slots?.engineEstimate}
           measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
-          reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={<>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{props.getEditorCommands ? <AskEditorTools commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine)} /> : null}</>} /> : null}
+          reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={<>{teachFollowUps ? <p data-ask-follow-up-hint="true" className={`px-1 ${TXT_SEC}`}>{ASK_COPY.followUpHint}</p> : null}{followUps}{props.getEditorCommands ? <AskEditorTools commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine)} /> : null}</>} /> : null}
         {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>
         {view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
@@ -561,23 +562,15 @@ export function AskExperience(props: AskExperienceProps) {
         </section> : null}
         </div>
       </div>
-      {!taskWorkspaceActive ? <div id={`${id}-body-context`} hidden={activeBody !== 'context'} className={activeBody === 'context' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
-        <h3 ref={activeBody === 'context' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.context}</h3>
-        {/* A composed Context body owns its own return control; two identical ones are a duplication. */}
-        {slots?.context ?? <><p className="text-[12px] leading-5 text-secondary">{ASK_COPY.contextUnavailable}</p>
-          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button></>}
-      </div> : null}
-      {!taskWorkspaceActive ? <div id={`${id}-body-activity`} hidden={activeBody !== 'activity'} className={activeBody === 'activity' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
-        <h3 ref={activeBody === 'activity' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.activity}</h3>
-        {slots?.activity ?? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.activityUnavailable}</p>}
-        <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button>
-      </div> : null}
-      {/* Reached only through an explicit Series action; its own content owns the return control. */}
-      {!taskWorkspaceActive ? <div id={`${id}-body-series`} data-ask-series-body="true" hidden={activeBody !== 'series'} className={activeBody === 'series' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
-        <h3 ref={activeBody === 'series' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.series}</h3>
-        {slots?.series ?? <><p className="text-[12px] leading-5 text-secondary">{ASK_COPY.seriesUnavailable}</p>
-          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button></>}
-      </div> : null}
+      {/* A composed Context or Series body owns its own return control; Activity keeps the workspace's return button. */}
+      {!taskWorkspaceActive ? (['context', 'activity', 'series'] as const).map(body => <div key={body} id={`${id}-body-${body}`}
+        data-ask-series-body={body === 'series' ? 'true' : undefined} hidden={activeBody !== body}
+        className={activeBody === body ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+        <h3 ref={activeBody === body ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{ASK_COPY[body]}</h3>
+        {slots?.[body] ?? <><p className="text-[12px] leading-5 text-secondary">{ASK_COPY[`${body}Unavailable`]}</p>
+          {body !== 'activity' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button> : null}</>}
+        {body === 'activity' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button> : null}
+      </div>) : null}
     </>}
     decision={taskWorkspaceActive ? null : <AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
       progressive={showProgressive ? progressive : null} keepControl={keepControl} keepOnPhoto={draftOnPhoto}
@@ -591,12 +584,11 @@ export function AskExperience(props: AskExperienceProps) {
         {draftReplacement.hasPrevious ? <>
           <p className="text-secondary">{REPLACEMENT_COPY.retained}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={ASK_CONTROL_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
+            {([[REPLACEMENT_COPY.reviewRestore, (el: HTMLButtonElement) => { if (!composingRef.current) draftReplacement.onReviewRestore(el); }],
+              [REPLACEMENT_COPY.discard, discardPreviousDraft]] as const).map(([label, act]) => <button key={label} type="button" className={ASK_CONTROL_CLASS}
+              disabled={composing || draftReplacement.restoreDisabledReason !== null}
               aria-describedby={draftReplacement.restoreDisabledReason ? `${id}-restore-reason` : `${id}-draft-lifetime`}
-              onClick={event => { if (!composingRef.current) draftReplacement.onReviewRestore(event.currentTarget); }}>{REPLACEMENT_COPY.reviewRestore}</button>
-            <button type="button" className={ASK_CONTROL_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
-              aria-describedby={draftReplacement.restoreDisabledReason ? `${id}-restore-reason` : `${id}-draft-lifetime`}
-              onClick={event => discardPreviousDraft(event.currentTarget)}>{REPLACEMENT_COPY.discard}</button>
+              onClick={event => act(event.currentTarget)}>{label}</button>)}
           </div>
           {draftReplacement.restoreDisabledReason ? <p id={`${id}-restore-reason`} className="text-secondary">{draftReplacement.restoreDisabledReason}</p> : null}
           <p id={`${id}-draft-lifetime`} className="text-[11px] leading-4 text-secondary">{REPLACEMENT_COPY.lifetime}</p>
