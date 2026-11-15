@@ -365,7 +365,7 @@ export function ToolOptionsBar() {
           />
           {(['subject', 'background'] as const).map(target => (
             <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
-              <button className="focus-ring min-h-7 shrink-0 rounded border border-border px-2 text-[11px] hover:bg-hover" disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { void actions?.openLocalSegmentationSelection(target, subjectSelectionMode(event, options.selectionMode)); }} type="button">
+              <button className="focus-ring min-h-7 shrink-0 rounded border border-border px-2 text-[11px] hover:bg-hover aria-disabled:opacity-50" aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, subjectSelectionMode(event, options.selectionMode)); }} type="button">
                 {SUBJECT_SELECTION_COPY[target]}
               </button>
             </Tooltip>
