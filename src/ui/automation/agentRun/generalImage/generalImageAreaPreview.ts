@@ -7,7 +7,11 @@ import {
   type AreaEditRect,
 } from '@/lib/automation/generalImage/areaEdit';
 import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
-import { renderGeneralImageAreaPreviewPatch } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
+import type { WholePhotoScalePlan } from '@/lib/automation/generalImage/wholePhotoScale';
+import {
+  renderGeneralImageAreaPreviewPatch,
+  renderGeneralImageScaledPreview,
+} from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 
 /**
  * Screen-stage PNG preview cap per ADR 0106: Keep composites directly at full native document resolution,
@@ -181,4 +185,82 @@ export function useGeneralImageAreaPreview(
   );
 
   return { areaScoped, areaEdit, patchUrl, frameStyle };
+}
+
+export function generalImageResultMatchesScaledDocument(
+  openDocument: Readonly<{ id: string; width: number; height: number }> | null,
+  documentId: string,
+  scaledPhoto: WholePhotoScalePlan,
+  pixels: Readonly<{ width: number; height: number }>,
+): boolean {
+  return openDocument !== null
+    && openDocument.id === documentId
+    && openDocument.width === scaledPhoto.documentWidth
+    && openDocument.height === scaledPhoto.documentHeight
+    && pixels.width === scaledPhoto.requestWidth
+    && pixels.height === scaledPhoto.requestHeight;
+}
+
+/** Projects a worker-reported region from scaled working-copy coordinates into full-document percentages. */
+export function generalImageScaledRegionFrame(
+  bounds: Readonly<{ x: number; y: number; width: number; height: number }>,
+  scaledPhoto: WholePhotoScalePlan,
+): GeneralImageAreaFrameStyle | null {
+  if (scaledPhoto.requestWidth <= 0 || scaledPhoto.requestHeight <= 0 || bounds.width <= 0 || bounds.height <= 0) {
+    return null;
+  }
+  const clamp = (value: number) => Math.min(100, Math.max(0, value));
+  const left = clamp((bounds.x / scaledPhoto.requestWidth) * 100);
+  const top = clamp((bounds.y / scaledPhoto.requestHeight) * 100);
+  const right = clamp(((bounds.x + bounds.width) / scaledPhoto.requestWidth) * 100);
+  const bottom = clamp(((bounds.y + bounds.height) / scaledPhoto.requestHeight) * 100);
+  if (right <= left || bottom <= top) return null;
+  return {
+    left: `${String(left)}%`,
+    top: `${String(top)}%`,
+    width: `${String(right - left)}%`,
+    height: `${String(bottom - top)}%`,
+  };
+}
+
+export interface GeneralImageScaledPreviewState {
+  readonly scaledPhoto: WholePhotoScalePlan | null;
+  readonly previewUrl: string | null;
+}
+
+/** Renders the live difference-feathered screen-stage preview over a scaled whole photo before Keep. */
+export function useGeneralImageScaledPreview(
+  sourceCapture: GeneralImageCapture | null | undefined,
+  pixels: GeneralImagePixels | null,
+): GeneralImageScaledPreviewState {
+  const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
+  const binding = sourceCapture?.binding ?? null;
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!scaledPhoto || !binding || !pixels) {
+      setPreviewUrl(null);
+      return undefined;
+    }
+    const rendered = renderGeneralImageScaledPreview(binding, pixels, 'replacement');
+    if (!rendered) {
+      setPreviewUrl(null);
+      return undefined;
+    }
+    const png = encodeRgba8Png({
+      data: rendered.previewRgba,
+      width: rendered.width,
+      height: rendered.height,
+    });
+    const nextUrl = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
+    setPreviewUrl(nextUrl);
+    return () => {
+      URL.revokeObjectURL(nextUrl);
+    };
+  }, [binding, pixels, scaledPhoto]);
+
+  return {
+    scaledPhoto,
+    previewUrl,
+  };
 }

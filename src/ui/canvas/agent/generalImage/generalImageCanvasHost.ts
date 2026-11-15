@@ -15,7 +15,18 @@ import {
   sliceAreaMaskRect,
   sliceRgbaRect,
   type AreaEditCropPlan,
+  type AreaEditRect,
 } from '@/lib/automation/generalImage/areaEdit';
+import {
+  planWholePhotoScale,
+  renderScaledPreviewRgba,
+  wholePhotoDimensionsAreAdmissible,
+  type WholePhotoScalePlan,
+} from '@/lib/automation/generalImage/wholePhotoScale';
+import {
+  compositeWholePhotoStripsAsync,
+  downsampleWholePhotoStripsAsync,
+} from '@/lib/automation/generalImage/wholePhotoScaleWorkerClient';
 import type { GeneralImageCompositionPlan, GeneralImageCompositionRefusal, GeneralImageStagedComposition } from '@/lib/automation/generalImage/compositionTypes';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import type {
@@ -66,16 +77,20 @@ type AreaCaptureRecord = Readonly<{
   selectionName: string;
 }>;
 
+type ScaledCaptureRecord = Readonly<{
+  plan: WholePhotoScalePlan;
+  requestSourceRgba: Uint8Array;
+  previewBaseRgba: Uint8Array;
+  previewWidth: number;
+  previewHeight: number;
+}>;
+
+const MAX_SCALED_PREVIEW_EDGE = 1600;
 const areaCaptures = new WeakMap<GeneralImageSourceBinding, AreaCaptureRecord>();
+const scaledCaptures = new WeakMap<GeneralImageSourceBinding, ScaledCaptureRecord>();
 
 function sourceDimensionsAreValidForAreaCrop(width: number, height: number): boolean {
-  return Number.isSafeInteger(width)
-    && Number.isSafeInteger(height)
-    && width >= 1
-    && height >= 1
-    && width <= 16384
-    && height <= 16384
-    && Number.isSafeInteger(width * height);
+  return wholePhotoDimensionsAreAdmissible(width, height);
 }
 
 function denseAreaCandidateBytes(
@@ -121,6 +136,75 @@ export function renderGeneralImageAreaPreviewPatch(
   );
   if (composite.outsideFeatherMaxDelta !== 0) return null;
   return Object.freeze({ plan: area.plan, compositedCropRgba: composite.compositedCropRgba });
+}
+
+/**
+ * Composites a scaled whole-photo candidate onto its screen-stage (`<= 1600px`) preview buffer before Keep,
+ * preserving crisp original background detail and soft feathered joins without mutating document pixels or History.
+ */
+export function renderGeneralImageScaledPreview(
+  binding: GeneralImageSourceBinding | null | undefined,
+  pixels: GeneralImagePixels,
+  form: GeneralImagePublicationForm = 'replacement',
+): Readonly<{ plan: WholePhotoScalePlan; previewRgba: Uint8Array; width: number; height: number }> | null {
+  if (!binding || !generalImagePixelsAreAdmissible(pixels)) return null;
+  const scaled = scaledCaptures.get(binding) ?? null;
+  if (!scaled || pixels.width !== scaled.plan.requestWidth || pixels.height !== scaled.plan.requestHeight) return null;
+  const decoded = decodeGeneralImagePixels(pixels);
+  if (!decoded) return null;
+  const dense = denseAreaCandidateBytes(decoded, scaled.requestSourceRgba, form);
+  const previewRgba = renderScaledPreviewRgba(
+    scaled.previewBaseRgba,
+    scaled.previewWidth,
+    scaled.previewHeight,
+    scaled.requestSourceRgba,
+    dense,
+    pixels.width,
+    pixels.height,
+  );
+  if (!previewRgba) return null;
+  return Object.freeze({
+    plan: scaled.plan,
+    previewRgba,
+    width: scaled.previewWidth,
+    height: scaled.previewHeight,
+  });
+}
+
+function createDocumentRectReader(compositor: Compositor, document: Document) {
+  let fallbackFull: { width: number; height: number; data: Uint8Array } | null = null;
+  return (rect: AreaEditRect): Uint8Array => {
+    const out = readPixelOnlyDocumentOutput('general-image-capture', document, (target) => {
+      const regionReader = (compositor as Compositor & {
+        readCompositeRegionPixelsSrgb?: (doc: Document, r: { x: number; y: number; w: number; h: number }) => { width: number; height: number; data: Uint8Array } | null;
+      }).readCompositeRegionPixelsSrgb;
+      if (typeof regionReader === 'function') {
+        const region = regionReader.call(compositor, target, {
+          x: rect.x,
+          y: rect.y,
+          w: rect.width,
+          h: rect.height,
+        });
+        if (region) return region;
+      }
+      if (!fallbackFull) {
+        fallbackFull = compositor.readCompositePixelsSrgb(target);
+      }
+      if (fallbackFull.width !== target.width || fallbackFull.height !== target.height) {
+        throw new Error('Composite dimensions did not match document.');
+      }
+      return {
+        width: rect.width,
+        height: rect.height,
+        data: sliceRgbaRect(fallbackFull.data, target.width, rect),
+      };
+    });
+    checkedRgba8BufferByteLength(out.width, out.height, 'General image strip');
+    if (out.width !== rect.width || out.height !== rect.height || out.data.byteLength !== rect.width * rect.height * 4) {
+      throw new Error('Composite strip dimensions did not match requested rectangle.');
+    }
+    return out.data;
+  };
 }
 
 type CompositionLayer = GeneralImageNativeAdjustmentLayer;
@@ -500,6 +584,15 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       publishedAreaContinuity.delete(oldest);
     }
   };
+  const publishedScaledContinuity = new Map<string, WholePhotoScalePlan>();
+  const rememberPublishedScaledContinuity = (key: string, plan: WholePhotoScalePlan) => {
+    publishedScaledContinuity.set(key, plan);
+    while (publishedScaledContinuity.size > 4) {
+      const oldest = publishedScaledContinuity.keys().next().value;
+      if (oldest === undefined) break;
+      publishedScaledContinuity.delete(oldest);
+    }
+  };
   return Object.freeze({
     capture: async (signal: AbortSignal, options?: GeneralImageCaptureOptions) => {
       if (!generalImageSignalIsLive(signal)) return null;
@@ -516,6 +609,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
 
       const sourceKey = sourceKeyFor(before, compositor, generation);
       if (!sourceKey || currentSource === null) return null;
+      const captureRecord = currentSource;
       const inheritedArea = options?.areaEdit === undefined && !options?.areaMask
         && (options?.selection === undefined || options.selection === 'ignore')
         ? publishedAreaContinuity.get(sourceKey) ?? null
@@ -640,8 +734,116 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             areaEdit: frozenPlan,
           });
         }
-        // An explicit empty/full area mask or oversized uncroppable document fails closed rather than widening permission.
-        if (explicitMask !== null || !generalImageDimensionsAreAdmissible(source.width, source.height)) return null;
+        // An explicit empty/full area mask fails closed rather than widening permission.
+        if (explicitMask !== null) return null;
+      }
+
+      const inheritedScalePlan = options?.providerTarget === undefined
+        && options?.areaEdit !== true
+        && (options?.selection === undefined || options.selection === 'ignore')
+        ? publishedScaledContinuity.get(sourceKey) ?? null
+        : null;
+      const scalePlan = inheritedScalePlan
+        && inheritedScalePlan.documentWidth === source.width
+        && inheritedScalePlan.documentHeight === source.height
+        ? inheritedScalePlan
+        : planWholePhotoScale(source.width, source.height, {
+            providerTarget: options?.providerTarget,
+            hasSelectionMask: selection !== null,
+          });
+      if (!scalePlan || !generalImageDimensionsAreAdmissible(scalePlan.requestWidth, scalePlan.requestHeight)) {
+        return null;
+      }
+
+      if (scalePlan.downscaled) {
+        const binding = Object.freeze({ documentId: source.id, revision: source.revision, generation });
+        const longestEdge = Math.max(source.width, source.height);
+        const previewScale = longestEdge > MAX_SCALED_PREVIEW_EDGE ? MAX_SCALED_PREVIEW_EDGE / longestEdge : 1;
+        const previewWidth = Math.max(1, Math.round(source.width * previewScale));
+        const previewHeight = Math.max(1, Math.round(source.height * previewScale));
+        const needsSeparatePreview = previewWidth !== scalePlan.requestWidth || previewHeight !== scalePlan.requestHeight;
+        const targets = needsSeparatePreview
+          ? [
+              { width: scalePlan.requestWidth, height: scalePlan.requestHeight },
+              { width: previewWidth, height: previewHeight },
+            ]
+          : [{ width: scalePlan.requestWidth, height: scalePlan.requestHeight }];
+
+        const readRect = createDocumentRectReader(compositor, source);
+        let downsampled: readonly Uint8Array[] | null = null;
+        try {
+          downsampled = await downsampleWholePhotoStripsAsync({
+            srcWidth: source.width,
+            srcHeight: source.height,
+            targets,
+            signal,
+            readStrip: (stripY, stripHeight) => {
+              const live = useEditorStore.getState();
+              if (
+                !generalImageSignalIsLive(signal)
+                || environment.compositor() !== compositor
+                || !sourceIsCurrent(captureRecord, live, compositor, environment.generation())
+                || !generalImageBindingMatches(binding, live.document, environment.generation())
+                || (selection !== null && live.document?.selection !== selection)
+              ) {
+                throw new Error('Source changed during scaled capture.');
+              }
+              return readRect({ x: 0, y: stripY, width: source.width, height: stripHeight });
+            },
+          });
+        } catch {
+          return null;
+        }
+        if (!downsampled || downsampled.length !== targets.length) return null;
+
+        const requestSourceRgba = downsampled[0]!;
+        const previewBaseRgba = needsSeparatePreview ? downsampled[1]! : requestSourceRgba.slice();
+        const pixels = encodeGeneralImagePixels(scalePlan.requestWidth, scalePlan.requestHeight, requestSourceRgba);
+        if (
+          !pixels
+          || !generalImageSignalIsLive(signal)
+          || environment.compositor() !== compositor
+          || !sourceIsCurrent(captureRecord, useEditorStore.getState(), compositor, environment.generation())
+          || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())
+          || (selection !== null && useEditorStore.getState().document?.selection !== selection)
+        ) {
+          return null;
+        }
+
+        let selectionMask: ReturnType<typeof encodeGeneralImagePixels> = null;
+        if (selection) {
+          const selectionWeights = new Float32Array(selection.data.length);
+          for (let index = 0; index < selection.data.length; index += 1) {
+            const coverage = Math.min(1, Math.max(0, selection.data[index] ?? 0));
+            selectionWeights[index] = selectionMode === 'protected' ? 1 - coverage : coverage;
+          }
+          const maskRgba = encodeAreaRequestMaskRgba(
+            selectionWeights,
+            source.width,
+            source.height,
+            scalePlan.requestWidth,
+            scalePlan.requestHeight,
+          );
+          selectionMask = encodeGeneralImagePixels(scalePlan.requestWidth, scalePlan.requestHeight, maskRgba);
+          if (!selectionMask) return null;
+        }
+
+        captures.set(binding, captureRecord);
+        scaledCaptures.set(binding, Object.freeze({
+          plan: scalePlan,
+          requestSourceRgba,
+          previewBaseRgba,
+          previewWidth,
+          previewHeight,
+        }));
+        rememberPublishedScaledContinuity(sourceKey, scalePlan);
+        return Object.freeze({
+          binding,
+          sourceKey,
+          asset: Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels }),
+          ...(selectionMask ? { selectionMask: Object.freeze({ id: 'selection', name: selectionMode === 'protected' ? 'Protected selection complement' : 'Current selection', role: 'mask' as const, ...selectionMask }) } : {}),
+          scaledPhoto: scalePlan,
+        });
       }
 
       if (!generalImageDimensionsAreAdmissible(source.width, source.height)) return null;
@@ -651,9 +853,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         checkedRgba8BufferByteLength(raw.width, raw.height, 'General image source');
       } catch { return null; }
       const binding = Object.freeze({ documentId: source.id, revision: source.revision, generation });
-      if (currentSource === null) return null;
-      captures.set(binding, currentSource);
-      const capture = currentSource;
+      captures.set(binding, captureRecord);
+      const capture = captureRecord;
       if (raw.width !== source.width || raw.height !== source.height || !generalImageSignalIsLive(signal)
         || environment.compositor() !== compositor
         || !capture || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
@@ -695,6 +896,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const historyBefore = initial.history;
         const capture = captures.get(binding);
         const area = areaCaptures.get(binding) ?? null;
+        const scaled = scaledCaptures.get(binding) ?? null;
         const compositor = environment.compositor();
         if (!target || !initialBridge || !capture || !compositor || !sourceIsCurrent(capture, initial, compositor, environment.generation())
           || !generalImageBindingMatches(binding, target, environment.generation())) return Object.freeze({ status: 'stale' as const });
@@ -768,6 +970,80 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             layerHeight = target.height;
             publishedForm = 'replacement';
           }
+        } else if (scaled !== null) {
+          if (
+            target.width !== scaled.plan.documentWidth
+            || target.height !== scaled.plan.documentHeight
+            || pixels.width !== scaled.plan.requestWidth
+            || pixels.height !== scaled.plan.requestHeight
+          ) {
+            return Object.freeze({ status: 'invalid' as const });
+          }
+          const denseCandidate = denseAreaCandidateBytes(decoded, scaled.requestSourceRgba, form);
+          const readRect = createDocumentRectReader(compositor, target);
+          let compositeResult: Awaited<ReturnType<typeof compositeWholePhotoStripsAsync>> = null;
+          try {
+            compositeResult = await compositeWholePhotoStripsAsync({
+              documentWidth: target.width,
+              documentHeight: target.height,
+              requestWidth: pixels.width,
+              requestHeight: pixels.height,
+              workingSourceRgba: scaled.requestSourceRgba,
+              workingCandidateRgba: denseCandidate,
+              signal,
+              readBoundsStrip: (bounds, localStripY, stripHeight) => {
+                const live = useEditorStore.getState();
+                if (
+                  !generalImageSignalIsLive(signal)
+                  || live.document !== target
+                  || live.resourceBridge !== initialBridge
+                  || environment.compositor() !== compositor
+                  || !sourceIsCurrent(capture, live, compositor, environment.generation())
+                  || !generalImageBindingMatches(binding, live.document, environment.generation())
+                ) {
+                  throw new Error('Source became stale during scaled publication.');
+                }
+                return readRect({
+                  x: bounds.x,
+                  y: bounds.y + localStripY,
+                  width: bounds.width,
+                  height: stripHeight,
+                });
+              },
+            });
+          } catch {
+            if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+            const live = useEditorStore.getState();
+            if (
+              live.document !== target
+              || live.resourceBridge !== initialBridge
+              || environment.compositor() !== compositor
+              || !sourceIsCurrent(capture, live, compositor, environment.generation())
+              || !generalImageBindingMatches(binding, live.document, environment.generation())
+            ) {
+              return Object.freeze({ status: 'stale' as const });
+            }
+            return Object.freeze({ status: 'failed' as const });
+          }
+          if (!compositeResult) {
+            return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
+          }
+          if (compositeResult.outsideFeatherMaxDelta !== 0 || compositeResult.changedPixels <= 0) {
+            return Object.freeze({ status: 'invalid' as const });
+          }
+          if (
+            compositeResult.form === 'overlay'
+            && compositeResult.bounds.width === target.width
+            && compositeResult.bounds.height === target.height
+            && !generalImageOverlayPixelsAreSparse(compositeResult.rgba)
+          ) {
+            return Object.freeze({ status: 'invalid' as const });
+          }
+          candidate = compositeResult.rgba;
+          layerWidth = compositeResult.bounds.width;
+          layerHeight = compositeResult.bounds.height;
+          layerOffset = { x: compositeResult.bounds.x, y: compositeResult.bounds.y };
+          publishedForm = compositeResult.form;
         } else {
           if (pixels.width !== target.width || pixels.height !== target.height) return Object.freeze({ status: 'invalid' as const });
           candidate = decoded.slice();
@@ -856,6 +1132,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 cropFeatherMask: area.cropFeatherMask,
                 selectionName: area.selectionName,
               });
+            }
+            if (scaled !== null) {
+              rememberPublishedScaledContinuity(sourceKey, scaled.plan);
             }
             return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-${layer.id}`, layerId: layer.id, form: publishedForm, binding, sourceKey });
           }
