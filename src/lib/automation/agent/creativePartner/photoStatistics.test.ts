@@ -216,5 +216,9 @@ describe('studio product backgrounds and neutral white-balance references', () =
     const slant = Math.tan(((contrastSol.contrastPermille / 1000) + 1) * Math.PI / 4);
     const gHi = (253 / 255) * (1 + b);
     expect(Math.round(((gHi - 0.5) * slant + 0.5) * 255)).toBeLessThan(255);
+
+    // Saturated crimson shadows ([140, 1, 0]) record the lowest positive channel (1) rather than skipping min === 0.
+    const crimsonBox = analysePhotoStatistics(image(() => [140, 1, 0, 255], 400), undefined, { width: 20, height: 20 })!;
+    expect(crimsonBox.safeShadowByte).toBe(1);
   });
 });

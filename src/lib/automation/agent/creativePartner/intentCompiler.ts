@@ -465,9 +465,9 @@ function look(entry: CreativeAssignmentLookV1, request: InterpretInput, scope: C
   // A look the seven native operations cannot express is not approximated: the reply names it in Looks.
   // ADR 0099: a look is projected on the native ranges; the model route still may not set past CP2 § 2.
   if (!entry.operations || entry.operations.some(operation => !parseValueFor(request.attempt.origin, operation))) return one({ operation: null, scope, support: 'unsupported', look: entry });
-  // On photos with a light neutral border, Matte Fade lifts blacks and softens contrast/saturation without staining white borders yellow-pink.
+  // On photos with a neutral border, Matte Fade lifts blacks and softens contrast/saturation without staining borders yellow-pink.
   const operations = entry.id === 'matte-fade' && request.attempt.origin === 'local' && scope.kind === 'whole-photo'
-    && (request.photoStatistics?.borderLightNeutralFraction ?? 0) >= 0.5
+    && ((request.photoStatistics?.borderLightNeutralFraction ?? 0) >= 0.5 || (request.photoStatistics?.borderNeutralFraction ?? 0) >= 0.55)
     ? entry.operations.filter(operation => operation.kind !== 'temperature')
     : entry.operations;
   return operations.map(operation => ({ operation, scope, look: entry,
@@ -514,7 +514,8 @@ function planPhotoAwareValues(
   if (complaint && !large && singleClause) {
     if (property === 'exposure' && direction > 0 && (stats.medianLuminance > 0.42 || studio)) {
       const canLiftShadows = ((stats.darkFraction ?? 0) >= 0.01 || studio) && (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
-      const out: [OperationKind, Values][] = [['brightness-contrast', { brightnessPermille: canLiftShadows ? 185 : 215, contrastPermille: 0 }]];
+      const hiGuard = (stats.safeHighlightByte ?? 0) >= 251 ? -8 : 0;
+      const out: [OperationKind, Values][] = [['brightness-contrast', { brightnessPermille: canLiftShadows ? 185 : 215, contrastPermille: hiGuard }]];
       if (canLiftShadows) out.push(['shadows-highlights', { shadowsPermille: 200, highlightsPermille: 0 }]);
       return out;
     }
@@ -544,7 +545,8 @@ function planPhotoAwareValues(
     const canLiftShadows = !small && (stats.lowLuminance < 0.12 || studio) && (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
     const bCap = canLiftShadows ? 225 : 280;
     const bScale = canLiftShadows ? 0.65 : 0.8;
-    out.push(['brightness-contrast', { brightnessPermille: Math.max(small ? 80 : 160, Math.min(bCap, Math.round(rem * bScale))), contrastPermille: 0 }]);
+    const hiGuard = (stats.safeHighlightByte ?? 0) >= 251 || ev >= 60 ? -8 : 0;
+    out.push(['brightness-contrast', { brightnessPermille: Math.max(small ? 80 : 160, Math.min(bCap, Math.round(rem * bScale))), contrastPermille: hiGuard }]);
     if (canLiftShadows) out.push(['shadows-highlights', { shadowsPermille: 200, highlightsPermille: 0 }]);
     return out;
   }
@@ -564,18 +566,28 @@ function planPhotoAwareValues(
     const neutralBorder = !alreadyOpposite && !small && !studio && (stats.borderLightNeutralFraction ?? 0) >= 0.5;
     const wanted = (alreadyOpposite ? 200 : small ? 160 : (neutralBorder ? 260 : 480) * boost) * direction;
     const safeT = safeTemperaturePermille(stats, wanted, 0);
-    if (Math.abs(safeT) >= Math.min(220, Math.abs(wanted))) {
+    // Near-zero shadow channels (1..6) need a tiny mid-pivot slope relaxation so negative brightness and
+    // warm blue attenuation never round positive shadow bytes down to 0.
+    const shadowGuard = singleClause && (wanted > 0
+      ? ((stats.safeShadowByte ?? 255) <= 6 || (stats.safeBlueShadowByte ?? 255) <= 8)
+      : (stats.safeShadowByte ?? 255) <= 6);
+    if (!shadowGuard && Math.abs(safeT) >= Math.min(220, Math.abs(wanted))) {
       return safeT === wanted && !alreadyOpposite && !neutralBorder ? null : [['temperature', { temperaturePermille: safeT, tintPermille: 0 }]];
     }
     if (!singleClause) return [['temperature', { temperaturePermille: Math.abs(safeT) >= 40 ? safeT : 40 * direction, tintPermille: 0 }]];
-    const targetMag = Math.min(Math.abs(wanted), studio ? 140 : 260);
+    const targetMag = Math.abs(safeT) >= Math.min(220, Math.abs(wanted))
+      ? Math.abs(safeT)
+      : Math.min(Math.abs(wanted), studio ? 140 : 260);
     const targetT = targetMag * Math.sign(wanted);
+    const cPerm = shadowGuard ? -12 : 0;
+    const slant = cPerm < 0 ? Math.tan(((cPerm / 1000) + 1) * Math.PI / 4) : 1;
+    const floorOffset = 0.5 * (1 - slant);
     const peakByte = wanted > 0 ? (stats.safeRedHighlightByte ?? 0) : (stats.safeBlueHighlightByte ?? 0);
-    const maxGain = peakByte > 0 ? 253.8 / peakByte : 2;
-    const k = maxGain / (1 + 0.3 * (targetMag / 1000));
+    const maxPostBc = peakByte > 0 ? ((253.0 / 255) / (1 + 0.3 * (targetMag / 1000)) - floorOffset) / slant : 2;
+    const k = peakByte > 0 ? maxPostBc / (peakByte / 255) : 2;
     const bPerm = k < 1 ? Math.max(-350, Math.floor((k - 1) * 2000)) : 0;
     const out: [OperationKind, Values][] = [];
-    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    if (bPerm < 0 || cPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: cPerm }]);
     out.push(['temperature', { temperaturePermille: targetT, tintPermille: 0 }]);
     return out;
   }

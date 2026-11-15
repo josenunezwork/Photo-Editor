@@ -170,6 +170,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       const primary = listed.filter(item => item.change.field === 'contrastPermille' && item.change.to > 0 || item.change.kind === 'clarity');
       if (primary.length > 0) return primary;
     }
+    if (/\b(?:bright|brighter|brighten|light|lighter|lighten|dark|darker|darken)\b/iu.test(wording) && !/\b(?:contrast|flat)\b/iu.test(wording)) {
+      const primary = listed.filter(item => !(item.change.field === 'contrastPermille' && Math.abs(item.change.to) <= 15));
+      if (primary.length > 0) return primary;
+    }
     if (changes.some(c => c.kind === 'vibrance')
       && changes.every(c => c.kind === 'vibrance' || (c.kind === 'brightness-contrast' && c.field === 'brightnessPermille'))
       && !/\b(?:bright|dark|light|dim|exposure)\b/iu.test(wording)) {

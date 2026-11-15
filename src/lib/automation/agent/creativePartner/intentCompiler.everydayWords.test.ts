@@ -579,17 +579,27 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
       expect(diffSum / 1000).toBeGreaterThanOrEqual(5);
     }
 
-    // Matte Fade omits yellow-pink temperature tinting on light neutral borders while preserving it on full-bleed scenes.
+    // Matte Fade omits yellow-pink temperature tinting on light or mid-grey neutral borders while preserving it on colourful full-bleed scenes.
     const studioBorderRgba = makeSyntheticImage(40, 40, (x, y) =>
       x >= 12 && x < 28 && y >= 12 && y < 28 ? [92, 68, 54] : [250, 250, 249]);
     const studioBorderStats = analysePhotoStatistics(studioBorderRgba, undefined, { width: 40, height: 40 })!;
-    const matteNeutral = interpretCreativeAssignmentLocallyV1({ ...request('matte fade'), photoStatistics: studioBorderStats });
-    expect(matteNeutral.code).toBe('interpreted');
-    if (matteNeutral.code === 'interpreted') {
-      expect(matteNeutral.graph.operations.some(op => op.kind === 'temperature')).toBe(false);
-      expect(matteNeutral.graph.operations.some(op => op.kind === 'brightness-contrast')).toBe(true);
+    const midGreyBorderRgba = makeSyntheticImage(40, 40, (x, y) =>
+      x >= 12 && x < 28 && y >= 12 && y < 28 ? [168, 92, 64] : [132, 134, 130]);
+    const midGreyBorderStats = analysePhotoStatistics(midGreyBorderRgba, undefined, { width: 40, height: 40 })!;
+    for (const borderStats of [studioBorderStats, midGreyBorderStats]) {
+      const matteNeutral = interpretCreativeAssignmentLocallyV1({ ...request('matte fade'), photoStatistics: borderStats });
+      expect(matteNeutral.code).toBe('interpreted');
+      if (matteNeutral.code === 'interpreted') {
+        expect(matteNeutral.graph.operations.some(op => op.kind === 'temperature')).toBe(false);
+        expect(matteNeutral.graph.operations.some(op => op.kind === 'brightness-contrast')).toBe(true);
+      }
     }
-    const matteFullBleed = interpretCreativeAssignmentLocallyV1({ ...request('matte fade'), photoStatistics: dullStats });
+    const warmSceneRgba = makeSyntheticImage(40, 25, (x, y) => {
+      const v = Math.round(95 + 90 * ((x + y * 40) / 999));
+      return [v, Math.max(0, v - 22), Math.max(0, v - 38)];
+    });
+    const warmSceneStats = analysePhotoStatistics(warmSceneRgba, undefined, { width: 40, height: 25 })!;
+    const matteFullBleed = interpretCreativeAssignmentLocallyV1({ ...request('matte fade'), photoStatistics: warmSceneStats });
     expect(matteFullBleed.code).toBe('interpreted');
     if (matteFullBleed.code === 'interpreted') {
       expect(matteFullBleed.graph.operations.some(op => op.kind === 'temperature')).toBe(true);

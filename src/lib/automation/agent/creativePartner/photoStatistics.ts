@@ -14,6 +14,7 @@ export interface PhotoStatistics {
   readonly neutralMean: readonly [number, number, number];
   readonly hasCleanNeutralReference?: boolean;
   readonly nearWhiteNeutralFraction?: number;
+  readonly borderNeutralFraction?: number;
   readonly borderLightNeutralFraction?: number;
   readonly borderHighKeyFraction?: number;
   readonly darkFraction?: number;
@@ -174,7 +175,7 @@ export function analysePhotoStatistics(
   const vibranceCeilings: number[] = [], vibranceFloorCeilings: number[] = [];
   const colorCounts = [0, 0, 0, 0, 0, 0];
   let sampleCount = 0, colourful = 0, nearWhiteNeutral = 0, darkCount = 0, chromaSum = 0, gamutEdgeShadowCount = 0;
-  let borderTotal = 0, borderLightNeutral = 0, borderHighKey = 0;
+  let borderTotal = 0, borderStrictNeutral = 0, borderLightNeutral = 0, borderHighKey = 0;
   let borderNeutralCount = 0, borderR = 0, borderG = 0, borderB = 0;
   let cleanNeutralCount = 0, cleanR = 0, cleanG = 0, cleanB = 0;
   let wideNeutralCount = 0, wideR = 0, wideG = 0, wideB = 0;
@@ -194,7 +195,12 @@ export function analysePhotoStatistics(
     if (light < 0.18) darkCount++;
     if (light < 0.22 && (max >= 230 || (min <= 5 && range >= 35))) gamutEdgeShadowCount++;
     if (max < 255) maxNonClipped[max]!++;
-    if (min > 0) minNonClipped[min]!++;
+    // Track the lowest positive channel so saturated dark reds/greens ([140, 1, 0]) still guard G=1 from crushing to 0.
+    let posMin = 256;
+    if (r > 0 && r < posMin) posMin = r;
+    if (g > 0 && g < posMin) posMin = g;
+    if (b > 0 && b < posMin) posMin = b;
+    if (posMin < 256) minNonClipped[posMin]!++;
     if (r < 255) redNonClipped[r]!++;
     if (b < 255) blueNonClipped[b]!++;
     if (b > 0) blueShadowNonClipped[b]!++;
@@ -222,6 +228,7 @@ export function analysePhotoStatistics(
       const x = i % w, y = Math.floor(i / w);
       if (x < w * 0.1 || x >= w * 0.9 || y < h * 0.1 || y >= h * 0.9) {
         borderTotal++;
+        if (mean >= 100 && range <= 15) borderStrictNeutral++;
         if (mean >= 200 && range <= 18) borderLightNeutral++;
         if (mean >= 195 && sat <= 0.16) borderHighKey++;
         // Studio and daylight borders keep paper-white (max >= 250) in the neutral reference so a
@@ -272,6 +279,7 @@ export function analysePhotoStatistics(
     neutralMean: Object.freeze(neutralMean),
     hasCleanNeutralReference,
     nearWhiteNeutralFraction: nearWhiteNeutral / sampleCount,
+    borderNeutralFraction: borderTotal > 0 ? borderStrictNeutral / borderTotal : 0,
     borderLightNeutralFraction: borderTotal > 0 ? borderLightNeutral / borderTotal : 0,
     borderHighKeyFraction: borderTotal > 0 ? borderHighKey / borderTotal : 0,
     darkFraction: darkCount / sampleCount,
@@ -292,7 +300,7 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
   const operations: CreativeAssignmentOperationValueV1[] = [];
   const {
     colorRangeFractions: _colors, hasCleanNeutralReference: _cleanRef,
-    nearWhiteNeutralFraction: _nearWhite, borderLightNeutralFraction: _borderNeutral,
+    nearWhiteNeutralFraction: _nearWhite, borderNeutralFraction: _borderStrictNeutral, borderLightNeutralFraction: _borderNeutral,
     borderHighKeyFraction: _borderHighKey, darkFraction: _dark, meanChroma: _chroma,
     safeHighlightByte: _safeHi, safeRedHighlightByte: _safeR, safeBlueHighlightByte: _safeB,
     safeShadowByte: _safeLo, safeBlueShadowByte: _safeBLo,
@@ -323,7 +331,7 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
       if (gamutShadow >= 0.02 && !recoverHighlights) {
         operations.push({ kind: 'brightness-contrast', brightnessPermille: studioShadowLift ? 120 : 155, contrastPermille: 0 });
       } else {
-        const rawShadow = liftShadows ? 350 : studioShadowLift ? 300 : stats.lowLuminance <= 0.03 ? 250 : 0;
+        const rawShadow = liftShadows ? 350 : studioShadowLift ? 460 : stats.lowLuminance <= 0.03 ? 250 : 0;
         operations.push({ kind: 'shadows-highlights',
           shadowsPermille: gamutShadow >= 0.01 ? Math.round(rawShadow * 0.55) : rawShadow,
           highlightsPermille: recoverHighlights ? -350 : 0 });
