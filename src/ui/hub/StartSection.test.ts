@@ -77,64 +77,37 @@ describe('folderImportMeta', () => {
 });
 
 describe('StartSection', () => {
-  it('opens with the drop area, whose one button is the primary Open File, in at most two lines of text', async () => {
+  it('puts the photo entry first, with a neutral filled Open File and working paste and blank actions', async () => {
     const { container, input } = renderStart();
-    expect(screen.getByRole('heading', { level: 2, name: START_SECTION_COPY.heading })).toBeTruthy();
-    const dropArea = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
-    const firstVisible = [...container.querySelectorAll('h2 ~ *')][0];
-    expect(firstVisible).toBe(dropArea);
-
-    const dropButtons = within(dropArea).getAllByRole('button');
-    // Named by its visible label, the one name every hub Open File button shares.
-    expect(dropButtons.map((button) => button.getAttribute('aria-label'))).toEqual([null]);
-    expect(dropButtons.map(visibleLabel)).toEqual(['Open File']);
-    expect(dropButtons[0]?.className).toContain('bg-action');
-    expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
-
-    const textLines = [...dropArea.children].filter((child) => child.tagName === 'SPAN').map((child) => child.textContent);
-    expect(textLines).toEqual([START_SECTION_COPY.dropHeadline, START_SECTION_COPY.dropFormats]);
-    expect(dropArea.querySelector('kbd')).toBeNull();
-
-    await userEvent.setup().click(dropButtons[0]!);
-    expect(input.onOpenFilePicker).toHaveBeenCalledTimes(1);
-  });
-
-  it('offers New Canvas, Paste Image and Open Sample Document as one row of three Title Case actions', async () => {
-    const { input } = renderStart();
-    const newCanvas = screen.getByRole('button', { name: input.newMeta.ariaLabel });
-    const paste = screen.getByRole('button', { name: input.pasteMeta.ariaLabel });
-    const sample = screen.getByRole('button', { name: input.sampleMeta.ariaLabel });
-    const row = newCanvas.parentElement;
-
-    expect([...row!.children]).toEqual([newCanvas, paste, sample]);
-    expect(row?.className).toContain('grid-cols-1');
-    expect(row?.className).toContain('min-[420px]:grid-cols-3');
-    expect([newCanvas, paste, sample].map(visibleLabel)).toEqual([input.newMeta.label, input.pasteMeta.label, SAMPLE_QUICK_OPEN_LABEL]);
-    [newCanvas, paste, sample].forEach((button) => {
-      expect(visibleLabel(button)).toMatch(TITLE_CASE_LABEL);
-      expect(button.className).toContain('min-h-10');
-    });
-
+    expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
+    const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
+    expect([...container.querySelectorAll('h2 ~ *')][0]).toBe(entry);
+    expect(entry.textContent).toContain(START_SECTION_COPY.description);
+    expect(entry.textContent).toContain(START_SECTION_COPY.dropFormats);
+    const open = within(entry).getByRole('button', { name: input.openMeta.label });
+    expect(open.className).toContain('bg-[var(--control-fill)]');
+    expect(container.querySelector('.bg-action')).toBeNull();
     const user = userEvent.setup();
-    await user.click(newCanvas);
-    await user.click(paste);
-    await user.click(sample);
-    expect(input.onOpenNewDocumentSetup).toHaveBeenCalledTimes(1);
+    await user.click(open);
+    await user.click(within(entry).getByRole('button', { name: input.pasteMeta.ariaLabel }));
+    await user.click(within(entry).getByRole('button', { name: input.newMeta.ariaLabel }));
+    expect(input.onOpenFilePicker).toHaveBeenCalledTimes(1);
     expect(input.onPasteImage).toHaveBeenCalledTimes(1);
-    expect(input.onCreateSample).toHaveBeenCalledTimes(1);
+    expect(input.onOpenNewDocumentSetup).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the first screen to five buttons: Open File, the row of three and the disclosure', () => {
-    const { container, input } = renderStart(props({ projectCount: 1 }));
-    const panel = moreOptions(container);
-
-    expect(screen.getAllByRole('button').filter((button) => !panel.contains(button)).map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
-      input.openMeta.label,
-      input.newMeta.ariaLabel,
-      input.pasteMeta.ariaLabel,
-      input.sampleMeta.ariaLabel,
-      START_SECTION_COPY.moreStartingOptions,
+  it('offers two illustrated images immediately while keeping the layered sample reachable', async () => {
+    const { input } = renderStart();
+    const samples = screen.getByRole('region', { name: START_SECTION_COPY.sampleHeading });
+    expect(within(samples).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
+      START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleCitrus), START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleLandscape),
     ]);
+    expect(samples.querySelectorAll('img')).toHaveLength(2);
+    expect(samples.textContent).toContain(START_SECTION_COPY.sampleDescription);
+    const layered = screen.getByRole('button', { name: input.sampleMeta.ariaLabel });
+    expect(visibleLabel(layered)).toBe(SAMPLE_QUICK_OPEN_LABEL);
+    await userEvent.setup().click(layered);
+    expect(input.onCreateSample).toHaveBeenCalledTimes(1);
   });
 
   it('keeps More starting options closed by default and holds the other ways to begin inside it', () => {

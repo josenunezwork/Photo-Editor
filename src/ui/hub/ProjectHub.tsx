@@ -227,6 +227,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const projects = useLibraryStore((state) => state.projects);
   const projectCount = projects.length;
   const hubSection = useLibraryStore((state) => state.hubSection);
+  const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const { selectHubProject, setHubSearchHit, setHubSection } =
     useLibraryStore.getState();
   const setHubOpen = useEditorStore.getState().setHubOpen;
@@ -593,9 +594,9 @@ export function ProjectHub(props: ProjectHubProps) {
           className={clsx(
             compact
               ? 'focus-ring inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 border-r border-border px-2.5 text-[12px] transition-colors duration-150 ease-pro last:border-r-0'
-              : 'focus-ring flex items-center gap-2.5 rounded px-3 py-2 text-left text-[13px] transition-colors duration-150 ease-pro',
+              : 'focus-ring flex min-h-7 items-center gap-2.5 rounded px-3 py-1 text-left text-[13px] transition-colors duration-150 ease-pro',
             active
-              ? 'bg-active font-medium text-primary'
+              ? 'bg-accent-surface font-medium text-primary'
               : 'text-secondary hover:bg-hover hover:text-primary',
           )}
           data-hub-nav={compact ? undefined : meta.section}
@@ -635,7 +636,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const activeMeta =
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
-  const askEntryClass = clsx('focus-ring inline-flex min-h-11 shrink-0 items-center rounded border border-accent-muted bg-accent-surface px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50', mobileSearchOpen && 'max-sm:hidden');
+  const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center rounded bg-ask-muted px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
 
   return (
     <section
@@ -647,7 +648,7 @@ export function ProjectHub(props: ProjectHubProps) {
       // the canvas pointer-capture path and swallow button clicks.
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-panel px-2 sm:px-4">
+      <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
         {/* The title truncates on compact headers and yields its row to the
             expanded phone search field, preventing horizontal overflow at 320px. */}
         <h1 className={clsx('min-w-[2.5rem] truncate text-[14px] font-semibold text-primary', mobileSearchOpen && 'max-sm:hidden')}>
@@ -879,37 +880,37 @@ export function ProjectHub(props: ProjectHubProps) {
         {/* Header quick actions — hidden on Start, whose tiles already carry these
             three actions (IMP10 dedup). `ml-auto` when the search field is absent
             keeps them right-aligned in the header. */}
-        {showHubQuickActions(hubSection) ? (
+        {showHubQuickActions(hubSection) && !(hubSection === 'projects' && hubProjectId === null) ? (
         <div className={clsx('flex shrink-0 items-center gap-1.5', mobileSearchOpen && 'max-sm:hidden')}>
           <Tooltip content="Open New Document setup" side="bottom">
             <button
               aria-label="Open New Document setup to choose canvas size, DPI, and fill"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={onOpenNewDocumentSetup}
               type="button"
             >
-              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
               <span className="max-[479px]:sr-only">{props.newMeta.label}</span>
             </button>
           </Tooltip>
           <Tooltip content={props.openMeta.tooltip} side="bottom">
             <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={onOpenFilePicker}
               type="button"
             >
-              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
               <span className="max-[479px]:sr-only">{props.openMeta.label}</span>
             </button>
           </Tooltip>
           <Tooltip content={importFolderTooltip()} side="bottom">
             <button
               aria-label="Import folder"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={onImportFolder}
               type="button"
             >
-              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
               <span className="max-[479px]:sr-only">Import</span>
             </button>
           </Tooltip>
@@ -931,7 +932,7 @@ export function ProjectHub(props: ProjectHubProps) {
       <div className="flex min-h-0 flex-1">
         <nav
           aria-label="Project Hub sections"
-          className="hidden w-[200px] shrink-0 flex-col gap-0.5 border-r border-border bg-panel p-2 sm:flex"
+          className="hidden w-[168px] shrink-0 flex-col gap-1 bg-app p-2 sm:flex"
           onKeyDown={(event) => handleRailKeyDown(event, desktopRailRefs)}
         >
           {renderRailItems(false, desktopRailRefs)}

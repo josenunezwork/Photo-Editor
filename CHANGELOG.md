@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Changed
+- JPEG and WebP opening skip loading the optional PNG decoder.
+- The opening screen puts Open File, paste, and a blank canvas together, explains Ask, and offers two local illustrated samples. Recent projects have a roomier thumbnail grid with edit times and actions on hover; project management and storage controls remain available.
+
 ### Added
 
 - Apply a kept on-device Ask look to other open photos, with per-photo previews, Same Settings or measured tone matching, Stop, independent Undo, and a named local recipe.

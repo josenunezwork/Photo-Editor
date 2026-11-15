@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { FolderKanban, MoreHorizontal } from 'lucide-react';
+import { FolderKanban, MoreHorizontal, Pencil } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
@@ -127,12 +127,12 @@ export function ProjectCard({
       onDrop={onCardDrop}
     >
       <button
-        className="focus-ring flex w-full flex-col overflow-hidden rounded border border-border bg-panel-raised text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
+        className="focus-ring flex w-full flex-col overflow-hidden rounded text-left transition-colors duration-150 ease-pro hover:bg-hover"
         data-project-card={project.id}
         onClick={() => onOpen(project.id)}
         type="button"
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-input">
           {cover ? (
             <img alt="" className="h-full w-full object-cover" data-project-card-cover={project.id} src={cover} />
           ) : (
@@ -141,7 +141,7 @@ export function ProjectCard({
             </div>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-1 p-2.5">
+        <div className="flex min-w-0 flex-col gap-1 px-0.5 py-3">
           <div className="flex items-center gap-1.5">
             {project.colorTag ? (
               <span
@@ -153,7 +153,7 @@ export function ProjectCard({
               />
             ) : null}
             <span
-              className="truncate text-[13px] font-medium text-primary"
+              className="min-w-0 truncate text-[13px] font-medium text-primary"
               data-project-card-name={project.id}
               title={project.name}
             >
@@ -164,9 +164,13 @@ export function ProjectCard({
           </div>
           <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
             <span>{documentLabel}</span>
-            <span>Updated {formatRecentRelativeTime(project.updatedAt)}</span>
+            <span>{PROJECT_CARD_COPY.edited(formatRecentRelativeTime(project.updatedAt))}</span>
           </div>
         </div>
+      </button>
+
+      <button aria-label={PROJECT_CARD_COPY.openProject(project.name)} className="focus-ring absolute left-2 top-2 inline-flex h-7 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[12px] text-primary opacity-0 transition-opacity hover:bg-hover focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:opacity-100" onClick={() => onOpen(project.id)} type="button">
+        <Pencil aria-hidden="true" className="h-3.5 w-3.5" />{PROJECT_CARD_COPY.openAction}
       </button>
 
       <DropdownMenu.Root onOpenChange={setMenuOpen} open={menuOpen}>
@@ -174,7 +178,7 @@ export function ProjectCard({
           <button
             aria-label={`Project actions for ${project.name}`}
             className={
-              'focus-ring absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded border border-border bg-panel-raised text-secondary shadow-sm shadow-black/20 transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:opacity-100 ' +
+              'focus-ring absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded bg-panel-raised text-primary transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:opacity-100 ' +
               (menuOpen ? 'opacity-100' : 'opacity-0')
             }
             data-project-card-menu={project.id}

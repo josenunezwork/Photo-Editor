@@ -1,7 +1,7 @@
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { Suspense, useState } from 'react';
-import { ChevronDown, ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Layers3, Sparkles, Type } from 'lucide-react';
+import { ChevronDown, Code2, FilePlus2, FolderInput, Layers3, Sparkles, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/document/documentPresets';
 import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
@@ -20,6 +20,8 @@ import { Tooltip } from '@/ui/primitives';
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { showStartProjectsCta } from './hubModel';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { HubPhotoEntry } from './HubPhotoEntry';
+import { HubSamplePhotos } from './HubSamplePhotos';
 
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'inline');
 
@@ -99,20 +101,12 @@ export interface StartSectionProps {
   onOpenProjects: () => void;
 }
 
-const ROW_BUTTON = 'focus-ring flex min-h-10 min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover';
-const ROW_ICON = 'h-4 w-4 shrink-0 text-accent';
+const ROW_BUTTON = 'focus-ring flex min-h-7 min-w-0 items-center gap-2 rounded bg-[var(--control-fill)] px-2.5 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+const ROW_ICON = 'h-4 w-4 shrink-0 text-secondary';
 
-/**
- * Start pane of the Project Hub. The drop area comes first and carries Open File; one row
- * offers New Canvas, Paste Image and Open Sample Document; everything else (folder import,
- * Quick Canvas, the marketplace and image-size flows, sample tours and canvas presets) lives in
- * one remembered "More starting options" disclosure. Every accessible name is the one the
- * Start-landing e2e contract clicks.
- */
+/** Photo entry and local samples, with specialist starting tools in a remembered disclosure. */
 export function StartSection({
-  newMeta,
-  openMeta,
-  pasteMeta,
+
   sampleMeta,
   sampleTourItems,
   quickCanvasRequest,
@@ -136,51 +130,20 @@ export function StartSection({
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <div className="mx-auto w-full max-w-[720px]">
+    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10">
+      <div className="mx-auto w-full max-w-[960px]">
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
-        {/* Photo first: the largest thing on the screen is where a photo goes. Dropping works anywhere in the window. */}
-        <div
-          className="flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-border bg-canvas px-4 py-4 text-center text-[12px] text-secondary sm:min-h-40 sm:py-6 [@media(max-height:640px)]:min-h-0 [@media(max-height:640px)]:py-3"
-          data-hub-drop-hint="true"
-        >
-          <span className="text-[15px] font-medium text-primary">{START_SECTION_COPY.dropHeadline}</span>
-          <span>{START_SECTION_COPY.dropFormats}</span>
-          <Tooltip content={openMeta.tooltip} side="bottom">
-            {/* Named by its visible label, as every hub Open File button is; the tooltip carries the detail. */}
-            <button
-              className="focus-ring mt-2 inline-flex min-h-9 items-center gap-2 rounded border border-action-border bg-action px-4 text-[13px] font-semibold text-white shadow-sm shadow-black/20 transition-[background,border,box-shadow] duration-150 ease-pro hover:border-accent-hover hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
-              onClick={onOpenFilePicker}
-              type="button"
-            >
-              <FolderOpen aria-hidden="true" className="h-4 w-4" />
-              <span>{openMeta.label}</span>
-            </button>
-          </Tooltip>
-        </div>
-
-        <div className="mt-3 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
-          <Tooltip content={newMeta.tooltip} side="top">
-            <button aria-label={newMeta.ariaLabel} className={ROW_BUTTON} onClick={onOpenNewDocumentSetup} type="button">
-              <FilePlus2 aria-hidden="true" className={ROW_ICON} />
-              <span className="leading-tight">{newMeta.label}</span>
-            </button>
-          </Tooltip>
-          <button aria-label={pasteMeta.ariaLabel} className={ROW_BUTTON} onClick={onPasteImage} type="button">
-            <ClipboardPaste aria-hidden="true" className={ROW_ICON} />
-            <span className="leading-tight">{pasteMeta.label}</span>
-          </button>
-          <button aria-label={sampleMeta.ariaLabel} className={ROW_BUTTON} onClick={onCreateSample} type="button">
-            <Sparkles aria-hidden="true" className={ROW_ICON} />
-            <span className="leading-tight">{SAMPLE_QUICK_OPEN_LABEL}</span>
-          </button>
-        </div>
+        <HubPhotoEntry onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage} />
+        <HubSamplePhotos />
+        <button aria-label={sampleMeta.ariaLabel} className="focus-ring mt-4 inline-flex min-h-7 items-center gap-2 rounded px-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onCreateSample} type="button">
+          <Sparkles aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
+        </button>
 
         <button
           aria-controls="empty-start-more-options"
           aria-expanded={moreOpen}
-          className="focus-ring mt-3 flex w-full items-center justify-between rounded px-1 py-1.5 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary"
+          className="focus-ring mt-4 flex min-h-7 max-w-[480px] w-full items-center justify-between rounded px-1 py-1.5 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={toggleMore}
           type="button"
         >
@@ -212,7 +175,7 @@ export function StartSection({
               <span>{START_SECTION_COPY.imageSizes}</span>
             </button>
           </div>
-          <div className="mt-3 rounded border border-border bg-panel-raised px-4 py-2.5">
+          <div className="mt-5 py-2.5">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Sample tour</div>
               <div className="text-[10px] text-secondary">Opens editable</div>
@@ -226,12 +189,12 @@ export function StartSection({
                     <Tooltip content={item.tooltip} side="top">
                       <button
                         aria-label={item.actionLabel}
-                        className="focus-ring h-full min-h-[76px] w-full rounded border border-border bg-input px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                        className="focus-ring h-full min-h-[76px] w-full rounded bg-[var(--control-fill)] px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
                         onClick={() => onOpenSampleTour(item)}
                         type="button"
                       >
                         <span className="mb-1.5 flex items-center justify-between gap-2">
-                          <span className="grid h-5 w-5 shrink-0 place-items-center rounded border border-border bg-panel-raised text-accent">
+                          <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-panel-raised text-secondary">
                             <SampleTourIcon aria-hidden="true" className="h-3 w-3" />
                           </span>
                           <span className="truncate text-[10px] text-muted">
@@ -247,7 +210,7 @@ export function StartSection({
               })}
             </div>
           </div>
-          <div className="mt-3 rounded border border-border bg-panel-raised px-4 py-2.5">
+          <div className="mt-5 py-2.5">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Canvas presets</div>
               <div className="text-[10px] text-secondary">Transparent background</div>
@@ -270,7 +233,7 @@ export function StartSection({
                   <Tooltip content={printPreset ? accessibleSummary : presetMeta.tooltip} key={preset.label} side="top">
                     <button
                       aria-label={accessibleSummary}
-                      className="focus-ring rounded border border-border bg-input px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                      className="focus-ring rounded bg-[var(--control-fill)] px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
                       onClick={() => onCreateNewDocument({ width: preset.width, height: preset.height, dpi, fill: 'transparent' })}
                       type="button"
                     >
@@ -290,13 +253,13 @@ export function StartSection({
 
         {showStartProjectsCta(projectCount) ? (
           <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-secondary" data-start-projects-cta="true">
-            <span>Projects keep your work organized on this device.</span>
+            <span>{START_SECTION_COPY.projectsDescription}</span>
             <button
-              className="focus-ring rounded px-1 text-[12px] font-medium text-accent-hover underline-offset-2 hover:underline"
+              className="focus-ring rounded px-1 text-[12px] font-medium text-secondary underline-offset-2 hover:underline"
               onClick={onOpenProjects}
               type="button"
             >
-              Create a project
+              {START_SECTION_COPY.createProject}
             </button>
           </div>
         ) : null}

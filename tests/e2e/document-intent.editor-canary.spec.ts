@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY as CLOSE } from '@/ui/dialogs/CloseDocumentDialog.copy';
 
 import { collectBrowserErrors, getStatus, mainCanvas, openFreshEditor, settleRender } from './helpers';
@@ -64,7 +65,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
 
       await page.getByRole('button', { name: 'Back to the Project Hub', exact: true }).click();
       await page.locator('[data-hub-nav="start"]').click();
-      const target = page.getByText('Drop a photo here to start', { exact: true });
+      const target = page.getByRole('heading', { name: START_SECTION_COPY.dropHeadline, exact: true });
       await target.hover(); const dropBounds = (await target.boundingBox())!;
       await dropPhoto(page, { x: dropBounds.x + 20, y: dropBounds.y + 10 });
       await expect(page.locator('#project-hub')).toBeHidden();
@@ -92,7 +93,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
         const response = await fetch('/samples/scene.png');
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': await response.blob() })]);
       });
-      await page.locator('#project-hub').click({ position: { x: 400, y: 500 } });
+      await page.locator('#project-hub').getByRole('heading', { name: START_SECTION_COPY.dropHeadline, exact: true }).click();
       await page.keyboard.press('ControlOrMeta+v');
       await expect(page.locator('#project-hub')).toBeHidden();
       await expect(tabs).toHaveCount(3);
