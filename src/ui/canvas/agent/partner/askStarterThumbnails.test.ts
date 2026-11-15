@@ -231,6 +231,25 @@ describe('Ask starter thumbnail compiler and batch runner', () => {
     expect(disposeCalls).toHaveLength(2);
   });
 
+  it('reports rendered no-ops as absent options rather than unchanged thumbnails', async () => {
+    const document = createBlankDocument(4000, 3000);
+    const sample = pixels(40, 30, 120);
+    const dispose = vi.fn();
+    const onLook = vi.fn();
+    await renderAskStarterThumbnailsBatchV1({
+      source: { document, contentKey: 'no-change', renderer: {
+        createDraftThumbnailSampler: () => ({ scale: 0.01, width: 40, height: 30, sample: () => sample, dispose }),
+        getSourceRevision: () => 0, resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+      } },
+      starters: ASK_STARTERS,
+      signal: new AbortController().signal,
+      encodePixels: () => 'encoded-original',
+      onLook,
+    });
+    expect(onLook.mock.calls).toEqual(ASK_STARTERS.map(starter => [starter.text, null]));
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
   it('changes content identity only when visual document content or GPU source revisions change', () => {
     const base = createRasterLayer({ id: 'layer-1', name: 'Background', width: 1200, height: 800 });
     const second = createRasterLayer({ id: 'layer-2', name: 'Detail', width: 1200, height: 800 });

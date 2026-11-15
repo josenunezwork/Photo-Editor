@@ -7,6 +7,7 @@ import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/crea
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
+import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
@@ -97,13 +98,14 @@ const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignm
 
 /** One private composition. Opening it captures nothing; explicit admission binds a real source. */
 export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionWithProgressiveV1 {
+  const starterAudition = createAskStarterAudition(ports);
   let reviewedPreview: (() => void) | null = null;
   let reviewedWork = 0;
   const releaseReviewedPreview = () => {
     const release = reviewedPreview; reviewedPreview = null; release?.();
   };
   const invalidationListeners = new Set<() => void>();
-  const notifyInvalidation = () => { releaseReviewedPreview(); subjectBackground?.invalidate(); for (const listener of invalidationListeners) listener(); };
+  const notifyInvalidation = () => { starterAudition.clear(); releaseReviewedPreview(); subjectBackground?.invalidate(); for (const listener of invalidationListeners) listener(); };
   let native: CreativePartnerCandidateAdapterV1 | null = null;
   type SubjectBackgroundHost = ReturnType<typeof import('./creativePartnerSubjectBackground').createCreativePartnerSubjectBackground>;
   let subjectBackground: SubjectBackgroundHost | null = null;
@@ -1056,6 +1058,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       releaseReviewedPreview();
       if (disposed || recovering) return refused('recovery-required');
       if (publishing || currentRegion || preparingReview) return refused('busy');
+      if (!native && controller.client.getView().currentDraft === null) {
+        return starterAudition.show(graph, options?.presentation ?? { visualLabel: COPY.draftPreview, announceShown: '', announceCleared: '' });
+      }
       const adapter = await auditionAdapter();
       if (!adapter) return refused('needs-source');
       if (disposed || publishing || currentRegion) return refused('busy');
@@ -1204,6 +1209,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       controller.host.notify({ type: 'region-review-cancelled', decisionId: review.decisionId });
     },
     dispose() {
+      starterAudition.clear();
       subjectBackground?.dispose();
       photoStatistics.invalidate();
       releaseReviewedPreview();

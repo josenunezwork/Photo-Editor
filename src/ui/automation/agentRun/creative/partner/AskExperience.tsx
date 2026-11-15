@@ -314,6 +314,14 @@ export function AskExperience(props: AskExperienceProps) {
   };
   const hasOpenPhoto = Boolean(view.source && view.sourceStatus !== 'unavailable') || canAdmitCurrentPhoto;
   const starterThumbnails = photo?.starterThumbnails ?? null;
+  const endStarterAudition = photo?.endAudition;
+  useEffect(() => {
+    const active = [...ASK_STARTERS, ...ASK_MORE_MOODS].find(starter => starter.id === activeStarter.current);
+    if (active && starterThumbnails?.looks[active.text] === null) {
+      activeStarter.current = null;
+      endStarterAudition?.();
+    }
+  }, [starterThumbnails, endStarterAudition]);
   const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring inline-flex min-h-6 min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
@@ -342,7 +350,7 @@ export function AskExperience(props: AskExperienceProps) {
           className={`h-full w-full object-cover ${lookUrl ? 'opacity-100' : 'opacity-65'}`} /> : null}
         {lookUrl ? <span data-ask-starter-split="true" className="absolute inset-y-0 left-1/2 w-px bg-graph-neutral" /> : null}
       </span>
-      <span className="flex w-full flex-1 items-center justify-center whitespace-normal px-0.5 py-0.5 text-center text-[11px] leading-3.5 tracking-tight text-primary">{!onDeviceStarterIds.has(starter.id) ? <span aria-hidden="true" className="mr-1 text-ask">✦</span> : null}{starter.label}</span>
+      <span className="flex w-full flex-1 items-center justify-center whitespace-normal px-0.5 py-0.5 text-center text-[11px] leading-3.5 tracking-tight text-primary">{starter.label}</span>
     </button>;
   };
   const replacementNotice = draftReplacement?.announcement ?? null;

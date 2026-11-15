@@ -12,9 +12,13 @@ in a bounded window of the shared GPU thumbnail readback; ties prefer the centre
 Fully transparent RGB does not count. A window averaging fewer than two display
 levels of change is not offered, nor is a correction the planner calls balanced.
 The split copies already rendered display bytes; it performs no colour operation.
+Engine requests remain labelled text choices: before explicit sharing there is
+no generated result to compare, so showing the unchanged photo would mislead.
 
-Hover and keyboard focus immediately audition through the existing render-only
-path. This supersedes the earlier hover dwell and focus-without-preview behavior.
+Hover and keyboard focus immediately audition through the canvas render-only
+lease at viewport resolution. Before a draft exists this compiles the same local
+graph without waiting for native source admission or its digest; it cannot mint
+a frame or Keep token. A bound draft retains the adapter restoration path. This supersedes the earlier hover dwell and focus-without-preview behavior.
 Moving between tiles replaces the audition; leaving restores the photo on the
 next animation frame. Click still requests the same planner draft, and only Keep
 publishes it. Suggestion rows reserve their height while thumbnails arrive and

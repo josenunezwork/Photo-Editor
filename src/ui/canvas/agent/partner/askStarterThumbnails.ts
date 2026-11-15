@@ -9,6 +9,7 @@ import {
   autoCorrectionKind,
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { Document } from '@/model/Document';
 import { askOnDeviceGraphV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import {
@@ -149,18 +150,6 @@ export function compileAskStarterDocumentV1(
   starterText: string,
   photoStatistics: PhotoStatistics | null = null,
 ): Document | null {
-  if (document.layers.length === 0 || document.width < 1 || document.height < 1) {
-    return null;
-  }
-  const plain = creativePartnerDocumentWithoutSelectionV1(document);
-  const pristine = creativeStreamedSourceShapeIsEligibleV1(plain, Number.MAX_SAFE_INTEGER);
-  const topology = pristine ? null : classifyCreativePartnerExistingGraphV1(plain);
-  if (!pristine && (topology?.code !== 'topology-supported' || (topology.tier === 'S2' && plain.layers[0]!.locked))) {
-    return null;
-  }
-  const tier = pristine ? 'S0' : topology?.code === 'topology-supported' ? topology.tier : null;
-  if (!tier) return null;
-
   const correctionKind = autoCorrectionKind(starterText);
   if (correctionKind && photoStatistics && autoCorrection(photoStatistics, correctionKind).length === 0) {
     return document;
@@ -172,6 +161,24 @@ export function compileAskStarterDocumentV1(
     photoStatistics,
   );
   if (!graph) return null;
+
+  return compileAskStarterGraphDocumentV1(document, graph);
+}
+
+/** Compiles only mask-free local graphs; this render shape carries no publication authority. */
+export function compileAskStarterGraphDocumentV1(document: Document, graph: CreativeAssignmentGraphV1): Document | null {
+  if (graph.regions.length || graph.protection || graph.operations.some(operation => operation.scope.kind !== 'whole-photo')) return null;
+  if (document.layers.length === 0 || document.width < 1 || document.height < 1) {
+    return null;
+  }
+  const plain = creativePartnerDocumentWithoutSelectionV1(document);
+  const pristine = creativeStreamedSourceShapeIsEligibleV1(plain, Number.MAX_SAFE_INTEGER);
+  const topology = pristine ? null : classifyCreativePartnerExistingGraphV1(plain);
+  if (!pristine && (topology?.code !== 'topology-supported' || (topology.tier === 'S2' && plain.layers[0]!.locked))) {
+    return null;
+  }
+  const tier = pristine ? 'S0' : topology?.code === 'topology-supported' ? topology.tier : null;
+  if (!tier) return null;
 
   const existingIds = new Set(plain.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
   const globals = graph.operations.filter(operation => operation.scope.kind === 'whole-photo');
@@ -300,7 +307,11 @@ export function splitAskStarterPixels(before: ReadbackPixels, after: ReadbackPix
     for (let x = 0; x < crop.width; x += 1) {
       const source = x < middle ? before.data : after.data;
       const offset = ((crop.y + y) * before.width + crop.x + x) * 4;
-      data.set(source.subarray(offset, offset + 4), (y * crop.width + x) * 4);
+      const target = (y * crop.width + x) * 4;
+      data[target] = source[offset]!;
+      data[target + 1] = source[offset + 1]!;
+      data[target + 2] = source[offset + 2]!;
+      data[target + 3] = source[offset + 3]!;
     }
   }
   return { width: crop.width, height: crop.height, data };
@@ -412,6 +423,7 @@ export async function renderAskStarterThumbnailsBatchV1(
       }
       const compiled = compileAskStarterDocumentV1(input.source.document, starter.text, statistics);
       if (!compiled) {
+        input.onLook(starter.text, null);
         continue;
       }
       if (compiled === input.source.document) {

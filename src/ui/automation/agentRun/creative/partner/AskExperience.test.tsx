@@ -279,6 +279,21 @@ describe('Ask controlled continuity and admission', () => {
     expect(photo.audition).toHaveBeenCalledExactlyOnceWith(starter.text);
   });
 
+  it('replaces adjacent tile previews without clearing between them', async () => {
+    const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), photo })} />);
+    const first = screen.getByRole('button', { name: ASK_STARTERS[0]!.label });
+    const next = screen.getByRole('button', { name: ASK_STARTERS[1]!.label });
+    fireEvent.pointerEnter(first);
+    fireEvent.pointerLeave(first);
+    fireEvent.pointerEnter(next);
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(photo.audition.mock.calls.map(call => call[0])).toEqual([ASK_STARTERS[0]!.text, ASK_STARTERS[1]!.text]);
+    expect(photo.endAudition).not.toHaveBeenCalled();
+    fireEvent.pointerLeave(next);
+    await waitFor(() => expect(photo.endAudition).toHaveBeenCalledOnce());
+  });
+
   it('withdraws the starters once the composer holds words', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     render(<AskExperience {...props({ view, draft: { text: 'Warmer', context: view.inputContext } })} />);
@@ -1112,9 +1127,9 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   const cinematicThumb = cinematic.querySelector('[data-ask-starter-thumb="placeholder"]')!;
   expect(cinematicThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,PLAIN');
 
-  // Engine starters use the same tile and decorative photo as other starting points.
+  // Engine work has no local result to compare before the person chooses sharing.
   const whiteBg = screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label });
-  expect(whiteBg.querySelector('[data-ask-starter-thumb]')?.getAttribute('data-ask-starter-thumb')).toBe('placeholder');
+  expect(whiteBg.querySelector('[data-ask-starter-thumb]')).toBeNull();
   expect(whiteBg.getAttribute('data-ask-starter')).toBe('engine');
 
   // Clicking a tile still drafts that exact look.

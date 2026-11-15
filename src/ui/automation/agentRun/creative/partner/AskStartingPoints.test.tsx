@@ -84,7 +84,7 @@ it('omits the invitation when returning starting points after a request', () => 
   expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
 });
 
-it('renders four-column look tiles with featured room for moods when a photo is open, with engine actions in the same tile style', () => {
+it('renders four-column look tiles with featured room for moods when a photo is open, with engine actions as text choices', () => {
   const rooms = new Map<string, AskStarterTileRoom>();
   const tileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
     rooms.set(starter.id, room);
@@ -125,7 +125,7 @@ it('renders four-column look tiles with featured room for moods when a photo is 
   for (const starter of ASK_SUBJECT_STARTERS) {
     expect(screen.getByRole('button', { name: starter.label }).getAttribute('data-tile-room')).toBeNull();
   }
-  for (const starter of ASK_ENGINE_STARTERS) expect(rooms.get(starter.id)).toBe('compact');
+  for (const starter of ASK_ENGINE_STARTERS) expect(screen.getByRole('button', { name: starter.label }).getAttribute('data-tile-room')).toBeNull();
   expect(screen.getByRole('group', { name: ASK_COPY.withEngine }).className).not.toContain('border-t');
 
   mounted.rerender(
