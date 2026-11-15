@@ -311,6 +311,23 @@ describe('complete failure reporting', () => {
     expect(failureReasons('ok\nFAIL src/file.test.ts > example\nError: reason', 1)).toEqual(['FAIL src/file.test.ts > example', 'Error: reason']);
     expect(failureReasons('', 2)).toEqual(['exit 2']);
     expect(failureReasons('ordinary output', 2)).toEqual(['exit 2: ordinary output']);
+    const timing = ['real 1.33', 'user 1.30', 'sys 0.03', '363593728 maximum resident set size',
+      '0 average shared memory size', '0 average unshared data size', '0 average unshared stack size',
+      '34266 page reclaims', '203 page faults', '0 swaps', '0 block input operations',
+      '0 block output operations', '126 messages sent', '173 messages received', '403 signals received',
+      '286 voluntary context switches', '12273 involuntary context switches',
+      '1791129368 instructions retired', '1039955904 cycles elapsed', '52108392 peak memory footprint'].join('\n');
+    const violation = '- On-demand Agent Run JavaScript is 376.30 kB gzip, over the 375.00 kB budget.';
+    const policies = ['Budgets: entry and boot limits.', 'Boot-set shape guard: imports remain deferred.',
+      'WASM budgets: exact artifacts.', 'Install precache: optional roots remain excluded.'].join('\n');
+    for (const heading of ['Bundle-size budget exceeded:', 'Artifact validation failed:']) {
+      expect(failureReasons(`${heading}\n${violation}\n\n${policies}\n${timing}`, 1)).toEqual([heading, violation]);
+    }
+    expect(failureReasons(`ordinary output\n${timing}`, 2)).toEqual(['exit 2: ordinary output']);
+    expect(failureReasons(`ordinary output\n${timing}\nactual tool failure`, 2))
+      .toEqual(['exit 2: ordinary output — actual tool failure']);
+    expect(failureReasons('ordinary output\nreal 1.33\nuser 1.30\nsys 0.03\nlate diagnostic', 2))
+      .toEqual(['exit 2: ordinary output — late diagnostic']);
     expect(failureReasons('check-ui-contract: 1 violation(s)\n\nsrc/engine/gl/program.ts:10\nrule: title-case\ninvalid program name', 1)).toContain('src/engine/gl/program.ts:10: rule: title-case — invalid program name');
     expect(staticSteps().map(step => step.name)).toContain('build');
     expect(staticSteps().map(step => step.name)).not.toContain('verify');

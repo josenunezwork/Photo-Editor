@@ -412,9 +412,22 @@ export function failureReasons(output, code) {
       reasons.push(`${lines[index]}: ${details}`);
     }
     if (/^check-[\w-]+:.*violation/.test(lines[index])) reasons.push(lines[index]);
+    if (/(?:failed|exceeded):$/i.test(lines[index]) && lines[index + 1]?.startsWith('- ')) {
+      reasons.push(lines[index]);
+      for (let bullet = index + 1; lines[bullet]?.startsWith('- '); bullet++) reasons.push(lines[bullet]);
+    }
   }
   if (reasons.length) return [...new Set(reasons)];
-  const diagnostic = lines.filter(line => line && !/^>/.test(line)).slice(-3).join(' — ');
+  const timing = lines.findLastIndex(line => /^real\s+\d+(?:\.\d+)?$/.test(line));
+  let content = lines;
+  if (timing >= 0 && /^user\s+\d+(?:\.\d+)?$/.test(lines[timing + 1] ?? '')
+    && /^sys\s+\d+(?:\.\d+)?$/.test(lines[timing + 2] ?? '')) {
+    const counter = /^\d+\s+(?:maximum resident set size|average (?:shared memory|unshared data|unshared stack) size|page (?:reclaims|faults)|swaps|block (?:input|output) operations|messages (?:sent|received)|signals received|(?:voluntary|involuntary) context switches|instructions retired|cycles elapsed|peak memory footprint)$/;
+    let end = timing + 3;
+    while (end < lines.length && (!lines[end] || counter.test(lines[end]))) end++;
+    content = [...lines.slice(0, timing), ...lines.slice(end)];
+  }
+  const diagnostic = content.filter(line => line && !/^>/.test(line)).slice(-3).join(' — ');
   return [diagnostic ? `exit ${code}: ${diagnostic}` : `exit ${code}`];
 }
 
