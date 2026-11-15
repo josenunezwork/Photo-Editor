@@ -1,9 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCandidateImageUrl } from './useCandidateImageUrl';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImageRetry } from './GeneralImageRetry';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
@@ -27,6 +25,7 @@ function useDraftPresence(presented: boolean): void {
 }
 
 export interface GeneralImageCanvasResultProps {
+  readonly options?: ReactNode;
   readonly candidateId: string;
   readonly pixels: GeneralImagePixels;
   /** The document the result was made from; the layer shows only over that document. */
@@ -50,17 +49,7 @@ export function generalImageCanvasResultFrame(viewport: Readonly<{ zoom: number;
   return { left: viewport.panX, top: viewport.panY, width: size.width * viewport.zoom, height: size.height * viewport.zoom };
 }
 
-function useResultUrl(pixels: GeneralImagePixels | null): string | null {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    const data = pixels ? decodeGeneralImagePixels(pixels) : null;
-    if (!pixels || !data) { setUrl(null); return undefined; }
-    const next = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png({ data, width: pixels.width, height: pixels.height }))], { type: 'image/png' }));
-    setUrl(next);
-    return () => { URL.revokeObjectURL(next); };
-  }, [pixels]);
-  return url;
-}
+const useResultUrl = useCandidateImageUrl;
 
 /**
  * Reports a view’s presentation boundary and clears it on unmount. The host decides whether its controls can
@@ -151,7 +140,7 @@ function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keepLabel, keepDescriptionId, busy, advice, keepBlockedReason, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, candidateId, pixels, documentId, keepLabel, keepDescriptionId, busy, advice, keepBlockedReason, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
@@ -197,6 +186,7 @@ export function GeneralImageCanvasResult({ candidateId, pixels, documentId, keep
         <button type="button" className={ASK_CONTROL_CLASS} aria-expanded={onRequestRetry ? undefined : choosingReason} disabled={busy} onClick={() => onRequestRetry ? onRequestRetry() : setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={onDiscard}>{COPY.discard}</button>
       </div>
+      {options}
       {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}
       {keepBlockedReason ? <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> : null}
       {choosingReason ? <GeneralImageRetry busy={busy} onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} /> : null}

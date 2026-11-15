@@ -50,6 +50,7 @@ export interface GeneralImageProviderBackend extends Partial<GeneralImageImageVa
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
+  imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal): Promise<readonly GeneralImageServiceResult[]>;
 }
 
 export interface GeneralImageProviderEnvironment {
@@ -290,6 +291,47 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     });
   };
 
+  async function editImages(request: GeneralImageServiceRequest, count: 1 | 3, signal: AbortSignal): Promise<readonly GeneralImageServiceResult[]> {
+    if (!key || imageService === null) throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
+    const configuredCap = imageService.maxCostMicrosPerCall;
+    if (!finiteInteger(request.maxCostMicros, configuredCap, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
+    const geometry = imageEditGeometry(request.source.width, request.source.height);
+    const sourcePixels = decodeGeneralImagePixels(request.source);
+    const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
+    if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.');
+    const paddedSource = paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
+    const form = new FormData();
+    form.set('model', imageService.model?.trim() || DEFAULT_IMAGE_MODEL);
+    form.set('prompt', `The photo is centered in a transparent padded canvas. Keep the photo at its original size and position; do not zoom, crop, rotate, or reframe it. Apply this edit to the original photo: ${request.prompt}`);
+    form.set('n', String(count));
+    form.set('output_format', 'png');
+    form.set('size', geometry.width + 'x' + geometry.height);
+    form.append('image[]', pngBlob(geometry.width, geometry.height, paddedSource), 'source.png');
+    if (localMask !== null) form.set('mask', pngBlob(geometry.width, geometry.height, externalMask(localMask, request.source.width, request.source.height, geometry)), 'mask.png');
+    if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    let response: Response;
+    try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }
+    catch { throw new ImageServiceFailure('unknown', 'unknown'); }
+    if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
+    const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES * count);
+    if (!isRecord(payload) || !Array.isArray(payload.data) || payload.data.length !== count) throw new ImageServiceFailure('invalid', 'sent');
+    return await Promise.all(payload.data.map(async (data: unknown): Promise<GeneralImageServiceResult> => {
+    const imageBytes = isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
+      ? providerPngBytes(data.b64_json, geometry.width, geometry.height)
+      : null;
+    if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
+    const decoded = await decodePngPixels(imageBytes);
+    // Every carrier re-renders through the model; structurally unedited areas regain source detail.
+    const restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height);
+    const guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
+    const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, guarded.pixels);
+    if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
+    return {
+      pixels,
+      summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: { ...restored.measurements, ...guarded.measurements }, chargedMicros: configuredCap, costStatus: 'upper-bound',
+    };
+    }));
+  }
   return {
     ...(key ? createImageVariantSelectorProvider({ key, fetcher, routing }) : {}),
     async status(signal) {
@@ -469,44 +511,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new GeneralImageModelTurnError('provider-refused', receipt);
       return { proposal: decision, receipt };
     },
-    async imageEdit(request, signal) {
-      if (!key || imageService === null) throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
-      const configuredCap = imageService.maxCostMicrosPerCall;
-      if (!finiteInteger(request.maxCostMicros, configuredCap, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
-      const geometry = imageEditGeometry(request.source.width, request.source.height);
-      const sourcePixels = decodeGeneralImagePixels(request.source);
-      const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
-      if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.');
-      const paddedSource = paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
-      const form = new FormData();
-      form.set('model', imageService.model?.trim() || DEFAULT_IMAGE_MODEL);
-      form.set('prompt', `The photo is centered in a transparent padded canvas. Keep the photo at its original size and position; do not zoom, crop, rotate, or reframe it. Apply this edit to the original photo: ${request.prompt}`);
-      form.set('n', '1');
-      form.set('output_format', 'png');
-      form.set('size', geometry.width + 'x' + geometry.height);
-      form.append('image[]', pngBlob(geometry.width, geometry.height, paddedSource), 'source.png');
-      if (localMask !== null) form.set('mask', pngBlob(geometry.width, geometry.height, externalMask(localMask, request.source.width, request.source.height, geometry)), 'mask.png');
-      if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
-      let response: Response;
-      try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }
-      catch { throw new ImageServiceFailure('unknown', 'unknown'); }
-      if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
-      const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES);
-      const data = isRecord(payload) && Array.isArray(payload.data) ? payload.data[0] : null;
-      const imageBytes = isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
-        ? providerPngBytes(data.b64_json, geometry.width, geometry.height)
-        : null;
-      if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
-      const decoded = await decodePngPixels(imageBytes);
-      // Every carrier re-renders through the model; structurally unedited areas regain source detail.
-      const restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height);
-      const guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
-      const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, guarded.pixels);
-      if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
-      return {
-        pixels,
-        summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: { ...restored.measurements, ...guarded.measurements }, chargedMicros: configuredCap, costStatus: 'upper-bound',
-      };
-    },
+    imageEdit: async (request, signal) => (await editImages(request, 1, signal))[0]!,
+    imageEditMany: (request, count, signal) => editImages(request, count, signal),
   };
 }

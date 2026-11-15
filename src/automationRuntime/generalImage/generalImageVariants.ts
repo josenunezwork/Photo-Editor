@@ -46,13 +46,13 @@ export class GeneralImageImageVariantsReviewHolds {
 }
 
 export function generalImageVariantsCapacity(input: Readonly<{
-  enabled: boolean; source: GeneralImageAsset; mask: GeneralImageAsset | null;
+  humanSelection?: boolean; enabled: boolean; source: GeneralImageAsset; mask: GeneralImageAsset | null;
   candidateSlots: number; retainedPixels: number; remainingImageCalls: number; imageCeilingMicros: number; remainingImageMicros: number;
   expertReviewCeilingMicros: number; remainingReviewCalls: number; remainingModelMicros: number; selectorCeilingMicros: number;
 }>): GeneralImageImageVariantsCapacity {
   const fits = (count: GeneralImageImageVariantCount) => input.enabled && input.imageCeilingMicros > 0 && input.expertReviewCeilingMicros > 0 && input.selectorCeilingMicros > 0
     && input.remainingImageCalls >= count && input.remainingImageMicros >= count * input.imageCeilingMicros
-    && input.remainingReviewCalls >= count + 1 && input.remainingModelMicros >= count * input.expertReviewCeilingMicros + input.selectorCeilingMicros
+    && (input.humanSelection || input.remainingReviewCalls >= count + 1 && input.remainingModelMicros >= count * input.expertReviewCeilingMicros + input.selectorCeilingMicros)
     && input.retainedPixels + count * input.source.width * input.source.height <= GENERAL_IMAGE_LIMITS.maxTotalPixels
     && imageVariantsFitBounds({ width: input.source.width, height: input.source.height, hasMask: input.mask !== null, variants: count, availableCandidateSlots: input.candidateSlots });
   return Object.freeze({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, maxVariantsNow: fits(3) ? 3 : fits(2) ? 2 : 0, remainingImageCalls: Math.max(0, input.remainingImageCalls), imageCeilingMicros: Math.max(0, input.imageCeilingMicros), remainingImageMicros: Math.max(0, input.remainingImageMicros), expertReviewCeilingMicros: Math.max(0, input.expertReviewCeilingMicros), remainingReviewCalls: Math.max(0, input.remainingReviewCalls), remainingModelMicros: Math.max(0, input.remainingModelMicros), candidateSlots: Math.max(0, input.candidateSlots), selectorCalls: 1, selectorCeilingMicros: Math.max(0, input.selectorCeilingMicros) });
@@ -99,7 +99,7 @@ export interface GeneralImageVariantsRunPorts {
   readonly accountSelector: (result: GeneralImageImageVariantsSelectResult | null, batchId: string) => boolean;
   readonly journal: (summary: string) => void;
 }
-export type GeneralImageVariantsRunOutcome = Readonly<{ kind: 'selected'; candidate: GeneralImageCandidate }> | Readonly<{ kind: 'partial' | 'stale'; summary: string }>;
+export type GeneralImageVariantsRunOutcome = Readonly<{ kind: 'selected'; candidate: GeneralImageCandidate }> | Readonly<{ kind: 'human'; summary: string }> | Readonly<{ kind: 'partial' | 'stale'; summary: string }>;
 
 /** One generation settlement barrier precedes independent reviews and the private worker choice. */
 export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPorts): Promise<GeneralImageVariantsRunOutcome> {
@@ -119,13 +119,18 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
   };
   try {
     if (!ports.current() || !worker.imageVariants || !worker.selectImageVariants || !worker.finishImageVariants) return stale();
-    const raw = await ports.operation('image-edit', () => worker.imageVariants!(request, signal));
+    const streamed = new Map<string, GeneralImageCandidate | null>();
+    const addOutcome = async (outcome: import('@/lib/automation/generalImage/imageVariantTypes').GeneralImageImageVariantOutcome) => {
+      if (!ports.current() || outcome.kind !== 'candidate' || streamed.has(outcome.receipt.variantId)) return;
+      streamed.set(outcome.receipt.variantId, await ports.add(outcome));
+    };
+    const raw = await ports.operation('image-edit', () => worker.imageVariants!(request, signal, request.humanSelection ? addOutcome : undefined));
     const parsed = parseGeneralImageImageVariantsResult(raw);
     result = parsed;
     if (!result || result.taskId !== request.taskId || result.intentEpoch !== request.intentEpoch || result.requestId !== request.requestId || result.outcomes.length !== request.variants.length
       || new Set(result.outcomes.map(outcome => outcome.receipt.ordinal)).size !== request.variants.length
       || result.outcomes.some(outcome => outcome.receipt.taskId !== request.taskId || outcome.receipt.intentEpoch !== request.intentEpoch || outcome.receipt.batchId !== result!.batchId || outcome.receipt.ordinal >= request.variants.length || outcome.receipt.reservedMicros !== request.maxCostMicrosPerCall)
-      || !holds.bind(result)) { result = null; return partial(COPY.invalid); }
+      || result.humanSelection !== request.humanSelection || !request.humanSelection && !holds.bind(result)) { result = null; return partial(COPY.invalid); }
     if (!ports.current()) return stale();
     ports.accountImages(result);
     ports.journal(COPY.settled(result.outcomes.length));
@@ -133,9 +138,13 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
     for (const outcome of result.outcomes) {
       if (!ports.current()) return stale();
       if (outcome.kind !== 'candidate') continue;
-      const candidate = await ports.add(outcome);
+      const candidate = streamed.has(outcome.receipt.variantId) ? streamed.get(outcome.receipt.variantId)! : await ports.add(outcome);
       if (!ports.current()) return stale();
       if (candidate) candidates.push({ variantId: outcome.receipt.variantId, candidate });
+    }
+    if (request.humanSelection) {
+      if (!(await finishBatch())) return ports.current() ? partial(COPY.partial) : stale();
+      return { kind: 'human', summary: COPY.humanChoice };
     }
     for (const entry of candidates) {
       if (!ports.current()) return stale();

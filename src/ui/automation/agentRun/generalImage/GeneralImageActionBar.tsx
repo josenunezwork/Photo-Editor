@@ -15,7 +15,7 @@ const RESULT_PHASES = new Set<GeneralImageTaskPhase>(['ready', 'partial', 'unsup
 /** Whether the selected result may be kept: the one rule the action bar and the result layer over the photo share. */
 export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarProps, 'selected' | 'view'>): boolean {
   const { selected, view } = props;
-  if (!selected || !view || view.imageVariantsPending || selected.hardChecks !== 'passed' || view.pendingDirection !== null
+  if (!selected || !view || view.imageVariantsPending && !view.humanCandidates || selected.hardChecks !== 'passed' || view.pendingDirection !== null
     || ((selected.composition !== undefined || selected.nativeAdjustmentStep !== undefined) && !selected.stagedCompositionId)) return false;
   const changed = selected.measurement.changedPixels;
   const structuralCutout = selected.composition?.kind === 'source-cutout' && !!selected.stagedCompositionId;

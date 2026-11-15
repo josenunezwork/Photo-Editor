@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Added
 
+- Ask can request three image-engine options with a remembered 1-or-3 choice and an upfront cost disclosure. Hover or use the keyboard to compare options on the photo; Keep adds only the selected one, with Undo.
+
 - Local `photos:judge` reports compare Ask starting points and typed requests on real photographs, with contact sheets, timings and review flags; nothing is kept or uploaded.
 
 - Bounded, provider-free catalogue tone correction with explicit policies, native editable effects, per-image operation reports and failure continuation.

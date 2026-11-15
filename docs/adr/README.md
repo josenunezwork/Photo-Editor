@@ -120,3 +120,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0111 | [Ask Gives the Photo the Stage](0111-ask-gives-the-photo-the-stage.md) — temporary panel rail, transition fitting and one canvas control row |
 | 0112 | [Graphite chrome for the dark editor](0112-graphite-theme.md) |
 | 0113 | [Observe Ask on Local Photographs](0113-local-ask-photo-diagnostics.md) — bridge imports and real Ask controls, private diagnostic observations |
+| 0114 | [A Person Chooses Their Image Options](0114-human-engine-candidates.md) — optional human candidates, multiplied spending and one Keep |
