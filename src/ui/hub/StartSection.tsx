@@ -101,7 +101,7 @@ export interface StartSectionProps {
   onOpenProjects: () => void;
 }
 
-const ROW_BUTTON = 'focus-ring flex min-h-7 min-w-0 items-center gap-2 rounded bg-[var(--control-fill)] px-2.5 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover';
+const ROW_BUTTON = 'focus-ring flex min-h-7 min-w-0 items-center gap-2 rounded bg-[var(--control-fill)] px-2.5 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
 const ROW_ICON = 'h-4 w-4 shrink-0 text-secondary';
 
 /** Photo entry and local samples, with specialist starting tools in a remembered disclosure. */
@@ -136,14 +136,14 @@ export function StartSection({
 
         <HubPhotoEntry onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage} />
         <HubSamplePhotos />
-        <button aria-label={sampleMeta.ariaLabel} className="focus-ring mt-4 inline-flex min-h-7 items-center gap-2 rounded px-1 text-[12px] text-secondary hover:text-primary" onClick={onCreateSample} type="button">
+        <button aria-label={sampleMeta.ariaLabel} className="focus-ring mt-4 inline-flex min-h-7 items-center gap-2 rounded px-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onCreateSample} type="button">
           <Sparkles aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
         </button>
 
         <button
           aria-controls="empty-start-more-options"
           aria-expanded={moreOpen}
-          className="focus-ring mt-4 flex min-h-7 max-w-[480px] w-full items-center justify-between rounded px-1 py-1.5 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary"
+          className="focus-ring mt-4 flex min-h-7 max-w-[480px] w-full items-center justify-between rounded px-1 py-1.5 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={toggleMore}
           type="button"
         >

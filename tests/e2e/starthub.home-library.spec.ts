@@ -1,0 +1,95 @@
+import { expect, test } from '@playwright/test';
+
+import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { assertNoViewportOverflow, collectBrowserErrors, dropImagePngsOnto, getStatus, libraryApi, makeImagePngDataTransfer, openFreshEditor } from './helpers';
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+  test(`photo-first start and illustrated sample at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const errors = collectBrowserErrors(page);
+    await openFreshEditor(page);
+    const hub = page.locator('#project-hub');
+    await expect(hub.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeVisible();
+    await expect(hub).toContainText(START_SECTION_COPY.description);
+    const open = hub.getByRole('button', { name: 'Open File', exact: true });
+    await expect(open).toBeVisible();
+    expect(await open.evaluate(element => getComputedStyle(element).height)).toBe('28px');
+    expect(await open.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(58, 58, 60)');
+    await assertNoViewportOverflow(page);
+    const sample = hub.getByRole('button', { name: START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleCitrus), exact: true });
+    await sample.focus();
+    await page.keyboard.press('Enter');
+    await expect(hub).toBeHidden();
+    await expect.poll(async () => (await getStatus(page)).document?.width).toBe(640);
+    await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
+    const ask = page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true });
+    await expect(ask).toBeVisible();
+    await ask.click();
+    await expect(page.locator('[data-ask-composer="true"]')).toBeVisible();
+    errors.assertClean();
+  });
+}
+
+test('the open hub accepts a photo outside the entry area without duplicate tabs', async ({ page }) => {
+  await openFreshEditor(page);
+  const target = page.locator('#project-hub');
+  const textDrag = await page.evaluateHandle(() => { const data = new DataTransfer(); data.setData('text/plain', 'Just text'); return data; });
+  await target.dispatchEvent('dragenter', { dataTransfer: textDrag });
+  await expect(page.getByRole('status', { name: 'Drop image or GIMPshop project to open it' })).toBeHidden();
+  await textDrag.dispose();
+  const transfer = await makeImagePngDataTransfer(page, ['dropped-photo.png']);
+  await target.dispatchEvent('dragenter', { dataTransfer: transfer });
+  const drop = page.getByRole('status', { name: 'Drop image or GIMPshop project to open it' });
+  await expect(drop).toBeVisible();
+  await target.dispatchEvent('drop', { dataTransfer: transfer });
+  await transfer.dispose();
+  await expect(target).toBeHidden();
+  await expect(drop).toBeHidden();
+  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
+  await expect(page.locator('[data-document-tab]')).toHaveCount(1);
+});
+
+test('recent projects retain photo entry, thumbnails, edit times and hover actions after reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openFreshEditor(page);
+  const api = libraryApi(page);
+  const created = await api.createProject('Weekend photos');
+  await page.locator('[data-hub-nav="projects"]').click();
+  const card = page.locator(`[data-project-card="${created.id}"]`);
+  await dropImagePngsOnto(page, card, ['weekend.png']);
+  await expect(page.locator(`[data-project-card-cover="${created.id}"]`)).toBeVisible();
+  await page.reload();
+  await expect(card).toBeVisible();
+  await expect(page.getByRole('heading', { name: START_SECTION_COPY.recentProjects })).toBeVisible();
+  await expect(page.locator('#project-hub').getByRole('button', { name: 'Open File', exact: true })).toHaveCount(1);
+  await expect(card).toContainText(PROJECT_CARD_COPY.edited('Just now'));
+  await card.hover();
+  const open = page.getByRole('button', { name: PROJECT_CARD_COPY.openProject('Weekend photos'), exact: true });
+  await expect(open).toHaveCSS('opacity', '1');
+  await expect(page.getByRole('button', { name: 'Project actions for Weekend photos', exact: true })).toHaveCSS('opacity', '1');
+  await open.click();
+  await expect(page.locator(`[data-project-detail="${created.id}"]`)).toBeVisible();
+  await assertNoViewportOverflow(page);
+});
+
+
+test('paste opens a clipboard image through the visible photo entry', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openFreshEditor(page);
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 48; canvas.height = 32;
+    const painter = canvas.getContext('2d');
+    if (!painter) throw new Error('Could not make clipboard fixture');
+    painter.fillStyle = '#b07040'; painter.fillRect(0, 0, 48, 32);
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('Missing clipboard image'))));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  });
+  await page.getByRole('button', { name: emptyCanvasActionMeta('paste').ariaLabel, exact: true }).click();
+  await expect(page.locator('#project-hub')).toBeHidden();
+  await expect.poll(async () => (await getStatus(page)).document?.width).toBe(48);
+  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
+});

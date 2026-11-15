@@ -169,7 +169,7 @@ export function ProjectCard({
         </div>
       </button>
 
-      <button aria-label={PROJECT_CARD_COPY.openProject(project.name)} className="focus-ring absolute left-2 top-2 inline-flex h-7 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[12px] text-primary opacity-0 transition-opacity hover:bg-hover focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100" onClick={() => onOpen(project.id)} type="button">
+      <button aria-label={PROJECT_CARD_COPY.openProject(project.name)} className="focus-ring absolute left-2 top-2 inline-flex h-7 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[12px] text-primary opacity-0 transition-opacity hover:bg-hover focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:opacity-100" onClick={() => onOpen(project.id)} type="button">
         <Pencil aria-hidden="true" className="h-3.5 w-3.5" />{PROJECT_CARD_COPY.openAction}
       </button>
 

@@ -9545,6 +9545,7 @@ export function CanvasView() {
       id="canvas-workspace"
       tabIndex={-1}
       onDragEnter={(event) => {
+        if (!Array.from(event.dataTransfer.types).includes('Files')) return;
         event.preventDefault();
         setDragActive(true);
       }}

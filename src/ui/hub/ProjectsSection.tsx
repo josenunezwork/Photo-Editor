@@ -1,7 +1,7 @@
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 
-import { Cloud, FolderKanban, FolderPlus } from 'lucide-react';
+import { Cloud, FolderInput, FolderKanban, FolderPlus } from 'lucide-react';
 
 import {
   DIRECTORY_SCAN_MAX_DEPTH,
@@ -32,7 +32,7 @@ import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
-import { DROP_SOURCE_READ_FAILED, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { DROP_SOURCE_READ_FAILED, importFolderTooltip, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
@@ -716,7 +716,10 @@ export function ProjectsSection() {
                   })}
                 </div>
               ) : null}
-              <div className="ml-auto flex items-center gap-2">
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <button aria-label={PROJECTS_SECTION_COPY.importFolderLabel} className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11" onClick={() => void actions?.openFolderPicker()} title={importFolderTooltip()} type="button">
+                  <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />{PROJECTS_SECTION_COPY.importFolder}
+                </button>
                 <div data-project-sort={sortOrder}>
                   <Select
                     className="w-28"
