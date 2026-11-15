@@ -51,7 +51,7 @@ can be overridden independently for appearance themes; the existing light palett
 --radius:                8px;
 --radius-panel:          12px;
 --radius-floating:       10px;
---bg-floating:           color-mix(in srgb, var(--bg-canvas) 80%, transparent);
+--bg-floating:           color-mix(in srgb, var(--bg-canvas) 85%, transparent);
 --material-blur:         20px;
 --toolbar-w:             52px;
 --panel-w:               288px;
@@ -68,9 +68,10 @@ chrome `rounded-floating` (10px), and primary dialog actions `rounded-full`.
 
 Separation comes from tone steps and a 9% white hairline. Field and segmented-control outlines keep
 the stronger `--border-control`, with at least 3:1 against input, panel, raised and hover surfaces.
-Floating popovers and the canvas overlay hooks use `.floating-material`: an 80% canvas-tone fill
+Floating popovers and the canvas overlay hooks use `.floating-material`: an 85% canvas-tone fill
 and 20px backdrop blur. Without filter support, or with reduced transparency requested, they use an
-opaque raised fill. Panels and dialogs stay opaque. State toast washes remain opaque for contrast.
+opaque raised fill. Panels and dialogs stay opaque. Toasts keep their state-coloured frames and icons.
+The initial 80% trial put blue glyphs below 3:1 over white; 85% raises them to 3.31:1.
 Existing shadow weights and keyboard/focus treatments remain unchanged.
 
 The values above mirror `src/theme/tokens.css`; when a token changes, change it in `tokens.css`

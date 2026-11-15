@@ -104,14 +104,14 @@
 
   /* Grouping the hooks in :is() keeps material stronger than a background utility. */
   :is(.floating-material, [data-canvas-bottom-controls='true'],
-      [data-canvas-toast-stack='true'] .bg-panel, [data-notification-center-open='true']) {
+      [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
     border-radius: var(--radius-floating);
     background-color: var(--bg-panel-raised);
   }
 
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     :is(.floating-material, [data-canvas-bottom-controls='true'],
-        [data-canvas-toast-stack='true'] .bg-panel, [data-notification-center-open='true']) {
+        [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
       background-color: var(--bg-floating);
       -webkit-backdrop-filter: blur(var(--material-blur));
       backdrop-filter: blur(var(--material-blur));
@@ -120,7 +120,7 @@
 
   @media (prefers-reduced-transparency: reduce) {
     :is(.floating-material, [data-canvas-bottom-controls='true'],
-        [data-canvas-toast-stack='true'] .bg-panel, [data-notification-center-open='true']) {
+        [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
       background-color: var(--bg-panel-raised);
       -webkit-backdrop-filter: none;
       backdrop-filter: none;

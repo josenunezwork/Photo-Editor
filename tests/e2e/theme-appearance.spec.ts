@@ -228,6 +228,9 @@ test('personal accent changes leave stable action and control-border roles uncha
 
 test('Graphite floating material has a solid reduced-transparency fallback', async ({ page }) => {
   await openFreshEditor(page);
+  await page.locator('#project-hub').getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('button', { name: 'Open the layered sample document' }).click();
+  await expect(page.locator('#project-hub')).toHaveCount(0);
   await page.getByRole('button', { name: 'File', exact: true }).first().click();
   const menu = page.getByRole('menu').first();
   await expect(menu).toBeVisible();
@@ -235,7 +238,7 @@ test('Graphite floating material has a solid reduced-transparency fallback', asy
     const style = getComputedStyle(element);
     return { background: style.backgroundColor, blur: style.backdropFilter, radius: style.borderRadius };
   });
-  expect(material.background).toContain('/ 0.8)');
+  expect(material.background).toContain('/ 0.85)');
   expect(material.blur).toBe('blur(20px)');
   expect(material.radius).toBe('10px');
 

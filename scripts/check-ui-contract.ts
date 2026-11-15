@@ -438,8 +438,7 @@ export const BARE_PLURAL_PATTERN = new RegExp(
 /**
  * The copy rules' backlogs, measured 2026-09-15 on the tree that cleared the sweep.
  *
- * Same two-way shape as `PROSE_ON_RAISED_BACKLOG`: a file that rises fails, a
- * file that drops below its number fails ("lower this to N"), and a file absent
+ * A file that rises fails, a file that drops below its number fails ("lower this to N"), and a file absent
  * from the map must be at zero. So they can only ratchet down.
  *
  * One map PER RULE rather than one shared map, so a single rule can be run and

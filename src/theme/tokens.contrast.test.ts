@@ -258,12 +258,16 @@ describe('Graphite shared chrome', () => {
   it('keeps material prose readable over even a white photograph', () => {
     const canvas = tokenValue(':root', 'bg-canvas');
     const brightestMaterial = '#' + [1, 3, 5].map((i) =>
-      Math.round(parseInt(canvas.slice(i, i + 2), 16) * 0.8 + 255 * 0.2)
+      Math.round(parseInt(canvas.slice(i, i + 2), 16) * 0.85 + 255 * 0.15)
         .toString(16).padStart(2, '0'),
     ).join('');
     for (const text of ['text-primary', 'text-secondary', 'text-muted']) {
       expect(contrastRatio(tokenValue(':root', text), brightestMaterial), text)
         .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+    }
+    for (const glyph of ['accent', 'danger', 'success-border', 'border-control']) {
+      expect(contrastRatio(tokenValue(':root', glyph), brightestMaterial), glyph)
+        .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
     }
   });
 

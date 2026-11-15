@@ -45,7 +45,7 @@
   --radius: 8px;
   --radius-panel: 12px;
   --radius-floating: 10px;
-  --bg-floating: color-mix(in srgb, var(--bg-canvas) 80%, transparent);
+  --bg-floating: color-mix(in srgb, var(--bg-canvas) 85%, transparent);
   --material-blur: 20px;
   --toolbar-w: 52px;
   --panel-w: 288px;

@@ -11,10 +11,10 @@ blue carries white action labels. State hues and action fills remain separate ro
 
 Raised and hover surfaces admit primary, secondary and muted text above 4.5:1; active rows retain
 primary prose. Control boundaries retain at least 3:1. Panel separation uses tone and a 9% white
-hairline instead of near-black grooves. Floating material uses an 80% opaque fill with backdrop blur,
+hairline instead of near-black grooves. Floating material uses an 85% opaque fill with backdrop blur,
 with opaque fallbacks for reduced transparency and unsupported filters. The 13px base-size trial
 failed the census, so existing text sizes stay in place. Panels stay opaque and no
-shadow weight increases. The design system records measured contrasts and the token mirror.
+shadow weight increases. The 80% trial left blue glyphs at 2.80:1 over white; 85% gives 3.31:1. The design system records measured contrasts and the token mirror.
 
 The default accent, WebGL surround and install chrome mirror the new tokens so the loaded editor
 matches its stylesheet. Existing saved accents remain personal choices. Token names, persisted
