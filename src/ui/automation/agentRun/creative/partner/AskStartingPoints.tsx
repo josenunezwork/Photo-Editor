@@ -56,7 +56,7 @@ export function AskStartingPoints({
       return <div key={group} role="group" aria-label={ASK_COPY[group]} className="grid gap-1">
         <p className="text-[11px] leading-4 text-secondary">{ASK_COPY[group]}</p>
         {tilesActive ? (
-          <div className="grid grid-cols-4 gap-1.5" data-ask-starter-tiles={group}>
+          <div className="grid grid-cols-4 gap-1" data-ask-starter-tiles={group}>
             {starters.map(starter => renderTileStarter(starter, room))}
           </div>
         ) : (
@@ -65,9 +65,9 @@ export function AskStartingPoints({
         {/* The rest of the moods open where the moods are, not below an unrelated row. */}
         {group === 'moods' && extraMoods.length > 0 ? <details className="text-[12px] text-secondary"
           onToggle={event => onMoreMoodsOpenChange?.(event.currentTarget.open)}>
-          <summary className="focus-ring w-fit cursor-pointer rounded py-1 hover:text-primary">{ASK_COPY.moreMoods}</summary>
+          <summary className={`focus-ring w-fit cursor-pointer rounded py-1 hover:text-primary ${ASK_SHORT_CHROME.starterSummary}`}>{ASK_COPY.moreMoods}</summary>
           {tilesActive ? (
-            <div className="mt-1.5 grid grid-cols-4 gap-1.5" data-ask-starter-tiles="more-moods">
+            <div className="mt-1.5 grid grid-cols-4 gap-1" data-ask-starter-tiles="more-moods">
               {extraMoods.map(starter => renderTileStarter(starter, 'featured'))}
             </div>
           ) : (

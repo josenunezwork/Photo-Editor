@@ -326,7 +326,7 @@ export function AskExperience(props: AskExperienceProps) {
         {imageUrl ? <img src={imageUrl} alt="" decoding="async"
           className={`h-full w-full object-cover transition-opacity duration-150 ${lookUrl ? 'opacity-100' : 'opacity-65'}`} /> : null}
       </span>
-      <span className="w-full px-0.5 py-1 text-center text-[11px] leading-3.5 text-primary">{starter.label}</span>
+      <span className="w-full overflow-hidden text-ellipsis whitespace-nowrap px-0.5 py-0.5 text-center text-[11px] leading-3.5 tracking-tight text-primary">{starter.label}</span>
     </button>;
   };
   const replacementNotice = draftReplacement?.announcement ?? null;
