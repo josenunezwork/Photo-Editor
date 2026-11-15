@@ -213,22 +213,33 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   });
 }
 
-it('refuses competing jobs before executing a step and permits an explicit override', () => {
+it('warns once for competing jobs and retains explicit strict admission', () => {
   const busy = 'echo "999999 1 node /other/node_modules/.bin/vitest run"';
-  const refused = gateCli(['--only', 'editor-unit'], busy);
+  for (const flag of [[], ['--allow-concurrent']]) {
+    const allowed = gateCli(['--only', 'editor-unit', ...flag], busy);
+    expect(allowed.status).toBe(0);
+    expect(allowed.stderr.trim().split('\n')).toHaveLength(1);
+    expect(allowed.stderr).toContain('Warning: 1 competing gate/test job(s)');
+    expect(allowed.stdout).toContain('GATE_RESULT=GREEN scope=only:editor-unit');
+    expect(allowed.stdout).toContain('unit-groups=editor-unit');
+    expect(allowed.stdout).toContain('RAN editor-unit');
+  }
+  const refused = gateCli(['--check-jobs'], busy);
   expect(refused.status).toBe(1);
   expect(refused.stderr).toContain('Another gate/test job is active');
   expect(refused.stdout).not.toContain('=== editor-unit:');
-  const override = gateCli(['--only', 'editor-unit', '--allow-concurrent'], busy);
-  expect(override.status).toBe(0);
-  expect(override.stdout).toContain('GATE_RESULT=GREEN scope=only:editor-unit');
-  expect(override.stdout).toContain('unit-groups=editor-unit');
-  expect(override.stdout).toContain('RAN editor-unit');
-  expect(override.stdout).not.toContain('NOT RUN');
+  expect(gateCli(['--check-jobs', '--allow-concurrent'], busy).status).toBe(1);
+  const quiet = gateCli(['--check-jobs']);
+  expect(quiet.status).toBe(0);
+  expect(quiet.stdout).toContain('No competing gate/test jobs.');
+  expect(quiet.stdout).not.toContain('SELECT');
 });
 
-it('refuses unreadable process state and supports explicit fail-fast', () => {
-  expect(gateCli(['--only', 'editor-unit'], 'exit 1').status).toBe(1);
+it('warns on unreadable process state unless strict admission is requested and supports fail-fast', () => {
+  const unknown = gateCli(['--only', 'editor-unit'], 'exit 1');
+  expect(unknown.status).toBe(0);
+  expect(unknown.stderr).toContain('Warning: cannot inspect active jobs');
+  expect(gateCli(['--check-jobs'], 'exit 1').status).toBe(1);
   const failed = gateCli(['--full', '--fail-fast'], 'exit 0', 'exit 2');
   expect(failed.status).toBe(1);
   expect(failed.stdout).toContain('GATE_RESULT=RED:pins scope=full');

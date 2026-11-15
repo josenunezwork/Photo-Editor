@@ -490,10 +490,11 @@ export async function main(argv = process.argv.slice(2)) {
   const options = parseOptions(argv);
   if (!options.plan) {
     const processes = spawnSync('ps', ['-eo', 'pid=,ppid=,command='], { encoding: 'utf8' });
-    if (processes.status !== 0 && !options.allowConcurrent) throw new Error('Cannot inspect active jobs. Retry or explicitly use --allow-concurrent.');
+    if (processes.status !== 0 && options.checkJobs) throw new Error('Cannot inspect active jobs.');
     const conflicts = competingJobs(processes.stdout ?? '', process.pid);
-    if (conflicts.length && !options.allowConcurrent) throw new Error(`Another gate/test job is active; wait for it to finish or explicitly use --allow-concurrent:\n${conflicts.map(row => `${row.pid} ${row.command}`).join('\n')}`);
-    if (conflicts.length) console.warn('Concurrency override: timings do not represent quiet-machine performance.');
+    if (conflicts.length && options.checkJobs) throw new Error(`Another gate/test job is active:\n${conflicts.map(row => `${row.pid} ${row.command}`).join('\n')}`);
+    if (processes.status !== 0) console.warn('Warning: cannot inspect active jobs; timings may include contention.');
+    else if (conflicts.length) console.warn(`Warning: ${conflicts.length} competing gate/test job(s); timings may include contention (use --check-jobs for strict admission).`);
     if (options.checkJobs) { console.log('No competing gate/test jobs.'); return; }
   }
   const files = listFiles();
