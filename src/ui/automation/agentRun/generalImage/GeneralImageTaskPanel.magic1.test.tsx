@@ -7,6 +7,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { GeneralImageTaskPanel, type GeneralImageTaskPanelProps } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_FAILURE_HELP_COPY } from './generalImageFailureHelp';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -373,4 +375,34 @@ it('forgets a failed starter connection without capturing or sending', async () 
   await waitFor(() => expect(generalImageSessionSetup.get()).toBeNull());
   expect(capture).not.toHaveBeenCalled();
   expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+});
+
+describe('failure that helps: plain sentence, single next action, and zero raw provider text', () => {
+  it('offers Change the Request on unsupported edits, Try Again on timeouts, Try on Device on spending stops, and hides raw error text everywhere', async () => {
+    offer();
+    const live = liveController();
+    const onTryOnDevice = vi.fn();
+    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), onTryOnDevice });
+    const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
+
+    live.setView({ ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'expired', canContinue: false, goal: 'Make the tote forest green', source, error: 'RAW_PROVIDER_TIMEOUT_TRACE_504' });
+    expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(RESULT_COPY.timeExpired);
+    expect(document.body.textContent).not.toContain('RAW_PROVIDER_TIMEOUT_TRACE_504');
+    fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['try-again'] }));
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(2));
+
+    live.setView({ ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'failed', terminalReason: 'model-allowance', goal: 'Make the tote forest green', source, error: 'RAW_BILLING_TRACE' });
+    expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(RESULT_COPY.spendingStopped);
+    expect(document.body.textContent).not.toContain('RAW_BILLING_TRACE');
+    fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['try-on-device'] }));
+    expect(onTryOnDevice).toHaveBeenCalledExactlyOnceWith('Make the tote forest green');
+
+    live.setView({ ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'unsupported', goal: 'Make the tote forest green', source, error: 'RAW_SAFETY_REJECT' });
+    expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(RESULT_COPY.unsupported);
+    expect(document.body.textContent).not.toContain('RAW_SAFETY_REJECT');
+    expect(screen.getByRole('button', { name: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['change-request'] })).toBeTruthy();
+  });
 });

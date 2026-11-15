@@ -30,10 +30,11 @@ export interface GeneralImageTaskHostProps {
   readonly actions: CanvasActions | null;
   readonly onClose: () => void;
   readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
+  readonly onTryOnDevice?: (goal: string) => void;
 }
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
-export function GeneralImageTaskHost({ initialGoal, express = false, revealAddress = false, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete }: GeneralImageTaskHostProps) {
+export function GeneralImageTaskHost({ initialGoal, express = false, revealAddress = false, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice }: GeneralImageTaskHostProps) {
   const [handoff, setHandoff] = useState<GeneralImageCollectionHandoff | null>(null);
   const [learningPairingAddress, setLearningPairingAddress] = useState('');
   const [methodLibraryRefreshToken, setMethodLibraryRefreshToken] = useState(0);
@@ -69,7 +70,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
         parkedHandoff.current = next; setHandoff(next); setLearningPairingAddress(address);
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
-    {!collection || handoff ? <GeneralImageTaskPanel key={handoff?.kind ?? 'single'} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={handoff?.source.context.projectId ?? projectId} projects={projects} onClose={onClose} onComplete={onComplete} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    {!collection || handoff ? <GeneralImageTaskPanel key={handoff?.kind ?? 'single'} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={handoff?.source.context.projectId ?? projectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
     previewPhoto={() => createAskPhotoPreviewUrl(actions?.sampleMergedPixels?.() ?? null, 240)}
