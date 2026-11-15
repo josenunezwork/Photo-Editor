@@ -20,6 +20,8 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
+import { AskAreaCanvasOverlay } from '@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay';
+import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
 import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
@@ -682,11 +684,17 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
       || photo !== null && askOnDeviceGraphV1(text, photo, sessionRef.current?.peekPhotoStatistics?.() ?? null) !== null);
   };
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
-    if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && generalImageSessionSetup.get() !== null
-      && !onDeviceServes(input.text)) {
-      setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
-      changeDraft({ text: '', context: null });
-      return;
+    if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && !onDeviceServes(input.text)) {
+      if (generalImageSessionSetup.get() !== null) {
+        setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+        changeDraft({ text: '', context: null });
+        return;
+      }
+      if (engineOffered && resolveActiveAskArea(useEditorStore.getState().document).hasArea) {
+        openEngine(input.text);
+        changeDraft({ text: '', context: null });
+        return;
+      }
     }
     return onInput(input, scopeSettled, expectedSession);
   };
@@ -963,6 +971,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
           sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}</div> }} />
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={view} onInput={onInput} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
+      <AskAreaCanvasOverlay
+        active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
+        suppressed={generalImageOpen || regionReview !== null || view.currentDraft !== null}
+        sampleMergedPixels={actions?.sampleMergedPixels}
+        composerRef={composerRef}
+      />
     </>}
   </div>;
 }

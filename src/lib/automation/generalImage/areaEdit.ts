@@ -316,8 +316,8 @@ export function planAreaEditCrop(
   const pad = Math.max(MIN_CONTEXT_PADDING_PX, Math.round(Math.max(bounds.width, bounds.height) * CONTEXT_PADDING_FRACTION));
   let x0 = Math.max(0, bounds.x - pad);
   let y0 = Math.max(0, bounds.y - pad);
-  let x1 = Math.min(documentWidth, bounds.x + bounds.width + pad);
-  let y1 = Math.min(documentHeight, bounds.y + bounds.height + pad);
+  const x1 = Math.min(documentWidth, bounds.x + bounds.width + pad);
+  const y1 = Math.min(documentHeight, bounds.y + bounds.height + pad);
   let cropW = x1 - x0;
   let cropH = y1 - y0;
 

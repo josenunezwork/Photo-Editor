@@ -13,6 +13,8 @@ import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { createAskPhotoPreviewUrl } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
+import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { useEditorStore } from '@/state/editorStore';
 
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
 
@@ -78,10 +80,13 @@ export function GeneralImageTaskHost({ initialGoal, express = false, revealAddre
       if (!actions?.generalImage) return null;
       const workerStatus = lastWorkerStatus.current;
       const providerTarget = workerStatus?.imageService ?? (workerStatus ? { provider: workerStatus.provider } : null);
+      const activeArea = selection !== 'ignore' ? resolveActiveAskArea(useEditorStore.getState().document) : null;
+      const effectiveSelection = activeArea?.ignoredDocumentSelection ? 'ignore' : selection;
       return actions.generalImage.capture(signal, {
-        selection,
+        selection: effectiveSelection,
+        areaMask: effectiveSelection !== 'ignore' ? activeArea?.featheredMask ?? null : null,
         providerTarget,
-        areaEdit: selection !== 'ignore',
+        areaEdit: effectiveSelection !== 'ignore',
       });
     }}
     pairWorker={async (pairingAddress, signal) => {

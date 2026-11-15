@@ -9,6 +9,8 @@ import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/cr
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { AskStartingPoints, type AskStarterTileRoom } from './AskStartingPoints';
 import { AskComposer } from './AskComposer';
+import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
+import { setAskAreaToolMode } from './area/askAreaState';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar } from './AskPhotoDraft';
@@ -164,6 +166,7 @@ export function AskExperience(props: AskExperienceProps) {
     && (view.decision === null || view.decision.kind === 'keep-review' || view.decision.kind === 'partial');
   const submit = () => {
     if (!canSubmit) return;
+    setAskAreaToolMode('idle');
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
     if (action === 'steer' && draft.context) emit({ type: 'steer', text: draft.text, context: draft.context });
@@ -590,6 +593,8 @@ export function AskExperience(props: AskExperienceProps) {
           engineStarters={engineStarters} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} />
       </div> : null}
       <AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
+        areaControls={hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
+        areaTools={hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
         disabledReason={duplicateReason ? null : disabledReason}
         reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}

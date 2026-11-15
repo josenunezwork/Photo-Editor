@@ -1,0 +1,219 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
+import { AskAreaComposerBar } from './AskAreaComposerBar';
+import { ASK_AREA_COPY } from './askAreaCopy';
+import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
+import { resetAskAreaState, resolveActiveAskArea } from './askAreaState';
+
+let workspace: HTMLElement;
+
+beforeEach(() => {
+  workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 400,
+    bottom: 300,
+    width: 400,
+    height: 300,
+    toJSON: () => ({}),
+  });
+  document.body.append(workspace);
+  document.documentElement.style.setProperty('--ask', '#ff7a50');
+  resetAskAreaState();
+  act(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({ viewport: { zoom: 1, panX: 0, panY: 0 } });
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  workspace.remove();
+  resetAskAreaState();
+  vi.restoreAllMocks();
+  act(() => useEditorStore.getState().setDocument(null));
+});
+
+function makePortraitOrProductBuffer(width: number, height: number) {
+  const data = new Uint8Array(width * height * 4);
+  const subjectAlpha = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      const p = idx * 4;
+      // Subject occupies x: 45..115, y: 20..105
+      const inSubject = x >= 45 && x < 115 && y >= 20 && y < 105;
+      // Distinct emerald hat/object inside subject at x: 55..105, y: 22..44
+      const inHat = x >= 55 && x < 105 && y >= 22 && y < 44;
+      if (inHat) {
+        data[p] = 20;
+        data[p + 1] = 165;
+        data[p + 2] = 95;
+        data[p + 3] = 255;
+        subjectAlpha[idx] = 255;
+      } else if (inSubject) {
+        data[p] = 175;
+        data[p + 1] = 120;
+        data[p + 2] = 95;
+        data[p + 3] = 255;
+        subjectAlpha[idx] = 255;
+      } else {
+        // Warm studio backdrop
+        data[p] = 236;
+        data[p + 1] = 232;
+        data[p + 2] = 225;
+        data[p + 3] = 255;
+        subjectAlpha[idx] = 0;
+      }
+    }
+  }
+  return { width, height, data, subjectAlpha };
+}
+
+describe('Ask area segmentation, brush, wash, and This area chip', () => {
+  it('parses CSS --ask token colours cleanly', () => {
+    expect(parseCssColorRgb('#ff7a50')).toEqual([255, 122, 80]);
+    expect(parseCssColorRgb(' #b23c12 ')).toEqual([178, 60, 18]);
+    expect(parseCssColorRgb('rgb(12, 34, 56)')).toEqual([12, 34, 56]);
+  });
+
+  it('picks background when clicking backdrop, sub-object when clicking distinct garment, and subject otherwise', async () => {
+    const w = 160;
+    const h = 120;
+    const fixture = makePortraitOrProductBuffer(w, h);
+    const cutoutRunner = async () => ({ alpha: fixture.subjectAlpha, method: 'portrait' as const });
+
+    // 1. Click backdrop -> marks background, leaves interior of subject strictly 0
+    const bgMask = await pickObjectAtPoint({
+      sample: { width: w, height: h, data: fixture.data },
+      docWidth: w,
+      docHeight: h,
+      docX: 12,
+      docY: 12,
+      documentId: 'doc-1',
+      signal: new AbortController().signal,
+      computeCutout: cutoutRunner,
+    });
+    expect(bgMask).not.toBeNull();
+    expect(bgMask![12 * w + 12]).toBeGreaterThan(0.95);
+    expect(bgMask![65 * w + 80]).toBe(0);
+
+    // 2. Click emerald hat inside subject -> isolates just the hat, leaving lower face/body at 0
+    const hatMask = await pickObjectAtPoint({
+      sample: { width: w, height: h, data: fixture.data },
+      docWidth: w,
+      docHeight: h,
+      docX: 80,
+      docY: 32,
+      documentId: 'doc-1',
+      signal: new AbortController().signal,
+      computeCutout: cutoutRunner,
+    });
+    expect(hatMask).not.toBeNull();
+    expect(hatMask![32 * w + 80]).toBeGreaterThan(0.9);
+    expect(hatMask![80 * w + 80]).toBe(0);
+    expect(hatMask![10 * w + 10]).toBe(0);
+  });
+
+  it('rasterizes rough brush strokes with feathered ramp and exact zero beyond compact support', () => {
+    const w = 200;
+    const h = 150;
+    const first = rasterizeRoughBrushStroke(
+      [{ x: 40, y: 50 }, { x: 90, y: 50 }],
+      10,
+      w,
+      h,
+    );
+    expect(first[50 * w + 65]).toBeGreaterThan(0.95);
+    // Feathered shoulder should carry partial weight (0 < w < 1)
+    let featheredPixels = 0;
+    for (let i = 0; i < first.length; i += 1) {
+      if (first[i]! > 0.05 && first[i]! < 0.95) featheredPixels += 1;
+    }
+    expect(featheredPixels).toBeGreaterThan(20);
+    // Far corner stays strictly 0
+    expect(first[140 * w + 180]).toBe(0);
+
+    const second = rasterizeRoughBrushStroke([{ x: 140, y: 110 }], 10, w, h, first);
+    expect(second[50 * w + 65]).toBeGreaterThan(0.95);
+    expect(second[110 * w + 140]).toBeGreaterThan(0.9);
+    expect(second[10 * w + 180]).toBe(0);
+  });
+
+  it('shows This area chip for editor selection or Point/Brush gestures, paints --ask wash, and writes zero History', async () => {
+    const w = 160;
+    const h = 120;
+    const fixture = makePortraitOrProductBuffer(w, h);
+    const rawSel = new Float32Array(w * h);
+    for (let y = 20; y < 60; y += 1) {
+      for (let x = 20; x < 70; x += 1) rawSel[y * w + x] = 1;
+    }
+    const selection = createSelectionFromMask(w, h, rawSel);
+    const doc = { ...createBlankDocument(w, h, 'Product'), selection };
+
+    const putImageData = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => ({
+        createImageData: (cw: number, ch: number) => ({
+          width: cw,
+          height: ch,
+          data: new Uint8ClampedArray(cw * ch * 4),
+        }),
+        putImageData,
+        clearRect: vi.fn(),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+    );
+
+    act(() => {
+      useEditorStore.getState().setDocument(doc);
+    });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    render(
+      <>
+        <AskAreaComposerBar includeTools />
+        <AskAreaCanvasOverlay
+          active
+          sampleMergedPixels={() => ({ width: w, height: h, data: fixture.data })}
+          computeCutout={async () => ({ alpha: fixture.subjectAlpha, method: 'portrait' })}
+        />
+      </>,
+    );
+
+    // Editor selection surfaces "This area" chip and paints --ask coral wash
+    expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy();
+    expect(workspace.querySelector('[data-ask-area-wash="true"]')).not.toBeNull();
+    expect(putImageData).toHaveBeenCalled();
+    const firstPainted = putImageData.mock.calls[0]![0] as { data: Uint8ClampedArray; width: number };
+    const paintedInsideIdx = (35 * firstPainted.width + 40) * 4;
+    expect(firstPainted.data[paintedInsideIdx]).toBe(255);
+    expect(firstPainted.data[paintedInsideIdx + 1]).toBe(122);
+    expect(firstPainted.data[paintedInsideIdx + 2]).toBe(80);
+    expect(firstPainted.data[paintedInsideIdx + 3]).toBeGreaterThan(0);
+
+    // Removing the chip detaches the selection from Ask without writing History
+    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
+    expect(screen.queryByText(ASK_AREA_COPY.thisArea)).toBeNull();
+    expect(resolveActiveAskArea(useEditorStore.getState().document).ignoredDocumentSelection).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // Point at Object gesture marks the hat on one click without writing History
+    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.pointTool }));
+    const pointSurface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="point"]')!;
+    expect(pointSurface).not.toBeNull();
+    fireEvent(pointSurface, new MouseEvent('pointerdown', { button: 0, clientX: 80, clientY: 32, bubbles: true }));
+
+    await waitFor(() => expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy());
+    expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('ask');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});

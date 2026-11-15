@@ -540,6 +540,7 @@ src/ui/automation/agentRun/creative/instruments/ bounded treatment controls and 
 src/ui/automation/agentRun/creative/references/ local reference and project-example presentation
 src/ui/automation/agentRun/creative/planner/    exact sharing review and bounded model directions
 src/ui/automation/agentRun/creative/partner/    persistent Ask presentation and explicit decisions
+src/ui/automation/agentRun/creative/partner/area/ composer area chip, wash overlay and point/brush gestures
 src/ui/automation/agentRun/creative/partner/regions/ detached region review and display overlays
 src/ui/automation/agentRun/creative/partner/taste/ explicit local comparisons and preference review
 src/ui/automation/agentRun/creative/partner/context/ included, consumed and saved context presentation
