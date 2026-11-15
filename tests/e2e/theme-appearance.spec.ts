@@ -292,6 +292,9 @@ test('Graphite controls separate by fill and restore outlines with increased con
   expect(wash.inset).toBe('4px');
   expect(wash.radius).toBe('8px');
   expect(wash.fill).not.toBe('rgba(0, 0, 0, 0)');
+  await page.getByRole('tab', { name: /Inspector panel/ }).click();
+  await expect(page.getByRole('button', { name: 'Center text in canvas', exact: true })).toHaveCSS('height', '28px');
+  await expect(page.getByRole('group', { name: 'Place text', exact: true })).toHaveCSS('height', '36px');
   await page.getByRole('button', { name: 'File', exact: true }).first().click();
   await page.getByRole('menuitem', { name: /Export for Web/ }).click();
   const format = page.getByRole('combobox', { name: 'Export format', includeHidden: true });

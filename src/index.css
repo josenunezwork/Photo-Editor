@@ -437,6 +437,11 @@
       height: 28px;
       width: 28px;
     }
+
+    /* Panel icon rows keep their breathing room as their buttons follow the compact rhythm. */
+    :root:not([data-theme='light']) #editor-panel-dock .graphite-icon-button.h-9 {
+      margin-block: 4px;
+    }
   }
 
   :root:not([data-theme='light']) .control-track {

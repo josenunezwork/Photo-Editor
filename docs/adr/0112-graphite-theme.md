@@ -32,7 +32,9 @@ The default dark editor separates fields by fill: raised on the app surface, dar
 with an inner white hairline of at most 6%. Hover lifts the fill and keyboard focus retains its accent
 ring. Secondary actions use the same quiet fill; segmented controls have a filled track and raised
 selected segment. Shared controls follow 28px desktop height, with 32px primary dialog actions and
-existing coarse-pointer floors. Explicit call-site height overrides remain deliberate exceptions.
+existing coarse-pointer floors. Panel icon rows retain their vertical footprint through spacing around
+the smaller buttons, keeping following fields clear of the scroll edge. Explicit call-site height
+overrides remain deliberate exceptions.
 
 The earlier requirement for permanent 3:1 outlines is superseded: `prefers-contrast: more` restores
 `--border-control`. Fill separation has a measured 1.30:1 product floor at rest, distinct from the
