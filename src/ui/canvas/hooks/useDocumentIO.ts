@@ -1,3 +1,4 @@
+import { namedLayeredExportWarnings } from '@/lib/project/layeredExportWorkflow';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
@@ -2865,7 +2866,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const details: LayeredExportDetails = Object.freeze({
         documentId: sourceDocument.id, documentName: sourceDocument.name, documentRevision: sourceDocument.revision,
         mode, fileName: encoded.fileName, width: sourceDocument.width, height: sourceDocument.height, bytes: blob.size,
-        fidelity: encoded.fidelity, warnings: Object.freeze(encoded.warnings.map(warning => Object.freeze({ ...warning }))),
+        fidelity: encoded.fidelity, warnings: Object.freeze(namedLayeredExportWarnings(sourceDocument, encoded.warnings)),
       });
       prepared = Object.freeze({ blob, details, warningSummary: encoded.warningSummary });
     } catch (error) {
