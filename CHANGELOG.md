@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Changed
+- **Keeping an image-engine edit on a large photograph stays responsive.** Full-size Keep overlaps async GPU strip readbacks across parallel workers, verifies installed layer pixels on the GPU instead of reading the full layer back to the main thread, and shows `"Applying full-size edit…"` with live progress on the photo whenever Keep takes longer than 300 ms, preserving identical full-resolution pixels, one History step, and exact Undo.
 - JPEG and WebP opening skip loading the optional PNG decoder.
 - The opening screen puts Open File, paste, and a blank canvas together, explains Ask, and offers two local illustrated samples. Recent projects have a roomier thumbnail grid with edit times and actions on hover; project management and storage controls remain available.
 

@@ -54,6 +54,18 @@ import { stageGeneralImageNativeAdjustment, nativeAdjustmentRetainedLayerBytes, 
 import type { GeneralImageNativeAdjustmentStageInput, GeneralImageNativeAdjustmentStep } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { generalImageBindingMatches, generalImageDimensionsAreAdmissible, generalImageOverlayPixelsAreSparseAsync, generalImagePixelsAreAdmissible, generalImageSignalIsLive } from './generalImageCanvasSafety';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Capture Records and Keep Progress       — Source witness state, WeakMap caches, and live Keep progress pub/sub.
+//   2. Live Preview and Strip Readers          — Screen-stage area/scaled previews and sync/async compositor strip readers.
+//   3. Native Composition Helpers              — Mask coverage, text visibility, and staged layer resource lifecycles.
+//   4. Source Capture                          — Feathered area crops, strip-downsampled large photos, and native captures.
+//   5. Full-Resolution Candidate Publication   — Checked overlay/replacement Keep, async GPU install, and History witness.
+//   6. Staged Native Compositions              — Staged native cutout/adjustment previews, publication, and cleanup.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Capture Records and Keep Progress ──────────────────────────────────────
+
 export interface GeneralImageCanvasEnvironment {
   readonly compositor: () => Compositor | null;
   readonly generation: () => number;
@@ -203,6 +215,8 @@ function sameRgbaBytesFast(a: Uint8Array, b: Uint8Array): boolean {
   }
   return true;
 }
+
+// ── 2. Live Preview and Strip Readers ─────────────────────────────────────────
 
 /**
  * Composites a candidate through the captured full-resolution feathered area mask for live canvas preview before Keep.
@@ -372,6 +386,8 @@ function createDocumentRectReaderAsync(compositor: Compositor, document: Documen
     return out.data;
   };
 }
+
+// ── 3. Native Composition Helpers ─────────────────────────────────────────────
 
 type CompositionLayer = GeneralImageNativeAdjustmentLayer;
 
@@ -760,6 +776,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     }
   };
   return Object.freeze({
+    // ── 4. Source Capture ─────────────────────────────────────────────────────
     capture: async (signal: AbortSignal, options?: GeneralImageCaptureOptions) => {
       if (!generalImageSignalIsLive(signal)) return null;
       const before = useEditorStore.getState();
@@ -1050,6 +1067,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         ...(selectionMask ? { selectionMask: Object.freeze({ id: 'selection', name: selectionMode === 'protected' ? 'Protected selection complement' : 'Current selection', role: 'mask' as const, ...selectionMask }) } : {}),
       });
     },
+    // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
     publish: async ({ binding, pixels, name, form, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
@@ -1369,6 +1387,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         .catch(() => Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'unavailable' as const }))
         .finally(() => emitKeepProgress(null));
     },
+    // ── 6. Staged Native Compositions ─────────────────────────────────────────
     stageComposition: async ({ binding, source, plan, regions, protectionMask, signal }: Parameters<NonNullable<GeneralImageCanvasPort['stageComposition']>>[0]): Promise<GeneralImageStagedComposition | GeneralImageCompositionRefusal | null> => {
       if (!generalImageSignalIsLive(signal)
         || (protectionMask !== null && (source.width !== protectionMask.width || source.height !== protectionMask.height))) return null;

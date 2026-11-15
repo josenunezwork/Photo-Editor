@@ -8,6 +8,16 @@ import {
   type WholePhotoChangePlan,
 } from './wholePhotoScale';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Worker Protocol Contracts              — Message shapes and precomputed plan inputs shared across host and worker.
+//   2. Self-Contained Worker Scope            — Standalone lexical worker kernel for downsampling, plans, and strip evaluation.
+//   3. Inline Worker Pool and Strip Downsampling — Reusable blob-worker pool and non-blocking strip capture downsampler.
+//   4. Parallel Strip Composition Coordinator — Overlapped PBO strip readbacks, pooled workers, and main-thread fallback.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Worker Protocol Contracts ──────────────────────────────────────────────
+
 export interface PrecomputedWorkingChangePlan {
   readonly changeWeights: Float32Array;
   readonly detailWeights: Float32Array;
@@ -126,6 +136,8 @@ type WorkerResponseMessage =
       readonly sparseOverlayValid: boolean;
     }
   | { readonly kind: 'error'; readonly message: string };
+
+// ── 2. Self-Contained Worker Scope ────────────────────────────────────────────
 
 /**
  * Self-contained Web Worker scope for large-photo downsampling and full-resolution strip composition.
@@ -1109,6 +1121,8 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
   };
 }
 
+// ── 3. Inline Worker Pool and Strip Downsampling ──────────────────────────────
+
 const DEFAULT_STRIP_ROWS = 512;
 const DEFAULT_COMPOSITE_STRIP_ROWS = 256;
 const MAX_COMPOSITE_WORKERS = 6;
@@ -1310,6 +1324,8 @@ export async function downsampleWholePhotoStripsAsync(options: {
   if (signal.aborted) return null;
   return downsamplers.map(ds => ds.finish());
 }
+
+// ── 4. Parallel Strip Composition Coordinator ─────────────────────────────────
 
 /**
  * Composites a working-resolution engine candidate back onto full-resolution document strips across a parallel
