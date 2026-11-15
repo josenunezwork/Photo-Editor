@@ -152,7 +152,13 @@ function fakeGlHarness(): FakeGlHarness {
         texturePixels.set(texture, data instanceof Uint8Array ? data.slice() : new Uint8Array(valueLength));
       }
     }),
-    texSubImage2D: vi.fn(),
+    texSubImage2D: vi.fn((_target: number, _level: number, x: number, y: number, width: number, height: number, _format: number, _type: number, data: Float32Array | Uint16Array | Uint8Array) => {
+      const texture = boundTextures.get(activeTexture)!;
+      const pixels = texturePixels.get(texture)!;
+      const stride = textureWidths.get(texture)!;
+      const channels = textureChannels.get(texture)!;
+      for (let row = 0; row < height; row++) pixels.set(data.subarray(row * width * channels, (row + 1) * width * channels), ((y + row) * stride + x) * channels);
+    }),
     texParameteri: vi.fn(),
     pixelStorei: vi.fn(),
     viewport: vi.fn((x: number, y: number, width: number, height: number) => {

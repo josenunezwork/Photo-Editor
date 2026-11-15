@@ -34,7 +34,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixel
   } catch {
     return { tab, saved: false, current };
   } finally {
-    await pixels.releaseDocument?.(document);
+    try { await pixels.releaseDocument?.(document); } catch { /* A failed resource release remains charged to the next visit. */ }
   }
 }
 

@@ -72,3 +72,38 @@ test('a kept local look previews each selected photo and applies one undoable co
   expect(replayed?.undo).toBe(1);
   expect(replayed?.layers[0]?.effects[0]?.params).toEqual(after?.layers.at(-1)?.effects[0]?.params);
 });
+
+test('Stop during a paged photo activation leaves every not-yet-applied photo unchanged', async ({ page }) => {
+  await openFreshEditor(page);
+  await openCpFixtureAsDocument(page, 'Stop target');
+  await openCpFixtureAsDocument(page, 'Stop reference');
+  const host = await openPublicAsk(page);
+  await submitPublicAsk(page, 'Make it warmer');
+  await keepPublicAsk(page, 1);
+  await host.getByRole('button', { name: COPY.action, exact: true }).filter({ visible: true }).click();
+  const dialog = page.getByRole('dialog', { name: COPY.title, exact: true });
+  await expect(dialog.getByRole('button', { name: COPY.apply, exact: true })).toBeEnabled();
+  await page.evaluate(async () => {
+    const { ResourceManager } = await import('/src/engine/ResourceManager.ts');
+    const original = ResourceManager.prototype.hydrateLayerResource;
+    const probe = window as typeof window & { releaseSetActivation?: () => void; setActivationPending?: boolean };
+    ResourceManager.prototype.hydrateLayerResource = async function (id: string) {
+      if (this.isLayerResourcePaged(id) && !probe.setActivationPending) {
+        probe.setActivationPending = true;
+        await new Promise<void>(resolve => { probe.releaseSetActivation = resolve; });
+      }
+      return original.call(this, id);
+    };
+  });
+  await dialog.getByRole('button', { name: COPY.apply, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { setActivationPending?: boolean }).setActivationPending)).toBe(true);
+  await expect(dialog.getByRole('status')).toHaveText(COPY.progress(1, 1, 'Stop target'));
+  await dialog.getByRole('button', { name: COPY.stop, exact: true }).press('Enter');
+  await page.evaluate(() => (window as typeof window & { releaseSetActivation?: () => void }).releaseSetActivation?.());
+  await expect(dialog.getByText(COPY.summary(0, 1))).toBeVisible();
+  await expect(dialog.getByRole('listitem')).toHaveText(`Stop target: ${COPY.stopped}`);
+  await dialog.getByRole('button', { name: COPY.close, exact: true }).click();
+  await page.getByRole('tab', { name: /Stop target/ }).click();
+  await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(0);
+  expect((await readCcDocument(page))?.layers).toHaveLength(1);
+});

@@ -105,11 +105,15 @@ export class ResourceManager {
   async pageLayerResource(id: string, canRelease: () => boolean = () => true): Promise<boolean> {
     const resource = this.resources.get(id);
     if (!resource) return this.pagedResources.has(id);
+    const sourceGeneration = resource.texture.storageMutationGeneration;
+    const maskGeneration = resource.mask?.storageMutationGeneration;
     const { writeDocumentResourcePage } = await import('./documentResourcePage');
-    const snapshot = this.captureLayerResourceSnapshot(id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-    if (!snapshot) return false;
-    const page = await writeDocumentResourcePage(snapshot);
-    if (this.resources.get(id) !== resource || !canRelease()) { await page.remove(); return false; }
+    const metadata = (texture: Texture) => ({ width: texture.width, height: texture.height, storage: rawTextureStorageForInternalFormat(this.gl, texture.internalFormat) });
+    const page = await writeDocumentResourcePage(metadata(resource.texture), resource.mask ? metadata(resource.mask) : null,
+      (kind, rect) => captureRawTextureTiles(this.gl, kind === 'layer' ? resource.texture : resource.mask!,
+        kind === 'layer' ? 'resource-color' : 'resource-mask', [rect])[0]!);
+    if (this.resources.get(id) !== resource || !canRelease() || this.gl.isContextLost()
+      || sourceGeneration !== resource.texture.storageMutationGeneration || maskGeneration !== resource.mask?.storageMutationGeneration) { await page.remove(); return false; }
     this.dispose(id);
     this.pagedResources.set(id, page);
     return true;
@@ -121,9 +125,18 @@ export class ResourceManager {
     const page = this.pagedResources.get(id);
     if (!page) return;
     const hydration = (async () => {
-      const snapshot = await page.read();
-      if (this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
-      this.restoreLayerResourceSnapshot(snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      const next: LayerResources = { texture: new Texture(this.gl, {
+        width: page.source.width, height: page.source.height, internalFormat: this.formats.internalFormat,
+        format: this.gl.RGBA, type: this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+      }) };
+      try {
+        if (page.mask) next.mask = new Texture(this.gl, { width: page.mask.width, height: page.mask.height,
+          internalFormat: this.gl.RGBA8, format: this.gl.RGBA, type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE });
+        await page.restore((kind, tile) => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,
+          kind === 'layer' ? 'resource-color' : 'resource-mask', [tile]));
+        if (this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
+        this.resources.set(id, next);
+      } catch (error) { next.texture.destroy(); next.mask?.destroy(); throw error; }
       this.pagedResources.delete(id);
       void page.remove().catch(() => {});
     })();

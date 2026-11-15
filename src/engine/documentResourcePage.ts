@@ -1,6 +1,16 @@
-import type { LayerResourceSnapshot } from './ResourceManager';
+import type { RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
+import type { RawTextureSnapshotStorage } from './gl/rawTextureSnapshot';
 
-/** Local scratch storage keeps exact float readback off the JavaScript heap between tab visits. */
+export const RESOURCE_PAGE_STRIP_BYTES = 4 * 1024 * 1024;
+export interface ResourcePageTexture { readonly width: number; readonly height: number; readonly storage: RawTextureSnapshotStorage }
+export type ResourcePageKind = 'layer' | 'mask';
+export interface DocumentResourcePage {
+  readonly source: ResourcePageTexture;
+  readonly mask: ResourcePageTexture | null;
+  readonly restore: (write: (kind: ResourcePageKind, tile: RawTextureTileSnapshot) => void) => Promise<void>;
+  readonly remove: () => Promise<void>;
+}
+
 let database: Promise<IDBDatabase> | null = null;
 function openDatabase(): Promise<IDBDatabase> {
   if (!database) database = new Promise((resolve, reject) => {
@@ -20,28 +30,67 @@ function openDatabase(): Promise<IDBDatabase> {
   return database;
 }
 
-export interface DocumentResourcePage {
-  readonly read: () => Promise<LayerResourceSnapshot>;
-  readonly remove: () => Promise<void>;
-}
-
-export async function writeDocumentResourcePage(snapshot: LayerResourceSnapshot): Promise<DocumentResourcePage> {
-  const db = await openDatabase();
-  const key = crypto.randomUUID();
-  const transact = <T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => {
+function transact<T>(db: IDBDatabase, mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
     const transaction = db.transaction('pages', mode);
     const request = operation(transaction.objectStore('pages'));
     transaction.oncomplete = () => resolve(request.result);
     transaction.onabort = () => reject(transaction.error ?? new Error('Local photo storage is unavailable.'));
     transaction.onerror = () => reject(transaction.error);
   });
-  await transact('readwrite', store => store.put(snapshot, key));
+}
+
+interface Strip { readonly key: string; readonly kind: ResourcePageKind }
+
+// Handles retain metadata and keys only; the capture callback and its pixels never enter this closure.
+function pageHandle(db: IDBDatabase, source: ResourcePageTexture, mask: ResourcePageTexture | null, strips: readonly Strip[]): DocumentResourcePage {
   return {
-    read: async () => {
-      const value: LayerResourceSnapshot | undefined = await transact('readonly', store => store.get(key));
-      if (!value) throw new Error('The local photo page is unavailable.');
-      return value;
+    source, mask,
+    restore: async write => {
+      for (const strip of strips) {
+        const tile: RawTextureTileSnapshot | undefined = await transact(db, 'readonly', store => store.get(strip.key));
+        if (!tile) throw new Error('The local photo page is unavailable.');
+        write(strip.kind, tile);
+      }
     },
-    remove: async () => { await transact('readwrite', store => store.delete(key)); },
+    remove: async () => {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction('pages', 'readwrite');
+        const store = transaction.objectStore('pages');
+        for (const strip of strips) store.delete(strip.key);
+        transaction.oncomplete = () => resolve();
+        transaction.onabort = () => reject(transaction.error);
+      });
+    },
   };
+}
+
+/** Streams the same exact tiles as raster History without allocating a full-photo CPU snapshot. */
+export async function writeDocumentResourcePage(
+  source: ResourcePageTexture,
+  mask: ResourcePageTexture | null,
+  capture: (kind: ResourcePageKind, rect: { x: number; y: number; width: number; height: number }) => RawTextureTileSnapshot,
+): Promise<DocumentResourcePage> {
+  const db = await openDatabase();
+  const prefix = crypto.randomUUID();
+  const strips: Strip[] = [];
+  const handle = pageHandle(db, source, mask, strips);
+  try {
+    for (const kind of ['layer', 'mask'] as const) {
+      const texture = kind === 'layer' ? source : mask;
+      if (!texture) continue;
+      const pixelBytes = texture.storage === 'rgba16f-float32' ? 16 : texture.storage === 'rgba8' ? 4 : texture.storage === 'r16f-half' ? 2 : 1;
+      const rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes)));
+      for (let y = 0; y < texture.height; y += rows) {
+        const tile = capture(kind, { x: 0, y, width: texture.width, height: Math.min(rows, texture.height - y) });
+        const strip = { key: `${prefix}:${kind}:${y}`, kind };
+        await transact(db, 'readwrite', store => store.put(tile, strip.key));
+        strips.push(strip);
+      }
+    }
+    return handle;
+  } catch (error) {
+    await handle.remove().catch(() => {});
+    throw error;
+  }
 }

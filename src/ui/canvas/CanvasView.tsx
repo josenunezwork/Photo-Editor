@@ -9089,8 +9089,8 @@ export function CanvasView() {
           await hydrateDocumentResources(renderer, document);
           result = previewAskSetLook(renderer, document, look, mode);
         } finally {
-          try { await pageInactiveDocument(renderer, document); await refreshPagedTabBytes(); }
-          finally { release(); }
+          try { await pageInactiveDocument(renderer, document); }
+          finally { try { await refreshPagedTabBytes(); } finally { release(); } }
         }
         if (!('before' in result)) throw new Error('Preview unavailable');
         return result;

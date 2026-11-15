@@ -4,6 +4,7 @@ import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
+const failedPages = new WeakMap<Compositor, Document>();
 const visits = new WeakMap<Compositor, Promise<void>>();
 
 /** Preview, tab activation and recovery share one full-size resource visit at a time. */
@@ -17,6 +18,8 @@ export async function acquireDocumentResourceVisit(renderer: Compositor): Promis
 }
 
 export async function hydrateDocumentResources(renderer: Compositor, document: Document): Promise<void> {
+  const failed = failedPages.get(renderer);
+  if (failed && failed.id !== document.id) await pageInactiveDocument(renderer, failed);
   for (const layer of document.layers) await renderer.resources.hydrateLayerResource(layer.id);
 }
 
@@ -25,8 +28,11 @@ export async function pageInactiveDocument(renderer: Compositor, document: Docum
   if (useEditorStore.getState().document?.id === document.id) return;
   for (const layer of document.layers) {
     if (useEditorStore.getState().document?.id === document.id) return;
-    if (await renderer.resources.pageLayerResource(layer.id, () => useEditorStore.getState().document?.id !== document.id)) renderer.invalidateLayerCache(layer.id);
+    try { await renderer.resources.pageLayerResource(layer.id, () => useEditorStore.getState().document?.id !== document.id); }
+    catch (error) { failedPages.set(renderer, document); throw error; }
+    renderer.invalidateLayerCache(layer.id);
   }
+  if (failedPages.get(renderer) === document) failedPages.delete(renderer);
 }
 
 export function residentTabBytes(renderer: Compositor, tab: DocumentTabSession): number {

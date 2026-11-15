@@ -8,7 +8,7 @@ Accepted, decided by the planning session under the owner's delegation.
 
 Amend ADR 0114's residency limitation: entering Apply to Other Photos enables local resource paging for
 that editor session. Inactive layer sources and masks move to private IndexedDB scratch pages using the
-engine's existing exact raw texture snapshots. A completed write precedes texture release. A failed write
+engine's existing exact raster History tiles in strips of at most 4 MiB. A completed write precedes texture release. A failed write
 retains the source and its memory charge. Activating a tab loads its sources before publishing the document;
 preview and recovery visits release them again before processing another inactive photo.
 
@@ -20,7 +20,7 @@ invalidated. Selection arrays, embedded assets, profiles and History allocations
 
 The 512 MiB per-tab and 1 GiB session admission limits remain unchanged. Their retained-memory estimates
 exclude source/mask textures and invalidated effect caches that have actually been released to local scratch
-storage. They do not measure browser RSS, graphics-driver overhead, transient float32 readback buffers or
+storage. They do not measure browser RSS, graphics-driver overhead, bounded float32 strip readback buffers or
 IndexedDB disk use. The existing 24-tab usability cap remains in force. Storage failure can still prevent a
 large set from opening; it must not discard a photo to make room.
 
