@@ -125,6 +125,102 @@ describe('large source subject preparation', () => {
     expect(capture).toHaveBeenCalledOnce(); expect(cutout).toHaveBeenCalledOnce(); expect(refineFull).toHaveBeenCalledOnce();
     expect(await cache.forKeep('subject', 'model', new AbortController().signal)).toBeNull();
   });
+  it('reuses the cached working cutout across repeated requests, invalidation, Keep, and Undo to an earlier version', async () => {
+    const scope = {};
+    let source: SubjectBackgroundSource = {
+      identity: {},
+      width: 40,
+      height: 20,
+      revision: 1,
+      sourceTier: 'S1',
+      versionKey: 'doc-v1',
+      cacheScope: scope,
+    };
+    const capture = vi.fn(() => new Uint8Array(40 * 20 * 4).fill(255));
+    const capturePreview = vi.fn(() => ({ width: 20, height: 10, data: new Uint8Array(20 * 10 * 4).fill(255) }));
+    const cutout = vi.fn(async () => ({
+      alpha: Uint8Array.from({ length: 200 }, (_, i) => (i % 20 < 10 ? 0 : 255)),
+      method: 'portrait' as const,
+    }));
+    const refineFull = vi.fn(async () => Uint8Array.from({ length: 800 }, (_, i) => (i % 40 < 20 ? 0 : 255)));
+    const cache = createSubjectBackgroundPreparation({ read: () => source, capture, capturePreview, cutout, refineFull });
+
+    const firstBg = cache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect((await firstBg)?.length).toBe(800);
+    expect((await cache.get('subject', 'local', new AbortController().signal))?.length).toBe(800);
+    expect((await cache.get('background', 'local', new AbortController().signal))?.length).toBe(800);
+    expect(capturePreview).toHaveBeenCalledTimes(1);
+    expect(cutout).toHaveBeenCalledTimes(1);
+
+    // Session re-admission or selection change on the same rendered version hits the version cache synchronously.
+    source = { ...source, identity: {}, revision: 2, versionKey: 'doc-v1' };
+    cache.invalidate();
+    expect((await cache.get('background', 'local', new AbortController().signal))?.length).toBe(800);
+    expect(capturePreview).toHaveBeenCalledTimes(1);
+    expect(cutout).toHaveBeenCalledTimes(1);
+
+    const kept = cache.forKeep('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect((await kept)?.slice(0, 2)).toEqual(new Uint8Array([255, 255]));
+    expect(refineFull).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
+
+    // Re-keeping on the same MRU version reuses the refined full-size mask without another worker pass.
+    cache.invalidate();
+    expect((await cache.get('background', 'local', new AbortController().signal))?.length).toBe(800);
+    expect((await cache.forKeep('background', 'local', new AbortController().signal))?.slice(0, 2)).toEqual(new Uint8Array([255, 255]));
+    expect(refineFull).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
+
+    // Editing to v2 computes once for v2; Undoing back to v1 reuses v1's cached working cutout without re-inference.
+    source = { ...source, identity: {}, revision: 3, versionKey: 'doc-v2' };
+    const v2Bg = cache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect((await v2Bg)?.length).toBe(800);
+    expect(capturePreview).toHaveBeenCalledTimes(2);
+    expect(cutout).toHaveBeenCalledTimes(2);
+
+    source = { ...source, identity: {}, revision: 1, versionKey: 'doc-v1' };
+    cache.invalidate();
+    expect((await cache.get('background', 'local', new AbortController().signal))?.length).toBe(800);
+    expect(capturePreview).toHaveBeenCalledTimes(2);
+    expect(cutout).toHaveBeenCalledTimes(2);
+  });
+  it('preserves working-size seed resolution when upsampling plain-background cutouts on Keep', async () => {
+    const source: SubjectBackgroundSource = {
+      identity: {},
+      width: 1200,
+      height: 900,
+      revision: 1,
+      sourceTier: 'S1',
+      versionKey: 'plain-v1',
+      cacheScope: {},
+    };
+    const previewAlpha = Uint8Array.from({ length: 400 * 300 }, (_, i) => {
+      const x = i % 400, y = Math.floor(i / 400);
+      return x >= 100 && x < 300 && y >= 75 && y < 225 ? 255 : 0;
+    });
+    const refineFull = vi.fn(async (width: number, height: number, _rgba: Uint8Array, _seed: Uint8Array, grid: { width: number; height: number }) => {
+      void grid;
+      return Uint8Array.from({ length: width * height }, (_, i) => (i % width < width / 2 ? 0 : 255));
+    });
+    const cache = createSubjectBackgroundPreparation({
+      read: () => source,
+      capture: () => new Uint8Array(1200 * 900 * 4).fill(255),
+      capturePreview: () => ({ width: 400, height: 300, data: new Uint8Array(400 * 300 * 4).fill(255) }),
+      cutout: async () => ({ alpha: previewAlpha, method: 'plain-background' as const }),
+      refineFull,
+    });
+    const draft = cache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect((await draft)?.length).toBe(1200 * 900);
+    const kept = cache.forKeep('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    await kept;
+    expect(refineFull).toHaveBeenCalledOnce();
+    expect(refineFull.mock.calls[0]?.[4]).toEqual({ width: 400, height: 300 });
+  });
   it('discards a full refinement if the source changes', async () => {
     let source: SubjectBackgroundSource = { identity: {}, width: 40, height: 20, revision: 1, sourceTier: 'S1' };
     let finish!: (value: Uint8Array) => void;

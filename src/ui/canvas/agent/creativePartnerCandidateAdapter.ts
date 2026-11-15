@@ -298,6 +298,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const demonstrations = new WeakMap<object, { selection: DemonstrationSelectionV1; graph: CreativeAssignmentGraphV1; beforeAnchor: CreativePartnerNativeEnvironmentV1; environment: CreativePartnerNativeEnvironmentV1 }>();
   const masks = new Map<string, Mask>();
   const refinedMasks = new WeakMap<Mask, Uint8Array>();
+  const previewMaskData = new WeakMap<Mask, Float32Array>();
   let subjectBackgroundCapability: SubjectBackgroundCapabilityV1 | undefined;
   let subjectBackgroundRegions: CreativeAssignmentRegionV1[] = [];
   const reviews = new WeakMap<object, CreativePartnerKeepTicketV1>();
@@ -448,8 +449,16 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (r.kind === 'frozen-reference') return [];
         if (r.kind !== 'mask-only') throw new Error('cp-resource-strategy-unavailable');
         const mask = c.masks.find(m => m.region.regionId === r.regionId);
-        const resource = mask && buildCreativeRegionMaskResourceV1(creativePartnerRegionSnapshotV1(mask), r.targetLayerId, c.attempt.origin === 'local' ? Number.MAX_SAFE_INTEGER : undefined);
+        if (!mask) throw new Error('cp-region-resource-unavailable');
+        if (mask.localPreview) {
+          const cachedData = previewMaskData.get(mask);
+          if (cachedData) {
+            return [Object.freeze({ kind: 'mask' as const, layerId: r.targetLayerId, width: mask.region.width, height: mask.region.height, data: cachedData })];
+          }
+        }
+        const resource = buildCreativeRegionMaskResourceV1(creativePartnerRegionSnapshotV1(mask), r.targetLayerId, c.attempt.origin === 'local' ? Number.MAX_SAFE_INTEGER : undefined);
         if (!resource) throw new Error('cp-region-resource-unavailable');
+        if (mask.localPreview) previewMaskData.set(mask, resource.data);
         return [resource];
       });
       if (resourceRequests.length && ports.previewTransientResources({ ownerToken: ports.ownerToken, leaseToken: shown.leaseToken, resources: resourceRequests }).code !== 'installed') {

@@ -236,6 +236,112 @@ describe('source-bound subject proposals through the canvas host', () => {
       expect.objectContaining({ kind: 'gaussian-blur', scope: { kind: 'region', regionId: 'typed-region' } }),
     ]);
   });
+
+  it('computes the cutout once per document version across blur, follow-ups, re-admission, and Undo', async () => {
+    const f = fixture(40, 30);
+    const alpha = Uint8Array.from({ length: 1200 }, (_, i) => {
+      const x = i % 40, y = Math.floor(i / 40);
+      return x >= 12 && x < 28 && y >= 8 && y < 22 ? 255 : 0;
+    });
+    const texturedRgba = new Uint8Array(4800);
+    for (let i = 0; i < 1200; i++) {
+      const x = i % 40, y = Math.floor(i / 40);
+      const checker = ((Math.floor(x / 3) + Math.floor(y / 3)) % 2) === 0 ? 45 : 215;
+      const c = alpha[i]! > 0 ? [140, 88, 54] : [checker, 230 - checker * 0.5, 90];
+      texturedRgba.set([c[0]!, Math.round(c[1]!), c[2]!, 255], i * 4);
+    }
+    let sourceRevision = 1;
+    f.environment.renderer = {
+      captureCompositeSample: () => ({ width: 40, height: 30, data: texturedRgba }),
+      deepColorReadbackSupported: () => false,
+      getSourceRevision: () => sourceRevision,
+      resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+    } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    let regionCounter = 0;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const id = ++regionCounter;
+      const region = {
+        regionId: `typed-region-${id}`,
+        acceptanceId: `typed-acceptance-${id}`,
+        source: attempt.source,
+        referenceBranchId: 'typed-source',
+        referenceFrameId: 'typed-source-frame',
+        width: 40,
+        height: 30,
+        mapping: 'identity-v1' as const,
+        maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+        provenance: 'local-match' as const,
+        polarity: 'edit-inside' as const,
+      };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+
+    await f.session.admitSource(f.document);
+    expect(f.session.client.dispatch({
+      type: 'submit',
+      text: 'Blur the background',
+      context: f.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
+    expect(subjectCutout.compute.mock.calls[0]?.[3]).toEqual({ retainRuntime: true });
+
+    // Steering follow-ups reuse the bound background region without re-running cutout inference.
+    expect(f.session.client.dispatch({
+      type: 'steer',
+      text: 'Darken the background',
+      context: f.session.client.getView().inputContext!,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
+
+    // Editing to a second visual version computes once for v2.
+    sourceRevision = 2;
+    const v2Document = { ...f.document, revision: f.document.revision + 1 };
+    f.environment.document = v2Document;
+    useEditorStore.setState({ document: v2Document });
+    vi.spyOn(f.adapter, 'getSource').mockReturnValue({
+      ...creativeAssignmentSourceFixtureV1(),
+      documentId: v2Document.id,
+      revision: v2Document.revision,
+      width: 40,
+      height: 30,
+    });
+    await f.session.admitSource(v2Document);
+    expect(f.session.client.dispatch({
+      type: 'submit',
+      text: 'Blur the background',
+      context: f.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(2);
+
+    // Undoing back to v1 restores v1's cached cutout without calling computeSubjectCutout a third time.
+    sourceRevision = 1;
+    const undoneV1 = { ...f.document, revision: f.document.revision + 2 };
+    f.environment.document = undoneV1;
+    useEditorStore.setState({ document: undoneV1 });
+    vi.spyOn(f.adapter, 'getSource').mockReturnValue({
+      ...creativeAssignmentSourceFixtureV1(),
+      documentId: undoneV1.id,
+      revision: undoneV1.revision,
+      width: 40,
+      height: 30,
+    });
+    await f.session.admitSource(undoneV1);
+    expect(f.session.client.dispatch({
+      type: 'submit',
+      text: 'Blur the background',
+      context: f.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('private Creative Partner host boundaries (mock native adapter)', () => {

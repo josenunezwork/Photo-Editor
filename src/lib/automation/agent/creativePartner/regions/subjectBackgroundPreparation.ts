@@ -1,8 +1,9 @@
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
 import { regionMaskIsAdmittedV1 } from './regionAdmission';
 import { regionGridIsAdmittedV1, regionComplementMaskV1 } from './regionMaskAlgebra';
 import type { SubjectBackgroundTarget } from './subjectBackgroundRequest';
-import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutRefinement';
+import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
 export type SubjectBackgroundStatus = 'idle' | 'preparing' | 'ready' | 'no-subject' | 'too-large' | 'unsupported' | 'translucent' | 'unavailable';
 export interface SubjectBackgroundSource {
@@ -11,13 +12,91 @@ export interface SubjectBackgroundSource {
   readonly height: number;
   readonly revision: number;
   readonly sourceTier: CreativeAssignmentSourceV1['sourceTier'];
+  readonly versionKey?: string;
+  readonly cacheScope?: object;
+}
+export interface SubjectBackgroundCutoutResult {
+  readonly alpha: Uint8Array;
+  readonly method?: 'portrait' | 'plain-background';
 }
 export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
   capture(source: SubjectBackgroundSource): Uint8Array | null;
   capturePreview?(source: SubjectBackgroundSource): { width: number; height: number; data: Uint8Array } | null;
   refineFull?(width: number, height: number, rgba: Uint8Array, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
-  cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal): Promise<Uint8Array | null>;
+  cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal): Promise<Uint8Array | SubjectBackgroundCutoutResult | null>;
+}
+
+interface CachedCutoutVersion {
+  readonly width: number;
+  readonly height: number;
+  readonly sourceTier: CreativeAssignmentSourceV1['sourceTier'];
+  readonly workingWidth: number;
+  readonly workingHeight: number;
+  readonly workingAlpha: Uint8Array;
+  readonly seed: Uint8Array | null;
+  readonly seedGrid: SubjectCutoutGrid | null;
+  readonly backgroundFeatureless: boolean;
+  expandedSubjectMask: Uint8Array | null;
+  fullSubjectMask: Uint8Array | null;
+}
+
+const MAX_CACHED_VERSIONS_PER_SCOPE = 8;
+const versionCacheByScope = new WeakMap<object, Map<string, CachedCutoutVersion>>();
+
+function readVersionCache(scope: object, key: string): CachedCutoutVersion | null {
+  const map = versionCacheByScope.get(scope);
+  const entry = map?.get(key);
+  if (!map || !entry) return null;
+  map.delete(key);
+  map.set(key, entry);
+  return entry;
+}
+
+function writeVersionCache(scope: object, key: string, entry: CachedCutoutVersion): void {
+  let map = versionCacheByScope.get(scope);
+  if (!map) {
+    map = new Map();
+    versionCacheByScope.set(scope, map);
+  } else {
+    map.delete(key);
+    for (const prior of map.values()) {
+      prior.expandedSubjectMask = null;
+      prior.fullSubjectMask = null;
+    }
+  }
+  map.set(key, entry);
+  while (map.size > MAX_CACHED_VERSIONS_PER_SCOPE) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+function expandWorkingMask(workingAlpha: Uint8Array, workingWidth: number, workingHeight: number, width: number, height: number): Uint8Array {
+  if (workingWidth === width && workingHeight === height) return workingAlpha.slice();
+  const out = new Uint8Array(width * height);
+  const xMap = new Int32Array(width);
+  for (let x = 0; x < width; x += 1) {
+    xMap[x] = Math.min(workingWidth - 1, Math.floor(x * workingWidth / width));
+  }
+  let prevSrcY = -1;
+  let prevDstRow = 0;
+  for (let y = 0; y < height; y += 1) {
+    const srcY = Math.min(workingHeight - 1, Math.floor(y * workingHeight / height));
+    const dstRow = y * width;
+    if (srcY === prevSrcY) {
+      out.copyWithin(dstRow, prevDstRow, prevDstRow + width);
+      continue;
+    }
+    const srcRow = srcY * workingWidth;
+    for (let x = 0; x < width; x += 1) {
+      out[dstRow + x] = workingAlpha[srcRow + xMap[x]!]!;
+    }
+    prevSrcY = srcY;
+    prevDstRow = dstRow;
+  }
+  return out;
 }
 
 /**
@@ -31,9 +110,9 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
   const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
   const gridRgba = new Uint8Array(w * h * 4);
   const gridAlpha = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) {
+  for (let y = 0; y < h; y += 1) {
     const sy = Math.min(height - 1, Math.floor((y + 0.5) / scale));
-    for (let x = 0; x < w; x++) {
+    for (let x = 0; x < w; x += 1) {
       const sx = Math.min(width - 1, Math.floor((x + 0.5) / scale));
       const si = sy * width + sx, di = y * w + x;
       gridAlpha[di] = subjectAlpha[si]!;
@@ -47,27 +126,27 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
     const erode = w >= 12 && h >= 12 ? Math.max(1, Math.round(Math.max(w, h) * 0.015)) : 0;
     const interior = new Uint8Array(w * h);
     let interiorCount = 0;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
         if (!bg[y * w + x]) continue;
         let clear = true;
-        for (let dy = -erode; dy <= erode && clear; dy++) {
+        for (let dy = -erode; dy <= erode && clear; dy += 1) {
           const ny = y + dy;
           if (ny < 0 || ny >= h) continue;
-          for (let dx = -erode; dx <= erode; dx++) {
+          for (let dx = -erode; dx <= erode; dx += 1) {
             const nx = x + dx;
             if (nx >= 0 && nx < w && !bg[ny * w + nx]) { clear = false; break; }
           }
         }
-        if (clear) { interior[y * w + x] = 1; interiorCount++; }
+        if (clear) { interior[y * w + x] = 1; interiorCount += 1; }
       }
     }
     const domain = interiorCount >= Math.max(8, Math.floor(w * h * 0.04)) ? interior : bg;
     const radius = Math.max(1, Math.round(Math.max(w, h) * 0.025));
     const step = Math.max(1, Math.floor(radius / 2));
     const diffs: number[] = [];
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
         if (!domain[y * w + x]) continue;
         let sr = 0, sg = 0, sb = 0, count = 0;
         const y0 = Math.max(0, y - radius), y1 = Math.min(h - 1, y + radius);
@@ -79,7 +158,7 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
             sr += gridRgba[ni * 4]!;
             sg += gridRgba[ni * 4 + 1]!;
             sb += gridRgba[ni * 4 + 2]!;
-            count++;
+            count += 1;
           }
         }
         if (count < 2) continue;
@@ -95,8 +174,8 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
   };
   if (w >= 8 && h >= 8) {
     const edge: number[] = [];
-    for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
-    for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);
+    for (let x = 0; x < w; x += 1) edge.push(x, (h - 1) * w + x);
+    for (let y = 1; y < h - 1; y += 1) edge.push(y * w, y * w + w - 1);
     let mr = 0, mg = 0, mb = 0;
     for (const i of edge) {
       mr += gridRgba[i * 4]! / edge.length;
@@ -115,7 +194,7 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
       const flooded = new Uint8Array(w * h);
       const queue = [...edge];
       for (const i of edge) flooded[i] = 1;
-      for (let head = 0; head < queue.length; head++) {
+      for (let head = 0; head < queue.length; head += 1) {
         const cur = queue[head]!;
         const cx = cur % w, cy = Math.floor(cur / w);
         for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]] as const) {
@@ -131,27 +210,28 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
       if (share >= 0.2 && share <= 0.99 && measureSmoothness(flooded)) return true;
     }
   }
-  const maskBg = Uint8Array.from(gridAlpha, value => value <= 15 ? 1 : 0);
+  const maskBg = new Uint8Array(gridAlpha.length);
+  for (let i = 0; i < gridAlpha.length; i += 1) if (gridAlpha[i]! <= 15) maskBg[i] = 1;
   if (measureSmoothness(maskBg)) return true;
   // Shallow-depth-of-field portraits can have broad out-of-focus colour transitions whose macro drift
   // exceeds the eroded-window threshold even though another Gaussian blur pass changes pixels by < 1/255.
   const blurRadius = Math.max(1, Math.round(Math.max(w, h) * 0.008));
   let blurDeltaSum = 0;
-  for (let y = 0; y < h; y++) {
+  for (let y = 0; y < h; y += 1) {
     const y0 = Math.max(0, y - blurRadius), y1 = Math.min(h - 1, y + blurRadius);
-    for (let x = 0; x < w; x++) {
+    for (let x = 0; x < w; x += 1) {
       const i = y * w + x;
       const bgWeight = (255 - gridAlpha[i]!) / 255;
       if (bgWeight <= 0) continue;
       const x0 = Math.max(0, x - blurRadius), x1 = Math.min(w - 1, x + blurRadius);
       let sr = 0, sg = 0, sb = 0, count = 0;
-      for (let ny = y0; ny <= y1; ny++) {
-        for (let nx = x0; nx <= x1; nx++) {
+      for (let ny = y0; ny <= y1; ny += 1) {
+        for (let nx = x0; nx <= x1; nx += 1) {
           const no = (ny * w + nx) * 4;
           sr += gridRgba[no]!;
           sg += gridRgba[no + 1]!;
           sb += gridRgba[no + 2]!;
-          count++;
+          count += 1;
         }
       }
       if (count < 2) continue;
@@ -164,6 +244,7 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
 
 /** Private source-bound masks. Scheduling, inference and cancellation never publish a region. */
 export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPreparationPorts) {
+  const instanceScope = {};
   let source: SubjectBackgroundSource | null = null;
   let pending: Promise<void> | null = null;
   let controller: AbortController | null = null;
@@ -175,22 +256,53 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let backgroundFeatureless = false;
   let status: SubjectBackgroundStatus = 'idle';
   let disposed = false;
+
   const matches = (a: SubjectBackgroundSource | null, b: SubjectBackgroundSource | null) => !!a && !!b
-    && a.identity === b.identity && a.revision === b.revision && a.width === b.width && a.height === b.height && a.sourceTier === b.sourceTier;
+    && a.width === b.width && a.height === b.height && a.sourceTier === b.sourceTier
+    && (a.versionKey !== undefined || b.versionKey !== undefined
+      ? a.versionKey !== undefined && a.versionKey === b.versionKey && (a.cacheScope ?? instanceScope) === (b.cacheScope ?? instanceScope)
+      : a.identity === b.identity && a.revision === b.revision);
+
   function invalidate() {
     controller?.abort(); controller = null; source = null; mask = null; seed = null; seedGrid = null; fullMask = null; fullPending = null; pending = null; backgroundFeatureless = false; status = 'idle';
   }
+
   function prepare() {
     if (disposed) return;
     const current = ports.read();
     if (!current) { invalidate(); return; }
-    if (matches(source, current) && status !== 'unavailable') return;
-    invalidate(); source = { ...current };
+    if (matches(source, current) && status !== 'unavailable') {
+      source = { ...current };
+      return;
+    }
+    invalidate();
+    source = { ...current };
     const large = !regionGridIsAdmittedV1(current.width, current.height);
     const dimensionsValid = Number.isSafeInteger(current.width) && Number.isSafeInteger(current.height) && current.width > 0 && current.height > 0
       && Number.isSafeInteger(current.width * current.height);
     if (!dimensionsValid || (large && !ports.capturePreview)) { status = 'too-large'; return; }
     if (current.sourceTier === 'S4' || (current.sourceTier === 'S1' && !ports.capturePreview)) { status = 'unsupported'; return; }
+
+    const scope = current.cacheScope ?? instanceScope;
+    const cached = current.versionKey !== undefined ? readVersionCache(scope, current.versionKey) : null;
+    if (cached && cached.width === current.width && cached.height === current.height && cached.sourceTier === current.sourceTier) {
+      controller = new AbortController();
+      backgroundFeatureless = cached.backgroundFeatureless;
+      seed = cached.seed;
+      seedGrid = cached.seedGrid;
+      fullMask = cached.fullSubjectMask;
+      mask = cached.fullSubjectMask
+        ?? cached.expandedSubjectMask
+        ?? expandWorkingMask(cached.workingAlpha, cached.workingWidth, cached.workingHeight, current.width, current.height);
+      if (!cached.fullSubjectMask && !cached.expandedSubjectMask) {
+        for (const prior of versionCacheByScope.get(scope)?.values() ?? []) prior.expandedSubjectMask = null;
+        cached.expandedSubjectMask = mask;
+      }
+      status = 'ready';
+      pending = Promise.resolve();
+      return;
+    }
+
     const held = source, abort = new AbortController(); controller = abort; status = 'preparing';
     const isCurrent = () => !disposed && controller === abort && !abort.signal.aborted && matches(held, ports.read());
     pending = new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
@@ -204,41 +316,62 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           || !rgba || rgba.length !== working.width * working.height * 4) { if (isCurrent()) status = 'unsupported'; return; }
         for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) { if (isCurrent()) status = 'translucent'; return; }
         if (!isCurrent()) return;
-        const result = await ports.cutout(working, rgba, abort.signal);
+        const rawOutcome = await ports.cutout(working, rgba, abort.signal);
         if (!isCurrent()) return;
+        const result = rawOutcome instanceof Uint8Array ? rawOutcome : rawOutcome?.alpha ?? null;
+        const cutoutMethod = rawOutcome instanceof Uint8Array ? undefined : rawOutcome?.method;
         if (!result || !regionMaskIsAdmittedV1(result, working.width, working.height)) { status = 'no-subject'; return; }
-        const alpha = working.width <= 256 && working.height <= 256
-          ? Uint8Array.from(featherSelection(createSelectionFromNormalizedMask(working.width, working.height,
-            Float32Array.from(result, value => value / 255)), 2).data, value => Math.round(value * 255))
-          : result.slice();
+        let alpha: Uint8Array;
+        if (working.width <= 256 && working.height <= 256) {
+          const normalized = new Float32Array(result.length);
+          for (let i = 0; i < result.length; i += 1) normalized[i] = result[i]! / 255;
+          const feathered = featherSelection(createSelectionFromNormalizedMask(working.width, working.height, normalized), 2).data;
+          alpha = new Uint8Array(feathered.length);
+          for (let i = 0; i < feathered.length; i += 1) alpha[i] = Math.round(feathered[i]! * 255);
+        } else {
+          alpha = result.slice();
+        }
         if (!regionMaskIsAdmittedV1(alpha, working.width, working.height)) { status = 'no-subject'; return; }
         backgroundFeatureless = isBackgroundFeaturelessV1(working.width, working.height, rgba, alpha);
         if (preview) {
-          seedGrid = subjectCutoutGrid(working.width, working.height);
-          seed = new Uint8Array(seedGrid.width * seedGrid.height);
-          for (let y = 0; y < seedGrid.height; y++) for (let x = 0; x < seedGrid.width; x++) {
-            const px = Math.min(working.width - 1, Math.floor((x + 0.5) * working.width / seedGrid.width));
-            const py = Math.min(working.height - 1, Math.floor((y + 0.5) * working.height / seedGrid.height));
-            seed[y * seedGrid.width + x] = result[py * working.width + px]!;
-          }
-          mask = new Uint8Array(held.width * held.height);
-          const xMap = new Int32Array(held.width);
-          for (let x = 0; x < held.width; x++) {
-            xMap[x] = Math.min(working.width - 1, Math.floor(x * working.width / held.width));
-          }
-          for (let y = 0; y < held.height; y++) {
-            const srcRow = Math.min(working.height - 1, Math.floor(y * working.height / held.height)) * working.width;
-            const dstRow = y * held.width;
-            for (let x = 0; x < held.width; x++) {
-              mask[dstRow + x] = alpha[srcRow + xMap[x]!]!;
+          if (cutoutMethod === 'plain-background') {
+            seedGrid = { width: working.width, height: working.height };
+            seed = alpha;
+          } else {
+            seedGrid = subjectCutoutGrid(working.width, working.height);
+            seed = new Uint8Array(seedGrid.width * seedGrid.height);
+            for (let y = 0; y < seedGrid.height; y += 1) for (let x = 0; x < seedGrid.width; x += 1) {
+              const px = Math.min(working.width - 1, Math.floor((x + 0.5) * working.width / seedGrid.width));
+              const py = Math.min(working.height - 1, Math.floor((y + 0.5) * working.height / seedGrid.height));
+              seed[y * seedGrid.width + x] = result[py * working.width + px]!;
             }
           }
-        } else { mask = alpha; fullMask = alpha; }
+          mask = expandWorkingMask(alpha, working.width, working.height, held.width, held.height);
+        } else {
+          mask = alpha;
+          fullMask = alpha;
+        }
+        if (held.versionKey !== undefined) {
+          writeVersionCache(held.cacheScope ?? instanceScope, held.versionKey, {
+            width: held.width,
+            height: held.height,
+            sourceTier: held.sourceTier,
+            workingWidth: working.width,
+            workingHeight: working.height,
+            workingAlpha: alpha,
+            seed,
+            seedGrid,
+            backgroundFeatureless,
+            expandedSubjectMask: fullMask ? null : mask,
+            fullSubjectMask: fullMask,
+          });
+        }
         status = 'ready';
       } catch { if (isCurrent()) status = 'unavailable'; }
       finally { if (controller === abort && !matches(held, ports.read())) invalidate(); }
     });
   }
+
   return {
     prepare,
     invalidate,
@@ -263,15 +396,34 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         const heldSeed = seed.slice(), grid = seedGrid, abort = controller;
         fullPending = new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
           if (abort.signal.aborted || !matches(expected, ports.read())) return;
-          const rgba = ports.capture(expected);
+          const live = ports.read() ?? expected;
+          const rgba = ports.capture(live);
           if (!rgba || rgba.length !== expected.width * expected.height * 4) return;
           for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return;
           const refine = ports.refineFull ?? (await import('./subjectCutoutFull')).refineFullSubjectCutout;
           const result = await refine(expected.width, expected.height, rgba, heldSeed, grid, abort.signal);
           if (abort.signal.aborted || !matches(expected, ports.read()) || !result || result.length !== expected.width * expected.height) return;
           let hasInside = false, hasOutside = false;
-          for (const value of result) { if (value) hasInside = true; else hasOutside = true; }
-          if (hasInside && hasOutside) fullMask = result;
+          for (let i = 0; i < result.length; i += 1) {
+            if (result[i]! > 0) hasInside = true;
+            else hasOutside = true;
+            if (hasInside && hasOutside) break;
+          }
+          if (hasInside && hasOutside) {
+            fullMask = result;
+            mask = result;
+            if (expected.versionKey !== undefined) {
+              const scope = expected.cacheScope ?? instanceScope;
+              const cached = readVersionCache(scope, expected.versionKey);
+              if (cached && cached.width === expected.width && cached.height === expected.height) {
+                for (const prior of versionCacheByScope.get(scope)?.values() ?? []) {
+                  prior.expandedSubjectMask = null;
+                  prior.fullSubjectMask = null;
+                }
+                cached.fullSubjectMask = result;
+              }
+            }
+          }
         }).catch(() => undefined).finally(() => { if (matches(expected, source)) fullPending = null; });
       }
       let cancel: () => void = () => undefined;
@@ -283,4 +435,3 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     dispose() { disposed = true; invalidate(); },
   };
 }
-import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
