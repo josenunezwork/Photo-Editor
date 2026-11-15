@@ -155,7 +155,7 @@ describe('interactive export exact source refusal', () => {
         return true;
       }),
     };
-    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob');
+    const encode = vi.spyOn(exportEncode, 'encodeOwnedPixelsToBlob');
     const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob');
     const beforeDownload = vi.fn();
     const rememberRecentFile = vi.fn();
@@ -206,7 +206,7 @@ describe('native export handoff evidence and byte limits', () => {
 
   it.each([8, 16] as const)('refuses an oversized %i-bit Blob before the external fence or browser handoff', async (bitDepth) => {
     const native = nativePorts();
-    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['12345']));
+    const encode = vi.spyOn(exportEncode, 'encodeOwnedPixelsToBlob').mockResolvedValue(new Blob(['12345']));
     const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob').mockResolvedValue(new Blob(['12345']));
     const beforeDownload = vi.fn();
     downloadBlob.mockReset();
@@ -227,7 +227,7 @@ describe('native export handoff evidence and byte limits', () => {
 
   it.each([8, 16] as const)('reports the exact encoded bytes only after a successful %i-bit handoff', async (bitDepth) => {
     const native = nativePorts();
-    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['12345']));
+    const encode = vi.spyOn(exportEncode, 'encodeOwnedPixelsToBlob').mockResolvedValue(new Blob(['12345']));
     const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob').mockResolvedValue(new Blob(['12345']));
     downloadBlob.mockReset();
     const { result } = renderHook(() => useCompositeExport(native.ports));
@@ -243,7 +243,7 @@ describe('native export handoff evidence and byte limits', () => {
   it.each(['encode', 'fence', 'download', 'recent', 'toast'] as const)('classifies the exact %s failure without losing native handoff evidence', async (phase) => {
     const native = nativePorts();
     const failure = new Error('Exact failure.');
-    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob');
+    const encode = vi.spyOn(exportEncode, 'encodeOwnedPixelsToBlob');
     if (phase === 'encode') encode.mockRejectedValue(failure);
     else encode.mockResolvedValue(new Blob(['1234']));
     const beforeDownload = vi.fn(async () => { if (phase === 'fence') throw failure; });
@@ -266,7 +266,7 @@ describe('native export handoff evidence and byte limits', () => {
 
   it('awaits the external fence and preserves generic rejection rather than returning a human receipt', async () => {
     const native = nativePorts();
-    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['1234']));
+    const encode = vi.spyOn(exportEncode, 'encodeOwnedPixelsToBlob').mockResolvedValue(new Blob(['1234']));
     let refuse!: (reason: Error) => void;
     const fence = new Promise<void>((_resolve, reject) => { refuse = reject; });
     const beforeDownload = vi.fn(() => fence);

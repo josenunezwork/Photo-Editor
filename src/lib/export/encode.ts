@@ -171,11 +171,12 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     scale: options.scale,
     resolution: options.resolution,
   };
+  if (typeof Worker !== 'undefined' && typeof window !== 'undefined') {
+    const { encodeInWorker } = await import('./encoderWorker');
+    return encodeInWorker({ width, height, data }, capturedOptions);
+  }
   const encoding = await import('./encoding');
-  return encoding.encodePixelsToBlob(
-    { width, height, data },
-    capturedOptions,
-  );
+  return encoding.encodePixelsToBlob({ width, height, data }, capturedOptions);
 }
 
 /**
@@ -310,4 +311,12 @@ export function imageDataToMask(imageData: ImageData): Float32Array {
   }
 
   return mask;
+}
+
+/** Transfers a fresh readback buffer; the caller must never reuse its pixels. */
+export async function encodeOwnedPixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
+  checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
+  if (typeof Worker === 'undefined') return encodePixelsToBlob(pixels, options);
+  const { encodeInWorker } = await import('./encoderWorker');
+  return encodeInWorker(pixels, options, true);
 }

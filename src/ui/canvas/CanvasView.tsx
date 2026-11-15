@@ -404,7 +404,7 @@ import {
   type RegionTileHistoryPlan,
 } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
-import { scopedExportPixels, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
+import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
   blobToDataUrl,
@@ -5677,7 +5677,7 @@ export function CanvasView() {
           });
           return snapshot ? attachSourceRawDigest(snapshot, sourceRawDigest) : null;
         }
-        const pixels = scopedExportPixels(compositor, capturedDocument, scope);
+        const pixels = await scopedExportPixelsAsync(compositor, capturedDocument, scope, documentIsCurrent);
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
         const scale = Math.min(1, Math.max(64, Math.floor(maxEdge ?? 768)) / Math.max(pixels.width, pixels.height));
         const width = Math.max(1, Math.round(pixels.width * scale));
