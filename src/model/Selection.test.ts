@@ -6,6 +6,7 @@ import {
   clamp01,
   cloneSelection,
   combineSelections,
+  combineSelectionsOwned,
   createEmptySelection,
   createFullSelection,
   createSelectionFromMask,
@@ -689,6 +690,121 @@ describe('borderSelection', () => {
     for (const v of border.data) {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe('windowed combineSelections & featherSelection parity', () => {
+  it('combineSelectionsOwned reuses freshly owned masks on replace without copying', () => {
+    const fresh = createSelectionFromNormalizedMask(4, 3, new Float32Array(12).fill(0.5), 0, { x: 0, y: 0, w: 4, h: 3 });
+    const existing = createFullSelection(4, 3);
+    expect(combineSelectionsOwned(existing, fresh, 'replace', 4, 3)).toBe(fresh);
+    expect(combineSelectionsOwned(null, fresh, 'add', 4, 3)).toBe(fresh);
+    const subEmpty = combineSelectionsOwned(null, fresh, 'subtract', 4, 3);
+    expect(subEmpty?.bounds).toBeNull();
+  });
+
+  it('bounded combineSelections matches full-mask combine bit-for-bit across sparse, disjoint, and overlapping masks', () => {
+    const width = 23;
+    const height = 19;
+    const dataA = new Float32Array(width * height);
+    const dataB = new Float32Array(width * height);
+    for (let y = 2; y < 9; y += 1) {
+      for (let x = 3; x < 11; x += 1) {
+        dataA[y * width + x] = ((x + y) % 5) / 4;
+      }
+    }
+    for (let y = 6; y < 15; y += 1) {
+      for (let x = 8; x < 18; x += 1) {
+        dataB[y * width + x] = ((x * 2 + y) % 6) / 5;
+      }
+    }
+    const selA = createSelectionFromMask(width, height, dataA);
+    const selB = createSelectionFromMask(width, height, dataB);
+    const empty = createEmptySelection(width, height);
+
+    for (const mode of ['add', 'subtract', 'intersect'] as const) {
+      for (const [lhs, rhs] of [[selA, selB], [selA, empty], [empty, selB], [empty, empty]] as const) {
+        const actual = combineSelections(lhs, rhs, mode, width, height)!;
+        const expected = new Float32Array(width * height);
+        for (let i = 0; i < expected.length; i += 1) {
+          const m = lhs.data[i] ?? 0;
+          const a = rhs.data[i] ?? 0;
+          expected[i] = clamp01(mode === 'add' ? m + a : mode === 'subtract' ? m - a : Math.min(m, a));
+        }
+        expect(Array.from(actual.data)).toEqual(Array.from(expected));
+        expect(actual.bounds).toEqual(boundsFromMask(width, height, expected));
+      }
+    }
+  });
+
+  it('windowed featherSelection matches full-canvas separable convolution bit-for-bit', () => {
+    const width = 29;
+    const height = 21;
+    const makeKernel = (sigma: number) => {
+      let length = Math.ceil(sigma * 6.5);
+      length += (length + 1) % 2;
+      const r = Math.max(1, Math.floor((length - 1) / 2));
+      const kernel = new Float32Array(r * 2 + 1);
+      let sum = 0;
+      for (let i = -r; i <= r; i += 1) {
+        const v = Math.exp(-(i * i) / (2 * sigma * sigma));
+        kernel[i + r] = v;
+        sum += v;
+      }
+      for (let i = 0; i < kernel.length; i += 1) {
+        kernel[i] = (kernel[i] ?? 0) / sum;
+      }
+      return kernel;
+    };
+    const fullFeather = (sel: ReturnType<typeof createSelectionFromMask>, radius: number, edgeLock: boolean) => {
+      const sigma = Math.max(0, radius) / 3.5;
+      const kernel = makeKernel(sigma);
+      const r = (kernel.length - 1) / 2;
+      const horiz = new Float32Array(width * height);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          let v = 0;
+          for (let k = -r; k <= r; k += 1) {
+            const nx = edgeLock ? Math.min(width - 1, Math.max(0, x + k)) : x + k;
+            const s = nx < 0 || nx >= width ? 0 : sel.data[y * width + nx] ?? 0;
+            v += s * (kernel[k + r] ?? 0);
+          }
+          horiz[y * width + x] = clamp01(v);
+        }
+      }
+      const vert = new Float32Array(width * height);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          let v = 0;
+          for (let k = -r; k <= r; k += 1) {
+            const ny = edgeLock ? Math.min(height - 1, Math.max(0, y + k)) : y + k;
+            const s = ny < 0 || ny >= height ? 0 : horiz[ny * width + x] ?? 0;
+            v += s * (kernel[k + r] ?? 0);
+          }
+          vert[y * width + x] = clamp01(v);
+        }
+      }
+      return vert;
+    };
+
+    const interior = new Float32Array(width * height);
+    interior[10 * width + 14] = 1;
+    interior[11 * width + 15] = 0.6;
+    const edgeTouching = new Float32Array(width * height);
+    edgeTouching[0] = 1;
+    edgeTouching[(height - 1) * width + (width - 1)] = 0.8;
+
+    for (const raw of [interior, edgeTouching, new Float32Array(width * height)]) {
+      const sel = createSelectionFromMask(width, height, raw);
+      for (const radius of [2, 7]) {
+        for (const edgeLock of [true, false]) {
+          const actual = featherSelection(sel, radius, edgeLock);
+          const expected = fullFeather(sel, radius, edgeLock);
+          expect(Array.from(actual.data)).toEqual(Array.from(expected));
+          expect(actual.bounds).toEqual(boundsFromMask(width, height, expected));
+        }
+      }
     }
   });
 });
