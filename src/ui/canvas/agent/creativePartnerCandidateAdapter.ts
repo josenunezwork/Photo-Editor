@@ -77,6 +77,7 @@ export interface CreativePartnerKeptGraphSnapshotV1 {
   /** Locally minted receipt IDs; the exact native command identity remains private. */
   readonly publicationId: string;
   readonly commandId: string;
+  readonly nativeEffects?: readonly import('@/model/AdjustmentNode').AdjustmentNode[];
   readonly isCurrent: () => boolean;
 }
 export interface CreativePartnerNativeProviderCaptureV1 {
@@ -794,7 +795,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!anchorCurrent() || !committedDraft || !committedPublicationId || !committedCommand) return null;
       const draft = committedDraft; const currentSource = source; const command = committedCommand;
       const publicationId = committedPublicationId;
+      const nativeEffects = committedIds?.globalEffects.map(({ effectId }) => anchor.document.layers.flatMap(layer => layer.effects).find(effect => effect.id === effectId));
       return Object.freeze({ draft, currentSource, publicationId, commandId: publicationId,
+        nativeEffects: nativeEffects?.every(effect => effect !== undefined) ? structuredClone(nativeEffects) : undefined,
         isCurrent: () => anchorCurrent() && source === currentSource && committedDraft === draft
           && committedPublicationId === publicationId && commandPublishedForDocument(anchor.document) === command });
     },

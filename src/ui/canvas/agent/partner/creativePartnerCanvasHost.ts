@@ -1063,6 +1063,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         documentId: live.document.id, revision: live.document.revision, isCurrent };
       return Object.freeze(before);
     },
+    readKeptLookEffects: () => keptGraph()?.nativeEffects ?? null,
     async keep(review) {
       releaseReviewedPreview();
       const view = controller.client.getView();

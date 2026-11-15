@@ -11,9 +11,10 @@ of the kept photo's tone. Apply to Other Photos offers previews of those values 
 all targets initially selected. Add Photos opens files as ordinary documents. Nothing is saved or exported by Apply.
 
 Same Settings retains the operation values, including the kept photo's document-unit scale. Match This Photo
-replaces tone controls with the existing catalogue policy's measured exposure and white-balance correction toward
-the kept photo, retaining creative effects. Its conservative correction caps and highlight ceiling still apply;
-matching is an approach to a shared target, not a guarantee for arbitrary lighting or backgrounds.
+measures each target after the retained creative effects, then appends the existing catalogue policy's residual
+exposure and white-balance correction toward the kept photo. Its conservative correction caps and highlight ceiling still apply;
+a quiet neutral top-edge strip supplies a shared background target when both photos provide evidence; otherwise
+the whole-photo statistics supply the target. Matching is an approach to a shared target, not a guarantee for arbitrary lighting or backgrounds.
 
 Previews use the starter-thumbnail renderer, with a fresh bounded sampler disposed after each photo. Apply runs
 sequentially against the exact document object reviewed in each thumbnail. Changed or unavailable photos are skipped.
@@ -21,7 +22,9 @@ Stop prevents the next publication, including after an awaited tab switch. Each 
 non-destructive History command named after the look; ordinary Undo restores its exact predecessor.
 
 Save as Recipe uses the existing checked local look-preset registry and ordinary apply-look-preset recipe step.
-The command-line browser bridge can run that recipe by ID on the same device. This is not an independent portable
+The command-line browser bridge can run that recipe by ID on the same device. The existing recipe step applies
+the saved look to the active layer; on a single-layer photo this matches the sheet, whereas a layered document
+needs a whole-document target prepared separately. The sheet states that active-layer recipe scope. This is not an independent portable
 bundle: the recipe depends on its saved local preset. No new persisted or wire format is introduced.
 
 ## Limits

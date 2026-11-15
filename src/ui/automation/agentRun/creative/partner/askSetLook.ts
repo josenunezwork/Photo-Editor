@@ -1,3 +1,4 @@
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -8,12 +9,15 @@ import { createAdjustmentLayer } from '@/model/Layer';
 import { ASK_SET_COPY } from './askSetCopy';
 
 export type AskSetMode = 'same' | 'match';
+export interface AskSetReferenceStatistics extends PhotoStatistics { readonly backdrop?: PhotoStatistics | null }
 export interface KeptAskLook {
   readonly name: string;
   readonly sourceDocumentId: string;
   readonly sourceLongEdge: number;
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
   readonly target: PhotoStatistics;
+  readonly targetBackdrop?: PhotoStatistics | null;
+  readonly nativeEffects?: readonly AdjustmentNode[];
 }
 export interface AskSetPreview {
   readonly before: Document;
@@ -24,31 +28,44 @@ export interface AskSetPreview {
 }
 
 /** Retains only whole-photo local values after successful Keep; masks never transfer between photos. */
-export function keptAskLook(graph: CreativeAssignmentGraphV1, document: Document, name: string, target: PhotoStatistics): KeptAskLook | null {
+export function keptAskLook(graph: CreativeAssignmentGraphV1, document: Document, name: string, target: AskSetReferenceStatistics, nativeEffects?: readonly AdjustmentNode[]): KeptAskLook | null {
   if (!graph.operations.length || graph.regions.length || graph.protection || graph.operations.some(op => op.scope.kind !== 'whole-photo')) return null;
   return { name: name.trim() || document.name, sourceDocumentId: document.id, sourceLongEdge: Math.max(document.width, document.height),
-    operations: structuredClone(graph.operations.map(({ instanceId: _id, scope: _scope, ...value }) => value)), target: structuredClone(target) };
+    operations: structuredClone(graph.operations.map(({ instanceId: _id, scope: _scope, ...value }) => value)), target: structuredClone(target), targetBackdrop: structuredClone(target.backdrop ?? null), ...(nativeEffects?.length === graph.operations.length ? { nativeEffects: structuredClone(nativeEffects) } : {}) };
 }
 
-/** Match replaces tone controls with measured correction; styling keeps its original values and order. */
-export function askSetOperations(look: KeptAskLook, mode: AskSetMode, statistics: PhotoStatistics): readonly CreativeAssignmentOperationValueV1[] {
+export function askSetStyling(look: KeptAskLook): readonly CreativeAssignmentOperationValueV1[] {
+  return look.operations.filter(op => !['exposure', 'temperature'].includes(op.kind));
+}
+
+/** Statistics describe the target after its creative effects, so residual tone does not get inverted or tinted again. */
+export function askSetOperations(look: KeptAskLook, mode: AskSetMode, statistics: AskSetReferenceStatistics): readonly CreativeAssignmentOperationValueV1[] {
   if (mode === 'same') return structuredClone(look.operations);
+  const backdrop = look.targetBackdrop && statistics.backdrop ? look.targetBackdrop : null;
+  const srgb = (value: number): number => value <= .0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - .055;
+  const targetLevel = backdrop ? Math.max(.01, Math.min(1, srgb(backdrop.medianLuminance))) : 0;
+  const targetColour: readonly [number, number, number] = backdrop && backdrop.neutralMean.every(value => value > 0)
+    ? backdrop.neutralMean : [targetLevel, targetLevel, targetLevel];
   const policy: TonePolicy = {
     allowed: { exposure: true, contrast: false, whiteBalance: true, shadowsHighlights: false, vibrance: false },
     caps: { exposure: 1000, contrast: 0, whiteBalance: 300, shadowsHighlights: 0, vibrance: 0 },
     target: { exposure: Math.max(.01, look.target.medianLuminance), whiteBalance: 'neutral',
+      ...(backdrop ? { backdrop: { region: { x: 0, y: 0, width: 1, height: .08 }, target: targetColour } } : {}),
       ...(look.target.neutralCount >= 8 && look.target.neutralMean.every(value => value > 0)
         ? { whitePoint: look.target.neutralMean } : {}) },
     holdIfUncertain: false,
   };
-  const tone = planToneCorrection(statistics, policy).operations;
-  return [...tone, ...look.operations.filter(op => !['exposure', 'temperature', 'shadows-highlights', 'brightness-contrast'].includes(op.kind))];
+  const tone = planToneCorrection(statistics, policy, backdrop ? statistics.backdrop : null).operations;
+  return [...askSetStyling(look), ...tone];
 }
 
 export function compileAskSetDocument(before: Document, look: KeptAskLook, operations: readonly CreativeAssignmentOperationValueV1[]): Document {
   if (before.selection || before.layers.some(layer => layer.visible && layer.locked)) throw new Error(ASK_SET_COPY.locked);
   if (!operations.length) return before;
   const effects = operations.map(operation => {
+    const originalIndex = look.operations.findIndex(original => JSON.stringify(original) === JSON.stringify(operation));
+    const captured = originalIndex >= 0 ? look.nativeEffects?.[originalIndex] : undefined;
+    if (captured) return { ...structuredClone(captured), id: crypto.randomUUID() };
     const node = mapCreativeAssignmentTreatmentV1(operation, crypto.randomUUID());
     if (!node) throw new Error(ASK_SET_COPY.unsupported);
     scaleCreativeAssignmentNodeV1(node, look.sourceLongEdge / 1500);
@@ -88,4 +105,8 @@ export async function applyAskSet(look: KeptAskLook, targets: readonly AskSetTar
     await new Promise<void>(resolve => setTimeout(resolve, 0));
   }
   return outcomes;
+}
+
+export function reconcileAskSetSelection(ids: readonly string[], known: ReadonlySet<string>, selected: ReadonlySet<string>): ReadonlySet<string> {
+  return new Set(ids.filter(id => selected.has(id) || !known.has(id)));
 }

@@ -190,6 +190,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
   const peek = useAgentWorkspacePeek();
   const askIds = useId();
   const [setLook, setSetLook] = useState<KeptAskLook | null>(null);
+  const [setLookReceipt, setSetLookReceipt] = useState<import('@/model/Document').Document | null>(null);
   const [setSheetOpen, setSetSheetOpen] = useState(false);
   const [session, setSession] = useState<CreativePartnerCanvasSessionV1 | null>(null);
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
@@ -791,7 +792,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')) setInteractedPhoto(currentDocumentId); }}
     onPointerOver={event => { if (event.target instanceof Element && event.target.closest('[data-ask-starter]')) setInteractedPhoto(currentDocumentId); }}
-    onClickCapture={() => setInteractedPhoto(currentDocumentId)}>
+    onClickCapture={event => {
+      // The sheet can open a different photo; capturing its checkbox click would reset the controlled input before Change.
+      if (event.target instanceof Element && event.target.closest('[data-ask-set-sheet]')) return;
+      setInteractedPhoto(currentDocumentId);
+    }}>
     {setSheetOpen && setLook && actions ? <Suspense fallback={null}><AskSetSheet look={setLook} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
     {draftReplacement.state.review ? <AskDraftReplacementReview review={draftReplacement.state.review}
       onCancel={draftReplacement.cancel} onConfirm={draftReplacement.confirm} onRestoreFocus={draftReplacement.restoreFocus} /> : null}
@@ -842,18 +847,23 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
           if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
           else if (outcome.code === 'committed' && mounted.current) {
             setMessages(current => settleAskMessages(current, 'keep'));
+            setSetLookReceipt(null);
+            const layerId = useEditorStore.getState().document?.activeLayerId;
+            if (layerId) keptUndo.admit(historyBefore, layerId);
+            const nativeEffects = live.readKeptLookEffects?.() ?? undefined;
             const keptDocument = useEditorStore.getState().document;
             if (keptGraph && keptDocument) {
               try {
                 const statistics = await actionsRef.current?.captureAskSetReference?.(keptDocument);
-                if (statistics && mounted.current) setSetLook(keptAskLook(keptGraph, keptDocument, lookName, statistics));
+                if (statistics && mounted.current && sessionRef.current === live && useEditorStore.getState().document === keptDocument) {
+                  const captured = keptAskLook(keptGraph, keptDocument, lookName, statistics, nativeEffects);
+                  if (captured) { setSetLook(captured); setSetLookReceipt(keptDocument); }
+                }
               } catch { /* A failed thumbnail never changes a completed Keep. */ }
             }
-            const layerId = useEditorStore.getState().document?.activeLayerId;
-            if (layerId) keptUndo.admit(historyBefore, layerId);
           }
         }}
-        onApplyToOtherPhotos={setLook ? () => setSetSheetOpen(true) : undefined}
+        onApplyToOtherPhotos={setLook && setLookReceipt === currentDocumentRevision ? () => setSetSheetOpen(true) : undefined}
         photo={photoPorts}
         keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => {
           if (!keptUndo.undo()) return;

@@ -3,7 +3,7 @@ import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/p
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { applyAskSet, askSetOperations, compileAskSetDocument, keptAskLook, type AskSetPreview, type KeptAskLook } from './askSetLook';
+import { applyAskSet, askSetOperations, reconcileAskSetSelection, compileAskSetDocument, keptAskLook, type AskSetPreview, type KeptAskLook } from './askSetLook';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 
 function stats(value: number) {
@@ -18,6 +18,9 @@ function preview(before = createBlankDocument(4000, 3000)): AskSetPreview {
 }
 
 describe('kept on-device look on a set', () => {
+  it('retains unchecked photos when changing mode and selects newly added photos', () => {
+    expect([...reconcileAskSetSelection(['one', 'two', 'new'], new Set(['one', 'two']), new Set(['one']))]).toEqual(['one', 'new']);
+  });
   it('Same settings detaches identical operations and parameters for different exposures', () => {
     const a = askSetOperations(look, 'same', stats(128)), b = askSetOperations(look, 'same', stats(210));
     expect(a).toEqual(b); expect(a).toEqual(look.operations); expect(a).not.toBe(look.operations);
@@ -34,8 +37,24 @@ describe('kept on-device look on a set', () => {
       expect(exposure?.kind).toBe('exposure');
       const after = before.medianLuminance * 2 ** ((exposure?.kind === 'exposure' ? exposure.exposureMilliEv : 0) / 1000);
       expect(Math.abs(after - target)).toBeLessThan(.001);
-      expect(operations.at(-1)).toEqual(look.operations.at(-1));
+      expect(operations[0]).toEqual(look.operations.at(-1));
     }
+  });
+  it('uses exact kept spatial values rather than rescaling inherited model units', () => {
+    const native = compileAskSetDocument(createBlankDocument(3000, 2000), { ...look, operations: [{ kind: 'gaussian-blur', stdDevMilliPixels: 8000 }], sourceLongEdge: 1500 }, [{ kind: 'gaussian-blur', stdDevMilliPixels: 8000 }]).layers.at(-1)!.effects;
+    const inherited: KeptAskLook = { ...look, sourceLongEdge: 3000, operations: [{ kind: 'gaussian-blur', stdDevMilliPixels: 8000 }], nativeEffects: native };
+    const transferred = compileAskSetDocument(createBlankDocument(4000, 3000), inherited, inherited.operations);
+    expect(transferred.layers.at(-1)!.effects[0]!.params.stdDevX).toBe(8);
+    expect(transferred.layers.at(-1)!.effects[0]).not.toBe(native[0]);
+  });
+  it('matches a measured neutral background independently of the subject median', () => {
+    const targetBackdrop = stats(170);
+    const target = { ...look, target: stats(90), targetBackdrop };
+    const measured = { ...stats(70), backdrop: stats(128) };
+    const operations = askSetOperations(target, 'match', measured);
+    const exposure = operations.find(op => op.kind === 'exposure');
+    const after = measured.backdrop.medianLuminance * 2 ** ((exposure?.kind === 'exposure' ? exposure.exposureMilliEv : 0) / 1000);
+    expect(Math.abs(after - targetBackdrop.medianLuminance)).toBeLessThan(.001);
   });
   it('retains committed values only for whole-photo graphs and rejects masks', () => {
     const document = createBlankDocument(4000, 3000);
