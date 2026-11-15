@@ -6,6 +6,9 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
 
 export const toolOptionsBarCopy = {
+  maskHide: 'Hide · Black',
+  maskReveal: 'Reveal · White',
+  maskSwap: 'Swap Hide and Reveal (X)',
   symmetrySegments: 'Segments',
   controlsLabel: (toolLabel: string) => `${toolLabel} tool options`,
   /** The More button's name; it starts with the visible word (WCAG 2.5.3). */
