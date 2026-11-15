@@ -12,8 +12,20 @@ export interface PhotoStatistics {
   readonly colourfulFraction: number;
   readonly neutralCount: number;
   readonly neutralMean: readonly [number, number, number];
+  readonly hasCleanNeutralReference?: boolean;
+  readonly nearWhiteNeutralFraction?: number;
+  readonly borderLightNeutralFraction?: number;
+  readonly borderHighKeyFraction?: number;
+  readonly darkFraction?: number;
+  readonly meanChroma?: number;
+  readonly safeHighlightByte?: number;
+  readonly safeRedHighlightByte?: number;
+  readonly safeBlueHighlightByte?: number;
+  readonly safeShadowByte?: number;
+  readonly safeVibrancePermille?: number;
 }
 export type AutoCorrectionKind = 'all' | 'light' | 'colour';
+export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 
 /** Whole phrases only: unconsumed meaning must keep the existing unserved response. */
 export function autoCorrectionKind(text: string): AutoCorrectionKind | null {
@@ -26,6 +38,8 @@ export function autoCorrectionKind(text: string): AutoCorrectionKind | null {
 const linear = (value: number): number => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 const srgb = (value: number): number => value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
 const LINEAR = Float64Array.from({ length: 256 }, (_, i) => linear(i / 255));
+const SAFE_CEIL_LIN = linear(254.2 / 255);
+const SAFE_FLOOR_LIN = linear(0.8 / 255);
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 function percentile(histogram: Uint32Array, count: number, fraction: number): number {
   const rank = Math.max(1, Math.ceil(count * fraction));
@@ -36,57 +50,244 @@ function percentile(histogram: Uint32Array, count: number, fraction: number): nu
   }
   return 1;
 }
+function upperSafeByte(histogram: Uint32Array, allowedClip: number): number {
+  let total = 0;
+  for (let value = 254; value >= 0; value--) {
+    total += histogram[value]!;
+    if (total > allowedClip) return value;
+  }
+  return 0;
+}
+function lowerSafeByte(histogram: Uint32Array, allowedClip: number): number {
+  let total = 0;
+  for (let value = 1; value <= 255; value++) {
+    total += histogram[value]!;
+    if (total > allowedClip) return value;
+  }
+  return 255;
+}
+
+/** True when a large low-chroma light backdrop frames a darker or midtone subject. */
+export function isStudioLightBackground(stats: PhotoStatistics): boolean {
+  return (stats.borderHighKeyFraction ?? 0) >= 0.6
+    || ((stats.nearWhiteNeutralFraction ?? 0) >= 0.45 && stats.lowLuminance < 0.35);
+}
+
+/** Caps positive exposure so fewer than the allowed tail of unclipped pixels reach 255. */
+export function safePositiveExposureMilliEv(safeHighlightByte: number | undefined, wantedMilliEv: number): number {
+  if (wantedMilliEv <= 0 || !safeHighlightByte || safeHighlightByte <= 0) return wantedMilliEv;
+  const inLin = LINEAR[safeHighlightByte] ?? linear(safeHighlightByte / 255);
+  if (inLin <= 0) return wantedMilliEv;
+  return Math.max(0, Math.min(wantedMilliEv, Math.floor(Math.log2(SAFE_CEIL_LIN / inLin) * 1000)));
+}
+
+/** Caps negative exposure so fewer than the allowed tail of positive pixels crush to 0. */
+export function safeNegativeExposureMilliEv(safeShadowByte: number | undefined, wantedMilliEv: number): number {
+  if (wantedMilliEv >= 0 || safeShadowByte === undefined || safeShadowByte >= 255) return wantedMilliEv;
+  const inLin = LINEAR[safeShadowByte] ?? linear(safeShadowByte / 255);
+  if (inLin <= SAFE_FLOOR_LIN) return 0;
+  return Math.min(0, Math.max(wantedMilliEv, Math.ceil(Math.log2(SAFE_FLOOR_LIN / inLin) * 1000)));
+}
+
+/** Caps temperature gain so bright red or blue highlights roll off before hitting 255. */
+export function safeTemperaturePermille(stats: PhotoStatistics, wantedTemperaturePermille: number, wantedTintPermille = 0): number {
+  let t = wantedTemperaturePermille / 1000;
+  const ti = wantedTintPermille / 1000;
+  if (t > 0 && (stats.safeRedHighlightByte ?? 0) > 0) {
+    const maxGain = 254.2 / stats.safeRedHighlightByte!;
+    t = Math.max(0, Math.min(t, (maxGain - 1 - 0.06 * ti) / 0.3));
+  } else if (t < 0 && (stats.safeBlueHighlightByte ?? 0) > 0) {
+    const maxGain = 254.2 / stats.safeBlueHighlightByte!;
+    t = Math.min(0, Math.max(t, (1 + 0.06 * ti - maxGain) / 0.3));
+  }
+  return Math.trunc(t * 1000) || 0;
+}
+
+/**
+ * Finds a brightness-contrast pair that maximises effective midtone slope while keeping the
+ * sampled shadow and highlight tails inside [1, 254]. Studio high-key photos never pull white down.
+ */
+export function solveSafeContrast(
+  stats: PhotoStatistics,
+  wantedContrastPermille = 150,
+): Readonly<{ brightnessPermille: number; contrastPermille: number; gain: number }> {
+  const lo = (stats.safeShadowByte ?? 0) / 255;
+  const hi = (stats.safeHighlightByte ?? 255) / 255;
+  const yMin = 0.8 / 255;
+  const yMax = 254.2 / 255;
+  const wantedSlant = Math.tan(((wantedContrastPermille / 1000) + 1) * Math.PI / 4);
+  if ((lo - 0.5) * wantedSlant + 0.5 >= yMin && (hi - 0.5) * wantedSlant + 0.5 <= yMax) {
+    return { brightnessPermille: 0, contrastPermille: wantedContrastPermille, gain: wantedSlant };
+  }
+  const minBrightness = isStudioLightBackground(stats) ? 0 : -450;
+  let best = { brightnessPermille: 0, contrastPermille: 0, gain: 1 };
+  for (let bPermille = minBrightness; bPermille <= 450; bPermille += 10) {
+    const b = (bPermille / 1000) * 0.5;
+    const gLo = b < 0 ? lo * (1 + b) : lo + (1 - lo) * b;
+    const gHi = b < 0 ? hi * (1 + b) : hi + (1 - hi) * b;
+    let maxSlant = 4;
+    if (gHi > 0.5) maxSlant = Math.min(maxSlant, (yMax - 0.5) / (gHi - 0.5));
+    if (gLo < 0.5) maxSlant = Math.min(maxSlant, (0.5 - yMin) / (0.5 - gLo));
+    if (maxSlant <= 1.01) continue;
+    const cMax = Math.min(wantedContrastPermille + 100, Math.floor(((Math.atan(maxSlant) * 4 / Math.PI) - 1) * 1000));
+    if (cMax < 20) continue;
+    const slant = Math.tan(((cMax / 1000) + 1) * Math.PI / 4);
+    const effectiveGain = (1 - Math.abs(b)) * slant;
+    if (effectiveGain > best.gain + 1e-4) {
+      best = { brightnessPermille: bPermille, contrastPermille: cMax, gain: effectiveGain };
+    }
+  }
+  return best;
+}
 
 /** RGBA is top-left sRGB. Optional coverage has one alpha8 value per sample pixel. */
-export function analysePhotoStatistics(rgba: Uint8Array | Uint8ClampedArray, coverage?: Uint8Array): PhotoStatistics | null {
+export function analysePhotoStatistics(
+  rgba: Uint8Array | Uint8ClampedArray,
+  coverage?: Uint8Array,
+  dimensions?: PhotoSampleDimensions,
+): PhotoStatistics | null {
   const pixels = rgba.length / 4;
   if (!Number.isInteger(pixels) || pixels < 1 || pixels > 256 * 256 || coverage && coverage.length !== pixels) return null;
+  const hasBorder = !coverage && !!dimensions && Number.isInteger(dimensions.width) && Number.isInteger(dimensions.height)
+    && dimensions.width > 0 && dimensions.height > 0 && dimensions.width * dimensions.height === pixels;
   const luminance = new Uint32Array(4096), maximum = new Uint32Array(256), saturation = new Uint32Array(256);
+  const maxNonClipped = new Uint32Array(256), minNonClipped = new Uint32Array(256);
+  const redNonClipped = new Uint32Array(256), blueNonClipped = new Uint32Array(256);
+  const vibranceCeilings: number[] = [];
   const colorCounts = [0, 0, 0, 0, 0, 0];
-  let sampleCount = 0, colourful = 0, neutralCount = 0, red = 0, green = 0, blue = 0;
+  let sampleCount = 0, colourful = 0, nearWhiteNeutral = 0, darkCount = 0, chromaSum = 0;
+  let borderTotal = 0, borderLightNeutral = 0, borderHighKey = 0;
+  let borderNeutralCount = 0, borderR = 0, borderG = 0, borderB = 0;
+  let cleanNeutralCount = 0, cleanR = 0, cleanG = 0, cleanB = 0;
+  let wideNeutralCount = 0, wideR = 0, wideG = 0, wideB = 0;
+
   for (let i = 0; i < pixels; i++) {
     const offset = i * 4;
     if (rgba[offset + 3] === 0 || coverage && coverage[i] === 0) continue;
     const r = rgba[offset]!, g = rgba[offset + 1]!, b = rgba[offset + 2]!;
-    const max = Math.max(r, g, b), min = Math.min(r, g, b);
-    const sat = max === 0 ? 0 : (max - min) / max;
-    const light = 0.2126 * LINEAR[r]! + 0.7152 * LINEAR[g]! + 0.0722 * LINEAR[b]!;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), range = max - min;
+    const mean = (r + g + b) / 3;
+    const sat = max === 0 ? 0 : range / max;
+    const rl = LINEAR[r]!, gl = LINEAR[g]!, bl = LINEAR[b]!;
+    const light = 0.2126 * rl + 0.7152 * gl + 0.0722 * bl;
     luminance[Math.round(light * 4095)]!++;
     maximum[max]!++; saturation[Math.round(sat * 255)]!++; sampleCount++;
+    chromaSum += range / 255;
+    if (light < 0.18) darkCount++;
+    if (max < 255) maxNonClipped[max]!++;
+    if (min > 0) minNonClipped[min]!++;
+    if (r < 255) redNonClipped[r]!++;
+    if (b < 255) blueNonClipped[b]!++;
+    const pr = r / 255, pg = g / 255, pb = b / 255;
+    const srgbLuma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+    const srgbSat = range / 255;
+    if (1 - srgbSat > 1e-6) {
+      let maxVib = 10;
+      if (max < 255 && max / 255 > srgbLuma + 1e-5) maxVib = Math.min(maxVib, ((254.2 / 255 - srgbLuma) / (max / 255 - srgbLuma) - 1) / (1 - srgbSat));
+      if (min > 0 && min / 255 < srgbLuma - 1e-5) maxVib = Math.min(maxVib, ((srgbLuma - 0.8 / 255) / (srgbLuma - min / 255) - 1) / (1 - srgbSat));
+      if (maxVib < 5) vibranceCeilings.push(Math.max(0, maxVib));
+    }
     if (sat > 0.6) colourful++;
-    if (sat >= 0.08 && max - min >= 8) {
-      const delta = max - min;
-      const sextant = max === r ? ((g - b) / delta + 6) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+    if (sat >= 0.08 && range >= 8) {
+      const sextant = max === r ? ((g - b) / range + 6) % 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
       colorCounts[Math.floor(sextant + 0.5) % 6]!++;
     }
+    if (mean >= 230 && range <= 15) nearWhiteNeutral++;
+    if (hasBorder) {
+      const w = dimensions.width, h = dimensions.height;
+      const x = i % w, y = Math.floor(i / w);
+      if (x < w * 0.1 || x >= w * 0.9 || y < h * 0.1 || y >= h * 0.9) {
+        borderTotal++;
+        if (mean >= 200 && range <= 18) borderLightNeutral++;
+        if (mean >= 195 && sat <= 0.16) borderHighKey++;
+        // Studio and daylight borders keep paper-white (max >= 250) in the neutral reference so a
+        // coloured product or warm skin tone inside the frame never masquerades as a colour cast.
+        if (mean >= 40 && sat <= 0.18 && (max < 250 || range <= 15)) {
+          borderNeutralCount++; borderR += r / 255; borderG += g / 255; borderB += b / 255;
+        }
+      }
+    }
+    if (sat <= 0.12 && light >= 0.08 && (max < 250 || range <= 12)) {
+      cleanNeutralCount++; cleanR += r / 255; cleanG += g / 255; cleanB += b / 255;
+    }
     if (sat <= 0.4 && light >= 0.03 && max < 250) {
-      neutralCount++; red += r / 255; green += g / 255; blue += b / 255;
+      wideNeutralCount++; wideR += r / 255; wideG += g / 255; wideB += b / 255;
     }
   }
   if (sampleCount === 0) return null;
-  return Object.freeze({ sampleCount, colorRangeFractions: Object.freeze(colorCounts.map(count => count / sampleCount)), medianLuminance: percentile(luminance, sampleCount, 0.5),
-    lowLuminance: percentile(luminance, sampleCount, 0.01), highLuminance: percentile(luminance, sampleCount, 0.99),
-    highlightChannel: percentile(maximum, sampleCount, 0.995), medianSaturation: percentile(saturation, sampleCount, 0.5),
-    colourfulFraction: colourful / sampleCount, neutralCount,
-    neutralMean: Object.freeze([red / Math.max(1, neutralCount), green / Math.max(1, neutralCount), blue / Math.max(1, neutralCount)]) as readonly [number, number, number] });
+  vibranceCeilings.sort((a, b) => a - b);
+  const singleTail = Math.floor(sampleCount * 0.011);
+  const dualTail = Math.floor(sampleCount * 0.0055);
+  let neutralCount = wideNeutralCount;
+  let neutralMean: readonly [number, number, number] = [
+    wideR / Math.max(1, wideNeutralCount),
+    wideG / Math.max(1, wideNeutralCount),
+    wideB / Math.max(1, wideNeutralCount),
+  ];
+  let hasCleanNeutralReference = false;
+  if (borderTotal > 0 && borderNeutralCount >= borderTotal * 0.45) {
+    neutralCount = borderNeutralCount;
+    neutralMean = [borderR / borderNeutralCount, borderG / borderNeutralCount, borderB / borderNeutralCount];
+    hasCleanNeutralReference = true;
+  } else if (cleanNeutralCount >= Math.max(8, sampleCount * 0.12)) {
+    neutralCount = cleanNeutralCount;
+    neutralMean = [cleanR / cleanNeutralCount, cleanG / cleanNeutralCount, cleanB / cleanNeutralCount];
+    hasCleanNeutralReference = true;
+  }
+  return Object.freeze({
+    sampleCount,
+    colorRangeFractions: Object.freeze(colorCounts.map(count => count / sampleCount)),
+    medianLuminance: percentile(luminance, sampleCount, 0.5),
+    lowLuminance: percentile(luminance, sampleCount, 0.01),
+    highLuminance: percentile(luminance, sampleCount, 0.99),
+    highlightChannel: percentile(maximum, sampleCount, 0.995),
+    medianSaturation: percentile(saturation, sampleCount, 0.5),
+    colourfulFraction: colourful / sampleCount,
+    neutralCount,
+    neutralMean: Object.freeze(neutralMean),
+    hasCleanNeutralReference,
+    nearWhiteNeutralFraction: nearWhiteNeutral / sampleCount,
+    borderLightNeutralFraction: borderTotal > 0 ? borderLightNeutral / borderTotal : 0,
+    borderHighKeyFraction: borderTotal > 0 ? borderHighKey / borderTotal : 0,
+    darkFraction: darkCount / sampleCount,
+    meanChroma: chromaSum / sampleCount,
+    safeHighlightByte: upperSafeByte(maxNonClipped, dualTail),
+    safeRedHighlightByte: upperSafeByte(redNonClipped, singleTail),
+    safeBlueHighlightByte: upperSafeByte(blueNonClipped, singleTail),
+    safeShadowByte: lowerSafeByte(minNonClipped, dualTail),
+    safeVibrancePermille: vibranceCeilings.length > singleTail ? Math.floor(vibranceCeilings[singleTail]! * 1000) : 1000,
+  });
 }
 
 /** Conservative native values; estimates choose amounts, never new execution authority. */
 export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind = 'all'): readonly CreativeAssignmentOperationValueV1[] {
   const operations: CreativeAssignmentOperationValueV1[] = [];
-  const { colorRangeFractions: _colors, ...correctionStatistics } = stats;
+  const {
+    colorRangeFractions: _colors, hasCleanNeutralReference: _cleanRef,
+    nearWhiteNeutralFraction: _nearWhite, borderLightNeutralFraction: _borderNeutral,
+    borderHighKeyFraction: _borderHighKey, darkFraction: _dark, meanChroma: _chroma,
+    safeHighlightByte: _safeHi, safeRedHighlightByte: _safeR, safeBlueHighlightByte: _safeB,
+    safeShadowByte: _safeLo, safeVibrancePermille: _safeVib, ...correctionStatistics
+  } = stats;
   if (stats.sampleCount < 1 || !Object.values(correctionStatistics).flat().every(Number.isFinite)) return operations;
+  const studioHighKey = isStudioLightBackground(stats);
+
   if (kind !== 'colour') {
     const mid = stats.medianLuminance;
-    const wanted = mid > 0 && mid < 0.12 ? Math.log2(0.18 / mid) : mid > 0.32 ? Math.log2(0.25 / mid) : 0;
+    // High-key studio backgrounds have a high median because the backdrop is white, not because the
+    // subject is overexposed; pulling exposure down turns clean paper-white grey.
+    const wanted = mid > 0 && mid < 0.12 ? Math.log2(0.18 / mid) : !studioHighKey && mid > 0.32 ? Math.log2(0.25 / mid) : 0;
     const ceiling = stats.highlightChannel > 0 ? -Math.log2(linear(stats.highlightChannel)) : 1;
     // Round toward safety so quantisation cannot exceed the sampled highlight ceiling.
-    const exposure = Math.floor(clamp(Math.min(wanted, ceiling), -1, 1) * 1000);
+    let exposure = Math.floor(clamp(Math.min(wanted, ceiling), -1, 1) * 1000);
+    if (exposure > 0) exposure = safePositiveExposureMilliEv(stats.safeHighlightByte, exposure);
+    if (exposure < 0) exposure = safeNegativeExposureMilliEv(stats.safeShadowByte, exposure);
     const liftShadows = stats.lowLuminance <= 0.003 && mid >= 0.12 && mid <= 0.32;
     const recoverHighlights = stats.highLuminance >= 0.9 && mid > 0 && mid < 0.12;
-    const toneCorrection = liftShadows || recoverHighlights;
+    const studioShadowLift = studioHighKey && kind === 'all' && (stats.darkFraction ?? 0) >= 0.015;
+    const toneCorrection = liftShadows || recoverHighlights || studioShadowLift;
     if (toneCorrection) operations.push({ kind: 'shadows-highlights',
-      shadowsPermille: liftShadows ? 350 : stats.lowLuminance <= 0.03 ? 250 : 0,
+      shadowsPermille: liftShadows ? 350 : studioShadowLift ? 220 : stats.lowLuminance <= 0.03 ? 250 : 0,
       highlightsPermille: recoverHighlights ? -350 : 0 });
     const appliedExposure = !toneCorrection && Math.abs(exposure) >= 80 ? exposure : 0;
     if (appliedExposure !== 0) operations.push({ kind: 'exposure', exposureMilliEv: appliedExposure });
@@ -95,25 +296,51 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const range = high - low;
     // A contrast stretch around grey would swallow a lift while the midtones remain dark.
     const correctedMidtone = srgb(mid * gain);
-    if (!toneCorrection && range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
+    if (!studioHighKey && !toneCorrection && range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
       const head = srgb(linear(stats.highlightChannel) * gain);
       const safeSlope = head > 0.5 ? 0.5 / Math.max(0.001, head - 0.5) : 2;
       const slope = Math.min(0.7 / range, safeSlope);
-      const contrast = Math.floor(clamp(4 * Math.atan(slope) / Math.PI - 1, 0, 0.18) * 1000);
+      const rawContrast = Math.floor(clamp(4 * Math.atan(slope) / Math.PI - 1, 0, 0.18) * 1000);
+      const safe = stats.safeHighlightByte !== undefined && stats.safeShadowByte !== undefined
+        ? solveSafeContrast(stats, rawContrast)
+        : { brightnessPermille: 0, contrastPermille: rawContrast };
+      const contrast = safe.brightnessPermille === 0 ? Math.min(rawContrast, safe.contrastPermille) : 0;
       if (contrast >= 30) operations.push({ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: contrast });
+    } else if (studioHighKey && kind === 'all' && stats.lowLuminance < 0.35) {
+      // Midtone clarity has zero detail on uniform white backgrounds while crisping the product.
+      operations.push({ kind: 'clarity', amountPermille: (stats.safeShadowByte ?? 20) <= 5 ? 95 : 140, radiusPixels: 8 });
     }
   }
-  if (kind !== 'light' && stats.colourfulFraction < 0.25 && stats.medianSaturation < 0.45
-    && stats.neutralCount >= Math.max(8, stats.sampleCount * 0.15)) {
+
+  const cleanRef = stats.hasCleanNeutralReference === true;
+  const eligibleForWhiteBalance = kind !== 'light' && (
+    cleanRef
+      ? stats.neutralCount >= Math.max(8, stats.sampleCount * 0.08)
+      : stats.colourfulFraction < 0.25 && stats.medianSaturation < 0.45 && stats.neutralCount >= Math.max(8, stats.sampleCount * 0.35)
+  );
+  if (eligibleForWhiteBalance) {
     const [r, g, b] = stats.neutralMean, rb = (r + b) / 2;
     const warmth = r + b > 0 ? clamp((b - r) / (0.3 * (r + b)) * 0.5, -0.3, 0.3) : 0;
     const tint = g + rb > 0 ? clamp((g - rb) / (0.12 * g + 0.06 * rb) * 0.5, -0.15, 0.15) : 0;
-    const temperaturePermille = Math.abs(warmth) >= 0.025 ? Math.round(warmth * 1000) : 0;
-    const tintPermille = Math.abs(tint) >= 0.025 ? Math.round(tint * 1000) : 0;
-    if (temperaturePermille || tintPermille) operations.push({ kind: 'temperature', temperaturePermille, tintPermille });
+    const warmthThreshold = cleanRef ? 0.065 : 0.025;
+    const tintThreshold = cleanRef ? 0.055 : 0.025;
+    const rawTemperature = Math.abs(warmth) >= warmthThreshold ? Math.round(warmth * 1000) : 0;
+    const tintPermille = Math.abs(tint) >= tintThreshold ? Math.round(tint * 1000) : 0;
+    const temperaturePermille = safeTemperaturePermille(stats, rawTemperature, tintPermille);
+    const minVisible = cleanRef ? 65 : 25;
+    if (Math.abs(temperaturePermille) >= minVisible || Math.abs(tintPermille) >= (cleanRef ? 55 : 25)) {
+      operations.push({ kind: 'temperature', temperaturePermille, tintPermille });
+    }
   }
-  if (kind === 'all' && stats.medianSaturation > 0.015 && stats.medianSaturation < 0.16 && stats.colourfulFraction < 0.1) {
-    operations.push({ kind: 'vibrance', vibrancePermille: 80, saturationPermille: 0 });
+
+  if (kind === 'all') {
+    if (studioHighKey && (stats.medianSaturation > 0.005 || (stats.meanChroma ?? 0) > 0.015)) {
+      const vib = Math.min(140, stats.safeVibrancePermille ?? 140);
+      if (vib >= 50) operations.push({ kind: 'vibrance', vibrancePermille: vib, saturationPermille: 0 });
+    } else if (!studioHighKey && stats.medianSaturation > 0.015 && stats.medianSaturation < 0.16 && stats.colourfulFraction < 0.1) {
+      const vib = Math.min(80, stats.safeVibrancePermille ?? 80);
+      if (vib >= 40) operations.push({ kind: 'vibrance', vibrancePermille: vib, saturationPermille: 0 });
+    }
   }
   return Object.freeze(operations);
 }

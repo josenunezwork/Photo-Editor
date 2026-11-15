@@ -1,7 +1,10 @@
 import { COLOR_FIELDS, COLOR_NEUTRAL, COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
-import { autoCorrection, autoCorrectionKind, type PhotoStatistics } from './photoStatistics';
+import {
+  autoCorrection, autoCorrectionKind, isStudioLightBackground, safeNegativeExposureMilliEv, safePositiveExposureMilliEv,
+  safeTemperaturePermille, solveSafeContrast, type PhotoStatistics,
+} from './photoStatistics';
 import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
@@ -59,7 +62,7 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string
 
 /** The qualities a person can name. Each moves fields of the admitted native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
-  | 'clarity' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
+  | 'colourPop' | 'clarity' | 'cleaner' | 'natural' | 'blur' | 'sharpen' | 'pop' | 'moody' | 'vintage' | 'cinematic' | 'softer' | 'monochrome'
   | 'tint' | 'goldenHour' | 'winter' | 'autumn' | 'pastel' | 'night' | 'highKey' | 'lowKey' | 'noir'
   | 'vignette' | 'grain' | 'sepia' | 'glow' | 'dreamy' | 'shadows' | 'highlights' | 'dynamicRange';
 type Step = readonly [kind: OperationKind, field: string, step: number, small: number];
@@ -89,7 +92,10 @@ export const CREATIVE_ASSIGNMENT_STEPS_V1: Readonly<Record<CreativeAssignmentPro
   vibrance: { steps: [['vibrance', 'vibrancePermille', 250, 80]], numbers: 'permille', label: null },
   saturation: { steps: [['vibrance', 'saturationPermille', 150, 50]], numbers: 'permille', label: null },
   vivid: { steps: [['vibrance', 'vibrancePermille', 300, 100], ['vibrance', 'saturationPermille', 120, 40]], numbers: 'permille', label: null },
+  colourPop: { steps: [['vibrance', 'vibrancePermille', 320, 105]], numbers: 'permille', label: null },
   clarity: { steps: [['clarity', 'amountPermille', 150, 50]], numbers: 'permille', label: null },
+  cleaner: { steps: [['clarity', 'amountPermille', 140, 45], ['shadows-highlights', 'shadowsPermille', 120, 40]], numbers: 'none', label: 'Cleaner' },
+  natural: { steps: [['vibrance', 'saturationPermille', -105, -35], ['brightness-contrast', 'contrastPermille', -60, -20]], numbers: 'none', label: 'More natural' },
   blur: { steps: [['gaussian-blur', 'stdDevMilliPixels', 1500, 500]], numbers: 'pixels', label: null },
   sharpen: { steps: [['sharpen', 'scalePermille', 900, 300]], numbers: 'permille', label: null },
   pop: { steps: [['brightness-contrast', 'contrastPermille', 120, 40], ['vibrance', 'vibrancePermille', 250, 80]], numbers: 'none', label: 'More pop' },
@@ -149,8 +155,10 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     cold: ['temperature', -1], yellow: ['temperature', 1], orange: ['temperature', 1], blue: ['temperature', -1],
     green: ['tint', -1], magenta: ['tint', 1], pink: ['tint', 1],
     underexpose: ['exposure', -1], overexpose: ['exposure', 1], dim: ['exposure', -1],
-    flat: ['contrast', -1], flatter: ['contrast', -1], harsh: ['softer', -1],
-    richer: ['vibrance', 1],
+    flat: ['contrast', -1], flatter: ['contrast', -1], contrasty: ['contrast', 1], harsh: ['softer', -1],
+    richer: ['vibrance', 1], 'colour-pop': ['colourPop', 1],
+    cleaner: ['cleaner', 1], natural: ['natural', 1], dull: ['pop', 1],
+    glaring: ['highlights', 1], muddy: ['clarity', -1],
     goldenhour: ['goldenHour', 1], winter: ['winter', 1], autumn: ['autumn', 1], pastel: ['pastel', 1],
     night: ['night', 1], highkey: ['highKey', 1], lowkey: ['lowKey', 1], noir: ['noir', 1],
   }),
@@ -159,7 +167,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     temperature: ['temperature', 0], exposure: ['exposure', 0], brightness: ['brightness', 1], contrast: ['contrast', 1],
     vibrance: ['vibrance', 1], saturation: ['saturation', 1], clarity: ['clarity', 1], sharpness: ['sharpen', 1],
     // "More colour" after black and white brings saturation back; on its own it is more saturation.
-    colour: ['saturation', 1], color: ['saturation', 1],
+    colour: ['saturation', 1], color: ['saturation', 1], colours: ['saturation', 1], colors: ['saturation', 1],
   }),
   increase: Object.freeze(['more', 'increase', 'raise', 'boost', 'add', 'up', 'higher', 'stronger', 'extra']),
   decrease: Object.freeze(['less', 'decrease', 'reduce', 'lower', 'down', 'weaker', 'fewer']),
@@ -168,23 +176,25 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   /** With a number, these make it a change from the current value instead of a value to set. */
   relative: Object.freeze(['by', 'increase', 'decrease', 'reduce', 'raise', 'lower', 'add', 'boost']),
   filler: Object.freeze(['please', 'make', 'it', 'its', "it's", 'is', 'the', 'this', 'that', 'photo', 'image', 'picture', 'area', 'region', 'selection', 'selected',
-    'whole', 'entire', 'globally', 'overall', 'a', 'an', 'some', 'much', 'to', 'set', 'again', 'further', 'even', 'just', 'give', 'look', 'feel', 'style',
+    'whole', 'entire', 'globally', 'overall', 'a', 'an', 'some', 'much', 'to', 'set', 'again', 'further', 'even', 'just', 'give', 'look', 'looks', 'feel', 'style',
     'tone', 'turn', 'bring', 'get', 'can', 'you', 'could', 'would', 'ev', 'stop', 'stops', 'px', 'pixels', 'way', 'lot', 'lots', 'very', 'really', 'bit', 'of', 'more']),
   /** Several words read as one before anything else, so "black and white" is not split on its "and". */
   phrases: Object.freeze<Record<string, string>>({
     'lift the shadows': 'lifted-shadows', 'lift shadows': 'lifted-shadows', 'lifted shadows': 'lifted-shadows',
     'brighten the shadows': 'lifted-shadows', 'brighten shadows': 'lifted-shadows',
-    'open the shadows': 'lifted-shadows', 'open shadows': 'lifted-shadows', 'more shadow detail': 'lifted-shadows',
-    'deepen the shadows': 'deepened-shadows', 'deepen shadows': 'deepened-shadows',
+    'open the shadows': 'lifted-shadows', 'open shadows': 'lifted-shadows', 'open up the shadows': 'lifted-shadows', 'open up shadows': 'lifted-shadows', 'more shadow detail': 'lifted-shadows',
+    'deepen the shadows': 'deepened-shadows', 'deepen shadows': 'deepened-shadows', 'deeper shadows': 'deepened-shadows',
     'darken the shadows': 'deepened-shadows', 'darken shadows': 'deepened-shadows',
     'crush the shadows': 'deepened-shadows', 'crush shadows': 'deepened-shadows',
     'recover the highlights': 'recovered-highlights', 'recover highlights': 'recovered-highlights',
     'darken the highlights': 'recovered-highlights', 'darken highlights': 'recovered-highlights',
     'tame the highlights': 'recovered-highlights', 'tame highlights': 'recovered-highlights',
+    'calm down the highlights': 'recovered-highlights', 'calm the highlights': 'recovered-highlights', 'soften the highlights': 'recovered-highlights',
     'pull back the highlights': 'recovered-highlights', 'pull back highlights': 'recovered-highlights',
+    'bring back the highlights': 'recovered-highlights', 'bring back highlights': 'recovered-highlights',
     'save the highlights': 'recovered-highlights', 'save highlights': 'recovered-highlights',
     'the sky is blown out': 'recovered-highlights', 'too bright in the highlights': 'recovered-highlights',
-    'brighter highlights': 'brighter-highlights', 'more dynamic range': 'hdr', 'dynamic range': 'hdr',
+    'brighter highlights': 'brighter-highlights', 'brighten the whites': 'brighter-highlights', 'whiter whites': 'brighter-highlights', 'more dynamic range': 'hdr', 'dynamic range': 'hdr',
     'film grain': 'grain',
     'darken the edges': 'vignette', 'darken the corners': 'vignette', 'white vignette': 'white-vignette',
     'black and white': 'monochrome', 'black & white': 'monochrome', 'b&w': 'monochrome', 'b & w': 'monochrome', 'teal and orange': 'teal-orange', 'teal & orange': 'teal-orange',
@@ -195,6 +205,12 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
     'high contrast black and white': 'noir', 'black and white high contrast': 'noir', 'bw high contrast': 'noir',
     'high contrast monochrome': 'noir', 'monochrome high contrast': 'noir',
     'softer light': 'softer', 'more dramatic': 'more contrast', 'deeper blacks': 'more contrast', 'more punch': 'more contrast',
+    'the colours pop': 'colour-pop', 'the colors pop': 'colour-pop', 'colours pop': 'colour-pop', 'colors pop': 'colour-pop',
+    'pop the colours': 'colour-pop', 'pop the colors': 'colour-pop', 'boost the colours': 'colour-pop', 'boost the colors': 'colour-pop',
+    'make it washed out': 'matte-fade', 'less washed out': 'a bit pop', 'too washed out': 'pop', 'washed out': 'pop',
+    'less dull': 'a bit pop', 'too dull': 'pop',
+    'clean it up': 'cleaner', 'natural colours': 'natural', 'natural colors': 'natural',
+    'mute the colours': 'muted', 'mute the colors': 'muted', 'mute it': 'muted',
     'richer colors': 'richer', 'richer colours': 'richer', 'colors richer': 'richer', 'colours richer': 'richer',
     'warm tones': 'warm', 'cool tones': 'cool', 'autumn tones': 'autumn', 'look like winter': 'winter',
     'pink tint': 'pink', 'green tint': 'green', 'magenta tint': 'magenta', 'tint it green': 'green',
@@ -453,8 +469,214 @@ function look(entry: CreativeAssignmentLookV1, request: InterpretInput, scope: C
     support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) }));
 }
 
+const srgbByteToLinear = (byte: number): number => {
+  const c = Math.max(0, Math.min(1, byte / 255));
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+const linearToSrgbUnit = (value: number): number => {
+  const c = Math.max(0, Math.min(1, value));
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * (c ** (1 / 2.4)) - 0.055;
+};
+
+/**
+ * Moderates mirrored complaints on photos already in the opposite state and rolls tone/colour
+ * steps off before pushing more than 2% of unclipped pixels to 0 or 255. Dramatic moods (noir,
+ * lowKey, highKey, night, moody, cinematic) keep their intentional contrast/exposure crush.
+ */
+function planPhotoAwareValues(
+  property: CreativeAssignmentPropertyV1,
+  direction: number,
+  flags: Readonly<{ small: boolean; complaint: boolean; strong: boolean; large: boolean; singleClause: boolean }>,
+  stats: PhotoStatistics,
+): readonly Readonly<[OperationKind, Values]>[] | null {
+  const { small, complaint, strong, large, singleClause } = flags;
+  const studio = isStudioLightBackground(stats);
+  const boost = strong || complaint && large ? 2 : 1;
+
+  if (complaint && !large && singleClause) {
+    if (property === 'exposure' && direction > 0 && (stats.medianLuminance > 0.42 || studio)) {
+      const out: [OperationKind, Values][] = [['brightness-contrast', { brightnessPermille: 185, contrastPermille: 0 }]];
+      if ((stats.darkFraction ?? 0) >= 0.01 || studio) out.push(['shadows-highlights', { shadowsPermille: 220, highlightsPermille: 0 }]);
+      return out;
+    }
+    if (property === 'exposure' && direction < 0 && stats.medianLuminance < 0.08) {
+      return [
+        ['brightness-contrast', { brightnessPermille: -180, contrastPermille: 0 }],
+        ['shadows-highlights', { shadowsPermille: 0, highlightsPermille: -260 }],
+      ];
+    }
+    if (property === 'contrast' && direction > 0 && stats.highLuminance - stats.lowLuminance > 0.78) {
+      const sol = solveSafeContrast(stats, 85);
+      if (sol.contrastPermille >= 45 && sol.gain >= 1.05) {
+        return [['brightness-contrast', { brightnessPermille: sol.brightnessPermille, contrastPermille: sol.contrastPermille }]];
+      }
+      return [['clarity', { amountPermille: (stats.safeShadowByte ?? 20) <= 8 ? 70 : 135, radiusPixels: 8 }]];
+    }
+  }
+
+  if (property === 'exposure' && direction > 0) {
+    const wanted = small ? 120 : 350 * boost;
+    const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wanted);
+    if (ev >= wanted) return null;
+    if (!singleClause) return [['exposure', { exposureMilliEv: Math.max(40, ev) }]];
+    const out: [OperationKind, Values][] = [];
+    if (ev >= 60) out.push(['exposure', { exposureMilliEv: ev }]);
+    const rem = wanted - (ev >= 60 ? ev : 0);
+    out.push(['brightness-contrast', { brightnessPermille: Math.max(small ? 80 : 160, Math.min(235, Math.round(rem * 0.65))), contrastPermille: 0 }]);
+    if (!small && (stats.lowLuminance < 0.12 || studio)) out.push(['shadows-highlights', { shadowsPermille: 220, highlightsPermille: 0 }]);
+    return out;
+  }
+
+  if (property === 'exposure' && direction < 0) {
+    const wanted = -(small ? 120 : 350 * boost);
+    const ev = safeNegativeExposureMilliEv(stats.safeShadowByte, wanted);
+    if (ev <= wanted) return null;
+    if (!singleClause) return [['exposure', { exposureMilliEv: Math.min(-40, ev) }]];
+    return [['brightness-contrast', { brightnessPermille: Math.max(-360, Math.round(wanted * 0.85)), contrastPermille: 0 }]];
+  }
+
+  if (property === 'temperature') {
+    const alreadyOpposite = complaint && !large
+      && ((direction < 0 && stats.neutralCount >= 8 && stats.neutralMean[2] > stats.neutralMean[0] * 1.06)
+        || (direction > 0 && stats.neutralCount >= 8 && stats.neutralMean[0] > stats.neutralMean[2] * 1.06));
+    const wanted = (alreadyOpposite ? 200 : small ? 160 : 480 * boost) * direction;
+    const safeT = safeTemperaturePermille(stats, wanted, 0);
+    if (Math.abs(safeT) >= Math.min(220, Math.abs(wanted))) {
+      return safeT === wanted && !alreadyOpposite ? null : [['temperature', { temperaturePermille: safeT, tintPermille: 0 }]];
+    }
+    if (!singleClause) return [['temperature', { temperaturePermille: Math.abs(safeT) >= 40 ? safeT : 40 * direction, tintPermille: 0 }]];
+    const targetMag = Math.min(Math.abs(wanted), studio ? 140 : 280);
+    const targetT = targetMag * Math.sign(wanted);
+    const peakByte = wanted > 0 ? (stats.safeRedHighlightByte ?? 0) : (stats.safeBlueHighlightByte ?? 0);
+    const maxGain = peakByte > 0 ? 253.8 / peakByte : 2;
+    const k = maxGain / (1 + 0.3 * (targetMag / 1000));
+    const bPerm = k < 1 ? Math.floor((k - 1) * 2000) : 0;
+    const out: [OperationKind, Values][] = [];
+    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    out.push(['temperature', { temperaturePermille: targetT, tintPermille: 0 }]);
+    if (!studio && bPerm < -40) out.push(['shadows-highlights', { shadowsPermille: Math.min(280, Math.round(-bPerm * 1.1)), highlightsPermille: 0 }]);
+    return out;
+  }
+
+  if (property === 'contrast' && direction > 0) {
+    const wanted = small ? 50 : 150 * boost;
+    const sol = solveSafeContrast(stats, wanted);
+    if (sol.brightnessPermille === 0 && sol.contrastPermille === wanted) return null;
+    if (sol.contrastPermille >= (small ? 30 : 55) && sol.gain >= (small ? 1.03 : 1.06)) {
+      return [['brightness-contrast', { brightnessPermille: singleClause ? sol.brightnessPermille : 0, contrastPermille: sol.contrastPermille }]];
+    }
+    if (!singleClause) return [['brightness-contrast', { brightnessPermille: 0, contrastPermille: Math.max(25, sol.contrastPermille) }]];
+    if (studio) {
+      if ((stats.safeHighlightByte ?? 255) <= 245) return [['brightness-contrast', { brightnessPermille: 80, contrastPermille: 60 }]];
+      return [['clarity', { amountPermille: (stats.safeShadowByte ?? 20) <= 8 ? 65 : 145, radiusPixels: 10 }]];
+    }
+    return [
+      ['brightness-contrast', { brightnessPermille: 0, contrastPermille: -80 }],
+      ['clarity', { amountPermille: 180, radiusPixels: 10 }],
+    ];
+  }
+
+  if (property === 'colourPop' && direction > 0) {
+    const wanted = small ? 105 : 320 * boost;
+    const vib = Math.min(wanted, Math.floor((stats.safeVibrancePermille ?? 1000) * 0.88));
+    if (vib >= wanted && (stats.meanChroma ?? 0.1) >= 0.045) return null;
+    if (!singleClause || (vib >= (small ? 80 : 220) && (stats.meanChroma ?? 0.1) >= 0.045)) {
+      return [['vibrance', { vibrancePermille: Math.max(40, vib), saturationPermille: 0 }]];
+    }
+    const out: [OperationKind, Values][] = [];
+    if (vib >= 40) out.push(['vibrance', { vibrancePermille: Math.floor(vib * 0.85), saturationPermille: 0 }]);
+    out.push(['clarity', { amountPermille: (stats.safeShadowByte ?? 20) <= 8 ? 65 : 125, radiusPixels: 8 }]);
+    return out;
+  }
+
+  if ((property === 'vibrance' || property === 'vivid') && direction > 0) {
+    const safeCeil = Math.floor((stats.safeVibrancePermille ?? 1000) * 0.88);
+    if (property === 'vibrance') {
+      const wanted = small ? 80 : 250 * boost;
+      return safeCeil >= wanted ? null : [['vibrance', { vibrancePermille: Math.max(30, safeCeil), saturationPermille: 0 }]];
+    }
+    const wantedVib = small ? 100 : 300 * boost;
+    const wantedSat = small ? 40 : 120 * boost;
+    if (safeCeil >= wantedVib + wantedSat) return null;
+    const scale = Math.max(0.15, safeCeil / (wantedVib + wantedSat));
+    return [['vibrance', { vibrancePermille: Math.floor(wantedVib * scale), saturationPermille: Math.floor(wantedSat * scale) }]];
+  }
+
+  if (property === 'pop' && direction > 0) {
+    const wantedC = small ? 40 : 120 * boost;
+    const wantedV = small ? 80 : 250 * boost;
+    const sol = solveSafeContrast(stats, wantedC);
+    const vib = Math.min(wantedV, Math.floor((stats.safeVibrancePermille ?? 1000) * 0.75));
+    if (sol.brightnessPermille === 0 && sol.contrastPermille === wantedC && vib === wantedV) return null;
+    return [
+      ['brightness-contrast', { brightnessPermille: singleClause ? sol.brightnessPermille : 0, contrastPermille: Math.max(20, sol.contrastPermille) }],
+      ['vibrance', { vibrancePermille: Math.max(30, vib), saturationPermille: 0 }],
+    ];
+  }
+
+  if (property === 'goldenHour' && direction > 0 && singleClause) {
+    const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, small ? 50 : 150);
+    const wantedT = small ? 130 : 400;
+    const wantedTi = small ? 20 : 60;
+    const safeT = safeTemperaturePermille(stats, wantedT, wantedTi);
+    const targetT = studio ? Math.min(wantedT, 160) : Math.min(wantedT, 300);
+    const finalT = safeT >= Math.min(260, wantedT) ? Math.min(wantedT, Math.floor(safeT * 0.88)) : targetT;
+    const ti = Math.round(wantedTi * (finalT / wantedT));
+    const vib = Math.min(small ? 50 : 150, Math.floor((stats.safeVibrancePermille ?? 1000) * 0.55));
+    if (ev === (small ? 50 : 150) && finalT === wantedT && vib === (small ? 50 : 150)) return null;
+    const evGain = 2 ** (ev / 1000);
+    const peak = Math.max(stats.safeRedHighlightByte ?? 0, (stats.safeHighlightByte ?? 0) * 0.98);
+    const postEvRed = peak > 0 ? linearToSrgbUnit(Math.min(1, srgbByteToLinear(peak) * evGain)) * 255 : 0;
+    const tempVibGain = (1 + 0.3 * (finalT / 1000) + 0.06 * (ti / 1000)) * (1 + 0.32 * (vib / 1000));
+    const neededK = postEvRed > 0 ? (253.0 / postEvRed) / tempVibGain : 1;
+    const bPerm = neededK < 1 ? Math.floor((neededK - 1) * 2000) : 0;
+    const out: [OperationKind, Values][] = [['exposure', { exposureMilliEv: ev }]];
+    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    out.push(['temperature', { temperaturePermille: finalT, tintPermille: ti }]);
+    out.push(['vibrance', { vibrancePermille: Math.max(0, vib), saturationPermille: 0 }]);
+    return out;
+  }
+
+  if (property === 'autumn' && direction > 0 && singleClause) {
+    const wantedT = small ? 115 : 350;
+    const safeT = safeTemperaturePermille(stats, wantedT, 0);
+    const finalT = safeT >= Math.min(240, wantedT) ? Math.min(wantedT, Math.floor(safeT * 0.88)) : Math.min(wantedT, studio ? 150 : 260);
+    const vib = Math.min(small ? 65 : 200, Math.floor((stats.safeVibrancePermille ?? 1000) * 0.55));
+    if (finalT === wantedT && vib === (small ? 65 : 200)) return null;
+    const peak = Math.max(stats.safeRedHighlightByte ?? 0, (stats.safeHighlightByte ?? 0) * 0.98);
+    const tempVibGain = (1 + 0.3 * (finalT / 1000)) * (1 + 0.32 * (vib / 1000));
+    const neededK = peak > 0 ? (253.0 / peak) / tempVibGain : 1;
+    const bPerm = neededK < 1 ? Math.floor((neededK - 1) * 2000) : 0;
+    const out: [OperationKind, Values][] = [];
+    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    out.push(['temperature', { temperaturePermille: finalT, tintPermille: 0 }]);
+    out.push(['vibrance', { vibrancePermille: Math.max(0, vib), saturationPermille: 0 }]);
+    return out;
+  }
+
+  if (property === 'winter' && direction > 0 && singleClause) {
+    const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, small ? 65 : 200);
+    const wantedT = small ? -115 : -350;
+    const safeT = safeTemperaturePermille(stats, wantedT, 0);
+    const finalT = Math.abs(safeT) >= Math.min(220, Math.abs(wantedT)) ? safeT : Math.max(wantedT, studio ? -150 : -260);
+    if (ev === (small ? 65 : 200) && finalT === wantedT) return null;
+    const evGain = 2 ** (ev / 1000);
+    const peak = Math.max(stats.safeBlueHighlightByte ?? 0, (stats.safeHighlightByte ?? 0) * 0.98);
+    const postEvBlue = peak > 0 ? linearToSrgbUnit(Math.min(1, srgbByteToLinear(peak) * evGain)) * 255 : 0;
+    const neededK = postEvBlue > 0 ? (253.2 / postEvBlue) / (1 - 0.3 * (finalT / 1000)) : 1;
+    const bPerm = neededK < 1 ? Math.floor((neededK - 1) * 2000) : 0;
+    const out: [OperationKind, Values][] = [['exposure', { exposureMilliEv: ev }]];
+    if (bPerm < 0) out.push(['brightness-contrast', { brightnessPermille: bPerm, contrastPermille: 0 }]);
+    out.push(['temperature', { temperaturePermille: finalT, tintPermille: 0 }]);
+    out.push(['vibrance', { vibrancePermille: 0, saturationPermille: small ? -40 : -120 }]);
+    return out;
+  }
+
+  return null;
+}
+
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
-function parseClause(wording: string, request: InterpretInput): readonly ParsedItem[] {
+function parseClause(wording: string, request: InterpretInput, singleClause = true): readonly ParsedItem[] {
   const reading = read(wording);
   const text = reading.text;
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
@@ -516,7 +738,7 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
   if (/\b(?:this|selected) (?:area|region|selection)\b/u.test(text) && scope.kind !== 'region' && !explicitWhole) return failure('needs-target');
   const follow = creativeAssignmentContextualFollowUpV1(wording, request);
   if (follow) {
-    if (!request.conversation?.lastChange && /^(?:tone it down)$/u.test(text)) return parseClause('muted', request);
+    if (!request.conversation?.lastChange && /^(?:tone it down)$/u.test(text)) return parseClause('muted', request, singleClause);
     return followUp(follow.kind, follow.small, request, scope);
   }
 
@@ -611,6 +833,20 @@ function parseClause(wording: string, request: InterpretInput): readonly ParsedI
     }
     return items;
   }
+  if (request.attempt.origin === 'local' && scope.kind === 'whole-photo' && request.photoStatistics
+    && steps.every(([kind]) => !findOperation(request.graph, kind, scope))) {
+    const planned = planPhotoAwareValues(property, direction, { small, complaint, strong, large, singleClause }, request.photoStatistics);
+    if (planned && planned.every(([kind]) => !findOperation(request.graph, kind, scope))) {
+      const items: ParsedItem[] = [];
+      for (const [kind, override] of planned) {
+        const entry = { ...NEUTRAL[kind], ...override };
+        const operation = operationOf(request.attempt.origin, kind, entry);
+        if (!operation) return failure('needs-clarification');
+        items.push({ operation, scope, support: creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin }) });
+      }
+      return items;
+    }
+  }
   for (const [kind, field, step, smallStep] of steps) {
     const entry = values.get(kind)!;
     entry[field] = clampField(request.attempt.origin, kind, field, (entry[field] ?? 0) + (small ? smallStep : step * (strong || complaint && large ? 2 : 1)) * direction);
@@ -678,7 +914,8 @@ type WordedItem = ParsedItem & Readonly<{ wording: string }>;
 
 /** Combine independent fields in a native slot, but never guess between opposite directions. */
 function combineClauses(words: readonly string[], request: InterpretInput): readonly WordedItem[] {
-  const parsed = words.flatMap(wording => parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request).map(item => ({ wording, ...item })));
+  const singleClause = words.length === 1;
+  const parsed = words.flatMap(wording => parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause).map(item => ({ wording, ...item })));
   if (parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
   const groups = new Map<string, WordedItem[]>();
   for (const item of parsed) {

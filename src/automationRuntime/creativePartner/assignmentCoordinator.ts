@@ -1,5 +1,4 @@
 import type { SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { useEditorStore } from '@/state/editorStore';
 import type { Selection } from '@/model/Selection';
@@ -39,7 +38,7 @@ import {
   type CreativeAssignmentConversationV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
-  describeBalancedPhotoReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
+  describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
   describeCreativeAssignmentHintV1, describeCreativeAssignmentUnchangedHintV1, retainedReplyTargetV1,
 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
@@ -611,9 +610,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // no "no change" question standing in front of Keep.
       const unmet = ownClauses.find((clause) => clause.support === 'needs-clarification' || clause.support === 'needs-target');
       const unmetReason = unmet ? unmet.support as 'needs-clarification' | 'needs-target' : 'unsupported';
-      if (attempt.origin === 'local' && ownClauses.length > 0 && ownClauses.every(clause => clause.support === 'already-satisfied' && autoCorrectionKind(clause.wording) !== null)
-        && canonicalStableJson(interpretedGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(startGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
-        answerWithoutChange(describeBalancedPhotoReplyV1(autoCorrectionKind(input.text) ?? 'all'), null); return;
+      const alreadySatisfiedReply = attempt.origin === 'local' && ownClauses.length > 0
+        && ownClauses.every(clause => clause.support === 'already-satisfied' && describeAlreadySatisfiedReplyV1(clause.wording) !== null)
+        && canonicalStableJson(interpretedGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(startGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)
+        ? describeAlreadySatisfiedReplyV1(input.text) ?? describeAlreadySatisfiedReplyV1(ownClauses[0]!.wording) : null;
+      if (alreadySatisfiedReply) {
+        answerWithoutChange(alreadySatisfiedReply, null); return;
       }
       if (hint) { answerWithoutChange(hint, unmetReason); return; }
       // MAGIC1 L2 items 2 and 4: on the device, a typed request that leaves the graph exactly as it was

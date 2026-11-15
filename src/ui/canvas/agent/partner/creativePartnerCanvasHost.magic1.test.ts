@@ -36,7 +36,7 @@ function adapterFor(documentId: string, revision: number) {
   return { adapter, audition, stale: () => { current = false; } };
 }
 
-function fixture() {
+function fixture(deferPreparation = false) {
   let document = createBlankDocument(9, 5);
   const renderer = { invalidate: vi.fn(), captureCompositeSample: vi.fn((_document: unknown, edge: number) => {
     const scale = Math.min(1, edge / 9), width = Math.max(1, Math.round(9 * scale)), height = Math.max(1, Math.round(5 * scale));
@@ -49,7 +49,7 @@ function fixture() {
   mocked.create.mockImplementation((deps: CreativePartnerCandidateAdapterDependenciesV1) => new Promise(resolve => {
     created.push({ deps, resolve, made: adapterFor(deps.expectedDocument.id, deps.expectedDocument.revision) });
   }));
-  const ports: CreativePartnerCanvasDependenciesV1 = { readEnvironment: () => available ? environment : null,
+  const ports: CreativePartnerCanvasDependenciesV1 = { deferPreparation, readEnvironment: () => available ? environment : null,
     previewTransientDocument: vi.fn(() => ({ code: 'stale' as const })), previewTransientResources: vi.fn(() => ({ code: 'unavailable' as const })), awaitDisplayedTransientFrame: vi.fn(async () => null),
     liveFrame: () => null, markDirty: vi.fn(), requestRegion: vi.fn(async () => null), previewRegion: vi.fn(), subscribeRuntimeInvalidation: () => () => undefined };
   const session = createCreativePartnerCanvasSessionV1(ports); sessions.push(session);
@@ -136,6 +136,55 @@ describe('MAGIC1 S1 background admission', () => {
     f.session.dispose();
     const made = f.settle(0); await vi.advanceTimersByTimeAsync(0);
     expect(made.adapter.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('never starts a competing capture when prepareSource fires during foreground admitSource or a stale stream is still draining', async () => {
+    const f = fixture(true);
+    let activeCaptures = 0;
+    let overlapDetected = false;
+    mocked.create.mockImplementation((deps: CreativePartnerCandidateAdapterDependenciesV1) => {
+      activeCaptures += 1;
+      if (activeCaptures > 1) overlapDetected = true;
+      return new Promise(resolve => {
+        f.created.push({
+          deps,
+          made: adapterFor(deps.expectedDocument.id, deps.expectedDocument.revision),
+          resolve: adapter => {
+            activeCaptures -= 1;
+            resolve(overlapDetected ? null : adapter);
+          },
+        });
+      });
+    });
+
+    // Clicking a starter before prior pointer hover starts `admitSource` synchronously, then
+    // the React interaction effect calls `prepareSource()` while `admitSource` is still streaming.
+    const admitting = f.session.admitSource(f.document());
+    f.session.prepareSource?.();
+    await vi.advanceTimersByTimeAsync(CREATIVE_PARTNER_BACKGROUND_ADMISSION_DELAY_MS_V1 * 2);
+    expect(mocked.create).toHaveBeenCalledTimes(1);
+    expect(overlapDetected).toBe(false);
+    f.settle(0);
+    expect(await admitting).toEqual({ code: 'admitted' });
+
+    // Changing the photo starts background preparation; an immediate send on a third photo must
+    // wait for that discarded stream to finish before opening its own capture.
+    f.changePhoto();
+    f.session.prepareSource?.();
+    await vi.advanceTimersByTimeAsync(CREATIVE_PARTNER_BACKGROUND_ADMISSION_DELAY_MS_V1);
+    expect(mocked.create).toHaveBeenCalledTimes(2);
+    f.changePhoto();
+    const secondAdmit = f.session.admitSource(f.document());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocked.create).toHaveBeenCalledTimes(2);
+    expect(overlapDetected).toBe(false);
+    const discarded = f.settle(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(discarded.adapter.dispose).toHaveBeenCalledTimes(1);
+    expect(mocked.create).toHaveBeenCalledTimes(3);
+    expect(overlapDetected).toBe(false);
+    f.settle(2);
+    expect(await secondAdmit).toEqual({ code: 'admitted' });
   });
 });
 

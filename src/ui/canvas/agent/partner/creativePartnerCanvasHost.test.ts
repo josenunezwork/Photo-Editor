@@ -156,6 +156,86 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(await f.session.subjectBackground!.prepare()).toBe('idle');
     expect(subjectCutout.compute).not.toHaveBeenCalled();
   });
+
+  it('says there is nothing to blur when the background is featureless instead of drafting an invisible blur', async () => {
+    const f = fixture(40, 30);
+    const alpha = Uint8Array.from({ length: 1200 }, (_, i) => {
+      const x = i % 40, y = Math.floor(i / 40);
+      return x >= 12 && x < 28 && y >= 8 && y < 22 ? 255 : 0;
+    });
+    const studioRgba = new Uint8Array(4800);
+    for (let i = 0; i < 1200; i++) {
+      const c = alpha[i]! > 0 ? [140, 88, 54] : [255, 255, 255];
+      studioRgba.set([c[0]!, c[1]!, c[2]!, 255], i * 4);
+    }
+    f.environment.renderer = {
+      captureCompositeSample: () => ({ width: 40, height: 30, data: studioRgba }),
+      deepColorReadbackSupported: () => false,
+    } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = { regionId: 'typed-region', acceptanceId: 'typed-acceptance', source: attempt.source,
+        referenceBranchId: 'typed-source', referenceFrameId: 'typed-source-frame', width: 40, height: 30,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    const before = useEditorStore.getState();
+
+    expect(f.session.client.dispatch({
+      type: 'submit',
+      text: 'blur the background',
+      context: f.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    expect(f.session.client.getView().currentDraft).toBeNull();
+    expect(f.session.client.getView().refusal).toBeNull();
+    expect(f.session.client.getView().reply).toEqual({
+      kind: 'hint',
+      reason: 'already-there',
+      text: 'The background is already smooth — there is nothing to blur.',
+    });
+    expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+
+    const texturedRgba = new Uint8Array(4800);
+    for (let i = 0; i < 1200; i++) {
+      const x = i % 40, y = Math.floor(i / 40);
+      const checker = ((Math.floor(x / 3) + Math.floor(y / 3)) % 2) === 0 ? 45 : 215;
+      const c = alpha[i]! > 0 ? [140, 88, 54] : [checker, 230 - checker * 0.5, 90];
+      texturedRgba.set([c[0]!, Math.round(c[1]!), c[2]!, 255], i * 4);
+    }
+    const f2 = fixture(40, 30);
+    f2.environment.renderer = {
+      captureCompositeSample: () => ({ width: 40, height: 30, data: texturedRgba }),
+      deepColorReadbackSupported: () => false,
+    } as unknown as Compositor;
+    let capability2: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f2.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = { regionId: 'typed-region', acceptanceId: 'typed-acceptance', source: attempt.source,
+        referenceBranchId: 'typed-source', referenceFrameId: 'typed-source-frame', width: 40, height: 30,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(40, 30, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      capability2 = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability2! };
+    });
+    f2.adapter.getSubjectBackgroundCapability = () => capability2;
+    await f2.session.admitSource(f2.document);
+    expect(f2.session.client.dispatch({
+      type: 'submit',
+      text: 'blur the background',
+      context: f2.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f2.session.client.getView().currentDraft).not.toBeNull());
+    expect(f2.session.client.getView().currentDraft!.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'gaussian-blur', scope: { kind: 'region', regionId: 'typed-region' } }),
+    ]);
+  });
 });
 
 describe('private Creative Partner host boundaries (mock native adapter)', () => {

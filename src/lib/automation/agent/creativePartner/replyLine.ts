@@ -1,5 +1,5 @@
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
-import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './photoStatistics';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
@@ -31,7 +31,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   noChange: 'No change',
   balancedPhoto: 'This photo already looks balanced.',
   balancedLight: 'The light already looks balanced.',
-  balancedColour: 'The colour already looks balanced.',
+  balancedColour: 'The colours already look balanced.',
+  featurelessBackground: 'The background is already smooth — there is nothing to blur.',
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
@@ -82,6 +83,7 @@ const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
   'Golden hour': 'Less golden', 'Winter tones': 'Less wintry', 'Autumn tones': 'Less autumn warmth', Pastel: 'Less pastel',
   'Night look': 'Less night', 'High key': 'Less high key', 'Low key': 'Less low key', 'Noir: black and white, more contrast': 'Less noir',
   'More pop': 'Less pop', Moodier: 'Less moody', 'Vintage feel': 'Less vintage', 'Cinematic feel': 'Less cinematic', Softer: 'Crisper',
+  Cleaner: 'Less clean', 'More natural': 'Less natural',
 });
 
 function joinWords(words: readonly string[], connective: 'and' | 'or'): string {
@@ -152,7 +154,20 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const follow = creativeAssignmentFollowUpV1(input.text);
   // "A little" only when the person asked for a little: the words decide, not the size of the step.
   const listed = phrases(changes, follow ? follow.small : /\b(?:bit|little|slightly|touch|tad)\b/iu.test(input.text));
-  const parts = Object.freeze(listed.map(item => item.part));
+  // Subordinate highlight/shadow headroom helpers keep single-intent replies focused on the quality asked for.
+  const singleIntentListed = (() => {
+    if (follow || listed.length <= 1 || /\b(?:and|then|also)\b|,|;/iu.test(wording)) return listed;
+    if (changes.some(c => c.kind === 'temperature') && !/\b(?:bright|dark|light|dim|exposure|shadow|highlight)/iu.test(wording)) {
+      const primary = listed.filter(item => item.change.kind === 'temperature');
+      if (primary.length > 0) return primary;
+    }
+    if (/\b(?:contrast|contrastier|contrasty|flat|flatter)\b/iu.test(wording) && !/\b(?:bright|dark|light|dim|exposure)/iu.test(wording)) {
+      const primary = listed.filter(item => item.change.field === 'contrastPermille' && item.change.to > 0 || item.change.kind === 'clarity');
+      if (primary.length > 0) return primary;
+    }
+    return listed;
+  })();
+  const parts = Object.freeze(singleIntentListed.map(item => item.part));
   const skipped = Object.freeze([...new Set((input.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
   const requests = readSubjectBackgroundRequest(input.text, 'local');
   const scope = changes[0]?.scope;
@@ -214,11 +229,11 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const said = forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label;
     return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
   }
-  if (listed.length === 0) return reply(copy.noChange);
+  if (singleIntentListed.length === 0) return reply(copy.noChange);
   const lessColor = /\bless (yellow|orange|blue|green|magenta|pink)\b/iu.exec(input.text)?.[1]?.toLowerCase();
-  if (lessColor && listed.length === 1) return reply(`${copy.lessColor(lessColor)}, ${amount(listed[0]!.change)}`);
-  if (listed.length === 1 && !listed[0]!.reduction) return reply(`${capitalise(listed[0]!.words)}, ${amount(listed[0]!.change)}`);
-  return reply(capitalise(joinWords(listed.map(item => item.words), 'and')));
+  if (lessColor && singleIntentListed.length === 1) return reply(`${copy.lessColor(lessColor)}, ${amount(singleIntentListed[0]!.change)}`);
+  if (singleIntentListed.length === 1 && !singleIntentListed[0]!.reduction) return reply(`${capitalise(singleIntentListed[0]!.words)}, ${amount(singleIntentListed[0]!.change)}`);
+  return reply(capitalise(joinWords(singleIntentListed.map(item => item.words), 'and')));
 }
 
 /**
@@ -308,4 +323,11 @@ export function describeCreativeAssignmentBackToPhotoReplyV1(): CreativeAssignme
 export function describeBalancedPhotoReplyV1(kind: 'all' | 'light' | 'colour' = 'all'): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   return hintOf('already-there', kind === 'light' ? copy.balancedLight : kind === 'colour' ? copy.balancedColour : copy.balancedPhoto);
+}
+
+export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmentReplyV1 | null {
+  const kind = autoCorrectionKind(text);
+  if (kind) return describeBalancedPhotoReplyV1(kind);
+  if (isBackgroundBlurOnlyRequestV1(text, 'local')) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.featurelessBackground);
+  return null;
 }

@@ -1,4 +1,4 @@
-import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -7,12 +7,11 @@ import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/crea
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
-import { parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusalV1,
   CreativeAssignmentRegionV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { screenTasteComparisonV1 } from '@/lib/automation/agent/creativePartner/taste/tasteComparisonProjection';
@@ -430,7 +429,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async interpret(request, signal) {
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
-      const sample = autoCorrectionKind(request.text) ? await photoStatistics.get(signal) : null;
+      const sample = request.attempt.origin === 'local' ? await photoStatistics.get(signal) : null;
       if (signal.aborted) return refused('cancelled');
       let regionStatistics = null;
       if (sample && request.scope.kind === 'region' && native) {
@@ -450,6 +449,25 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (targets && native) {
         const adapter = native;
         const preparation = await loadSubjectBackground();
+        if (isBackgroundBlurOnlyRequestV1(request.text, request.attempt.origin)) {
+          const alpha8 = await preparation.resolve('background', signal);
+          if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
+          if (native !== adapter || !environmentCurrent()) return refused('stale-source');
+          if (preparation.isBackgroundFeatureless()) {
+            const clauseId = `intent-${request.attempt.intentRevision}-0`;
+            const brief = parseCreativeAssignmentBriefV1({
+              ...request.brief,
+              clauses: [...request.brief.clauses, {
+                clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
+                operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
+                assessment: 'unattempted', dependsOn: [], conflictsWith: [],
+              }],
+            });
+            return brief
+              ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
+              : refused('capacity');
+          }
+        }
         const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1 }[] = [];
         for (const target of targets) {
           let region = subjectBackgroundRegions.get(target.target);
@@ -733,6 +751,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let preparationEnabled = !ports.deferPreparation;
   let prepared: Prepared | null = null;
   let preparationTimer: ReturnType<typeof setTimeout> | null = null;
+  // Compositor invalidation revokes active streamed native captures (`Compositor.revokeAll`), so
+  // background preparation never starts while foreground `admitSource` is streaming and waits for
+  // any discarded preparation stream to finish before opening a new capture.
+  let admitting = 0;
+  let inFlightPreparation: Promise<unknown> | null = null;
   const adapterDependencies = (expectedDocument: Document, onRecovery: () => void): CreativePartnerCandidateAdapterDependenciesV1 => ({
     ...ports, onBeforeNativeWork: releaseReviewedPreview,
     capturePublicationContext: context.capturePublicationContext, expectedDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
@@ -757,7 +780,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   };
   const startPreparation = () => {
     preparationTimer = null;
-    if (disposed || recovering || publishing) return;
+    if (disposed || recovering || publishing || admitting > 0) return;
     const live = read();
     photoStatistics.prepare();
     // Mid-edit (or no photo): nothing is read back now; the edit's own commit schedules another try.
@@ -767,20 +790,31 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     discardPrepared();
     const held: Prepared = { environment: live, model: creativePartnerDocumentModelV1(live.document), adapter: Promise.resolve(null), claimed: false, bound: false, recovery: false };
     const onRecovery = () => { if (held.bound) recovering = true; else held.recovery = true; };
-    (held as { adapter: Prepared['adapter'] }).adapter = createCreativePartnerCandidateAdapterV1(adapterDependencies(live.document, onRecovery))
+    const launch = () => createCreativePartnerCandidateAdapterV1(adapterDependencies(live.document, onRecovery))
       .catch(() => null)
       .then(adapter => {
         // Discarded while it ran: nobody will claim it.
         if (adapter && prepared !== held && !held.claimed) { adapter.dispose(); return null; }
         return adapter;
       });
+    const current = inFlightPreparation
+      ? inFlightPreparation.then(() => (
+          !disposed && !recovering && !publishing && admitting === 0 && prepared === held ? launch() : null
+        ))
+      : launch();
+    const tracked = current.finally(() => {
+      if (inFlightPreparation === tracked) inFlightPreparation = null;
+    });
+    inFlightPreparation = tracked;
+    (held as { adapter: Prepared['adapter'] }).adapter = current;
     prepared = held;
   };
   const schedulePreparation = () => {
     if (!preparationEnabled || disposed || recovering) return;
     photoStatistics.prepare();
     if (prepared && !preparedMatches(prepared, read())) discardPrepared();
-    if (preparationTimer !== null) clearTimeout(preparationTimer);
+    if (preparationTimer !== null) { clearTimeout(preparationTimer); preparationTimer = null; }
+    if (admitting > 0) return;
     preparationTimer = setTimeout(startPreparation, CREATIVE_PARTNER_BACKGROUND_ADMISSION_DELAY_MS_V1);
   };
   /** The adapter an audition renders through: the bound one when current, else this photo's preparation. */
@@ -945,7 +979,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async admitSource(expectedDocument) {
       if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
       if (publishing) return refused('busy');
-      reviewedWork++; releaseReviewedPreview();
+      reviewedWork++; admitting++; releaseReviewedPreview();
       try {
       const sequence = ++admission;
       // MAGIC1 S1. A background preparation for exactly this photo is awaited and bound rather than
@@ -959,6 +993,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (prepared && !held.recovery && !prepared.recoveryRequired() && live && sameEnvironment(live, held.environment)
           && creativePartnerDocumentModelV1(live.document) === held.model && prepared.sourceIsCurrent()) next = prepared;
         else prepared?.dispose();
+      } else if (inFlightPreparation) {
+        await inFlightPreparation;
       }
       if (!next && !disposed && sequence === admission) {
         next = await createCreativePartnerCandidateAdapterV1(adapterDependencies(expectedDocument, () => { recovering = true; }));
@@ -980,7 +1016,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       controller.host.notify({ type: 'source-changed', source });
       const result = controller.client.dispatch({ type: 'reconcile-source', source });
       return result.code === 'refused' ? result : { code: 'admitted' as const };
-      } finally { reviewedWork--; }
+      } finally {
+        admitting--;
+        reviewedWork--;
+        if (admitting === 0 && !native && preparationEnabled && !disposed && !recovering) schedulePreparation();
+      }
     },
     subscribePhotoStatistics: photoStatistics.subscribe,
     peekPhotoStatistics() {

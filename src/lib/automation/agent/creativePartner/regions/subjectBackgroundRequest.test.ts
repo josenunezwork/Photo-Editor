@@ -5,6 +5,9 @@ describe('local subject and background words', () => {
   it.each([
     ['blur the background', 'background', 'gaussian-blur'], ['soften the background', 'background', 'gaussian-blur'],
     ['darken the background', 'background', 'exposure'], ['dim the background', 'background', 'exposure'],
+    ['brighter background', 'background', 'exposure'], ['brighten the background', 'background', 'exposure'],
+    ['whiter background', 'background', 'exposure'], ['make the background whiter', 'background', 'exposure'],
+    ['cleaner background', 'background', 'exposure'],
     ['brighten the subject', 'subject', 'exposure'], ['brighten the person', 'subject', 'exposure'], ['brighten them', 'subject', 'exposure'],
     ['warm up the subject', 'subject', 'temperature'], ['make the background black and white', 'background', 'vibrance'],
     ['colour pop', 'background', 'vibrance'], ['color pop', 'background', 'vibrance'],

@@ -29,6 +29,15 @@ export function readSubjectBackgroundRequest(
   if (new RegExp(`^(?:darken|dim) ${background}$`, 'u').test(text)) {
     return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: -350 }])]);
   }
+  if (new RegExp(`^(?:(?:brighten|lighten) ${background}|make ${background} (?:brighter|lighter)|(?:brighter|lighter) background)$`, 'u').test(text)) {
+    return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
+  }
+  if (new RegExp(`^(?:(?:whiten|clean up) ${background}|make ${background} (?:whiter|cleaner)|(?:whiter|cleaner) background)$`, 'u').test(text)) {
+    return Object.freeze([at('background', [
+      { kind: 'exposure', exposureMilliEv: 280 },
+      { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -400 },
+    ])]);
+  }
   if (new RegExp(`^brighten ${subject}$`, 'u').test(text)) {
     return Object.freeze([at('subject', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
   }
@@ -48,6 +57,12 @@ export function readSubjectBackgroundRequest(
   return null;
 }
 
+export function isBackgroundBlurOnlyRequestV1(wording: string, origin: CreativeAssignmentAttemptV1['origin']): boolean {
+  const requests = readSubjectBackgroundRequest(wording, origin);
+  return !!requests && requests.length > 0 && requests.every(item =>
+    item.target === 'background' && item.operations.every(operation => operation.kind === 'gaussian-blur'));
+}
+
 /** Build a graph only from regions privately admitted for this source by the native host. */
 export function interpretSubjectBackgroundRequestV1(
   request: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentStageRequestV1 & Readonly<{ text: string }>,
@@ -64,14 +79,14 @@ export function interpretSubjectBackgroundRequestV1(
     const binding = bindings.find(entry => entry.target === description.target);
     if (!binding || !subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, binding.region)) return { code: 'refused', reason: 'stale-region' };
     if (!regions.some(region => region.regionId === binding.region.regionId)) regions.push(binding.region);
-    const scope = { kind: 'region' as const, regionId: binding.region.regionId };
+    const regionId = binding.region.regionId;
     for (const value of description.operations) {
-      const previous = clauses.findIndex(clause => clause.operation?.kind === value.kind && clause.scope.kind === 'region' && clause.scope.regionId === scope.regionId);
+      const previous = clauses.findIndex(clause => clause.operation?.kind === value.kind && clause.scope.kind === 'region' && clause.scope.regionId === regionId);
       const clauseId = previous < 0 ? `intent-${request.attempt.intentRevision}-${index}` : clauses[previous]!.clauseId;
-      const slot = operations.findIndex(operation => operation.kind === value.kind && operation.scope.kind === 'region' && operation.scope.regionId === scope.regionId);
-      const operation = { ...value, scope, instanceId: slot < 0 ? `owned-${request.attempt.intentRevision}-${index}` : operations[slot]!.instanceId };
+      const slot = operations.findIndex(operation => operation.kind === value.kind && operation.scope.kind === 'region' && operation.scope.regionId === regionId);
+      const operation = { ...value, scope: { kind: 'region' as const, regionId }, instanceId: slot < 0 ? `owned-${request.attempt.intentRevision}-${index}` : operations[slot]!.instanceId };
       if (slot < 0) operations.push(operation); else operations[slot] = operation;
-      const clause = { clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical' as const, operation: value, scope, support: 'executable' as const, assessment: 'unattempted' as const, dependsOn: [], conflictsWith: [] };
+      const clause = { clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical' as const, operation: { ...value }, scope: { kind: 'region' as const, regionId }, support: 'executable' as const, assessment: 'unattempted' as const, dependsOn: [], conflictsWith: [] };
       if (previous < 0) clauses.push(clause); else clauses[previous] = clause;
       submittedClauseIds.push(clauseId);
       index++;

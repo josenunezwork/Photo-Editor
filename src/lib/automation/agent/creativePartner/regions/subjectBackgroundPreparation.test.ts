@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSubjectBackgroundPreparation, type SubjectBackgroundSource } from './subjectBackgroundPreparation';
+import { createSubjectPortrait } from './subjectPortrait.testFixture';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -138,5 +139,53 @@ describe('large source subject preparation', () => {
     source = { ...source, revision: 2 };
     finish(Uint8Array.from({ length: 800 }, (_, i) => i % 40 < 20 ? 0 : 255));
     expect(await kept).toBeNull();
+  });
+
+  it('distinguishes featureless studio backdrops from textured backgrounds', async () => {
+    const width = 60, height = 40;
+    const alpha = Uint8Array.from({ length: width * height }, (_, i) => {
+      const x = i % width, y = Math.floor(i / width);
+      return x >= 18 && x < 42 && y >= 10 && y < 30 ? 255 : 0;
+    });
+    const studioWhite = new Uint8Array(width * height * 4);
+    const studioSweep = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      const x = i % width, y = Math.floor(i / width);
+      const subject = alpha[i]! > 0;
+      const white = subject ? [132, 92, 62] : [252, 252, 252];
+      const sweepLevel = Math.round(215 - 35 * (x / width) - 25 * (y / height));
+      const sweep = subject ? [80, 95, 72] : [sweepLevel, sweepLevel, sweepLevel];
+      studioWhite.set([white[0]!, white[1]!, white[2]!, 255], i * 4);
+      studioSweep.set([sweep[0]!, sweep[1]!, sweep[2]!, 255], i * 4);
+    }
+    let rgba = studioWhite;
+    let source: SubjectBackgroundSource = { identity: {}, width, height, revision: 1, sourceTier: 'S0' };
+    const cache = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba, cutout: async () => alpha });
+
+    const first = cache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    await first;
+    expect(cache.isBackgroundFeatureless()).toBe(true);
+
+    rgba = studioSweep;
+    source = { ...source, revision: 2 };
+    const second = cache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    await second;
+    expect(cache.isBackgroundFeatureless()).toBe(true);
+
+    const portrait = createSubjectPortrait(160, 107);
+    let portraitSource: SubjectBackgroundSource = { identity: {}, width: portrait.width, height: portrait.height, revision: 1, sourceTier: 'S0' };
+    const portraitCache = createSubjectBackgroundPreparation({
+      read: () => portraitSource,
+      capture: () => new Uint8Array(portrait.rgba.buffer, portrait.rgba.byteOffset, portrait.rgba.byteLength),
+      cutout: async () => portrait.alpha,
+    });
+    const third = portraitCache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    await third;
+    expect(portraitCache.isBackgroundFeatureless()).toBe(false);
+    portraitSource = { ...portraitSource, revision: 2 };
+    expect(portraitCache.isBackgroundFeatureless()).toBe(false);
   });
 });

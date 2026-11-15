@@ -139,3 +139,46 @@ describe('known backdrop coverage', () => {
     expect(analysePhotoRegionStatistics(sample, { x: .9, y: 0, width: .2, height: 1 })).toBeNull();
   });
 });
+
+describe('studio product backgrounds and neutral white-balance references', () => {
+  function studioProduct(backdrop: readonly [number, number, number], subject: readonly [number, number, number], width = 40, height = 40) {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const inside = x >= 12 && x < 28 && y >= 12 && y < 28;
+        const [r, g, b] = inside ? subject : backdrop;
+        data.set([r, g, b, 255], (y * width + x) * 4);
+      }
+    }
+    return analysePhotoStatistics(data, undefined, { width, height })!;
+  }
+
+  it('keeps pure and near-white studio backgrounds white and untinted on Enhance while lifting the subject', () => {
+    const stats = studioProduct([255, 255, 255], [95, 68, 48]);
+    const ops = autoCorrection(stats, 'all');
+    expect(ops.some(op => op.kind === 'exposure' && op.exposureMilliEv < 0)).toBe(false);
+    expect(ops.some(op => op.kind === 'temperature')).toBe(false);
+    expect(ops.some(op => op.kind === 'clarity' || op.kind === 'vibrance' || op.kind === 'shadows-highlights')).toBe(true);
+
+    const offWhite = studioProduct([246, 246, 246], [120, 88, 62]);
+    const offWhiteOps = autoCorrection(offWhite, 'all');
+    expect(offWhiteOps.some(op => op.kind === 'exposure' && op.exposureMilliEv < 0)).toBe(false);
+    expect(offWhiteOps.some(op => op.kind === 'temperature')).toBe(false);
+  });
+
+  it('reports already-balanced colours instead of estimating a cyan cast from a warm product or skin tone', () => {
+    // Warm brown leather shoe on pure white: previously pure white was ignored (max >= 250) and grey-world cooled the shoe cyan.
+    const shoeOnWhite = studioProduct([255, 255, 255], [135, 92, 64]);
+    expect(autoCorrection(shoeOnWhite, 'colour')).toEqual([]);
+
+    // Dark warm skin framed by a neutral daylight window (no border majority needed when clean neutral area exists).
+    const portraitWithWindow = image(i => i < 200 ? [242, 241, 239, 255] : [92, 62, 46, 255], 1000);
+    expect(autoCorrection(analysePhotoStatistics(portraitWithWindow)!, 'colour')).toEqual([]);
+
+    // Genuine blue-cast studio backdrop still corrects warmly without clipping highlights.
+    const coolBackdrop = studioProduct([215, 224, 244], [90, 75, 65]);
+    const wb = autoCorrection(coolBackdrop, 'colour');
+    expect(wb).toHaveLength(1);
+    expect(wb[0]?.kind === 'temperature' && wb[0].temperaturePermille).toBeGreaterThan(0);
+  });
+});
