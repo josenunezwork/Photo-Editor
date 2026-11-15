@@ -80,8 +80,8 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { parseSamSelectionRequest } from '@/lib/segmentation/samSelectionProtocol';
@@ -92,8 +92,8 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Reque
 export interface GeneralImageWorkerBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
-  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
-  imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal): Promise<readonly GeneralImageServiceResult[]>;
+  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
+  imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]>;
   imageEditWithOriginalReference?(request:GeneralImageServiceRequest,signal:AbortSignal,reference:OriginalReferenceCall):Promise<GeneralImageServiceResult>;
 }
 export interface GeneralImageComputeRunner {
@@ -121,6 +121,7 @@ function allowedOrigin(origin: string): boolean {
 function local(address: string | undefined): boolean { return address === HOST || address === '::1' || address === '::ffff:127.0.0.1'; }
 function send(response: ServerResponse, status: number, value: unknown, origin?: string): void {
   if (response.destroyed || response.writableEnded) return;
+  if (response.headersSent) { response.end(); return; }
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
   response.end(JSON.stringify(value));
 }
@@ -455,7 +456,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     sweepExpired();
     const exactOrigin = local(request.socket.remoteAddress) && request.headers.host === `${HOST}:${port}` && request.headers.origin === origin;
     if (request.method === 'OPTIONS' && exactOrigin) {
-      response.writeHead(204, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;
+      response.writeHead(204, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type, accept', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;
     }
     if (exactOrigin && !closing && await pairing.handle(request, response, origin)) return;
     const credential = Buffer.from(request.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${token}`);
@@ -948,7 +949,18 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         admittedRecord.batch=batch;admittedRecord.generationAdmitted=true;grant.variants=batch;
         try {
           if (generated.humanSelection) response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': origin, Vary: 'Origin' });
-          const result=await batch.generate({imageEdit:(request,signal)=>options.backend.imageEdit(request,signal), ...(generated.humanSelection && options.backend.imageEditMany ? { imageEditMany: (request: GeneralImageServiceRequest, signal: AbortSignal) => options.backend.imageEditMany!(request, 3, signal) } : {}), ...(generated.humanSelection ? { onOutcome: (outcome: import('@/lib/automation/generalImage/imageVariantTypes').GeneralImageImageVariantOutcome) => { if (!response.destroyed && !opSignal.aborted) response.write(JSON.stringify({ outcome }) + '\n'); } } : {}), acquireImage:signal=>scheduler.acquireImage(signal),verifyCurrent,signal:opSignal});
+          let nextVariantPartialIndex = 0;
+          let variantOutcomeSent = false;
+          const emitVariantPartial: GeneralImagePartialPreviewListener | undefined = generated.humanSelection ? (rawPartial) => {
+            if (variantOutcomeSent || response.destroyed || opSignal.aborted || !batchCurrent()) return;
+            const partial = parseGeneralImagePartialPreview(rawPartial, { width: generated.source.width, height: generated.source.height });
+            if (!partial || partial.index < nextVariantPartialIndex || partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) return;
+            const masked = generated.mask ? enforceEffectiveMask({ kind: 'candidate', pixels: partial.pixels, report: { summary: 'partial', measurements: {} } }, regions.sourceAsset(), generated.mask) : { kind: 'candidate' as const, pixels: partial.pixels };
+            if (!masked || masked.kind !== 'candidate') return;
+            nextVariantPartialIndex = partial.index + 1;
+            response.write(JSON.stringify({ partial: { index: partial.index, total: partial.total, pixels: masked.pixels } }) + '\n');
+          } : undefined;
+          const result=await batch.generate({imageEdit:(request,signal,onPartial)=>onPartial?options.backend.imageEdit(request,signal,onPartial):options.backend.imageEdit(request,signal), ...(generated.humanSelection && options.backend.imageEditMany ? { imageEditMany: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => onPartial ? options.backend.imageEditMany!(request, 3, signal, onPartial) : options.backend.imageEditMany!(request, 3, signal) } : {}), ...(generated.humanSelection ? { onPartial: emitVariantPartial, onOutcome: (outcome: import('@/lib/automation/generalImage/imageVariantTypes').GeneralImageImageVariantOutcome) => { variantOutcomeSent = true; if (!response.destroyed && !opSignal.aborted) response.write(JSON.stringify({ outcome }) + '\n'); } } : {}), acquireImage:signal=>scheduler.acquireImage(signal),verifyCurrent,signal:opSignal});
           if(admittedRecord.revoked||!await verifyCurrent(opSignal)||!current()||grant.variants!==batch){batch.finish();if(!controller.signal.aborted) { if (response.headersSent) response.destroy(); else send(response,409,{code:'image-variants-unavailable'},origin); } return;}
           if (generated.humanSelection) response.end(JSON.stringify({ result }) + '\n'); else send(response,200,result,origin);
         }catch(error){if (response.headersSent) response.destroy(); if(grant.variants===batch)grant.variants=undefined;batch.finish();throw error;}
@@ -1386,8 +1398,36 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const reservation = child ? await child.reserve('image', ceiling, controller.signal) : null;
       if (child && (!reservation || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       grant.cost += ceiling; grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
+      const restoreMask=repairInput?effectiveMask:targetMask;
+      const restoreSource=repairInput?{...parsed.source,...repairInput.pixels}:registry.sourceAsset();
+      const acceptsNdjson = typeof request.headers.accept === 'string' && request.headers.accept.includes('application/x-ndjson') && !referenceCall && !child;
+      let ndjsonStarted = false;
+      let nextPartialIndex = 0;
+      const writeNdjson = (line: unknown): void => {
+        if (response.destroyed || response.writableEnded) return;
+        if (!ndjsonStarted) {
+          ndjsonStarted = true;
+          response.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
+        }
+        response.write(JSON.stringify(line) + '\n');
+      };
+      const sendImageOutcome = (statusCode: number, body: unknown): void => {
+        if (!ndjsonStarted) { send(response, statusCode, body, origin); return; }
+        if (response.destroyed || response.writableEnded) return;
+        writeNdjson(statusCode === 200 ? { kind: 'result', result: body } : { kind: 'error', status: statusCode, body });
+        response.end();
+      };
+      const emitPartial: GeneralImagePartialPreviewListener | undefined = acceptsNdjson ? (rawPartial) => {
+        if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch) return;
+        const partial = parseGeneralImagePartialPreview(rawPartial, { width: parsed.source.width, height: parsed.source.height });
+        if (!partial || partial.index < nextPartialIndex || partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) return;
+        const masked = effectiveMask ? enforceEffectiveMask({ kind: 'candidate', pixels: partial.pixels, report: { summary: 'partial', measurements: {} } }, restoreSource, { id: 'mask', name: 'Mask', role: 'mask', ...effectiveMask }) : { kind: 'candidate' as const, pixels: partial.pixels };
+        if (!masked || masked.kind !== 'candidate') return;
+        nextPartialIndex = partial.index + 1;
+        writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: masked.pixels });
+      } : undefined;
       let rawResult: GeneralImageServiceResult;
-      try { rawResult = referenceCall ? await options.backend.imageEditWithOriginalReference!(outbound,controller.signal,referenceCall) : await options.backend.imageEdit(outbound,controller.signal); }
+      try { rawResult = referenceCall ? await options.backend.imageEditWithOriginalReference!(outbound,controller.signal,referenceCall) : emitPartial ? await options.backend.imageEdit(outbound,controller.signal,emitPartial) : await options.backend.imageEdit(outbound,controller.signal); }
       catch (error) {
         const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'unknown');
         if (reservation) { await reservation.settle(ceiling).catch(() => undefined); if (child && ['billing', 'auth', 'model-unavailable'].includes(failure.kind)) child.block(); else if (child) child.finish(); }
@@ -1395,33 +1435,31 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (failure.dispatch === 'notSent' && !child) { grant.cost -= ceiling; grant.imageCalls -= 1; }
         if (failure.kind === 'billing' || failure.kind === 'auth' || failure.kind === 'model-unavailable') grant.imageBlocked = true;
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
-        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, 422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(diagnostic ? { diagnostic } : {}) }, origin);
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(diagnostic ? { diagnostic } : {}) });
         return;
       }
       finally {if(referenceCall)referenceHost?.release(referenceCall);}
       const parsedResult = parseGeneralImageServiceResult(rawResult);
-      const restoreMask=repairInput?effectiveMask:targetMask;
-      const restoreSource=repairInput?{...parsed.source,...repairInput.pixels}:registry.sourceAsset();
       const checkedPixels = parsedResult && restoreMask ? enforceEffectiveMask({kind:'candidate',pixels:parsedResult.pixels,report:{summary:parsedResult.summary,measurements:parsedResult.measurements}},restoreSource,{id:'mask',name:'Mask',role:'mask',...restoreMask}) : null;
       const result = parsedResult && restoreMask ? checkedPixels?.kind==='candidate' ? {...parsedResult,pixels:checkedPixels.pixels} : null : parsedResult;
       if (reservation) await reservation.settle(parsedResult?.chargedMicros ?? ceiling);
-      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); return; }
-      if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
+      if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
       if (child && (!child.current() || child.terminal || !await child.candidate(result.pixels) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
-        child.finish(); send(response,409,{code:'task-unavailable'},origin); return;
+        child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
       }
       if (parsed.workingInput||parsed.repairInput) {
         try {
           const completedPolicy=await routingPolicy(controller.signal);
-          if (!completedPolicy || grant.modelPolicy!==JSON.stringify(completedPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(completedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
+          if (!completedPolicy || grant.modelPolicy!==JSON.stringify(completedPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(completedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); sendImageOutcome(409,{code:'working-input-unavailable'}); return; }
         } catch(error) { grant.working?.revoke(); throw error; }
       }
       const receipt = method ? { contentDigest: method.contentDigest, invocationDigest: method.invocationDigest, serviceContextDigest: method.serviceContextDigest! } : undefined;
       const working=!child&&!method?await outputRegistry(grant,parsed.taskId,parsed.source,parsed.mask):null;
       const workingOutput=working?await working.registerOutput({kind:'image-service',pixels:result.pixels,input:currentPixels??parsed.source,...(consumedInput?{inputToken:consumedInput.token}:{}),effectiveMask},controller.signal):null;
-      if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch||child&&(!child.current()||child.terminal)){send(response,409,{code:'task-unavailable'},origin);return;}
-      if(consumedInput&&(working!==inputRegistry||grant.working!==inputRegistry||!workingOutput)){send(response,502,{code:'invalid-provider-result'},origin);return;}
-      send(response, 200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
+      if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch||child&&(!child.current()||child.terminal)){sendImageOutcome(409,{code:'task-unavailable'});return;}
+      if(consumedInput&&(working!==inputRegistry||grant.working!==inputRegistry||!workingOutput)){sendImageOutcome(502,{code:'invalid-provider-result'});return;}
+      sendImageOutcome(200, { ...result, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) });
       function armTaskDeadline(granted: TaskGrant): void {
         requestDeadline = granted.expires;
         if (timer) clearTimeout(timer);

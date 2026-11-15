@@ -25,8 +25,8 @@ import { parseGeneralImageModelReceipt } from './modelRouting';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageWorkerStatus } from './protocol';
-import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, type GeneralImageWorkerPort } from './types';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerStatus } from './protocol';
+import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
 
 export const GENERAL_IMAGE_WORKER_ORIGIN = 'http://127.0.0.1:48732';
 /** Thrown when the browser's own request fails the protocol parser, so it is never sent; distinct from a worker's invalid response. */
@@ -59,6 +59,27 @@ function createTransport(pairingUri: string) {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
+  function throwResponseError(path: string, status: number, value: unknown): never {
+    if (path === 'delivery-gate/status') {
+      const refusal = readExactDataRecord(value, { required: ['code'] });
+      const code = typeof refusal?.code === 'string' && /^[a-z-]{1,64}$/.test(refusal.code) ? refusal.code : null;
+      throw new GeneralImageWorkerHttpError(status, code);
+    }
+    // Exact keys: an unknown key or an unknown cause makes the body an unrecognised refusal, never a guessed one.
+    const refusal = readExactDataRecord(value, { required: ['code', 'reason'], optional: ['receipt', 'cause'] });
+    if (refusal && refusal.code === 'model-turn-refused' && typeof refusal.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(refusal.reason) && (!Object.hasOwn(refusal, 'cause') || isGeneralImageModelRefusalCause(refusal.cause))) {
+      const receipt = parseGeneralImageModelReceipt(refusal.receipt);
+      if (refusal.receipt !== undefined && refusal.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      throw new GeneralImageModelTurnError(refusal.reason as GeneralImageModelTurnFailureReason, receipt, null, isGeneralImageModelRefusalCause(refusal.cause) ? refusal.cause : null);
+    }
+    if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
+    const failure = parseGeneralImageImageServiceFailure(value);
+    if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic);
+    if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
+    if (isExactDataRecord(value) && value.code === 'region-unavailable') throw new GeneralImageRegionRefusedError(status, (GENERAL_IMAGE_REGION_REFUSAL_REASONS as readonly unknown[]).includes(value.reason) ? value.reason as GeneralImageRegionRefusalReason : null);
+    const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${status} ${value.code})` : ` (${status})`;
+    throw new Error(`The local image worker refused the request${code}.`);
+  }
   async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS, onEvent?: (value: unknown) => Promise<void>): Promise<unknown> {
     const payload = body === null ? null : JSON.stringify(body);
     if (payload && new TextEncoder().encode(payload).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
@@ -82,7 +103,7 @@ function createTransport(pairingUri: string) {
           const part = await reader.read();
           if (part.done) break;
           size += part.value.byteLength;
-          if (size > GENERAL_IMAGE_MAX_WIRE_BYTES * (streaming ? 2 : 1)) throw new Error('The image worker response exceeds the limit.');
+          if (size > GENERAL_IMAGE_MAX_WIRE_BYTES * (streaming ? GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 2 : 1)) throw new Error('The image worker response exceeds the limit.');
           content += decoder.decode(part.value, { stream: true });
           if (streaming) {
             let newline: number;
@@ -105,25 +126,88 @@ function createTransport(pairingUri: string) {
         await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
         continue;
       }
-      if (path === 'delivery-gate/status') {
-        const refusal = readExactDataRecord(value, { required: ['code'] });
-        const code = typeof refusal?.code === 'string' && /^[a-z-]{1,64}$/.test(refusal.code) ? refusal.code : null;
-        throw new GeneralImageWorkerHttpError(response.status, code);
+      throwResponseError(path, response.status, value);
+    }
+  }
+  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<unknown> {
+    if (!onPartial) return request(path, body, signal);
+    const payload = JSON.stringify(body);
+    if (new TextEncoder().encode(payload).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(LONG_REQUEST_TIMEOUT_MS)]);
+    const headers = { Authorization: `Bearer ${pairing!.token}`, 'Content-Type': 'application/json', Accept: 'application/x-ndjson, application/json' };
+    const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 1);
+    for (let attempt = 0; ; attempt += 1) {
+      const response = await fetch(`${pairing!.origin}/v1/${path}`, {
+        method: 'POST', headers, body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: requestSignal,
+      });
+      const contentType = (response.headers.get('Content-Type') ?? '').toLowerCase();
+      const ndjson = response.ok && contentType.startsWith('application/x-ndjson');
+      const maxBytes = ndjson ? maxStreamBytes : GENERAL_IMAGE_MAX_WIRE_BYTES;
+      const length = response.headers.get('Content-Length');
+      if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) throw new Error('The image worker response exceeds the limit.');
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error('The image worker returned an empty response.');
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      if (!ndjson) {
+        let size = 0; let content = ''; let value: unknown;
+        try {
+          for (;;) {
+            const part = await reader.read();
+            if (part.done) break;
+            size += part.value.byteLength;
+            if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
+            content += decoder.decode(part.value, { stream: true });
+          }
+          content += decoder.decode();
+          value = JSON.parse(content) as unknown;
+        } finally { await reader.cancel().catch(() => undefined); }
+        if (response.ok) return value;
+        if (response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
+          const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
+          await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
+          continue;
+        }
+        throwResponseError(path, response.status, value);
       }
-      // Exact keys: an unknown key or an unknown cause makes the body an unrecognised refusal, never a guessed one.
-      const refusal = readExactDataRecord(value, { required: ['code', 'reason'], optional: ['receipt', 'cause'] });
-      if (refusal && refusal.code === 'model-turn-refused' && typeof refusal.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(refusal.reason) && (!Object.hasOwn(refusal, 'cause') || isGeneralImageModelRefusalCause(refusal.cause))) {
-        const receipt = parseGeneralImageModelReceipt(refusal.receipt);
-        if (refusal.receipt !== undefined && refusal.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
-        throw new GeneralImageModelTurnError(refusal.reason as GeneralImageModelTurnFailureReason, receipt, null, isGeneralImageModelRefusalCause(refusal.cause) ? refusal.cause : null);
-      }
-      if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
-      const failure = parseGeneralImageImageServiceFailure(value);
-      if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic);
-      if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
-      if (isExactDataRecord(value) && value.code === 'region-unavailable') throw new GeneralImageRegionRefusedError(response.status, (GENERAL_IMAGE_REGION_REFUSAL_REASONS as readonly unknown[]).includes(value.reason) ? value.reason as GeneralImageRegionRefusalReason : null);
-      const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${response.status} ${value.code})` : ` (${response.status})`;
-      throw new Error(`The local image worker refused the request${code}.`);
+      let size = 0; let buffer = ''; let nextPartialIndex = 0; let finalResult: unknown; let hasResult = false;
+      const consumeLine = (rawLine: string) => {
+        const line = rawLine.trim();
+        if (!line) return;
+        if (line.length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
+        const event = parseGeneralImageServiceStreamEvent(JSON.parse(line) as unknown, expected);
+        if (!event) throw new Error('The image worker returned an invalid response.');
+        if (event.kind === 'partial') {
+          if (hasResult || event.partial.index < nextPartialIndex || event.partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) throw new Error('The image worker returned an invalid response.');
+          nextPartialIndex = event.partial.index + 1;
+          if (!requestSignal.aborted) onPartial(event.partial);
+          return;
+        }
+        if (event.kind === 'error') throwResponseError(path, event.status, event.body);
+        if (hasResult) throw new Error('The image worker returned an invalid response.');
+        hasResult = true;
+        finalResult = event.result;
+      };
+      try {
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          size += part.value.byteLength;
+          if (size > maxStreamBytes) throw new Error('The image worker response exceeds the limit.');
+          buffer += decoder.decode(part.value, { stream: true });
+          let newline = buffer.indexOf('\n');
+          while (newline >= 0) {
+            const line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            consumeLine(line);
+            newline = buffer.indexOf('\n');
+          }
+          if (buffer.length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) consumeLine(buffer);
+      } finally { await reader.cancel().catch(() => undefined); }
+      if (!hasResult) throw new Error('The image worker returned an invalid response.');
+      return finalResult;
     }
   }
   function admitted<T>(value: T | null): T {
@@ -135,12 +219,12 @@ function createTransport(pairingUri: string) {
     if (value === null) throw new Error(GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE);
     return value;
   }
-  return { request, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal) };
+  return { request, requestImageEdit, admitted, sendable, statusRequest: (signal: AbortSignal) => createGeneralImageStatusRequest(pairing!, signal) };
 }
 
 /** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
 export function createGeneralImageWorkerClient(pairingUri: string): GeneralImageWorkerPort {
-  const { request, admitted, sendable, statusRequest } = createTransport(pairingUri);
+  const { request, requestImageEdit, admitted, sendable, statusRequest } = createTransport(pairingUri);
   return {
     ...createGeneralImageDiagnosticCandidateClient(request),
     ...createGeneralImageNativeAdjustmentClient(request),
@@ -245,16 +329,29 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
       return result;
     },
     async experiment(input, signal) { if (input.localRepairInput !== undefined || input.currentRegionInput !== undefined) sendable(parseGeneralImageExperimentRequest(input)); const result = admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); if (result.kind === 'candidate' && result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
-    async imageVariants(input, signal, onOutcome) {
+    async imageVariants(input, signal, onOutcome, onPartial) {
       const sent = sendable(parseGeneralImageImageVariantsRequest(input));
       const sourceDigest = await digestGeneralImagePixels(sent.source);
       const maskDigest = sent.mask ? await digestGeneralImagePixels(sent.mask) : null;
       signal.throwIfAborted();
+      let nextPartialIndex = 0;
+      let outcomeSeen = false;
       const result = admitted(parseGeneralImageImageVariantsResult(await request('image-variants', sent, signal, LONG_REQUEST_TIMEOUT_MS, async value => {
+        const partialEvent = readExactDataRecord(value, { required: ['partial'] });
+        if (partialEvent) {
+          if (!sent.humanSelection || outcomeSeen) throw new Error('Invalid candidate stream.');
+          const partial = admitted(parseGeneralImagePartialPreview(partialEvent.partial, { width: sent.source.width, height: sent.source.height }));
+          if (partial.index < nextPartialIndex || partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) throw new Error('Invalid candidate stream.');
+          nextPartialIndex = partial.index + 1;
+          signal.throwIfAborted();
+          onPartial?.(partial);
+          return;
+        }
         const event = readExactDataRecord(value, { required: ['outcome'] });
         const arm = admitted(parseGeneralImageImageVariantOutcome(event?.outcome));
         if (!sent.humanSelection || arm.receipt.taskId !== sent.taskId || arm.receipt.intentEpoch !== sent.intentEpoch || arm.receipt.ordinal >= sent.variants.length || arm.receipt.reservedMicros !== sent.maxCostMicrosPerCall) throw new Error('Invalid candidate stream.');
         if (arm.kind === 'candidate' && (arm.result.workingOutput?.sourceSha256 !== sourceDigest || arm.result.workingOutput.protectionMaskSha256 !== maskDigest || arm.result.workingOutput.effectiveMaskSha256 !== maskDigest || await digestGeneralImagePixels(arm.result.pixels) !== arm.result.workingOutput.candidatePixelDigest)) throw new Error('Invalid streamed pixels.');
+        outcomeSeen = true;
         signal.throwIfAborted();
         await onOutcome?.(arm);
       })));
@@ -289,7 +386,7 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
       if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.requestId !== sent.requestId) throw new Error('The image worker returned an invalid variant revocation.');
       return result;
     },
-    async imageEdit(input, signal) { const sent = input.reference === undefined ? input : sendable(parseGeneralImageServiceRequest(input)); const result = admitted(parseGeneralImageServiceResult(await request(`image-edit?features=${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION}${sent.reference ? `,${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}` : ''}`, sent, signal))); if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
+    async imageEdit(input, signal, onPartial) { const sent = input.reference === undefined ? input : sendable(parseGeneralImageServiceRequest(input)); const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(`image-edit?features=${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION}${sent.reference ? `,${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}` : ''}`, sent, { width: sent.source.width, height: sent.source.height }, signal, onPartial))); if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
     async prepareMethodRegion(input, signal, preparedReferenceCapability, supportSetCapability) { if (input.method.definition.schema === 'general-image-method-v4' || input.method.definition.schema === 'general-image-method-v5') sendable(parseGeneralImageMethodRegionPreparationRequest(input, preparedReferenceCapability, supportSetCapability)); const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal), preparedReferenceCapability, supportSetCapability)); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
     async region(input, signal) { if (input.currentRegionInput !== undefined || input.operation.kind === 'segment' && input.operation.sourceAssetId === 'CURRENT') sendable(parseGeneralImageRegionRequest(input)); return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },

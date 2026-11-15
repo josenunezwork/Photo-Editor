@@ -3,6 +3,7 @@ import type {
   GENERAL_IMAGE_PROTOCOL, GeneralImageAsset, GeneralImageImageServiceDescriptor,
   GeneralImageModelRequest, GeneralImageModelReceipt, GeneralImageServiceResult,
   GeneralImagePreview, GeneralImageRequirementInfo,
+  GeneralImagePartialPreviewListener,
   GeneralImagePixels,
 } from './types';
 import type { GeneralImageImageServiceFailure } from './errors';
@@ -161,7 +162,7 @@ export interface GeneralImageImageVariantsFinishResult extends GeneralImageImage
 }
 
 export interface GeneralImageImageVariantsWorkerPort {
-  imageVariants(request: GeneralImageImageVariantsRequest, signal: AbortSignal, onOutcome?: (outcome: GeneralImageImageVariantOutcome) => Promise<void>): Promise<GeneralImageImageVariantsResult>;
+  imageVariants(request: GeneralImageImageVariantsRequest, signal: AbortSignal, onOutcome?: (outcome: GeneralImageImageVariantOutcome) => Promise<void>, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageImageVariantsResult>;
   selectImageVariants(request: GeneralImageImageVariantsSelectRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsSelectResult>;
   finishImageVariants(request: GeneralImageImageVariantsFinishRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsFinishResult>;
   revokeImageVariants(request: GeneralImageImageVariantsRevokeRequest, signal: AbortSignal): Promise<GeneralImageImageVariantsRevokeResult>;

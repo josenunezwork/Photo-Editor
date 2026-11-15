@@ -34,9 +34,10 @@ import { parseGeneralImageCompositionPlan } from './compositionProtocol';
 import { GENERAL_IMAGE_METHOD_LIMITS } from './methodTypes';
 import { GENERAL_IMAGE_REGION_LIMITS } from './regionTypes';
 import { parseGeneralImageRegionOperation, parseGeneralImageRegionPrompt, parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
-import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageInspectionRect, type GeneralImagePriorOpenFinding, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageRegionMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementProof, type GeneralImageMethodRequirement, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageVerifiedFacts, type GeneralImageWorkerStatus } from './types';
+import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageInspectionRect, type GeneralImagePriorOpenFinding, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageRegionMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePartialPreview, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementProof, type GeneralImageMethodRequirement, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageVerifiedFacts, type GeneralImageWorkerStatus } from './types';
 
 export const GENERAL_IMAGE_MAX_WIRE_BYTES = 48 * 1024 * 1024;
+export const GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS = 3;
 const text = (v: unknown, max = 4000, empty = false): v is string => typeof v === 'string' && v.length <= max && (empty || v.trim().length > 0);
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(v);
 /**
@@ -657,6 +658,34 @@ export function parseGeneralImageServiceResult(value: unknown): GeneralImageServ
   const workingOutput = v.workingOutput === undefined ? null : parseGeneralImageWorkingOutputProof(v.workingOutput);
   if (v.workingOutput !== undefined && (!workingOutput || method || workingOutput.kind !== 'image-service' || workingOutput.width !== result.pixels.width || workingOutput.height !== result.pixels.height)) return null;
   return { ...result, chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(workingOutput ? { workingOutput } : {}), ...(method ? { method: { contentDigest: method.contentDigest as string, invocationDigest: method.invocationDigest as string, serviceContextDigest: method.serviceContextDigest as string } } : {}) };
+}
+export type GeneralImageServiceStreamEvent =
+  | Readonly<{ kind: 'partial'; partial: GeneralImagePartialPreview }>
+  | Readonly<{ kind: 'result'; result: unknown }>
+  | Readonly<{ kind: 'error'; status: number; body: unknown }>;
+export function parseGeneralImagePartialPreview(value: unknown, expected?: Readonly<{ width: number; height: number }>): GeneralImagePartialPreview | null {
+  const v = readExactDataRecord(value, { required: ['index', 'total', 'pixels'] });
+  if (!v || !count(v.index, GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS - 1) || !count(v.total, GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) || v.total < 1 || v.index >= v.total) return null;
+  const pixels = parseGeneralImagePixels(v.pixels);
+  if (!pixels || (expected && (pixels.width !== expected.width || pixels.height !== expected.height))) return null;
+  return Object.freeze({ index: v.index, total: v.total, pixels });
+}
+export function parseGeneralImageServiceStreamEvent(value: unknown, expected?: Readonly<{ width: number; height: number }>): GeneralImageServiceStreamEvent | null {
+  if (!isExactDataRecord(value)) return null;
+  if (value.kind === 'partial') {
+    const v = readExactDataRecord(value, { required: ['kind', 'index', 'total', 'pixels'] });
+    const partial = v ? parseGeneralImagePartialPreview({ index: v.index, total: v.total, pixels: v.pixels }, expected) : null;
+    return partial ? { kind: 'partial', partial } : null;
+  }
+  if (value.kind === 'result') {
+    const v = readExactDataRecord(value, { required: ['kind', 'result'] });
+    return v ? { kind: 'result', result: v.result } : null;
+  }
+  if (value.kind === 'error') {
+    const v = readExactDataRecord(value, { required: ['kind', 'status', 'body'] });
+    return v && count(v.status, 599) && v.status >= 400 ? { kind: 'error', status: v.status, body: v.body } : null;
+  }
+  return null;
 }
 export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorkerStatus | null {
   const v = readExactDataRecord(value, { required: ['version', 'workerId', 'runtime', 'provider', 'model', 'providerReady', 'modelRouting', 'imageService'], optional: ['imageVariants', 'modelCallCapacity', 'originalReference', 'diagnosticCandidate', 'diagnosticRaster', 'continuationReview', 'regionCapabilities', 'methodRegionPreparation', 'collection', 'collectionRepair', 'collectionSelection', 'collectionReference', 'collectionExecution', 'methodPreparedReference', 'workingInput', 'methodSupportSet', 'generativeReview', 'nativeAdjustmentStep', 'repairInput', 'localRepairInput', 'currentRegionInput', 'qualityEvidence'] });

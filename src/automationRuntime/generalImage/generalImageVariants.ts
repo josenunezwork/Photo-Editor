@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, type GeneralImageImageVariantCount, type GeneralImageImageVariantsCapacity, type GeneralImageImageVariantsRequest, type GeneralImageImageVariantsResult, type GeneralImageImageVariantsSelectResult } from '@/lib/automation/generalImage/imageVariantTypes';
 import { parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsRevokeResult } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { imageVariantsFitBounds } from '@/lib/automation/generalImage/imageVariantBounds';
@@ -98,6 +98,7 @@ export interface GeneralImageVariantsRunPorts {
   readonly dispatchSelector: (batchId: string) => boolean;
   readonly accountSelector: (result: GeneralImageImageVariantsSelectResult | null, batchId: string) => boolean;
   readonly journal: (summary: string) => void;
+  readonly onPartial?: GeneralImagePartialPreviewListener;
 }
 export type GeneralImageVariantsRunOutcome = Readonly<{ kind: 'selected'; candidate: GeneralImageCandidate }> | Readonly<{ kind: 'human'; summary: string }> | Readonly<{ kind: 'partial' | 'stale'; summary: string }>;
 
@@ -124,7 +125,9 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
       if (!ports.current() || outcome.kind !== 'candidate' || streamed.has(outcome.receipt.variantId)) return;
       streamed.set(outcome.receipt.variantId, await ports.add(outcome));
     };
-    const raw = await ports.operation('image-edit', () => worker.imageVariants!(request, signal, request.humanSelection ? addOutcome : undefined));
+    const raw = await ports.operation('image-edit', () => request.humanSelection && ports.onPartial
+      ? worker.imageVariants!(request, signal, addOutcome, ports.onPartial)
+      : worker.imageVariants!(request, signal, request.humanSelection ? addOutcome : undefined));
     const parsed = parseGeneralImageImageVariantsResult(raw);
     result = parsed;
     if (!result || result.taskId !== request.taskId || result.intentEpoch !== request.intentEpoch || result.requestId !== request.requestId || result.outcomes.length !== request.variants.length

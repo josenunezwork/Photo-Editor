@@ -1,21 +1,25 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { ENGINE_CONNECTION_COPY as COPY } from './generalImageConnectionCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 afterEach(() => { vi.resetModules(); sessionStorage.clear(); });
 it('omits a made-up price and learns time and price only from completed worker usage reports', async () => {
-  const { engineEstimate, recordEngineEstimate } = await import('./generalImageEstimate');
+  const { engineEstimate, expectedEngineDurationLabel, recordEngineEstimate } = await import('./generalImageEstimate');
   const worker = { provider: 'fixture', model: 'test', imageService: null };
   expect(engineEstimate(worker)).toEqual({ minutes: null, costMicros: null });
+  expect(expectedEngineDurationLabel(worker)).toBe(RESULT_COPY.expectedFirstRun);
   expect(COPY.estimate(null, null)).toBe('Image engine · about a minute');
   const view = { taskId: 'task', phase: 'ready' as const, startedAt: 1000, imageCostMicros: 0, modelReceipts: [{ taskId: 'task', intentEpoch: 0, policyId: 'a'.repeat(64), route: 'routine' as const, model: 'test', reservedMicros: 150000, usage: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 120000 } }] };
   recordEngineEstimate(worker, { ...view, phase: 'planning' }, 181000);
   expect(engineEstimate(worker).minutes).toBeNull();
   recordEngineEstimate(worker, view, 181000);
   expect(engineEstimate(worker)).toEqual({ minutes: 3, costMicros: 120000 });
+  expect(expectedEngineDurationLabel(worker)).toBe('usually about 3 minutes');
   expect(COPY.estimate(3, 120000)).toBe('Image engine · about 3 minutes · about $0.12');
   recordEngineEstimate(worker, view, 999999);
   expect(engineEstimate(worker).minutes).toBe(3);
   expect(engineEstimate({ ...worker, model: 'different' }).costMicros).toBeNull();
+  expect(expectedEngineDurationLabel({ ...worker, model: 'different' })).toBe(RESULT_COPY.expectedFirstRun);
 });
 it('does not turn a reserved allowance or an unreported image bill into an estimated price', async () => {
   const { engineEstimate, recordEngineEstimate } = await import('./generalImageEstimate');
@@ -23,4 +27,32 @@ it('does not turn a reserved allowance or an unreported image bill into an estim
   const view = { taskId: 'task', phase: 'ready' as const, startedAt: 1000, imageCostMicros: 0, modelCostMicros: 500000, modelReceipts: [{ taskId: 'task', intentEpoch: 0, policyId: 'a'.repeat(64), route: 'routine' as const, model: 'test', reservedMicros: 500000, usage: null }] };
   recordEngineEstimate(worker, view, 61000);
   expect(engineEstimate(worker)).toEqual({ minutes: 1, costMicros: null });
+});
+it('formats rolling on-photo expected duration labels from the shared estimate record without percentages', async () => {
+  const { ENGINE_ESTIMATE_STORAGE_KEY, expectedEngineDurationLabel, formatExpectedEngineDuration, recordEngineEstimate } = await import('./generalImageEstimate');
+  const worker = { provider: 'fixture', model: 'test', imageService: null };
+  for (const [index, ms] of [32_000, 38_000, 78_000, 82_000, 86_000, 90_000, 94_000].entries()) {
+    recordEngineEstimate(worker, { taskId: `task-${String(index)}`, phase: 'ready', startedAt: 1_000, imageCostMicros: 250_000, modelReceipts: [] }, 1_000 + ms);
+  }
+  expect(expectedEngineDurationLabel(worker)).toBe('usually about 1m 20s');
+  expect(expectedEngineDurationLabel(worker)).not.toContain('%');
+  expect(sessionStorage.getItem(ENGINE_ESTIMATE_STORAGE_KEY)).toBeTruthy();
+  expect(formatExpectedEngineDuration([28_000, 32_000])).toBe('usually about 30s');
+  expect(formatExpectedEngineDuration([58_000, 64_000])).toBe('usually about a minute');
+  expect(formatExpectedEngineDuration([118_000, 122_000])).toBe('usually about 2 minutes');
+  expect(formatExpectedEngineDuration([50, 9_999_999])).toBe('usually about a minute');
+});
+it('maps live engine activity to plain on-photo step words', () => {
+  expect(RESULT_COPY.photoStep).toEqual({
+    reading: 'Reading your photo',
+    planning: 'Planning',
+    painting: 'Painting',
+    checking: 'Checking',
+  });
+  expect(generalImagePhotoWorkStep('planning', null, false)).toBe('reading');
+  expect(generalImagePhotoWorkStep('planning', 'region', true)).toBe('reading');
+  expect(generalImagePhotoWorkStep('planning', 'propose', true)).toBe('planning');
+  expect(generalImagePhotoWorkStep('experimenting', 'image-edit', true)).toBe('painting');
+  expect(generalImagePhotoWorkStep('experimenting', 'image-variants-select', true)).toBe('checking');
+  expect(generalImagePhotoWorkStep('reviewing', 'propose', true)).toBe('checking');
 });

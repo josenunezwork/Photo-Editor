@@ -257,3 +257,92 @@ it('blocks Keep with the browser integrity reason', () => {
   fireEvent.click(screen.getByRole('button', { name: props.keepLabel! }));
   expect(props.onKeep).not.toHaveBeenCalled();
 });
+
+describe('on-photo wait sheen, emerging partial preview, reduced motion, and reveal wipe', () => {
+  it('draws the Ask working sheen across the whole photo or chosen mask, sharpens partials, and offers no Keep on partials', () => {
+    const doc = createBlankDocument(200, 100, 'Portrait');
+    act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 10, panY: 20 } }));
+    const maskPixels = { width: 2, height: 1, rgbaBase64: btoa(String.fromCharCode(0, 0, 0, 255, 0, 0, 0, 0)) };
+    const view = render(
+      <GeneralImageCanvasProgress
+        step="editing"
+        photoStep="painting"
+        timingLabel="0:12 · usually about a minute"
+        partialPreview={{ index: 0, total: 2, pixels }}
+        latest={null}
+        documentId={doc.id}
+      />,
+    );
+    const pill = workspace.querySelector<HTMLElement>('[data-general-image-photo-pill="painting"]')!;
+    expect(pill).not.toBeNull();
+    expect(pill.textContent).toContain('Painting');
+    expect(pill.textContent).toContain('0:12 · usually about a minute');
+    expect(workspace.querySelector('[data-general-image-photo-sheen="full"]')).not.toBeNull();
+    const partial0 = screen.getByAltText(COPY.partialAlt);
+    expect(partial0.style.filter).toBe('blur(10px)');
+    expect(workspace.querySelectorAll('button')).toHaveLength(0);
+
+    view.rerender(
+      <GeneralImageCanvasProgress
+        step="editing"
+        photoStep="painting"
+        timingLabel="0:24 · usually about a minute"
+        partialPreview={{ index: 1, total: 2, pixels }}
+        editableMask={maskPixels}
+        latest={null}
+        documentId={doc.id}
+      />,
+    );
+    expect(partial0.style.filter).toBe('blur(5px)');
+    const maskedSheen = workspace.querySelector<HTMLElement>('[data-general-image-photo-sheen="masked"]')!;
+    expect(maskedSheen).not.toBeNull();
+    expect(maskedSheen.style.maskImage).toContain('blob:result');
+  });
+
+  it('respects prefers-reduced-motion with a static pill, no sheen, and an instant result reveal', () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' || query === '(min-width: 1024px)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    const doc = createBlankDocument(200, 100, 'Portrait');
+    act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 0, panY: 0 } }));
+    const progress = render(
+      <GeneralImageCanvasProgress
+        step="planning"
+        photoStep="reading"
+        timingLabel="0:03 · usually about a minute"
+        latest={null}
+        documentId={doc.id}
+      />,
+    );
+    expect(workspace.querySelector('[data-general-image-photo-sheen]')).toBeNull();
+    expect(workspace.querySelector('[data-general-image-photo-pill="reading"]')).not.toBeNull();
+    expect(workspace.querySelector('[data-general-image-photo-pill-dot="static"]')).not.toBeNull();
+    progress.unmount();
+
+    show();
+    const revealFrame = workspace.querySelector<HTMLElement>('[data-general-image-reveal]')!;
+    expect(revealFrame.dataset.generalImageReveal).toBe('settled');
+    expect(revealFrame.className).not.toContain('engine-result-reveal');
+  });
+
+  it('wipes the arrived result in once, and holds the reveal while away until the person returns', () => {
+    vi.useFakeTimers();
+    try {
+      const { props, view } = show({ holdReveal: true });
+      const revealFrame = workspace.querySelector<HTMLElement>('[data-general-image-reveal]')!;
+      expect(revealFrame.dataset.generalImageReveal).toBe('waiting-return');
+      expect(revealFrame.style.clipPath).toBe('inset(0 100% 0 0)');
+
+      view.rerender(<GeneralImageCanvasResult {...props} holdReveal={false} />);
+      expect(revealFrame.dataset.generalImageReveal).toBe('wiping');
+      expect(revealFrame.className).toContain('engine-result-reveal');
+
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(revealFrame.dataset.generalImageReveal).toBe('settled');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
