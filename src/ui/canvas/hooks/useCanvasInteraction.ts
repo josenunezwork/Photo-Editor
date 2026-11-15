@@ -48,7 +48,7 @@ import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
-import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, startingTextFontSize, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
   rasterizeEllipse,
@@ -4160,7 +4160,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         color: foregroundColor,
         content: toolOptions.textContent,
         fontFamily: toolOptions.textFontFamily,
-        fontSize: toolOptions.textFontSize,
+        fontSize: useEditorStore.getState().textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : toolOptions.textFontSize,
         italic: toolOptions.textItalic,
         letterSpacing: toolOptions.textLetterSpacing,
         lineHeight: toolOptions.textLineHeight,

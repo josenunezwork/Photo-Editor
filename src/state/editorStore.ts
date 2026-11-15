@@ -844,6 +844,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   savedColors: string[];
   savedPaletteUndo: string[] | null;
   toolOptions: ToolOptionsState;
+  textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
   panelDockFocusRequest: PanelDockFocusRequest | null;
