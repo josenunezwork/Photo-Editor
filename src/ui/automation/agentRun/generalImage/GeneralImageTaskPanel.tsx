@@ -938,6 +938,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       </div>
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
       {!locked ? <GeneralImageCandidateOptions ceiling={state.worker?.imageService?.maxCostMicrosPerCall} disabled={starting || pairing} /> : null}
+      {view?.humanCandidates && selected ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={!ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /></div> : null}
       {view && sourceCapture && ACTIVE.has(view.phase) ? <GeneralImageCanvasProgress
         onPresentedChange={setProgressLayerShown}
         step={generalImageWorkStep(view.phase)}

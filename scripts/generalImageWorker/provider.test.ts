@@ -837,3 +837,16 @@ describe('prompt cache key', () => {
     for (const body of bodies) expect(JSON.parse(body)).not.toHaveProperty('prompt_cache_key');
   });
 });
+
+
+it('requests three native image edits in one provider call and returns all three bounded outputs', async () => {
+  const images = [20, 50, 80].map(red => ({ b64_json: Buffer.from(outputPng(1024, 1024, [red, 30, 40, 255])).toString('base64') }));
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: images }), { status: 200 }));
+  const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Warm the photo.', source, mask: null, maxCostMicros: 250_000 };
+  const results = await provider(fetcher, true).imageEditMany!(serviceRequest, 3, signal);
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect((fetcher.mock.calls[0]![1]!.body as FormData).get('n')).toBe('3');
+  expect(results).toHaveLength(3);
+  expect(new Set(results.map(result => result.pixels.rgbaBase64)).size).toBe(3);
+  expect(results.every(result => result.chargedMicros === 250_000 && result.costStatus === 'upper-bound')).toBe(true);
+});

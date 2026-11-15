@@ -39,7 +39,8 @@ scheduler. Neither provider is enabled by this decision.
 
 ## Bounds
 
-Candidate and transport memory limits remain enforced before dispatch. The editor's existing
-engine capture supplies bounded working pixels; this decision does not enlarge provider transport
+Candidate and transport memory limits remain enforced before dispatch. The existing engine capture
+admits at most 4,194,304 pixels, and task assets plus retained candidates must fit 8,388,608 pixels.
+The engine currently refuses a 12 MP original at capture; this decision does not enlarge those
 limits or qualify full-resolution generative image quality. Model-selected variant review guards
 remain unchanged.

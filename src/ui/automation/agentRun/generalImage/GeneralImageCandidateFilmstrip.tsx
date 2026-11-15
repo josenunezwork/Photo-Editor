@@ -16,7 +16,7 @@ export function GeneralImageCandidateFilmstrip({ candidates, selectedId, busy, o
   onTryMore?: () => void; cost?: number | null; canTryMore: boolean;
 }>) {
   const strip = useRef<HTMLDivElement>(null);
-  if (candidates.length < 2) return null;
+  if (candidates.length === 0 || candidates.length < 2 && !onTryMore) return null;
   return <div className="grid gap-1 border-t border-border pt-2" data-general-image-filmstrip="true">
     <div ref={strip} role="group" aria-label={COPY.filmstrip} className="flex items-center gap-2" onKeyDown={event => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;

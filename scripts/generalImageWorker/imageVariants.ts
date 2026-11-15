@@ -5,7 +5,7 @@ import { digestImageVariantSelectionRequest, validateImageVariantSelectionChoice
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { observedGeneralImageModelCost } from './modelObservedCost';
 import { GeneralImageModelTurnError, type GeneralImageImageServiceFailure } from '@/lib/automation/generalImage/errors';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, generalImageModelCallCap, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, generalImageModelCallCap, type GeneralImageModelRequest, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy, type GeneralImageServiceRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { createGeneralImagePreview, countGeneralImageChangedPixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';

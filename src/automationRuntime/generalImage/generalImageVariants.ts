@@ -144,7 +144,7 @@ export async function runGeneralImageVariants(ports: GeneralImageVariantsRunPort
     }
     if (request.humanSelection) {
       if (!(await finishBatch())) return ports.current() ? partial(COPY.partial) : stale();
-      return { kind: 'human', summary: COPY.humanChoice };
+      return candidates.some(entry => entry.candidate.hardChecks === 'passed' && entry.candidate.measurement.changedPixels > 0) ? { kind: 'human', summary: COPY.humanChoice } : partial(COPY.partial);
     }
     for (const entry of candidates) {
       if (!ports.current()) return stale();

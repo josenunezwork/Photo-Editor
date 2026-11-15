@@ -86,7 +86,7 @@ export function parseGeneralImageImageVariantsResult(value: unknown): GeneralIma
     return h && id(h.variantId) && id(h.outputId) && hash(h.candidatePixelDigest) && ceiling(h.ceilingMicros) ? Object.freeze({ variantId: h.variantId, outputId: h.outputId, candidatePixelDigest: h.candidatePixelDigest, ceilingMicros: h.ceilingMicros }) : null;
   });
   if (!v || v.version !== SCHEMA || !id(v.taskId) || !count(v.intentEpoch) || !id(v.requestId) || !id(v.batchId) || v.selection !== SELECTION || !outcomes || outcomes.length < 2
-    || !outcomes.every((entry): entry is GeneralImageImageVariantOutcome => entry !== null) || !holds || holds.some(h => !h) || (v.humanSelection === true ? v.selectorHoldMicros !== 0 || holds.length !== 0 : v.humanSelection !== undefined || !ceiling(v.selectorHoldMicros))) return null;
+    || !outcomes.every((entry): entry is GeneralImageImageVariantOutcome => entry !== null) || !holds || holds.some(h => !h) || !count(v.selectorHoldMicros) || (v.humanSelection === true ? v.selectorHoldMicros !== 0 || holds.length !== 0 : v.humanSelection !== undefined || !ceiling(v.selectorHoldMicros))) return null;
   if (new Set(outcomes.map(o => o.receipt.variantId)).size !== outcomes.length || new Set(outcomes.map(o => o.receipt.ordinal)).size !== outcomes.length
     || outcomes.some(o => o.receipt.taskId !== v.taskId || o.receipt.intentEpoch !== v.intentEpoch || o.receipt.batchId !== v.batchId || o.receipt.ordinal >= outcomes.length)) return null;
   const successes = outcomes.filter((o): o is Extract<GeneralImageImageVariantOutcome, { kind: 'candidate' }> => o.kind === 'candidate');

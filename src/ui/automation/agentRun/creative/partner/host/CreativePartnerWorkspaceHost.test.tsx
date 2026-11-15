@@ -546,7 +546,7 @@ describe('Ask production workspace host', () => {
       const root = document.querySelector('[data-ask-experience="true"]')!;
       const visible = (selector: string) => [...root.querySelectorAll(selector)].filter(shown);
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.map(starter => starter.label), ASK_COPY.submit]);
+        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.map(starter => starter.label), ASK_COPY.submit, '1', '3']);
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);

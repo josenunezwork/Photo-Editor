@@ -1,6 +1,7 @@
+import { GENERAL_IMAGE_VARIANTS_COPY } from './generalImageVariantsCopy';
 import { describe, expect, it, vi } from 'vitest';
 import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
-import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { generalImageTestReconciliation, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
@@ -29,6 +30,8 @@ describe('human image candidates', () => {
       expect(f.worker.imageEdit).not.toHaveBeenCalled();
       expect(f.controller.getSnapshot().candidates).toHaveLength(0);
       expect(f.controller.getSnapshot().phase).toBe('partial');
+      expect(f.controller.getSnapshot().summary).toBe(GENERAL_IMAGE_VARIANTS_COPY.multipliedLimit);
+      expect(f.worker.propose).toHaveBeenCalledOnce();
     } finally { f.controller.dispose(); }
   });
 
@@ -69,4 +72,52 @@ describe('human image candidates', () => {
       expect(f.controller.getSnapshot().candidates).toHaveLength(1);
     } finally { release(); f.controller.dispose(); }
   });
+  it('does not expose or keep an option whose scope proof fails admission', async () => {
+    const f = fixture();
+    const original = vi.mocked(f.worker.imageVariants!).getMockImplementation()!;
+    const exposed = new Set<string>();
+    const unsubscribe = f.controller.subscribe(() => { for (const candidate of f.controller.getSnapshot().candidates) exposed.add(candidate.pixels.rgbaBase64); });
+    let invalidPixels = '';
+    vi.mocked(f.worker.imageVariants!).mockImplementation(async (request, signal, onOutcome) => original(request, signal, async arm => {
+      if (arm.kind === 'candidate' && arm.receipt.ordinal === 1) {
+        invalidPixels = arm.result.pixels.rgbaBase64;
+        await onOutcome?.({ ...arm, result: { ...arm.result, workingOutput: { ...arm.result.workingOutput!, scopeDigest: '0'.repeat(64) } } });
+      } else await onOutcome?.(arm);
+    }));
+    try {
+      await f.controller.start(f.input);
+      expect(exposed.has(invalidPixels)).toBe(false);
+      expect(f.controller.getSnapshot().candidates).toHaveLength(2);
+      expect(f.canvas.publish).not.toHaveBeenCalled();
+    } finally { unsubscribe(); f.controller.dispose(); }
+  });
+
+  it('tries three more within the original allowance without another planner or deleting results on refusal', async () => {
+    const f = fixture();
+    try {
+      await f.controller.start({ ...f.input, maxImageCostMicros: 600_000 });
+      await f.controller.tryThreeMore!();
+      expect(f.worker.imageVariants).toHaveBeenCalledTimes(2);
+      expect(f.worker.propose).toHaveBeenCalledOnce();
+      expect(f.controller.getSnapshot().candidates).toHaveLength(3);
+      expect(f.controller.getSnapshot().imageCostMicros).toBe(600_000);
+      const previous = f.controller.getSnapshot().candidates;
+      await f.controller.tryThreeMore!();
+      expect(f.worker.imageVariants).toHaveBeenCalledTimes(2);
+      expect(f.controller.getSnapshot().candidates).toEqual(previous);
+    } finally { f.controller.dispose(); }
+  });
+
+  it('does not replay the old image prompt after a new direction ends without an image batch', async () => {
+    const f = fixture();
+    try {
+      await f.controller.start({ ...f.input, maxImageCostMicros: 900_000 });
+      vi.mocked(f.worker.propose).mockImplementation(async request => generalImageTestTurn(request, request.criteriaRevision ? generalImageTestReconciliation(request) : { kind: 'finish', outcome: 'partial', summary: 'The new direction needs another tool.', unmet: [] }));
+      await f.controller.correct('Use a cooler look instead');
+      expect(f.controller.getSnapshot().intentRevision).toBe(1);
+      await f.controller.tryThreeMore!();
+      expect(f.worker.imageVariants).toHaveBeenCalledOnce();
+    } finally { f.controller.dispose(); }
+  });
+
 });
