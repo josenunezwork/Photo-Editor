@@ -60,7 +60,8 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       if (mode === 'replace') state.setSelectionDirect(selection, label);
       else state.applySelection(selection, mode, label);
       markDirty();
-      return useEditorStore.getState().document?.selection !== null;
+      const after = useEditorStore.getState().document;
+      return !!after && after.id === state.document?.id && after.revision !== source.revision && after.selection !== null;
     },
     notify,
   });

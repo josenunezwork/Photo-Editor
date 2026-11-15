@@ -44,6 +44,10 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await search.getByRole('option', { name: /^Background,/ }).click();
     await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
     const background = await getStatus(page);
+    const backgroundSelection = await page.evaluateHandle(async () => {
+      const { useEditorStore } = await import('/src/state/editorStore.ts');
+      return useEditorStore.getState().document?.selection;
+    });
     expect(background.selection?.bounds).toEqual({ x: 0, y: 0, w: 400, h: 300 });
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await page.getByRole('menuitem', { name: /^Invert / }).click();
@@ -51,6 +55,10 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await expect(page.getByRole('button', { name: 'Select', exact: true })).toBeFocused();
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await getStatus(page)).selection).toEqual(background.selection);
+    expect(await page.evaluate(async (selection) => {
+      const { useEditorStore } = await import('/src/state/editorStore.ts');
+      return useEditorStore.getState().document?.selection === selection;
+    }, backgroundSelection)).toBe(true);
 
     await page.keyboard.press('m');
     const subjectButton = page.getByRole('button', { name: SUBJECT_SELECTION_COPY.subject, exact: true });
@@ -59,6 +67,11 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(background.history.undoCount + 1);
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await getStatus(page)).selection).toEqual(background.selection);
+    expect(await page.evaluate(async (selection) => {
+      const { useEditorStore } = await import('/src/state/editorStore.ts');
+      return useEditorStore.getState().document?.selection === selection;
+    }, backgroundSelection)).toBe(true);
+    await backgroundSelection.dispose();
     await expect(page.getByRole('button', { name: SUBJECT_SELECTION_COPY.background, exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Subject', exact: true }).click({ modifiers: ['Shift'] });

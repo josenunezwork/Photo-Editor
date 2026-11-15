@@ -46,10 +46,10 @@ before consulting the cache. In particular, Ask's unsupported-tier, opacity and 
 ## Verification and limits
 
 On a 24.4 MP photograph in the built standalone artifact, a new document version with the local model ready takes
-493 ms, including a fresh inference and full-size GPU refinement. The first complement takes 124 ms; subsequent
+474–493 ms, including a fresh inference and full-size GPU refinement. The first complement takes 124–131 ms; subsequent
 Subject and Background commands take 9–11 ms. These are completed command receipts, not scheduled work. No Agent
 bundle is requested by the ordinary GPU path. The first-ever model asset load and compilation remains slower:
-1.19–2.60 seconds in measured runs. The 700 ms target is therefore met for this per-photo cache miss, not first use.
+1.00–2.60 seconds in measured runs. The 700 ms target is therefore met for this per-photo cache miss, not first use.
 
 Ten local real photographs at 12–45.4 MP are inspected at fit and, for selections, at 100%. Seven produce selections,
 two have no admitted subject, and a transparent product image is unsupported by the existing opaque-source cutout.
@@ -57,6 +57,7 @@ The worst semantic edge cuts inside a headwrap; a studio product selection inclu
 refinement preserves the shared algorithm's limitations rather than proving these masks good. A broader foreground
 model and first-ever model readiness remain unqualified.
 
-The browser spec exercises menu and search invocation, both options-bar actions, modifiers, invert, feather, stored
-selections, masks and exact selection Undo at both desktop widths. A deliberately disabled current-source guard
+The browser spec exercises menu and search invocation, both options-bar actions, modifiers, invert and exact
+selection-reference Undo at both desktop widths; feather, stored selections and masks also run at 1440 × 900.
+A real 45.4 MP photo also produces one selection History step and restores the original document/selection on Undo. A deliberately disabled current-source guard
 makes the stale-publication test fail; restoring it returns the scoped tests to green. Bundle ceilings are unchanged.
