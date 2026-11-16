@@ -1,3 +1,4 @@
+import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
@@ -949,6 +950,10 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
+  if (request.attempt.origin === 'local' && isNoiseReductionRequest(wording) && !/\bmore (?:film )?grain\b/iu.test(request.text)) {
+    const grain = findOperation(request.graph, 'film-grain', scope);
+    if (!/\bgrain(?:y)?\b/iu.test(wording) || !grain || grain.kind !== 'film-grain' || grain.grainPermille <= 0) return failure('guided');
+  }
   const color = readColorTreatment(wording);
   if (color) {
     if (request.attempt.origin !== 'local') return failure('unsupported');
