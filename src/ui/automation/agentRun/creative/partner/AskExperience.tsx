@@ -399,13 +399,15 @@ export function AskExperience(props: AskExperienceProps) {
     && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
   const replySettled = view.successor === null && !['interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
+  const toolOnlyReply = !view.currentDraft && hasTools && !engineReply && !needsAreaHint;
   // Source admission can fail before a conversation exists; the visible status owns that refusal.
   const replyLine = subjectBackgroundFailure !== null ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : disconnectedEngineReply && (latestMessage?.replyDrafted === false || view.reply?.kind !== 'draft') ? ASK_COPY.engineDisconnected
     : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
-    : !view.currentDraft && hasTools && !engineReply && !needsAreaHint ? ASK_COPY.editorTools : askReplyLineV1(view);
+    : toolOnlyReply ? null : askReplyLineV1(view);
+  const retainedReplyLine = replyLine ?? (replySettled && toolOnlyReply ? ASK_COPY.editorTools : null);
   const requestDrafted = replySettled && !kept && !undone && view.reply?.kind === 'draft' && latestMessage?.replyDrafted !== false;
-  useEffect(() => { if (replySettled && replyLine && !kept && !undone && view.reply) onReply?.(replyLine, requestDrafted); }, [onReply, replyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, replySettled]);
+  useEffect(() => { if (replySettled && retainedReplyLine && !kept && !undone && view.reply) onReply?.(retainedReplyLine, requestDrafted); }, [onReply, retainedReplyLine, requestDrafted, latestMessage?.id, kept, undone, view.reply, replySettled]);
   const replyKind = undone ? 'undone' : kept ? 'kept' : view.reply?.kind === 'hint' ? 'hint' : 'reply';
   // MAGIC1 A2 item 4: beside the canvas the bar's Keep is the one primary Keep in view. The panel's Keep (the same
   // `useAskKeep`, so the same action and enablement) is a compact control on Ask's reply row: reached in reading and

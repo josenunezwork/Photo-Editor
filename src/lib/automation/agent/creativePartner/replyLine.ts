@@ -215,7 +215,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const correctionKind = autoCorrectionKind(input.text);
   if (correctionKind) {
     const tempMag = Math.abs(changes.find(item => item.field === 'temperaturePermille')?.to ?? 0);
-    const filtered = listed.filter(item => !(item.change.field === 'tintPermille' && Math.abs(item.change.to) < 30 && tempMag >= 80));
+    const filtered = listed.filter(item => !(item.change.field === 'tintPermille' && Math.abs(item.change.to) <= 45 && tempMag >= 80));
     const details = (filtered.length > 0 ? filtered : listed).map(item => `${item.words} ${amount(item.change)}`).join(', ');
     const describe = correctionKind === 'light' ? copy.correctedLight : correctionKind === 'colour' ? copy.correctedColour : copy.corrected;
     return reply(input.requestedScope?.kind === 'region' && changes.every(change => change.scope.kind === 'whole-photo')

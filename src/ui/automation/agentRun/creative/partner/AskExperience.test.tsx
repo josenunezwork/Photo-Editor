@@ -1189,7 +1189,7 @@ it('offers editor tools without asking to connect the disconnected image engine'
   );
   expect(screen.getByRole('button', { name: crop.title })).toBeTruthy();
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.editorTools);
+  expect(screen.getAllByText(ASK_COPY.editorTools).filter(element => !element.closest('.sr-only'))).toHaveLength(1);
 });
 
 it('gives needs-area requests a direct Brush on Photo action and optional tool alternative without duplicate banners', () => {

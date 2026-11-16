@@ -23,7 +23,7 @@ export function readColorTreatment(text: string): Readonly<{ kind: 'color-range'
   if (/^cool highlights (?:and )?warm shadows$/u.test(words)) return { kind: 'split-tone', deltas: { splitTonePermille: small ? -120 : -400 } };
   if (/^(?:turn|make) (?:the )?blues teal$/u.test(words)) return { kind: 'color-range', deltas: { bluesHuePermille: -170 } };
   if (/^(?:make (?:the )?sky (?:more )?dramatic|(?:more )?dramatic (?:sky|blues))$/u.test(words)) {
-    return { kind: 'color-range', deltas: { bluesSaturationPermille: small ? 95 : 280, bluesLightnessPermille: small ? -45 : -140 } };
+    return { kind: 'color-range', deltas: { bluesSaturationPermille: small ? 110 : 320 } };
   }
   if (/^(?:make (?:the )?sky (deeper|richer|darker)|(deeper|richer|darker) sky)$/u.test(words)) {
     const skyAdj = /^(?:make (?:the )?sky (deeper|richer|darker)|(deeper|richer|darker) sky)$/u.exec(words)!;
@@ -32,9 +32,7 @@ export function readColorTreatment(text: string): Readonly<{ kind: 'color-range'
       kind: 'color-range',
       deltas: kind === 'darker'
         ? { bluesLightnessPermille: -amount }
-        : kind === 'deeper'
-          ? { bluesSaturationPermille: amount, bluesLightnessPermille: small ? -30 : -80 }
-          : { bluesSaturationPermille: amount },
+        : { bluesSaturationPermille: kind === 'deeper' ? (small ? 100 : 300) : amount },
     };
   }
   const sceneTargets = 'sky|water|grass|leaves|trees|foliage|plants';

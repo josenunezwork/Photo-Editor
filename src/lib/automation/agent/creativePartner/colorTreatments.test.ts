@@ -29,7 +29,7 @@ const phrases = [
   ['darker blues', 'bluesLightnessPermille', -250], ['turn the blues teal', 'bluesHuePermille', -170],
   ['bluer water', 'bluesSaturationPermille', 250], ['greener leaves', 'greensSaturationPermille', 250],
   ['greener trees', 'greensSaturationPermille', 250], ['make the trees greener', 'greensSaturationPermille', 250],
-  ['make the sky more dramatic', 'bluesSaturationPermille', 280], ['dramatic sky', 'bluesSaturationPermille', 280],
+  ['make the sky more dramatic', 'bluesSaturationPermille', 320], ['dramatic sky', 'bluesSaturationPermille', 320],
   ['tone down the orange', 'yellowsSaturationPermille', -250], ['tone down the blue', 'bluesSaturationPermille', -250],
 ] as const;
 describe('named colour treatments', () => {
@@ -47,9 +47,9 @@ describe('named colour treatments', () => {
   it('preserves temperature meanings and combines colours and moods in one owned colour slot', () => {
     for (const text of ['less orange', 'less yellow', 'tone down the warmth']) expect(draft(text).graph.operations).toMatchObject([{ kind: 'temperature', temperaturePermille: -160 }]);
     const dramaticSky = draft('make the sky more dramatic').graph;
-    expect(dramaticSky.operations).toMatchObject([{ kind: 'color-range', bluesSaturationPermille: 280, bluesLightnessPermille: -140 }]);
+    expect(dramaticSky.operations).toMatchObject([{ kind: 'color-range', bluesSaturationPermille: 320 }]);
     const dramaticReply = describeCreativeAssignmentDraftReplyV1({ text: 'make the sky more dramatic', before: empty, after: dramaticSky })?.text ?? '';
-    expect(dramaticReply).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.colorRange('blues', 'richer and deeper', '+28 %'));
+    expect(dramaticReply).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.colorRange('blues', 'richer', '+32 %'));
     expect(draft('richer blues and greener grass').graph.operations).toMatchObject([{ kind: 'color-range', bluesSaturationPermille: 250, greensSaturationPermille: 250 }]);
     const combined = draft('golden hour with bluer sky').graph;
     expect(combined.operations.map(op => op.kind)).toEqual(['exposure', 'temperature', 'vibrance', 'color-range']);
