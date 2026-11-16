@@ -38,7 +38,7 @@ _mkc_LOW_ALPHA = 0.25  # below this alpha the decontaminated colour leans on the
 _mkc_DEFRINGE_PAD = 24  # context around the band handed to defringe, px
 _mkc_DEFRINGE_MAX = 4_194_304  # defringe_subject_edges size limit
 _mkc_TILE, _mkc_TILE_PAD = 1536, 64  # defringe tiles for windows above the limit, px
-_mkc_MAX_PIXELS = 40_000_000
+_mkc_MAX_PIXELS = 64_000_000
 
 
 def _mkc_load_helper(name, symbol, helper_dir=None):

@@ -20,7 +20,7 @@ import { retainProductSource } from '@/lib/marketplace/productSeparation';
 import { UsageError, type BatchArgs } from './args';
 import { CELL_IMAGE_BOX, CELL_INSET_BOX, orderCells, renderContactSheets, thumbnail, type SheetCell, type SheetRaster, type SheetVerdict } from './contactSheet';
 import { buildCsv } from './csv';
-import { decodeSource } from './decode';
+import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from './decode';
 import { encodeOutput, redecode } from './exportImage';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
@@ -226,7 +226,9 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   const sam31 = ownsSam && args.sam === 'sam31' && args.sam31 ? new Sam31Runner(args.sam31) : undefined;
   let samPorts: SegmenterPorts = deps.samPorts ?? {};
   const samLock = serialLock();
-  const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
+  let colorDecoderPromise: Promise<BrowserColorDecoder> | null = null;
+  const getBrowserDecoder = () => (colorDecoderPromise ??= startBrowserColorDecoder());
+  const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7 + icc-srgb', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
   const works: (ImageWork | undefined)[] = new Array(files.length);
 
   try {
@@ -247,12 +249,13 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
     await pool(files, args.concurrency, async (file, index) => {
       const stem = stems.get(file)!;
       const started = performance.now();
-      works[index] = await processImage({ args, deps, file, stem, outDir, cacheDir, profiles, preset, presetHash, layoutMode, child, samPorts, samLock, promptMap });
+      works[index] = await processImage({ args, deps, file, stem, outDir, cacheDir, profiles, preset, presetHash, layoutMode, child, samPorts, samLock, promptMap, getBrowserDecoder });
       log('[' + (index + 1).toString() + '/' + files.length.toString() + '] ' + stem + ' ' + (works[index]!.image.error ? 'error: ' + works[index]!.image.error : works[index]!.outputs.map(entry => entry.output.profileId + '=' + entry.output.verdict.overall).join(' ')) + ' (' + Math.round(performance.now() - started).toString() + ' ms)');
     });
   } finally {
     await child.close();
     await sam31?.close();
+    if (colorDecoderPromise) await (await colorDecoderPromise.catch(() => null))?.close();
   }
 
   const images = works.map(work => work!.image);
@@ -308,6 +311,7 @@ interface ProcessInput {
   readonly child: CutoutChild; readonly samPorts: SegmenterPorts; readonly samLock: <T>(work: () => Promise<T>) => Promise<T>;
   /** Per-stem SAM 3.1 nouns from --prompt-map. */
   readonly promptMap: ReadonlyMap<string, readonly string[]>;
+  readonly getBrowserDecoder?: () => Promise<BrowserColorDecoder>;
 }
 
 const A_ROUTE: Record<CoarseMask['route'], BatchSegmentation['route']> = {
@@ -331,7 +335,7 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     return { image: { stem, source: { path, sha256: '', width: 0, height: 0, orientation: 1 }, segmentation: null, outputs: [], error: 'source-unreadable: source bytes could not be read; digest unavailable', timingsMs: timings }, outputs: [] };
   }
   const digest = sha256Hex(bytes);
-  const decoded = await time('decode', () => decodeSource(bytes));
+  const decoded = await time('decode', () => decodeSourceSrgb(bytes, input.getBrowserDecoder));
   const sourceRecord = (width: number, height: number, orientation: number) => ({ path, sha256: digest, width, height, orientation });
   if (!decoded.ok) return { image: { stem, source: sourceRecord(0, 0, 1), segmentation: null, outputs: [], error: decoded.reason, timingsMs: timings }, outputs: [] };
   const source = decoded.source;
