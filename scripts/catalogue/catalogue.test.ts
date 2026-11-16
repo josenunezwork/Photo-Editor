@@ -16,6 +16,17 @@ describe('closed shop presentation', () => {
     expect(() => parseSpec({ ...exampleSpec, backgroud: '#ffffff' })).toThrow('spec.backgroud');
     expect(() => parseSpec({ ...exampleSpec, framing: { rule: 'groundline', margin: 0.1 } })).toThrow('framing.rule');
     expect(() => parseSpec({ ...exampleSpec, background: '#000000' })).toThrow('background');
+    expect(parseSpec({
+      ...exampleSpec,
+      background: '#F4F6F8',
+      shadow: 'rebuild',
+      stages: { separation: 'editor', tone: 'match' },
+    })).toMatchObject({
+      background: '#f4f6f8',
+      shadow: 'rebuild',
+      stages: { separation: 'editor', tone: 'match' },
+    });
+    expect(() => parseSpec({ ...exampleSpec, shadow: 'floating' })).toThrow('spec.shadow');
     expect(() => parseSpec({ ...exampleSpec, quality: 101 })).toThrow('quality');
     expect(() => parseSpec({ ...exampleSpec, blockingQc: ['made-up'] })).toThrow('blockingQc');
     expect(QC_RULES).toContain('debris');

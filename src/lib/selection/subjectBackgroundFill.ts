@@ -1,5 +1,5 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
-import { alphaBoundingBox, alphaExtent, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
+import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/lib/marketplace/morphology';
 import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { resampleSourceOpaque } from '@/lib/marketplace/resample';
@@ -79,6 +79,11 @@ export function parseHexBackgroundColor(hex: string): [number, number, number] {
  * Unmixes background colour spill across soft cutout edges in linear light and normalizes
  * pure backdrop transmission inside clear glass when a studio-sweep model is available.
  */
+const COMPASS_DIRS = [
+  [-1, 0], [1, 0], [0, -1], [0, 1],
+  [-1, -1], [1, -1], [-1, 1], [1, 1],
+] as const;
+
 export function decontaminateSubjectForeground(input: {
   readonly width: number;
   readonly height: number;
@@ -87,7 +92,7 @@ export function decontaminateSubjectForeground(input: {
   readonly background?: readonly [number, number, number];
   readonly sweep?: StudioSweepField | null;
   readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
-}): { foreground: Uint8Array; alpha: Float32Array } {
+}): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null } {
   const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null } = input;
   const bg = input.background ?? [255, 255, 255];
   const n = width * height;
@@ -97,9 +102,15 @@ export function decontaminateSubjectForeground(input: {
   const targetLin = [SRGB8_TO_LINEAR[bg[0]]!, SRGB8_TO_LINEAR[bg[1]]!, SRGB8_TO_LINEAR[bg[2]]!] as const;
   const foreground = rgba.slice();
   const alpha = new Float32Array(n);
-  const glassFactor = sweep && toneLuts ? new Float32Array(n) : null;
+  const glassFactor = sweep ? new Float32Array(n) : null;
+  const glassModified = sweep ? new Uint8Array(n) : null;
   for (let i = 0; i < n; i += 1) {
-    const raw = subjectAlpha[i]! / 255;
+    const sa = subjectAlpha[i]!;
+    if (sa === 0) {
+      foreground[i * 4 + 3] = 255;
+      continue;
+    }
+    const raw = sa / 255;
     alpha[i] = raw < ALPHA_SNAP ? 0 : raw > 1 - ALPHA_SNAP ? 1 : raw;
     foreground[i * 4 + 3] = 255;
   }
@@ -109,7 +120,7 @@ export function decontaminateSubjectForeground(input: {
 
   // Normalize neutral backdrop transmission inside clear-glass containers when a verified sweep exists,
   // while leaving opaque labels, caps, dark refractive rims and coloured surfaces untouched.
-  if (sweep) {
+  if (sweep && glassFactor && glassModified) {
     const sxScale = sweep.width / width, syScale = sweep.height / height;
     for (let y = 0; y < height; y += 1) {
       const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * syScale));
@@ -119,7 +130,7 @@ export function decontaminateSubjectForeground(input: {
         const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale));
         sampleStudioSweepAt(sweep, wx, wy, bPix);
         const p = i * 4;
-        let srgbDiff = 0, rMax = 0, rMin = Infinity, brightAbove = 0;
+        let srgbDiff = 0, rMax = 0, rMin = Infinity;
         const bLin = [0, 0, 0];
         for (let c = 0; c < 3; c += 1) {
           const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
@@ -129,24 +140,19 @@ export function decontaminateSubjectForeground(input: {
           const ratio = lPix / bLin[c]!;
           rMax = Math.max(rMax, ratio);
           rMin = Math.min(rMin, ratio);
-          brightAbove = Math.max(brightAbove, lPix - bLin[c]!);
         }
         const relChroma = rMax - rMin;
-        if (srgbDiff <= sweep.sweepThreshold + 16 && relChroma <= 0.06 && rMin >= 0.62) {
-          const glassBlend = (1 - smoothstep(sweep.sweepThreshold, sweep.sweepThreshold + 16, srgbDiff))
-            * (1 - smoothstep(0.035, 0.06, relChroma));
-          if (glassBlend > 0.02) {
-            if (glassFactor) glassFactor[i] = glassBlend;
-            const targetGlassAlpha = Math.max(0.18, Math.min(0.48, (1 - rMin) * 2.4 + brightAbove * 2 + 0.18));
-            const rawAlpha = subjectAlpha[i]! / 255;
-            const effectiveAlpha = Math.min(0.995, rawAlpha * ((1 - glassBlend) + glassBlend * targetGlassAlpha));
-            alpha[i] = effectiveAlpha;
+        if (srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
+          const glassBlend = (1 - smoothstep(sweep.sweepThreshold, sweep.sweepThreshold + 24, srgbDiff))
+            * (1 - smoothstep(0.04, 0.075, relChroma));
+          if (glassBlend > 0.015) {
+            glassFactor[i] = glassBlend;
+            glassModified[i] = 1;
             for (let c = 0; c < 3; c += 1) {
               const lPix = SRGB8_TO_LINEAR[rgba[p + c]!]!;
-              const transmitted = Math.min(1, (lPix / bLin[c]!) * targetLin[c]! + Math.max(0, lPix - bLin[c]!));
+              const transmitted = Math.min(1, (lPix / bLin[c]!) * targetLin[c]!);
               const mixed = lPix * (1 - glassBlend) + transmitted * glassBlend;
-              const unmixed = Math.max(0, Math.min(1, (mixed - (1 - effectiveAlpha) * targetLin[c]!) / Math.max(0.08, effectiveAlpha)));
-              foreground[p + c] = encodeLinear(unmixed);
+              foreground[p + c] = encodeLinear(mixed);
             }
           }
         }
@@ -157,19 +163,23 @@ export function decontaminateSubjectForeground(input: {
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
+      const saCenter = subjectAlpha[i]!;
+      if (saCenter === 0 || saCenter === 255) continue;
       const a = alpha[i]!;
-      if (a <= 0 || a >= 1 || subjectAlpha[i] === 255) continue;
+      if (a <= 0 || a >= 1) continue;
       let nearestCore = -1, bestCoreDist = Infinity;
       let nearestBg = -1, bestBgDist = Infinity;
-      const y0 = Math.max(0, y - search), y1 = Math.min(height - 1, y + search);
-      const x0 = Math.max(0, x - search), x1 = Math.min(width - 1, x + search);
-      for (let ny = y0; ny <= y1; ny += 1) {
-        const dy = ny - y, row = ny * width;
-        for (let nx = x0; nx <= x1; nx += 1) {
-          const dx = nx - x, d = dx * dx + dy * dy;
-          const j = row + nx, sa = subjectAlpha[j]!;
-          if (sa === 255 && d < bestCoreDist) { bestCoreDist = d; nearestCore = j; }
-          else if (sa === 0 && d < bestBgDist) { bestBgDist = d; nearestBg = j; }
+      for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
+        const [ux, uy] = COMPASS_DIRS[dIdx]!;
+        const stepSq = ux * ux + uy * uy;
+        for (let step = 1; step <= search; step += 1) {
+          const d = step * step * stepSq;
+          if (d >= bestCoreDist && d >= bestBgDist) break;
+          const nx = x + ux * step, ny = y + uy * step;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
+          const j = ny * width + nx, sa = subjectAlpha[j]!;
+          if (sa === 255 && d < bestCoreDist) bestCoreDist = d, nearestCore = j;
+          else if (sa === 0 && d < bestBgDist) bestBgDist = d, nearestBg = j;
         }
       }
       let bgLin0 = targetLin[0], bgLin1 = targetLin[1], bgLin2 = targetLin[2];
@@ -221,7 +231,7 @@ export function decontaminateSubjectForeground(input: {
     }
   }
 
-  return { foreground, alpha };
+  return { foreground, alpha, glassModified };
 }
 
 function buildRebuiltShadowField(alpha: Float32Array, width: number, height: number): Float32Array {
@@ -344,7 +354,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     const maxReach = bbox ? Math.max(8, Math.round(Math.max(bbox.width, bbox.height) * 0.065)) : 24;
     const darkening = new Float32Array(n);
     const bPix = new Float64Array(3);
-    const deadband = Math.max(0.012, (sweep.noiseSigma * 1.5) / 255);
+    const deadband = Math.max(0.018, (sweep.noiseSigma * 2.0) / 255);
     for (let y = 0; y < height; y += 1) {
       const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height));
       for (let x = 0; x < width; x += 1) {
@@ -354,17 +364,20 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
         if (d > maxReach) continue;
         const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width));
         const wi = wy * sweep.width + wx;
-        if (!sweep.sweepShadow[wi] || sweep.cleanSweep[wi]) continue;
+        if (!sweep.sweepShadow[wi]) continue;
         sampleStudioSweepAt(sweep, wx, wy, bPix);
         const p = i * 4;
-        let ratioSum = 0;
+        let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
         for (let c = 0; c < 3; c += 1) {
+          const sRatio = rgba[p + c]! / Math.max(1, bPix[c]!);
+          rMin = Math.min(rMin, sRatio); rMax = Math.max(rMax, sRatio);
           const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
           ratioSum += SRGB8_TO_LINEAR[rgba[p + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
         }
+        if (rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
-        const cleanFade = smoothstep(deadband, deadband * 2.4, rawDrop);
+        const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
         darkening[i] = rawDrop * reachFade * cleanFade * (1 - alpha[i]!);
       }
     }
@@ -415,17 +428,21 @@ function buildAxisWeights(destSize: number, sourceSize: number, scale: number, t
  * so centring and scaling at `targetFill` never clips fine extremities.
  */
 export function wholeProductBounds(subjectAlpha: Uint8Array, size: Size): Rect | null {
-  const floatAlpha = Float32Array.from(subjectAlpha, v => v / 255);
-  const main = alphaExtent(floatAlpha, size, 0.5);
-  const thin = alphaBoundingBox(floatAlpha, size, 0.12);
-  if (!main && !thin) return null;
-  if (!main) return thin;
-  if (!thin) return main;
-  const left = Math.max(0, Math.min(main.x, thin.x));
-  const top = Math.max(0, Math.min(main.y, thin.y));
-  const right = Math.min(size.width, Math.max(main.x + main.width, thin.x + thin.width));
-  const bottom = Math.min(size.height, Math.max(main.y + main.height, thin.y + thin.height));
-  return { x: left, y: top, width: right - left, height: bottom - top };
+  const { width, height } = size;
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (subjectAlpha[row + x]! >= 31) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return null;
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
 /**
@@ -447,7 +464,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
     { mode: 'centre', canvas: targetSize, targetFill },
   );
 
-  const { foreground: sourceFg, alpha: sourceAlpha } = decontaminateSubjectForeground({
+  const { foreground: sourceFg, alpha: sourceAlpha, glassModified } = decontaminateSubjectForeground({
     width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
   });
 
@@ -543,7 +560,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
     const maxReach = Math.max(8, Math.round(placedLongest * 0.065));
     const darkening = new Float32Array(dn);
     const bPix = new Float64Array(3);
-    const deadband = Math.max(0.012, (sweep.noiseSigma * 1.5) / 255);
+    const deadband = Math.max(0.018, (sweep.noiseSigma * 2.0) / 255);
 
     for (let dy = 0; dy < dh; dy += 1) {
       const sy = Math.round((dy + 0.5 - transform.translateY) / transform.scale - 0.5);
@@ -558,17 +575,20 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
         if (sx < 0 || sx >= sw) continue;
         const wx = Math.min(sweep.width - 1, Math.floor((sx + 0.5) * sweep.width / sw));
         const wi = wy * sweep.width + wx;
-        if (!sweep.sweepShadow[wi] || sweep.cleanSweep[wi]) continue;
+        if (!sweep.sweepShadow[wi]) continue;
         sampleStudioSweepAt(sweep, wx, wy, bPix);
         const sp = (sy * sw + sx) * 4;
-        let ratioSum = 0;
+        let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
         for (let c = 0; c < 3; c += 1) {
+          const sRatio = rgba[sp + c]! / Math.max(1, bPix[c]!);
+          rMin = Math.min(rMin, sRatio); rMax = Math.max(rMax, sRatio);
           const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
           ratioSum += SRGB8_TO_LINEAR[rgba[sp + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
         }
+        if (rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
-        const cleanFade = smoothstep(deadband, deadband * 2.4, rawDrop);
+        const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
         darkening[di] = rawDrop * reachFade * cleanFade * (1 - outAlpha[di]!);
       }
     }
@@ -576,13 +596,20 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
   }
 
   let sourceForResample = rgba;
-  if (input.toneLuts) {
-    const [lutR, lutG, lutB] = input.toneLuts;
+  if (input.toneLuts || glassModified) {
+    const [lutR, lutG, lutB] = input.toneLuts ?? [null, null, null];
     const toned = rgba.slice();
-    for (let p = 0; p < toned.length; p += 4) {
-      toned[p] = lutR[toned[p]!]!;
-      toned[p + 1] = lutG[toned[p + 1]!]!;
-      toned[p + 2] = lutB[toned[p + 2]!]!;
+    for (let i = 0; i < sw * sh; i += 1) {
+      const p = i * 4;
+      if (glassModified && glassModified[i]) {
+        toned[p] = sourceFg[p]!;
+        toned[p + 1] = sourceFg[p + 1]!;
+        toned[p + 2] = sourceFg[p + 2]!;
+      } else if (lutR && lutG && lutB) {
+        toned[p] = lutR[toned[p]!]!;
+        toned[p + 1] = lutG[toned[p + 1]!]!;
+        toned[p + 2] = lutB[toned[p + 2]!]!;
+      }
     }
     sourceForResample = toned;
   }

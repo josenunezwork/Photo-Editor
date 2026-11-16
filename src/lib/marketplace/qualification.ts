@@ -271,6 +271,21 @@ function enclosedAreaFromExterior(mask: Uint8Array, width: number, height: numbe
   return n - tail;
 }
 
+export function measureMaxSourceEdgeContact(alpha: ArrayLike<number>, size: Size, threshold = 128): number {
+  const { width: W, height: H } = size;
+  if (W < 1 || H < 1) return 0;
+  let top = 0, bottom = 0, left = 0, right = 0;
+  for (let x = 0; x < W; x += 1) {
+    if (alpha[x]! >= threshold) top += 1;
+    if (alpha[(H - 1) * W + x]! >= threshold) bottom += 1;
+  }
+  for (let y = 0; y < H; y += 1) {
+    if (alpha[y * W]! >= threshold) left += 1;
+    if (alpha[y * W + W - 1]! >= threshold) right += 1;
+  }
+  return Math.max(top / W, bottom / W, left / H, right / H);
+}
+
 function isInsideRect(x: number, y: number, rect: Rect | null | undefined): boolean {
   if (!rect) return false;
   return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
@@ -539,7 +554,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
   }
 
   const framingPassed = segmentationStatus === 'ok'
-    && sourceBorderContact <= 0.05
+    && sourceBorderContact <= 0.025
     && outputBorderClippedPixels === 0
     && bbox !== null
     && Math.abs(fillLongest - targetFill) <= 0.035
@@ -558,7 +573,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     check: 'framing',
     passed: framingPassed,
     value: Number(fillLongest.toFixed(4)),
-    limit: `segmentation=ok, fill=${targetFill.toFixed(3)}+-0.035, centre<=0.025, sourceBorder<=0.05, outputClipped=0`,
+    limit: `segmentation=ok, fill=${targetFill.toFixed(3)}+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0`,
     detail: framingDetailParts.join(','),
   });
 

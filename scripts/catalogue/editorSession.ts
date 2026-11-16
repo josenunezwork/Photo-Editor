@@ -1,0 +1,285 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { extname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from '@playwright/test';
+import { createServer } from 'vite';
+import type { ContactShadowPolicy } from '@/lib/selection/subjectBackgroundFill';
+import type {
+  AnalyzeSourceResponse,
+  RenderCandidateResponse,
+  RenderCandidateSizeResult,
+} from './editorRuntime';
+import type { ImageToneAdjustment } from './toneMatch';
+
+export interface RenderedSizePayload extends RenderCandidateSizeResult {
+  readonly rgba: Uint8Array;
+  readonly canvasAlpha: Float32Array;
+  readonly shadowFootprint: Uint8Array;
+}
+
+export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 'renderedSizes'> {
+  readonly sizes: readonly RenderedSizePayload[];
+}
+
+export interface CatalogueEditorSession {
+  readonly startupMs: number;
+  analyzeSource(input: {
+    readonly bytes: Uint8Array;
+    readonly fileName: string;
+    readonly cacheKey: string;
+  }): Promise<AnalyzeSourceResponse>;
+  renderCandidate(input: {
+    readonly bytes: Uint8Array;
+    readonly fileName: string;
+    readonly cacheKey: string;
+    readonly backgroundHex: string;
+    readonly shadow: ContactShadowPolicy;
+    readonly margin: number;
+    readonly sizes: readonly { name: string; width: number; height: number }[];
+    readonly toneAdjustment: ImageToneAdjustment | null;
+  }): Promise<RenderedCandidatePayload>;
+  close(): Promise<void>;
+}
+
+function mimeForFileName(fileName: string): string {
+  const ext = extname(fileName).toLowerCase();
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.png') return 'image/png';
+  if (ext === '.webp') return 'image/webp';
+  return 'application/octet-stream';
+}
+
+export async function verifyHeadlessEditorAvailable(): Promise<void> {
+  const executable = chromium.executablePath();
+  await stat(executable);
+}
+
+export async function startCatalogueEditorSession(): Promise<CatalogueEditorSession> {
+  const tStart = performance.now();
+  const cacheRoot = resolve('node_modules/.cache/catalogue-editor');
+  await mkdir(cacheRoot, { recursive: true });
+  const cacheDir = await mkdtemp(resolve(cacheRoot, 'run-'));
+
+  const sourceBlobs = new Map<string, { bytes: Uint8Array; mimeType: string }>();
+  const outputBlobs = new Map<string, Uint8Array>();
+
+  const server = await createServer({
+    configFile: false,
+    root: process.cwd(),
+    cacheDir,
+    logLevel: 'silent',
+    resolve: { alias: { '@': resolve('src') } },
+    server: { host: '127.0.0.1', port: 0 },
+    plugins: [{
+      name: 'catalogue-editor-loopback',
+      configureServer(vite) {
+        vite.middlewares.use((req, res, next) => {
+          const url = req.url ?? '';
+          if (url === '/catalogue-editor.html') {
+            res.setHeader('Content-Type', 'text/html');
+            res.end('<!doctype html><title>Catalogue editor</title>');
+            return;
+          }
+          if (url.startsWith('/__catalogue/blob/')) {
+            const key = url.slice('/__catalogue/blob/'.length);
+            if (req.method === 'GET') {
+              const entry = sourceBlobs.get(key);
+              if (!entry) {
+                res.statusCode = 404;
+                res.end('missing');
+                return;
+              }
+              res.statusCode = 200;
+              res.setHeader('Content-Type', entry.mimeType);
+              res.setHeader('Content-Length', String(entry.bytes.byteLength));
+              res.end(Buffer.from(entry.bytes.buffer, entry.bytes.byteOffset, entry.bytes.byteLength));
+              return;
+            }
+            if (req.method === 'POST') {
+              const chunks: Buffer[] = [];
+              req.on('data', (chunk: Buffer) => chunks.push(chunk));
+              req.on('end', () => {
+                const merged = Buffer.concat(chunks);
+                outputBlobs.set(key, new Uint8Array(merged.buffer, merged.byteOffset, merged.byteLength));
+                res.statusCode = 200;
+                res.end('ok');
+              });
+              req.on('error', () => {
+                res.statusCode = 500;
+                res.end('err');
+              });
+              return;
+            }
+          }
+          next();
+        });
+      },
+    }],
+  });
+
+  let browser: Browser | undefined;
+  let page: Page;
+  let origin = '';
+
+  try {
+    await server.listen();
+    const resolvedOrigin = server.resolvedUrls?.local[0];
+    if (!resolvedOrigin) throw new Error('Local Vite loopback server unavailable.');
+    origin = resolvedOrigin;
+
+    browser = await chromium.launch({
+      headless: true,
+      channel: 'chromium',
+      args: [
+        '--enable-webgl',
+        '--ignore-gpu-blocklist',
+        '--force-color-profile=srgb',
+        '--disable-background-networking',
+        '--disable-component-update',
+      ],
+    });
+    const context = await browser.newContext();
+    const allowedOrigin = new URL(origin).origin;
+    await context.route('**/*', route => {
+      const reqUrl = route.request().url();
+      if (reqUrl.startsWith('blob:') || reqUrl.startsWith('data:')) return route.continue();
+      const parsed = new URL(reqUrl);
+      return parsed.origin === allowedOrigin ? route.continue() : route.abort();
+    });
+    page = await context.newPage();
+    await page.goto(new URL('/catalogue-editor.html', origin).href);
+    await page.evaluate(async () => {
+      const mod = await (0, eval)('import("/scripts/catalogue/editorRuntime.ts")') as typeof import('./editorRuntime');
+      await mod.warmCatalogueEditor();
+    });
+  } catch (error) {
+    await browser?.close();
+    await server.close();
+    await rm(cacheDir, { recursive: true, force: true });
+    throw error;
+  }
+
+  const startupMs = performance.now() - tStart;
+  let closed = false;
+
+  return {
+    startupMs,
+    async analyzeSource(input) {
+      const token = randomUUID();
+      sourceBlobs.set(token, { bytes: input.bytes, mimeType: mimeForFileName(input.fileName) });
+      try {
+        const blobUrl = new URL(`/__catalogue/blob/${token}`, origin).href;
+        return await page.evaluate(async req => {
+          const mod = await (0, eval)('import("/scripts/catalogue/editorRuntime.ts")') as typeof import('./editorRuntime');
+          return mod.analyzeSourceInBrowser(req);
+        }, { blobUrl, fileName: input.fileName, cacheKey: input.cacheKey });
+      } finally {
+        sourceBlobs.delete(token);
+      }
+    },
+
+    async renderCandidate(input) {
+      const inToken = randomUUID();
+      sourceBlobs.set(inToken, { bytes: input.bytes, mimeType: mimeForFileName(input.fileName) });
+      const sizeTokens = input.sizes.map(size => {
+        const base = `${inToken}-${size.name}`;
+        return {
+          name: size.name,
+          width: size.width,
+          height: size.height,
+          rgbaKey: `${base}-rgba`,
+          alphaKey: `${base}-alpha`,
+          footprintKey: `${base}-footprint`,
+          rgbaPutUrl: new URL(`/__catalogue/blob/${base}-rgba`, origin).href,
+          alphaPutUrl: new URL(`/__catalogue/blob/${base}-alpha`, origin).href,
+          footprintPutUrl: new URL(`/__catalogue/blob/${base}-footprint`, origin).href,
+        };
+      });
+
+      try {
+        const blobUrl = new URL(`/__catalogue/blob/${inToken}`, origin).href;
+        const response = await page.evaluate(async req => {
+          const mod = await (0, eval)('import("/scripts/catalogue/editorRuntime.ts")') as typeof import('./editorRuntime');
+          return mod.renderCandidateInBrowser(req);
+        }, {
+          blobUrl,
+          fileName: input.fileName,
+          cacheKey: input.cacheKey,
+          backgroundHex: input.backgroundHex,
+          shadow: input.shadow,
+          margin: input.margin,
+          sizes: sizeTokens.map(s => ({
+            name: s.name,
+            width: s.width,
+            height: s.height,
+            rgbaPutUrl: s.rgbaPutUrl,
+            alphaPutUrl: s.alphaPutUrl,
+            footprintPutUrl: s.footprintPutUrl,
+          })),
+          toneAdjustment: input.toneAdjustment,
+        });
+
+        const sizes: RenderedSizePayload[] = response.renderedSizes.map((resSize, idx) => {
+          const keys = sizeTokens[idx]!;
+          const rgba = outputBlobs.get(keys.rgbaKey);
+          const alphaBytes = outputBlobs.get(keys.alphaKey);
+          const shadowFootprint = outputBlobs.get(keys.footprintKey);
+          if (!rgba || !alphaBytes || !shadowFootprint) {
+            throw new Error(`Missing rendered binary payload for size ${resSize.name}`);
+          }
+          const alignedAlpha = alphaBytes.byteOffset % 4 === 0
+            ? new Float32Array(alphaBytes.buffer, alphaBytes.byteOffset, alphaBytes.byteLength / 4)
+            : new Float32Array(alphaBytes.slice().buffer);
+          return {
+            ...resSize,
+            rgba,
+            canvasAlpha: alignedAlpha,
+            shadowFootprint,
+          };
+        });
+
+        return {
+          width: response.width,
+          height: response.height,
+          colorProfile: response.colorProfile,
+          segmentationStatus: response.segmentationStatus,
+          segmentationReason: response.segmentationReason,
+          cutoutMethod: response.cutoutMethod,
+          sourceBorderContact: response.sourceBorderContact,
+          sourceCutoutCoverage: response.sourceCutoutCoverage,
+          sourceCutoutNormBbox: response.sourceCutoutNormBbox,
+          sourceEnvelope: response.sourceEnvelope,
+          timingsMs: response.timingsMs,
+          sizes,
+        };
+      } finally {
+        sourceBlobs.delete(inToken);
+        for (const s of sizeTokens) {
+          outputBlobs.delete(s.rgbaKey);
+          outputBlobs.delete(s.alphaKey);
+          outputBlobs.delete(s.footprintKey);
+        }
+      }
+    },
+
+    async close() {
+      if (closed) return;
+      closed = true;
+      sourceBlobs.clear();
+      outputBlobs.clear();
+      try {
+        await page.evaluate(async () => {
+          const mod = await (0, eval)('import("/scripts/catalogue/editorRuntime.ts")') as typeof import('./editorRuntime');
+          mod.disposeCatalogueEditor();
+        }).catch(() => undefined);
+      } finally {
+        try {
+          await browser?.close();
+        } finally {
+          await server.close();
+          await rm(cacheDir, { recursive: true, force: true });
+        }
+      }
+    },
+  };
+}

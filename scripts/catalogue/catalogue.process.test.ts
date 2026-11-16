@@ -106,3 +106,31 @@ it('resumes its own retained large listing metadata without duplicating it per i
   await cli(out, ['--resume'], specFile, listings);
   expect((await read(out)).rows.every(row => row.exceptions[0]?.stage === 'source')).toBe(true);
 }, 30_000);
+
+it('runs headless editor separation, set-level tone: match and post-JPEG qualification unattended', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-editor-')), out = join(base, 'out'), specFile = join(base, 'spec.json');
+  const spec = JSON.parse(await readFile(join(fixtures, 'shop-presentation.json'), 'utf8')) as Record<string, unknown>;
+  await writeFile(specFile, JSON.stringify({
+    ...spec,
+    format: 'jpeg',
+    quality: 95,
+    mark: null,
+    shadow: 'keep',
+    blockingQc: ['segmentation', 'drift'],
+    stages: { separation: 'editor', tone: 'match' },
+  }));
+  const run = await cli(out, ['--only', 'SKU-003', 'SKU-005', 'SKU-006'], specFile);
+  expect(run.stderr).toBe('');
+  const manifest = await read(out);
+  const sku5 = manifest.rows.find(row => row.listingId === 'SKU-005')!;
+  const sku6 = manifest.rows.find(row => row.listingId === 'SKU-006')!;
+  const sku3 = manifest.rows.find(row => row.listingId === 'SKU-003')!;
+  expect(sku5.status).toBe('prepared');
+  expect(sku5.approvedForRelease).toBe(true);
+  expect(sku6.status).toBe('prepared');
+  expect(sku6.approvedForRelease).toBe(true);
+  expect(sku3.status).toBe('held');
+  expect(sku3.approvedForRelease).toBe(false);
+  const tonePlan = JSON.parse(await readFile(join(out, 'tone-plan.json'), 'utf8')) as { schema: string };
+  expect(tonePlan.schema).toBe('catalogue-tone-plan-v1');
+}, 45_000);

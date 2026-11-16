@@ -443,6 +443,20 @@ export function studioSweepCutout(source: PixelBuffer): { alpha: Uint8Array; unf
     }
   }
 
+  // Drop tiny DCT/sensor specks in floor shadows before morphological closing can bridge them to the product.
+  const seedParts = labelComponents(fgSeed, width, height, 8);
+  const maxSeedPart = seedParts.components.reduce((best, part) => Math.max(best, part.pixels), 0);
+  if (maxSeedPart >= 64) {
+    const keepSeed = new Uint8Array(seedParts.components.length + 1);
+    for (const part of seedParts.components) {
+      const longSide = Math.max(part.box.width, part.box.height);
+      if (part.pixels >= 24 || longSide >= 16) keepSeed[part.id] = 1;
+    }
+    for (let i = 0; i < n; i += 1) {
+      if (!keepSeed[seedParts.labels[i]!]) fgSeed[i] = 0;
+    }
+  }
+
   // Seal narrow specular gaps along curved clear-glass shoulders without bridging across the frame border.
   const closeRadius = Math.max(2, Math.min(8, Math.round(Math.min(width, height) * 0.005)));
   const closed = erode(dilate(fgSeed, width, height, closeRadius), width, height, closeRadius);
@@ -457,10 +471,21 @@ export function studioSweepCutout(source: PixelBuffer): { alpha: Uint8Array; unf
     if (!fgSeed[right]) closed[right] = 0;
   }
 
-  // Bridge vertically aligned parts of a single tall transparent container (cap/neck above label/base)
-  // when clear glass walls between them match the backdrop illumination within sensor tolerance.
+  // Retain only significant product components before bridging or closing glass-shoulder bays.
   const initialParts = labelComponents(closed, width, height, 8);
   const largest = initialParts.components.reduce((best, part) => Math.max(best, part.pixels), 0);
+  const keepInitial = new Uint8Array(initialParts.components.length + 1);
+  for (const part of initialParts.components) {
+    const longSide = Math.max(part.box.width, part.box.height), shortSide = Math.max(1, Math.min(part.box.width, part.box.height));
+    const slender = longSide / shortSide >= 5 && longSide >= Math.min(width, height) * 0.04;
+    if (part.pixels >= Math.max(24, largest * 0.01) || slender) keepInitial[part.id] = 1;
+  }
+  for (let i = 0; i < n; i += 1) {
+    if (!keepInitial[initialParts.labels[i]!]) closed[i] = 0;
+  }
+
+  // Bridge vertically aligned parts of a single tall transparent container (cap/neck above label/base)
+  // when clear glass walls between them match the backdrop illumination within sensor tolerance.
   const significant = initialParts.components
     .filter(part => part.pixels >= Math.max(24, largest * 0.015) && !part.touchesFrame)
     .sort((a, b) => a.box.y - b.box.y);
@@ -485,7 +510,7 @@ export function studioSweepCutout(source: PixelBuffer): { alpha: Uint8Array; unf
   }
 
   // When a single container already connects its cap/neck to its lower walls, close open shoulder bays
-  // on rows strictly below the top cap span where both left and right glass rims are present.
+  // on rows strictly below the top cap span where vertically supported glass rims are present.
   let globalTopY = height, topMinX = width, topMaxX = -1;
   for (let y = 1; y < height - 1; y += 1) {
     for (let x = 1; x < width - 1; x += 1) {
@@ -500,16 +525,16 @@ export function studioSweepCutout(source: PixelBuffer): { alpha: Uint8Array; unf
   }
   if (topMaxX >= topMinX) {
     const topCenter = (topMinX + topMaxX) / 2;
+    const bayFill = new Uint8Array(n);
     for (let y = globalTopY + 1; y < height - 1; y += 1) {
       let rowLeft = -1, rowRight = -1;
       for (let x = 1; x < width - 1; x += 1) {
-        if (closed[y * width + x]) {
+        if (closed[y * width + x] && (closed[(y - 1) * width + x] || closed[(y + 1) * width + x])) {
           if (rowLeft < 0) rowLeft = x;
           rowRight = x;
         }
       }
       if (rowLeft >= 0 && rowRight > rowLeft && rowLeft <= topCenter && rowRight >= topCenter) {
-        // Fill across the row only when any gap pixels are low-contrast clear glass rather than a sharp bay.
         let sharpGap = false;
         sampleStudioSweepAt(sweep, Math.round(topCenter), y, bPix);
         for (let x = rowLeft; x <= rowRight; x += 1) {
@@ -520,15 +545,21 @@ export function studioSweepCutout(source: PixelBuffer): { alpha: Uint8Array; unf
             break;
           }
         }
-        // Check that the inner wall edges bordering the gap are thin/low-contrast refractive rims, not opaque leather.
         if (!sharpGap) {
           const lp = (y * width + rowLeft) * 4, rp = (y * width + rowRight) * 4;
           const leftContrast = Math.max(Math.abs(rgba[lp]! - bPix[0]!), Math.abs(rgba[lp + 1]! - bPix[1]!), Math.abs(rgba[lp + 2]! - bPix[2]!));
           const rightContrast = Math.max(Math.abs(rgba[rp]! - bPix[0]!), Math.abs(rgba[rp + 1]! - bPix[1]!), Math.abs(rgba[rp + 2]! - bPix[2]!));
           if (leftContrast <= 42 && rightContrast <= 42) {
-            for (let x = rowLeft; x <= rowRight; x += 1) closed[y * width + x] = 1;
+            for (let x = rowLeft; x <= rowRight; x += 1) bayFill[y * width + x] = 1;
           }
         }
+      }
+    }
+    // Require multi-row vertical continuity on filled shoulder bays so single-row streaks never survive.
+    for (let y = globalTopY + 2; y < height - 2; y += 1) {
+      for (let x = 1; x < width - 1; x += 1) {
+        const i = y * width + x;
+        if (bayFill[i] && bayFill[i - width] && bayFill[i + width]) closed[i] = 1;
       }
     }
   }

@@ -1,12 +1,14 @@
 import { isRecord } from '@/lib/guards';
 import type { RuleId } from '@/lib/marketplace';
+import type { ContactShadowPolicy } from '@/lib/selection/subjectBackgroundFill';
 import type { Anchor } from '../studioAssets/contract';
 
 export class CatalogueUsageError extends Error {}
 
 export interface PresentationSpec {
   version: 1;
-  background: '#ffffff';
+  background: string;
+  shadow?: ContactShadowPolicy;
   sizes: { name: string; width: number; height: number }[];
   format: 'png' | 'jpeg';
   quality: number;
@@ -42,9 +44,28 @@ function text(value: unknown, path: string): string {
 }
 
 export function parseSpec(value: unknown): PresentationSpec {
-  const s = object(value, 'spec', ['version', 'background', 'sizes', 'format', 'quality', 'framing', 'mark', 'filename', 'blockingQc'], ['stages']);
+  const s = object(value, 'spec', ['version', 'background', 'sizes', 'format', 'quality', 'framing', 'mark', 'filename', 'blockingQc'], ['stages', 'shadow']);
   if (s.version !== 1) throw new CatalogueUsageError('spec.version: expected 1');
-  if (s.background !== '#ffffff') throw new CatalogueUsageError('spec.background: shipped stages support #ffffff only; choose white');
+  const stagesRaw = s.stages === undefined ? { separation: 'marketplace-cpu', tone: 'none' } : object(s.stages, 'spec.stages', ['separation', 'tone']);
+  const separation = text(stagesRaw.separation, 'spec.stages.separation');
+  const tone = text(stagesRaw.tone, 'spec.stages.tone');
+
+  const rawBackground = text(s.background, 'spec.background').trim().toLowerCase();
+  if (!/^#[0-9a-f]{6}$/u.test(rawBackground)) {
+    throw new CatalogueUsageError('spec.background: expected a 6-digit hex colour (#rrggbb)');
+  }
+  if (separation !== 'editor' && rawBackground !== '#ffffff') {
+    throw new CatalogueUsageError('spec.background: marketplace-cpu supports #ffffff only; choose white or stages.separation "editor"');
+  }
+
+  let shadow: ContactShadowPolicy | undefined;
+  if (s.shadow !== undefined) {
+    if (s.shadow !== 'keep' && s.shadow !== 'rebuild' && s.shadow !== 'none') {
+      throw new CatalogueUsageError('spec.shadow: expected keep, rebuild or none');
+    }
+    shadow = s.shadow;
+  }
+
   if (!Array.isArray(s.sizes) || !s.sizes.length || s.sizes.length > 32) throw new CatalogueUsageError('spec.sizes: expected 1…32 sizes');
   const sizes = s.sizes.map((raw, index) => {
     const path = `spec.sizes[${index}]`, size = object(raw, path, ['name', 'width', 'height']);
@@ -74,7 +95,17 @@ export function parseSpec(value: unknown): PresentationSpec {
   if (!Array.isArray(s.blockingQc) || s.blockingQc.some(rule => typeof rule !== 'string' || !(QC_RULES as readonly string[]).includes(rule)) || new Set(s.blockingQc).size !== s.blockingQc.length) {
     throw new CatalogueUsageError('spec.blockingQc: expected unique rules from ' + QC_RULES.join(', '));
   }
-  const stages = s.stages === undefined ? { separation: 'marketplace-cpu', tone: 'none' } : object(s.stages, 'spec.stages', ['separation', 'tone']);
-  return { version: 1, background: '#ffffff', sizes, format: s.format, quality, framing: { rule: 'centre', margin }, mark, filename,
-    blockingQc: s.blockingQc as string[], stages: { separation: text(stages.separation, 'spec.stages.separation'), tone: text(stages.tone, 'spec.stages.tone') } };
+  return {
+    version: 1,
+    background: rawBackground,
+    ...(shadow !== undefined ? { shadow } : {}),
+    sizes,
+    format: s.format,
+    quality,
+    framing: { rule: 'centre', margin },
+    mark,
+    filename,
+    blockingQc: s.blockingQc as string[],
+    stages: { separation, tone },
+  };
 }
