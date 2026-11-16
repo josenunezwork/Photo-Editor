@@ -615,7 +615,7 @@ export function AskExperience(props: AskExperienceProps) {
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
   const stageLine = unboundAdmission ? ASK_COPY.readyToAdmit : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view);
   const quietStage = stageLine === ASK_COPY.checkedDraft || stageLine === ASK_COPY.draftPreview
-    || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext;
+    || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit;
   const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
   const satisfiedWithoutDraft = view.currentDraft === null && view.brief !== null && view.brief.clauses.length > 0
@@ -674,7 +674,7 @@ export function AskExperience(props: AskExperienceProps) {
       taskWorkspaceActive={taskWorkspaceActive} engineStatus={taskWorkspaceActive ? slots?.engineStatus : null}
       titleId={`${id}-title`} />}
     body={<>
-      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} `}>
+      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} ${hasRequests && (statusShown || !subjectBackgroundFailure && !simplifiedEmpty && !quietStage || showProgressive && !draftOnPhoto) ? 'border-b border-border pb-2' : ''}`}>
         {/* MAGIC1 A1: a routine stage (a draft showing, checking, checked, ready) is said by the photo and the bar, so the
             line leaves the view; it stays for assistive technology and for the composer's reason. */}
         <p id={stageId} className={subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>

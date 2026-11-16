@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { AskDraftBar, askDraftBarLayout, askDraftBarReply, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskStrengthControlView } from './AskStrength';
 import { ASK_COPY } from './askCopy';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); act(() => useEditorStore.setState({ document: null, showRulers: true })); });
 
 describe('canvas width steps', () => {
   it.each([
@@ -139,4 +141,14 @@ it('remeasures the full reply and keeps it available when the visible summary fi
   expect(visible.firstElementChild?.hasAttribute('aria-hidden')).toBe(false);
   expect(visible.parentElement?.hasAttribute('data-ask-name-truncated')).toBe(false);
   expect(visible.title).toBe(name);
+});
+
+it('insets and centers the draft bar clear of the 28px vertical ruler at both desktop viewport widths', () => {
+  act(() => useEditorStore.setState({ document: createBlankDocument(120, 80, 'Photo'), showRulers: true }));
+  const { bar, resize } = mountBar(1016);
+  expect(bar.style.left).toBe('calc(50% + 14px)');
+  expect(bar.style.width).toBe('calc(100% - 60px)');
+  resize(856);
+  expect(bar.style.left).toBe('calc(50% + 14px)');
+  expect(bar.style.width).toBe('calc(100% - 60px)');
 });

@@ -794,6 +794,11 @@ describe('Ask after a request (UX10)', () => {
     expect(screen.getByRole('status').className).toContain('sr-only');
   });
 
+  it('keeps readyToAdmit off the visible stage band above an existing conversation so it never overlaps Request 1', () => {
+    render(<AskExperience {...props({ view: noSource(), canAdmitCurrentPhoto: true, messages })} />);
+    expect(screen.getByText(ASK_COPY.readyToAdmit).className).toContain('sr-only');
+  });
+
   it('answers a request the quick edits cannot make with one sentence and one button that opens the engine with the words', () => {
     const onOpenEngine = vi.fn();
     const onInput = vi.fn();
