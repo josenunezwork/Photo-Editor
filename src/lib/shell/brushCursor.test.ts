@@ -93,3 +93,8 @@ describe('brushCursorMetrics', () => {
     expect(brushCursorMetrics('crop', options, 1)).toBeNull();
   });
 });
+
+
+it('shows the firm automatic healing core and its feather at the actual diameter', () => {
+  expect(brushCursorMetrics('heal', { brushSize: 60, brushHardness: 10, healAutomatic: true, liquifySize: 60 }, 1)).toEqual({ outerRadius: 30, innerRadius: 24 });
+});

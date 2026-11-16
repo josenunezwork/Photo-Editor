@@ -182,3 +182,7 @@ describe('Ask mask commands', () => {
     expect(askEditorCommands(masked, words)[0]?.title).toBe(title);
   });
 });
+
+it.each(['remove the spot', 'remove this blemish', 'clean up the dust'])('hands %s to the existing heal tool', words => {
+  expect(askEditorCommands(commands, words).map(command => command.id)).toEqual(['tool.heal']);
+});
