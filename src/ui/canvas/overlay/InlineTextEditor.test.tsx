@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRef } from 'react';
 
+import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
+
 import { InlineTextEditor } from './InlineTextEditor';
 
 afterEach(cleanup);
@@ -20,7 +22,7 @@ function pointer(editor: HTMLElement, type: 'pointercancel' | 'pointerdown' | 'p
 describe('InlineTextEditor deferred mount', () => {
   it('measures text without assigning percentage canvas font stretch', () => {
     const assignments = vi.fn();
-    const context = { translate: vi.fn(), fillText: vi.fn(), font: '', set fontStretch(value: string) { assignments(value); },
+    const context = { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: vi.fn(), clearRect: vi.fn(), getImageData: () => ({ data: new Uint8ClampedArray(0) }), translate: vi.fn(), fillText: vi.fn(), font: '', set fontStretch(value: string) { assignments(value); },
       measureText: (value: string) => ({ width: value.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }) };
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
     try {
@@ -36,6 +38,7 @@ describe('InlineTextEditor deferred mount', () => {
   it('previews mixed runs with the committed painter and alphabetic baselines', () => {
     const draws: Array<{ value: string; font: string; color: string; baseline: string }> = [];
     const context = {
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: vi.fn(), clearRect: vi.fn(), getImageData: () => ({ data: new Uint8ClampedArray(0) }),
       font: '', fillStyle: '', textBaseline: '', textAlign: '', translate: vi.fn(),
       measureText: (value: string) => ({ width: value.length * 8, fontBoundingBoxAscent: 15, fontBoundingBoxDescent: 4 }),
       fillText(value: string) { draws.push({ value, font: this.font, color: this.fillStyle, baseline: this.textBaseline }); },
@@ -55,6 +58,25 @@ describe('InlineTextEditor deferred mount', () => {
       ]);
       expect(document.querySelector('[data-inline-text-pixels]')).toBeTruthy();
     } finally { getContext.mockRestore(); }
+  });
+
+  it('marks clipped text as overflowing, fits at the requested size and resizes by keyboard', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const change = vi.fn();
+    const host = document.createElement('div');
+    document.body.append(host);
+    try {
+      render(<InlineTextEditor ariaLabel="Edit text" controlsHost={{ current: host }} fallbackHeight={24} inputRef={createRef<HTMLTextAreaElement>()}
+        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} onLayoutChange={change}
+        text={{ align: 'left', bold: false, color: '#fff', content: 'First\nSecond\nThird', fontFamily: 'Arial', fontSize: 20,
+          italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0, boxWidth: 200, boxHeight: 25, overflow: 'clip' }} value={'First\nSecond\nThird'} zoom={0.33} />);
+      expect(document.querySelector('[data-inline-text-overflow="true"]')).toBeTruthy();
+      expect(screen.getByRole('status').textContent).toBe(inlineTextBoxCopy.overflow);
+      fireEvent.click(screen.getByRole('button', { name: inlineTextBoxCopy.fit }));
+      expect(change).toHaveBeenLastCalledWith({ boxHeight: 75 });
+      fireEvent.keyDown(screen.getByRole('button', { name: inlineTextBoxCopy.resize }), { key: 'ArrowLeft', shiftKey: true });
+      expect(change).toHaveBeenLastCalledWith({ boxWidth: 190 });
+    } finally { getContext.mockRestore(); host.remove(); }
   });
 
   it('extends a point-text input over every newly typed line', () => {

@@ -2,11 +2,20 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardE
 
 import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/textEditing';
-import { applyTextCanvasFont, paintText } from '@/lib/text/text';
+import { applyTextCanvasFont, renderTextToPixels } from '@/lib/text/text';
+import type { TextDraftLayout } from '@/lib/text/textDraft';
+import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { useTextInputSplices, type TextInputCompositionChange, type TextInputMutationOutcome, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 
+import { InlineTextBoxControls } from './InlineTextBoxControls';
+
 interface Props {
+  readonly controlsHost?: RefObject<HTMLElement | null>;
+  readonly onLayoutChange?: (patch: TextDraftLayout) => void;
+  readonly screenScale?: number;
+  readonly maxBoxHeight?: number;
+  readonly maxBoxWidth?: number;
   readonly ariaLabel: string;
   readonly text: TextContent;
   readonly value: string;
@@ -61,9 +70,13 @@ function positionForOffset(layout: TextEditingLayout, text: TextContent, offset:
   return { line: Math.max(0, lineIndex), x: lineOffsetX(line, text) + chosen.x, top: line.top, height: line.height };
 }
 
-export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, pointerToSource }: Props) {
+export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, pointerToSource, onLayoutChange, controlsHost, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
+  const naturalLayout = useMemo(() => canvasLayout({ ...liveText, overflow: 'visible', boxHeight: undefined }), [liveText]);
+  const fitHeight = Math.min(maxBoxHeight, Math.ceil(Math.max(1, ...naturalLayout.editingLines.map(line => line.top + line.height))));
+  const overflowing = Boolean(text.boxHeight && layout.editingLines.some(line => line.top + line.height > text.boxHeight! + 0.01 || (text.boxWidth && line.width > text.boxWidth + 0.01)));
+  const resizeRef = useRef<{ pointerId: number; width: number; height: number } | null>(null);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: 0 });
   const previewRef = useRef<HTMLCanvasElement>(null);
   const composing = useRef(false);
@@ -88,8 +101,8 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const width = text.boxWidth ?? intrinsicWidth;
   const height = text.boxHeight ?? Math.max(fallbackHeight, ...visibleLines.map(line => line.top + line.height));
   const previewPadding = Math.ceil(Math.max(1, ...visibleLines.flatMap(line => line.fragments.map(fragment => fragment.style.fontSize))));
-  const previewLeft = Math.floor(Math.min(0, ...visibleLines.map(line => lineOffsetX(line, text)))) - previewPadding;
-  const previewTop = -previewPadding;
+  const previewLeft = Math.floor(Math.min(0, ...visibleLines.map(line => lineOffsetX(line, text)))) - previewPadding - (text.x - Math.floor(text.x));
+  const previewTop = -previewPadding - (text.y - Math.floor(text.y));
   const previewWidth = Math.ceil(Math.max(width, ...visibleLines.map(line => lineOffsetX(line, text) + line.width)) - previewLeft + previewPadding);
   const previewHeight = Math.ceil(Math.max(height, ...visibleLines.map(line => line.top + line.height)) + previewPadding * 2);
   useLayoutEffect(() => {
@@ -99,10 +112,13 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     canvas.height = previewHeight;
     const context = canvas.getContext('2d');
     if (!context) return;
-    // The preview produces text pixels with the committed painter; CSS text
-    // cannot share its mixed-run baselines, tracking or decoration geometry.
-    context.translate(-liveText.x - previewLeft, -liveText.y - previewTop);
-    paintText(context, liveText);
+    // Read through the committed pixel producer: Chromium rasterizes directly
+    // transformed canvas glyphs differently, even at integer translations.
+    // Preserve the source pixel phase when the text origin is fractional.
+    const pixels = renderTextToPixels({ ...liveText, x: -previewLeft, y: -previewTop }, previewWidth, previewHeight);
+    const image = context.createImageData(previewWidth, previewHeight);
+    image.data.set(pixels);
+    context.putImageData(image, 0, 0);
   }, [liveText, previewHeight, previewLeft, previewTop, previewWidth]);
   // Stable across renders: the body reads only the caller's textarea ref and
   // the state updater, so listing it in the two layout effects below cannot
@@ -237,6 +253,8 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   return <div
     className="relative"
     data-inline-text-editor="true"
+    data-inline-text-overflow={overflowing}
+    data-inline-text-effective-font-size={layout.effectiveFontSize}
     onLostPointerCapture={(event) => {
       if (pointerDragRef.current?.pointerId === event.pointerId) pointerDragRef.current = null;
     }}
@@ -244,15 +262,43 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     onPointerDown={beginPointerSelection}
     onPointerMove={extendPointerSelection}
     onPointerUp={(event) => endPointerSelection(event, true)}
-    style={{ width: width * zoom, height: height * zoom }}
+    style={{ width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / screenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border, #e49528)' : 'solid var(--accent, #5a98ff)') } : {}) }}
   >
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible" data-inline-text-layout-preview="true">
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
       {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
       {selection.anchor === selection.focus ? <span className="absolute w-px bg-primary" data-inline-text-caret="true" style={{ left: caret.x, top: caret.top, height: caret.height }} /> : null}
     </div>
     <textarea aria-label={ariaLabel} className="focus-ring absolute inset-0 block h-full w-full resize-none opacity-0" data-inline-text-input="true" onChange={keepReactControlled} onKeyDown={onKeyDown} onSelect={readSelection} ref={(node) => { inputSplices.ref(node); (inputRef as { current: HTMLTextAreaElement | null }).current = node; }} spellCheck value={value} style={{ caretColor: 'transparent', color: 'transparent', pointerEvents: 'none' }} />
     </div>
+    {text.boxWidth && onLayoutChange ? <>
+      <button aria-label={inlineTextBoxCopy.resize} className="focus-ring absolute border border-accent bg-panel" type="button"
+        style={{ right: -5 / screenScale, bottom: -5 / screenScale, width: 10 / screenScale, height: 10 / screenScale, cursor: 'nwse-resize' }}
+        onPointerDown={event => {
+          event.preventDefault(); event.stopPropagation();
+          resizeRef.current = { pointerId: event.pointerId, width, height };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={event => {
+          if (resizeRef.current?.pointerId !== event.pointerId) return;
+          event.stopPropagation();
+          const rect = event.currentTarget.parentElement!.getBoundingClientRect();
+          const point = pointerToSource?.({ x: event.clientX, y: event.clientY }) ?? { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
+          onLayoutChange({ boxWidth: Math.min(maxBoxWidth, Math.max(1, Math.round(point.x))), boxHeight: Math.min(maxBoxHeight, Math.max(1, Math.round(point.y))) });
+        }}
+        onPointerUp={event => { event.stopPropagation(); resizeRef.current = null; event.currentTarget.releasePointerCapture(event.pointerId); }}
+        onPointerCancel={event => {
+          event.stopPropagation(); const initial = resizeRef.current; resizeRef.current = null;
+          if (initial) onLayoutChange({ boxWidth: initial.width, boxHeight: initial.height });
+        }}
+        onKeyDown={event => {
+          const step = event.shiftKey ? 10 : 1;
+          const delta = event.key === 'ArrowLeft' ? { boxWidth: Math.max(1, width - step) } : event.key === 'ArrowRight' ? { boxWidth: Math.min(maxBoxWidth, width + step) }
+            : event.key === 'ArrowUp' ? { boxHeight: Math.max(1, height - step) } : event.key === 'ArrowDown' ? { boxHeight: Math.min(maxBoxHeight, height + step) } : null;
+          if (delta) { event.preventDefault(); event.stopPropagation(); onLayoutChange(delta); }
+        }} />
+      <InlineTextBoxControls host={controlsHost} overflow={overflowing} fitHeight={fitHeight} onChange={onLayoutChange} />
+    </> : null}
   </div>;
 }

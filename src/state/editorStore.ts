@@ -269,6 +269,7 @@ export interface LayerBatchNamingRequest {
 }
 
 export interface TextSpliceCommitRequest {
+  readonly layout?: import('@/lib/text/textDraft').TextDraftLayout;
   /** Exact source object captured when the local text transaction began. */
   readonly expectedDocument: Document;
   readonly documentId: string;
@@ -6283,14 +6284,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               result.status = 'final-content-mismatch';
               return document;
             }
-            if (textContentEquivalent(replayed.text, layer.text)) {
+            const size = layerSourceSize(layer);
+            const finalText = request.layout ? normalizeTextUpdate(replayed.text, {
+              ...Object.prototype.hasOwnProperty.call(request.layout, 'boxWidth') ? { boxWidth: request.layout.boxWidth } : {},
+              ...Object.prototype.hasOwnProperty.call(request.layout, 'boxHeight') ? { boxHeight: request.layout.boxHeight } : {},
+              overflow: request.layout.overflow, fontSize: request.layout.fontSize,
+            }, size.w, size.h) : replayed.text;
+            if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
               return document;
             }
 
             result.status = 'committed';
             result.after = updateLayer(document, layerId, (current) => (
-              current.text && !current.locked ? { ...current, text: replayed.text } : current
+              current.text && !current.locked ? { ...current, text: finalText } : current
             ));
             return result.after;
           },

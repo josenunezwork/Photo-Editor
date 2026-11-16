@@ -72,7 +72,7 @@ describe('InlineTextEditor bundle boundary', () => {
     expect(setter).toContain('if (resolved === null) {');
     expect(setter).toContain('inlineTextVisibilityTargetRef.current = null;');
     expect(setter).toContain('dirtyRef.current = true;');
-    expect(invalidation).toContain('inlineTextVisibilityTargetRef.current?.documentId !== document?.id');
+    expect(invalidation).toContain('inlineTextEdit.newLayer ? inlineTextEdit.documentId : inlineTextVisibilityTargetRef.current?.documentId');
     expect(invalidation).toContain('if (layer.locked) {');
     expect(invalidation).toContain('lockedTextDraftRetainedMessage(layer.name)');
     expect(invalidation).toContain('setInlineTextEdit(null);');

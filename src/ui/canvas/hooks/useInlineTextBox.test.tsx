@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import { cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { useEditorStore } from '@/state/editorStore';
+import type { TextDraftSession } from '@/lib/text/textDraft';
+
+import type { InlineTextEditState } from './interactionTypes';
+import { commitInlineTextPlacement, useInlineTextBox } from './useInlineTextBox';
+
+beforeEach(() => {
+  useEditorStore.setState({ resourceBridge: null });
+  useEditorStore.getState().newDocument(320, 180, 'transparent');
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+function harness() {
+  const editRef = { current: null as InlineTextEditState | null };
+  const sessionRef = { current: null as TextDraftSession | null };
+  const { result } = renderHook(() => useInlineTextBox({ editRef, sessionRef, setEdit: edit => { editRef.current = edit; } }));
+  return { result, editRef, sessionRef };
+}
+
+it('stages a bounded box without changing the document or History, then commits once', () => {
+  const context = harness();
+  const before = useEditorStore.getState();
+  context.result.current.beginPlacement({ x: 24, y: 32, w: 120, h: 50 }, true);
+  const edit = context.editRef.current!;
+  expect(edit.currentText).toMatchObject({ x: 24, y: 32, boxWidth: 120, boxHeight: 50, overflow: 'clip' });
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+  context.result.current.changeLayout({ fontSize: 24, boxHeight: 100 });
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(commitInlineTextPlacement(edit, { ...context.sessionRef.current!.current.currentText, content: 'A caption' })).toBe('committed');
+  expect(useEditorStore.getState().history.undoStack.length).toBe(before.history.undoStack.length + 1);
+  expect(useEditorStore.getState().document?.layers.find(layer => layer.text)?.text).toMatchObject({ content: 'A caption', boxWidth: 120, boxHeight: 100 });
+  useEditorStore.getState().undo();
+  expect(useEditorStore.getState().document).toBe(before.document);
+  useEditorStore.getState().redo();
+  expect(useEditorStore.getState().document?.layers.find(layer => layer.text)?.text?.content).toBe('A caption');
+});
+
+it('retains a new draft when another document replaces its exact predecessor', () => {
+  const context = harness();
+  context.result.current.beginPlacement({ x: 0, y: 0, w: 120, h: 50 }, true);
+  const edit = context.editRef.current!;
+  useEditorStore.getState().setDocument({ ...edit.expectedDocument });
+  const before = useEditorStore.getState();
+  expect(commitInlineTextPlacement(edit, edit.currentText)).toBe('document-stale');
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+});
+
+it('updates a live draft immediately when the Text tool font size changes', () => {
+  const context = harness();
+  context.result.current.beginPlacement({ x: 0, y: 0, w: 120, h: 50 }, true);
+  const before = useEditorStore.getState().document;
+  useEditorStore.getState().updateToolOptions({ textFontSize: 32 });
+  expect(context.editRef.current?.currentText.fontSize).toBe(32);
+  expect(useEditorStore.getState().document).toBe(before);
+});

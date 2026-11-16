@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createTextContent } from '@/model/Layer';
 import type { TextInputMutation, TextInputSelection } from '@/lib/text/textInputSplice';
 
-import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft } from './textDraft';
+import { updateTextDraftLayout, applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft } from './textDraft';
 
 const selection = (start: number, end = start): TextInputSelection => ({ direction: start === end ? 'none' : 'forward', end, start });
 
@@ -64,4 +64,13 @@ describe('text draft session', () => {
     const composition = beginTextDraftComposition(setTextDraftSelection(redone, selection(1)));
     expect(composition.composition?.current.selection).toEqual(selection(1));
   });
+});
+
+it('undoes local box and font changes without losing the ordered content splices', () => {
+  const initial = createTextDraftSession({ ...createTextContent(200, 100), content: 'Hello' }, { start: 5, end: 5, direction: 'forward' });
+  const changed = updateTextDraftLayout(initial, { boxWidth: 80, boxHeight: 30, fontSize: 18 });
+  expect(changed.current.currentText).toMatchObject({ boxWidth: 80, boxHeight: 30, fontSize: 18 });
+  expect(undoTextDraft(changed).current).toBe(initial.current);
+  expect(redoTextDraft(undoTextDraft(changed)).current).toBe(changed.current);
+  expect(changed.splices).toEqual([]);
 });
