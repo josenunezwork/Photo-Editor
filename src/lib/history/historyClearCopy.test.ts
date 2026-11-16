@@ -2,15 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { HISTORY_CLEAR_COPY, historyClearRetainedBytes } from './historyClearCopy';
 
 describe('Clear History explanation', () => {
-  it('expresses retained edit memory in megabytes, including small histories', () => {
-    expect(historyClearRetainedBytes(12.5 * 1024 * 1024)).toContain('12.5 MB');
-    expect(historyClearRetainedBytes(0)).toContain('0.0 MB');
+  it('formats retained edit memory with the shared size formatter', () => {
+    expect(historyClearRetainedBytes(287661888)).toBe('about 274 MB of Undo history');
+    expect(historyClearRetainedBytes(12.5 * 1024 * 1024)).toBe('about 13 MB of Undo history');
+    expect(historyClearRetainedBytes(0)).toBe('about 0 B of Undo history');
   });
-  it('explains memory gain, lost undo and snapshots, and the unchanged current image', () => {
-    expect(HISTORY_CLEAR_COPY.body).toMatch(/Free memory/);
-    expect(HISTORY_CLEAR_COPY.body).toMatch(/current image stays/);
-    expect(HISTORY_CLEAR_COPY.body).toMatch(/Undo and Redo/);
-    expect(HISTORY_CLEAR_COPY.body).toMatch(/snapshots/);
-    expect(HISTORY_CLEAR_COPY.body).toMatch(/cannot be undone/);
+  it('states the consequence in one plain sentence', () => {
+    expect(HISTORY_CLEAR_COPY.body).toBe('You will not be able to undo earlier edits in this document.');
   });
 });

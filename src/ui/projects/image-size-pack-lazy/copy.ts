@@ -1,3 +1,4 @@
+import { formatBytes } from '@/lib/document/documentStats';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 export const COPY = {
   intro: 'Prepare exact sizes locally with white padding. Your files stay on this device.',
@@ -30,8 +31,8 @@ export const COPY = {
   duplicate: (index: number) => `Same source bytes as Source ${index + 1}; kept as a separate input.`,
   files: (count: number) => `${countNoun(count, 'source')} selected`,
   progress: (done: number, total: number) => `${done} of ${countNoun(total, 'outcome')} finished`,
-  bytes: (bytes: number) => countNoun(bytes, 'byte'),
-  selected: (count: number, bytes: number) => `${countNoun(count, 'PNG')} · ${countNoun(bytes, 'byte')}`,
+  bytes: (bytes: number) => formatBytes(bytes),
+  selected: (count: number, bytes: number) => `${countNoun(count, 'PNG')} · ${formatBytes(bytes)}`,
   dimensions: dimensionText,
   countLimit: 'Choose at most 24 files. This selection was not started.',
   unexpected: 'Processing could not finish. Prepare the sizes again.',
