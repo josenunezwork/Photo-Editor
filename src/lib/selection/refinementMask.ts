@@ -28,11 +28,19 @@ export function screenRefinementSource(source: Selection, maxSide: number): Sele
   if (scale === 1) return source;
   const width = Math.max(1, Math.round(source.width * scale)), height = Math.max(1, Math.round(source.height * scale));
   const data = new Float32Array(width * height);
+  const srcWidth = source.width;
+  const srcHeight = source.height;
+  const srcData = source.data;
+  const xLookup = new Int32Array(width);
+  for (let x = 0; x < width; x++) {
+    xLookup[x] = Math.min(srcWidth - 1, Math.floor((x + 0.5) * srcWidth / width));
+  }
   for (let y = 0; y < height; y++) {
-    const sy = Math.min(source.height - 1, Math.floor((y + 0.5) * source.height / height));
+    const sy = Math.min(srcHeight - 1, Math.floor((y + 0.5) * srcHeight / height));
+    const srcRow = sy * srcWidth;
+    const dstRow = y * width;
     for (let x = 0; x < width; x++) {
-      const sx = Math.min(source.width - 1, Math.floor((x + 0.5) * source.width / width));
-      data[y * width + x] = source.data[sy * source.width + sx];
+      data[dstRow + x] = srcData[srcRow + xLookup[x]!]!;
     }
   }
   return createSelectionFromNormalizedMask(width, height, data, source.feather * scale);

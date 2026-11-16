@@ -9,6 +9,7 @@ import type { RefinementViewMode } from '@/lib/selection/refinementMask';
 import { SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
 
 let sessionPosition: RefinementPanelPoint | null = null;
+let cachedRefinementPanel: ComponentType<SelectionRefinementPanelProps> | null = null;
 
 type Compact = typeof SelectionAdjustDialog;
 type Surface = { kind: 'loading' | 'failed' | 'compact-loading' | 'compact-failed' }
@@ -24,17 +25,26 @@ function SelectionRefinementVisit({ workflow, token }: { workflow: SelectionRefi
   const panelRef = useRef<HTMLElement>(null);
   const dragRef = useRef<{ id: number; x: number; y: number; origin: RefinementPanelPoint } | null>(null);
   const [position, setPosition] = useState<RefinementPanelPoint | null>(null);
-  const [surface, setSurface] = useState<Surface>({ kind: 'loading' });
+  const [surface, setSurface] = useState<Surface>(() => (
+    cachedRefinementPanel ? { kind: 'ready', Panel: cachedRefinementPanel } : { kind: 'loading' }
+  ));
   const pendingRef = useRef<object | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { focus } = workflow;
   useLayoutEffect(() => { focus(token, headingRef.current); }, [focus, token]);
   useEffect(() => {
+    if (cachedRefinementPanel) {
+      setSurface({ kind: 'ready', Panel: cachedRefinementPanel });
+      return undefined;
+    }
     const request = {};
     pendingRef.current = request;
     setSurface({ kind: 'loading' });
     void import('./selection-refinement-lazy/SelectionRefinementPanel').then(
-      (module) => { if (pendingRef.current === request) setSurface({ kind: 'ready', Panel: module.SelectionRefinementPanel }); },
+      (module) => {
+        cachedRefinementPanel = module.SelectionRefinementPanel;
+        if (pendingRef.current === request) setSurface({ kind: 'ready', Panel: module.SelectionRefinementPanel });
+      },
       () => { if (pendingRef.current === request) setSurface({ kind: 'failed' }); },
     );
     return () => { pendingRef.current = null; };

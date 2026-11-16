@@ -12,7 +12,8 @@ uniform sampler2D uMask;
 uniform vec2 uScreen;
 uniform vec2 uSize;
 uniform vec2 uPan;
-uniform float uZoom;
+uniform vec2 uZoom;
+uniform float uDpr;
 uniform float uPhase;
 uniform int uMode;
 out vec4 color;
@@ -28,13 +29,20 @@ void main() {
   if (uMode == 4) { color = vec4(vec3(a), 1.0); return; }
   if (uMode == 1) { color = vec4(1.0, 0.0, 0.0, (1.0-a)*0.5); return; }
   if (uMode == 2 || uMode == 3) { color = vec4(vec3(uMode == 3 ? 1.0 : 0.0), 1.0-a); return; }
-  float stepSize = max(1.0, 1.0 / uZoom);
+  vec2 stepVec = max(vec2(1.0), 1.0 / uZoom);
   bool inside = a >= 0.5;
-  bool edge = inside != (coverage(p+vec2(stepSize,0.0)) >= 0.5)
-    || inside != (coverage(p+vec2(0.0,stepSize)) >= 0.5)
-    || inside != (coverage(p-vec2(stepSize,0.0)) >= 0.5)
-    || inside != (coverage(p-vec2(0.0,stepSize)) >= 0.5);
-  float dash = mod(floor((screen.x+screen.y+uPhase)/4.0),2.0);
+  bool rightIn = coverage(p+vec2(stepVec.x,0.0)) >= 0.5;
+  bool leftIn = coverage(p-vec2(stepVec.x,0.0)) >= 0.5;
+  bool downIn = coverage(p+vec2(0.0,stepVec.y)) >= 0.5;
+  bool upIn = coverage(p-vec2(0.0,stepVec.y)) >= 0.5;
+  bool edge = inside != rightIn || inside != downIn || inside != leftIn || inside != upIn;
+  vec2 cssPx = screen / max(1.0, uDpr);
+  float coord = (leftIn == inside && rightIn == inside)
+    ? cssPx.x
+    : (upIn == inside && downIn == inside)
+      ? cssPx.y
+      : (cssPx.x + cssPx.y) * 0.5;
+  float dash = mod(floor((coord + uPhase) / 4.0), 2.0);
   color = edge ? vec4(vec3(dash),1.0) : vec4(0.0);
 }`;
 
@@ -70,7 +78,13 @@ export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   let uploaded: Selection | null = null;
   return {
-    draw(mask: Selection, mode: RefinementViewMode, viewport: { panX: number; panY: number; zoom: number }, phase: number, documentSize: { width: number; height: number } = mask) {
+    draw(
+      mask: Selection,
+      mode: RefinementViewMode,
+      viewport: { panX: number; panY: number; zoom: number; zoomY?: number; dpr?: number },
+      phase: number,
+      documentSize: { width: number; height: number } = mask,
+    ) {
       if (uploaded !== mask) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, mask.width, mask.height, 0, gl.RED, gl.FLOAT, mask.data);
         if (gl.getError() !== gl.NO_ERROR) throw new Error('Preview mask upload failed');
@@ -80,7 +94,8 @@ export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
       gl.uniform2f(gl.getUniformLocation(program, 'uScreen'), canvas.width, canvas.height);
       gl.uniform2f(gl.getUniformLocation(program, 'uSize'), documentSize.width, documentSize.height);
       gl.uniform2f(gl.getUniformLocation(program, 'uPan'), viewport.panX, viewport.panY);
-      gl.uniform1f(gl.getUniformLocation(program, 'uZoom'), viewport.zoom);
+      gl.uniform2f(gl.getUniformLocation(program, 'uZoom'), viewport.zoom, viewport.zoomY ?? viewport.zoom);
+      gl.uniform1f(gl.getUniformLocation(program, 'uDpr'), viewport.dpr ?? 1);
       gl.uniform1f(gl.getUniformLocation(program, 'uPhase'), phase);
       gl.uniform1i(gl.getUniformLocation(program, 'uMode'), ['ants', 'overlay', 'black', 'white', 'mask'].indexOf(mode));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
