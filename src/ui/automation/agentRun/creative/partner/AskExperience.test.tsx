@@ -1373,3 +1373,12 @@ it('keeps engine candidate count in More Options and out of the request composer
     expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
   } finally { vi.stubGlobal('__AGENTIC_PROVIDERS__', true); }
 });
+
+it('keeps engine setup in More Options while local requests stay next to the photo', () => {
+  render(<AskExperience {...props({ slots: { engineStatus: <p>Engine setup</p> } })} />);
+  const setup = screen.getByText('Engine setup');
+  const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+  expect(options.contains(setup)).toBe(true);
+  expect(options.open).toBe(false);
+  expect(document.querySelector('[data-ask-composer]')?.closest('details')).toBeNull();
+});
