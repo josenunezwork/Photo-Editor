@@ -32,6 +32,7 @@ function publishEmptyTabOpen() {
   useEditorStore.setState({ document, documentReplacementEpoch: editor.documentReplacementEpoch + 1 });
   const session = useEditorStore.getState().captureDocumentSession();
   useDocumentTabsStore.setState({ tabs: [{ ...tab, kind: 'document', title: document.name, session }], busy: false });
+  useDocumentTabsStore.setState({ tabs: useDocumentTabsStore.getState().tabs.map(item => ({ ...item, origin: { kind: 'opened-file', name: 'photo.jpg' } })) });
   return document;
 }
 beforeEach(() => {
@@ -57,6 +58,18 @@ describe('selected snapshot exact publication', () => {
     expect(result[0]).toMatchObject({ status: 'opened', documentId: publishedId, tabId: 'empty', fidelity: 'editable' });
     expect(runtime.linked).toHaveBeenCalledExactlyOnceWith(rows[0].target, publishedId);
     expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+  });
+
+  it('rejects changed tab history even when its document identity is unchanged', async () => {
+    const open = vi.fn<SnapshotOpenRunPorts['open']>().mockImplementation(async () => {
+      publishEmptyTabOpen();
+      const tabs = useDocumentTabsStore.getState();
+      useDocumentTabsStore.setState({ tabs: tabs.tabs.map(tab => tab.session ? { ...tab, session: { ...tab.session, history: { ...tab.session.history } } } : tab) });
+      return { opened: true, fidelity: 'editable' };
+    });
+    const runtime = ports(open);
+    expect((await runSnapshotOpenQueue(rows.slice(0, 1), runtime))[0].status).toBe('unconfirmed');
+    expect(runtime.linked).not.toHaveBeenCalled();
   });
 
   it('treats opened:true without a publication sequence as unconfirmed and stops the queue', async () => {

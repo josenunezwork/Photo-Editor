@@ -30,6 +30,6 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   const document = useEditorStore.getState().document;
   const tabId = useDocumentTabsStore.getState().activeTabId;
   if (!opened || !document || document === before || !tabId || useDocumentTabsStore.getState().tabs.find(tab => tab.id === tabId)?.session?.document !== document) throw new Error(COPY.capacity);
-  rememberProjectDocumentLink(document.id, { projectId: project.id, refId: ref.id });
+  rememberProjectDocumentLink(document.id, { projectId: project.id, refId: ref.id, revisionAtOpen: document.revision });
   return { id: tabId, name: ref.title, document, projectRefId: ref.id };
 }

@@ -1,5 +1,5 @@
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
-import { projectEditorSession, projectEditorThumbnail } from './projectEditorSession';
+import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit } from './projectEditorSession';
 import { projectEditExportFile } from './projectEditExport';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
@@ -216,7 +216,8 @@ export function rememberHubSnapshotOpenLink(
   rememberLink: typeof rememberProjectDocumentLink = rememberProjectDocumentLink,
 ): void {
   if (ref.source.kind !== 'placeholder' && openedDocumentId) {
-    rememberLink(openedDocumentId, { projectId, refId: ref.id });
+    const live = useEditorStore.getState().document;
+    rememberLink(openedDocumentId, { projectId, refId: ref.id, ...(live?.id === openedDocumentId ? { revisionAtOpen: live.revision } : {}) });
   }
 }
 
@@ -299,7 +300,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
   const exportChoice = useProjectExportChoice(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
-  const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => { const session = editSession(ref); return !!ref.originalHandle || !!session && session.document.revision !== (ref.revisionAtAdd ?? 0); });
+  const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => { const session = editSession(ref); return !!ref.originalHandle || projectSessionHasUnsavedEdit(ref, session); });
   const activeTabTitle = useDocumentTabsStore((state) => (
     state.activeTabId === null ? null : state.tabs.find((tab) => tab.id === state.activeTabId)?.title ?? null
   ));
@@ -425,7 +426,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       return result.opened ? { opened: true, fidelity: 'editable' } : { opened: false, reason: PROJECT_SNAPSHOT_OPEN_COPY.refused };
     },
     linked: async (target, documentId) => {
-      rememberProjectDocumentLink(documentId, { projectId: snapshotProjectId, refId: target.id });
+      rememberProjectDocumentLink(documentId, { projectId: snapshotProjectId, refId: target.id, revisionAtOpen: useEditorStore.getState().document?.revision });
       await useLibraryStore.getState().touchProjectOpened(snapshotProjectId, target.id);
     },
   });
@@ -1715,7 +1716,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         >
           {visibleDocuments.map((ref) => {
             const session = editSession(ref);
-            const unsavedEdit = !!session && session.document.revision !== (ref.revisionAtAdd ?? 0);
+            const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
             const edited = unsavedEdit || !!ref.originalHandle;
             const tileThumbnail = projectEditorThumbnail(ref, session?.preview);
             const isPlaceholder = ref.source.kind === 'placeholder';

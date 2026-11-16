@@ -1,3 +1,4 @@
+import { sameSnapshotOpenTabDocuments } from '@/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity';
 import { projectSelectionCanOpen } from './projectSelectedOpenModel';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -138,9 +139,10 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
     });
     const offTabs = useDocumentTabsStore.subscribe((next, previous) => {
       if (visit.observer) visit.observer.tabs(next, previous);
-      else if (next.tabs !== tabs.deref() || previous.tabs !== tabs.deref() || next.activeTabId !== activeTabId
+      else if (!sameSnapshotOpenTabDocuments(next.tabs, tabs.deref() ?? []) || !sameSnapshotOpenTabDocuments(previous.tabs, tabs.deref() ?? []) || next.activeTabId !== activeTabId
         || previous.activeTabId !== activeTabId || next.busy || next.transitioning
         || next.automationLease !== null || next.automationIsolation !== null) retire(visit);
+      else tabs = new WeakRef(next.tabs);
     });
     const offStudio = useCreativeStudioLayoutStore.subscribe((next, previous) => { if (next.open || previous.open) retire(visit); });
     const leavePage = () => retire(visit);

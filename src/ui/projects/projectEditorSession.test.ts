@@ -3,7 +3,7 @@ import { makeSingleLayerDocument } from '@/test/factories';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { projectEditorSession, projectEditorThumbnail } from './projectEditorSession';
+import { projectEditorSession, projectEditorThumbnail, projectSessionHasUnsavedEdit } from './projectEditorSession';
 afterEach(clearProjectDocumentLinks);
 describe('project editor sessions', () => {
   it('uses current editor state for the active tab and its existing thumbnail', () => {
@@ -32,4 +32,12 @@ it('uses the existing tab preview even when it exceeds the durable Library thumb
   const ref = { thumbnail: 'data:image/png;base64,YQ==' } as import('@/lib/library/types').LibraryDocumentRef;
   expect(projectEditorThumbnail(ref, preview)).toBe(preview);
   expect(projectEditorThumbnail(ref, 'https://example.test/photo')).toBe(ref.thumbnail);
+});
+
+it('does not call the initial decoded linked revision an edit', () => {
+  const document = makeSingleLayerDocument();
+  const ref = { id: 'r' } as import('@/lib/library/types').LibraryDocumentRef;
+  const session = { tabId: 't', document, preview: undefined, revisionAtOpen: document.revision };
+  expect(projectSessionHasUnsavedEdit(ref, session)).toBe(false);
+  expect(projectSessionHasUnsavedEdit(ref, { ...session, document: { ...document, revision: document.revision + 1 } })).toBe(true);
 });

@@ -10,7 +10,7 @@ export function projectEditorSession(projectId: string, refId: string, tabs: rea
     const document = tab.id === activeTabId ? live : tab.session?.document;
     if (!document) continue;
     const link = getProjectDocumentLink(document.id);
-    if (link?.projectId === projectId && link.refId === refId) return { tabId: tab.id, document, preview: tab.preview };
+    if (link?.projectId === projectId && link.refId === refId) return { tabId: tab.id, document, preview: tab.preview, revisionAtOpen: link.revisionAtOpen };
   }
   return null;
 }
@@ -19,4 +19,8 @@ export function projectEditorSession(projectId: string, refId: string, tabs: rea
 export function projectEditorThumbnail(ref: LibraryDocumentRef, preview?: string): string | null {
   if (preview && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u.test(preview)) return preview;
   return isBoundedLocalLibraryThumbnail(ref.thumbnail) ? ref.thumbnail : null;
+}
+
+export function projectSessionHasUnsavedEdit(ref: LibraryDocumentRef, session: ReturnType<typeof projectEditorSession>): boolean {
+  return !!session && session.document.revision !== (ref.revisionAtAdd ?? session.revisionAtOpen ?? session.document.revision);
 }
