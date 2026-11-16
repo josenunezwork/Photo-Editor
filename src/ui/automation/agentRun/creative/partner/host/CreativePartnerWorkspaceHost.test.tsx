@@ -861,7 +861,7 @@ describe('Ask production workspace host', () => {
     fireEvent.change(composer, { target: { value: 'Make the glass card navy' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
     expect(dispatch).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.getAllByText(ASK_COPY.engineDisconnected).length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Make the glass card navy')).length).toBeGreaterThan(0));
     expect(screen.queryByText(ASK_REFUSAL_COPY['needs-clarification'])).toBeNull();
     expect(screen.queryByTestId('engine-task')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));

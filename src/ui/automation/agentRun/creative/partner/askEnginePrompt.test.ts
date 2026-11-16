@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import { ASK_COPY } from './askCopy';
+import { decideAskEnginePrompt, isGenerationOnlyRequest, type AskEnginePromptDecision, type AskEnginePromptInput } from './askEnginePrompt';
+
+describe('decideAskEnginePrompt', () => {
+  const cases: ReadonlyArray<{
+    readonly name: string;
+    readonly input: AskEnginePromptInput;
+    readonly expected: AskEnginePromptDecision;
+  }> = [
+    {
+      name: 'draft only',
+      input: {
+        canConnect: true,
+        requestText: 'Make it warmer',
+        hasDraft: true,
+        hasTools: false,
+        onDeviceCannot: false,
+        skippedParts: [],
+        alreadyPrompted: false,
+      },
+      expected: { kind: 'none' },
+    },
+    {
+      name: 'tools only',
+      input: {
+        canConnect: true,
+        requestText: 'Crop to square',
+        hasDraft: false,
+        hasTools: true,
+        onDeviceCannot: true,
+        skippedParts: [],
+        alreadyPrompted: false,
+      },
+      expected: { kind: 'none' },
+    },
+    {
+      name: 'refusal',
+      input: {
+        canConnect: true,
+        requestText: 'Make it look like an oil painting',
+        hasDraft: false,
+        hasTools: false,
+        onDeviceCannot: true,
+        skippedParts: [],
+        alreadyPrompted: false,
+      },
+      expected: {
+        kind: 'full',
+        words: 'Make it look like an oil painting',
+        message: ASK_COPY.enginePromptForRequest('Make it look like an oil painting'),
+      },
+    },
+    {
+      name: 'generation request',
+      input: {
+        canConnect: true,
+        requestText: 'Add a red balloon',
+        hasDraft: false,
+        hasTools: false,
+        onDeviceCannot: true,
+        skippedParts: [],
+        alreadyPrompted: false,
+      },
+      expected: {
+        kind: 'full',
+        words: 'Add a red balloon',
+        message: ASK_COPY.enginePromptForRequest('Add a red balloon'),
+      },
+    },
+    {
+      name: 'second generation request',
+      input: {
+        canConnect: true,
+        requestText: 'Remove the lamppost',
+        hasDraft: false,
+        hasTools: false,
+        onDeviceCannot: true,
+        skippedParts: [],
+        alreadyPrompted: true,
+      },
+      expected: {
+        kind: 'one-line',
+        words: 'Remove the lamppost',
+        linkLabel: ASK_COPY.engineOneLineLink('Remove the lamppost'),
+        forCompoundRemainder: false,
+      },
+    },
+    {
+      name: 'draft + generation part in a compound request',
+      input: {
+        canConnect: true,
+        requestText: 'Warmer and add a red balloon',
+        hasDraft: true,
+        hasTools: false,
+        onDeviceCannot: false,
+        skippedParts: ['Add a red balloon'],
+        alreadyPrompted: false,
+      },
+      expected: {
+        kind: 'one-line',
+        words: 'Add a red balloon',
+        linkLabel: ASK_COPY.engineOneLineLink('Add a red balloon'),
+        forCompoundRemainder: true,
+      },
+    },
+  ];
+
+  it.each(cases)('$name', ({ input, expected }) => {
+    expect(decideAskEnginePrompt(input)).toEqual(expected);
+  });
+
+  it('never shows an engine prompt when connecting is unavailable or tools are offered beside a draft', () => {
+    expect(decideAskEnginePrompt({
+      canConnect: false,
+      requestText: 'Add a red balloon',
+      hasDraft: false,
+      hasTools: false,
+      onDeviceCannot: true,
+      alreadyPrompted: false,
+    })).toEqual({ kind: 'none' });
+
+    expect(decideAskEnginePrompt({
+      canConnect: true,
+      requestText: 'Crop and add a red balloon',
+      hasDraft: true,
+      hasTools: true,
+      onDeviceCannot: false,
+      skippedParts: ['Add a red balloon'],
+      alreadyPrompted: false,
+    })).toEqual({ kind: 'none' });
+  });
+
+  it('recognizes generation-only requests and excludes local adjustments', () => {
+    expect(isGenerationOnlyRequest('Add a red balloon')).toBe(true);
+    expect(isGenerationOnlyRequest('Remove the car')).toBe(true);
+    expect(isGenerationOnlyRequest('Replace the sky with a sunset')).toBe(true);
+    expect(isGenerationOnlyRequest('Extend the photo to the right')).toBe(true);
+    expect(isGenerationOnlyRequest('Add contrast')).toBe(false);
+    expect(isGenerationOnlyRequest('Make it warmer')).toBe(false);
+  });
+});
