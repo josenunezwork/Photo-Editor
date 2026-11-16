@@ -2033,6 +2033,10 @@ export function MenuBar() {
         disabled: option?.disabled ?? true,
         ...(option?.disabledReason ? { disabledReason: option.disabledReason } : {}),
         commandId: fillMode === 'white' ? 'editor.layer.add-white-layer-mask' : fillMode === 'black' ? 'editor.layer.add-black-layer-mask' : fillMode === 'selection' ? 'editor.layer.add-mask-from-selection' : 'editor.layer.add-mask-hide-selection',
+        // Declared, not inferred: "Hide All" and "Hide Selection" start with a
+        // camera verb, and the title rule would file an undoable document
+        // change under 'view'.
+        sideEffect: 'reversible-edit',
         onSelect: () => addLayerMask(fillMode),
       };
     };
@@ -3078,10 +3082,10 @@ export function MenuBar() {
                 disabled: !activeLayer?.hasMask,
                 onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
               },
-              { label: 'Invert Mask', disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
-              { label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
-              { label: 'Show Mask Alone', sideEffect: 'view', disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
-              { label: 'Show Mask Overlay', sideEffect: 'view', shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
+              { commandId: 'editor.layer.invert-mask', label: 'Invert Mask', disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().setLayerMaskProperties(activeLayer.id, { inverted: !activeLayer.maskProperties?.inverted }) },
+              { commandId: 'editor.layer.toggle-mask-link', label: activeLayer?.maskLinked === false ? 'Link Mask' : 'Unlink Mask', disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && useEditorStore.getState().toggleLayerMaskLinked(activeLayer.id) },
+              { commandId: 'editor.layer.show-mask-alone', label: 'Show Mask Alone', sideEffect: 'view', disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'alone') },
+              { commandId: 'editor.layer.show-mask-overlay', label: 'Show Mask Overlay', sideEffect: 'view', shortcut: SHORTCUTS.peekBeforeEffects, disabled: !activeLayer?.hasMask, onSelect: () => document && activeLayer && useMaskViewStore.getState().toggle(document.id, activeLayer.id, 'overlay') },
               { label: 'Apply Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !canApplyMask, onSelect: openApplyLayerMaskDialog },
               { label: 'Delete Layer Mask', sideEffect: 'destructive', managesFocusOnClose: true, disabled: !activeLayer?.hasMask, onSelect: openDeleteLayerMaskDialog },
             ],

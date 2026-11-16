@@ -382,6 +382,11 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'canvas size': ['add a border', 'frame it'],
   'image size': ['make it smaller', 'shrink it'],
   'fit on screen': ['fit to screen'],
+  // The four create rows are titled Reveal/Hide inside Layer > Masks; a search for the noun still lists them first.
+  'reveal all': ['mask', 'add mask', 'layer mask'],
+  'hide all': ['mask', 'add mask', 'layer mask'],
+  'reveal selection': ['mask', 'add mask', 'layer mask'],
+  'hide selection': ['mask', 'add mask', 'layer mask'],
   'show before/after effects': ['compare', 'before and after'],
   'hide before/after effects': ['compare', 'before and after'],
 };
