@@ -120,7 +120,7 @@ export const BOOT_GZIP_BUDGET_BYTES = 700 * KB;
 // The planning session under the owner's delegation moves PSD interop to first
 // use. Node 26.12.1 / zlib 1.2.12 measures 1506.08 kB install precache before
 // the move; the Photoshop codec and vendor graph account for about 90 kB.
-// After the move install precache measures 1416.40 kB, below the accepted
+// After the move install precache measures 1416.60 kB, below the accepted
 // <= 1425 kB target, with a 1460 kB ceiling.
 // Entry and boot ceilings stay fixed; PSD bytes are charged to first use below.
 export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1460 * KB;
@@ -154,7 +154,7 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 730 * KB;
 // chunks loads on the first use of its own feature, so the aggregate bounds total download, not start-up.
 // The planning session under the owner's delegation reserves 720 kB for the
 // non-Agent aggregate after moving the roughly 90 kB PSD codec to first use.
-// It measures 616.75 -> 706.68 kB; this changes download timing, not total bytes.
+// It measures 616.75 -> 706.75 kB; this changes download timing, not total bytes.
 export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 720 * KB;
 // The same rule independently prices agentic's measured 543,103 bytes at
 // 565,000, leaving 21,897 (4.03%); keeping 549 kB leaves only 5,897 bytes.

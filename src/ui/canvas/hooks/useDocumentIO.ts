@@ -3055,7 +3055,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const tone = error instanceof LayeredExportPreflightRefusal ? error.notificationTone : 'error';
         if (tone) {
           try {
-            if (error instanceof PhotoshopSupportUnavailableError) {
+            if (error instanceof PhotoshopSupportUnavailableError && !reviewPrepared) {
               showToast(reason, tone, { label: photoshopSupportCopy.retry, run: () => { void exportLayered(mode, requestedFileName, options); } });
             } else showToast(reason, tone);
           } catch { /* Notification cannot change the native refusal. */ }

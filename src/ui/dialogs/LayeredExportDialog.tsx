@@ -1,3 +1,4 @@
+import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { useId, useRef } from 'react';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, Select, Tooltip } from '@/ui/primitives';
@@ -23,6 +24,7 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
   const pending = phase === 'preparing' || phase === 'requesting' || phase === 'releasing';
   const frozen = phase !== 'editing' && phase !== 'failed';
   const canPrepare = request !== null && !frozen;
+  const retryPhotoshop = phase === 'failed' && state.error === photoshopSupportCopy.unavailable;
   const canChangeSettings = request !== null && phase === 'ready';
   const canDownload = request !== null && phase === 'ready';
   const prepareFromControl = () => { if (canPrepare && composingRef.current !== request) prepare(); };
@@ -89,7 +91,7 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
           <button type="button" aria-disabled={!canChangeSettings} className={secondaryButtonClass}
             onClick={() => { if (canChangeSettings) void changeSettings(); }}>{COPY.changeSettings}</button>
           <button type="button" aria-disabled={!canDownload} className={primaryButtonClass} onClick={downloadFromControl}>{COPY.download}</button>
-        </> : <button type="button" aria-disabled={!canPrepare} className={primaryButtonClass} onClick={prepareFromControl}>{COPY.prepare}</button>}
+        </> : <button type="button" aria-disabled={!canPrepare} className={primaryButtonClass} onClick={prepareFromControl}>{retryPhotoshop ? photoshopSupportCopy.retry : COPY.prepare}</button>}
       </div>
     </form>
   </Dialog>;
