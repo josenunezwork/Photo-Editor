@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
