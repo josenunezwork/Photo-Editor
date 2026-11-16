@@ -362,61 +362,89 @@ export async function captureRawTextureSnapshotAsync(
   const pbos: Array<{ pbo: WebGLBuffer | null; elementOffset: number; elementLength: number }> = [];
   let sync: WebGLSync | null = null;
   try {
-    const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-    const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
-    const previousPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
-    const previousPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
-    const previousPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
-    const viewportValue = gl.getParameter(gl.VIEWPORT) as Int32Array;
-    const previousViewport: readonly [number, number, number, number] = [
-      viewportValue[0] ?? 0,
-      viewportValue[1] ?? 0,
-      viewportValue[2] ?? 1,
-      viewportValue[3] ?? 1,
-    ];
     const framebuffer = gl.createFramebuffer();
     if (!framebuffer) {
       throw new Error('Unable to create a framebuffer for raw texture capture.');
     }
-
+    let submissionSliceStart = performance.now();
     try {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-      gl.framebufferTexture2D(
-        gl.FRAMEBUFFER,
-        gl.COLOR_ATTACHMENT0,
-        gl.TEXTURE_2D,
-        texture.handle,
-        0,
-      );
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-        throw new Error('Texture is not framebuffer-complete for raw recovery capture.');
-      }
-      gl.viewport(0, 0, texture.width, texture.height);
-      gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
-      gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
-      gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
-      gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
-      throwOnGlError(gl, 'Preparing async raw texture capture');
-      const format = singleChannel ? gl.RED : gl.RGBA;
-      const type = storage === 'rgba16f-float32' ? gl.FLOAT : storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
       for (let stripY = 0; stripY < texture.height; stripY += maxStripRows) {
-        const rows = Math.min(maxStripRows, texture.height - stripY);
-        const stripBytes = rows * rowBytes;
-        const pbo = gl.createBuffer();
-        if (!pbo) {
-          throw new Error('Unable to create PIXEL_PACK_BUFFER for raw texture capture.');
+        const previousFramebuffer = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        const previousReadFramebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+        const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+        const previousPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
+        const previousPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
+        const previousPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+        const viewportValue = gl.getParameter(gl.VIEWPORT) as Int32Array;
+        const previousViewport: readonly [number, number, number, number] = [
+          viewportValue[0] ?? 0,
+          viewportValue[1] ?? 0,
+          viewportValue[2] ?? 1,
+          viewportValue[3] ?? 1,
+        ];
+        try {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+          gl.framebufferTexture2D(
+            gl.FRAMEBUFFER,
+            gl.COLOR_ATTACHMENT0,
+            gl.TEXTURE_2D,
+            texture.handle,
+            0,
+          );
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+            throw new Error('Texture is not framebuffer-complete for raw recovery capture.');
+          }
+          gl.viewport(0, 0, texture.width, texture.height);
+          gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+          gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
+          gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
+          gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
+          throwOnGlError(gl, 'Preparing async raw texture capture');
+          const rows = Math.min(maxStripRows, texture.height - stripY);
+          const pbo = gl.createBuffer();
+          if (!pbo) {
+            throw new Error('Unable to create PIXEL_PACK_BUFFER for raw texture capture.');
+          }
+          pbos.push({
+            pbo,
+            elementOffset: (stripY * rowBytes) / bytesPerElement,
+            elementLength: (rows * rowBytes) / bytesPerElement,
+          });
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+          gl.bufferData(gl.PIXEL_PACK_BUFFER, rows * rowBytes, gl.STREAM_READ);
+          const format = singleChannel ? gl.RED : gl.RGBA;
+          const type = storage === 'rgba16f-float32' ? gl.FLOAT : storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+          gl.readPixels(0, stripY, texture.width, rows, format, type, 0);
+          // Error queries can wait for GPU work. Check one bounded strip before yielding so no other caller consumes its error.
+          throwOnGlError(gl, 'Submitting async raw texture capture strip');
+        } finally {
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
+          gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
+          gl.pixelStorei(gl.PACK_ROW_LENGTH, previousPackRowLength);
+          gl.pixelStorei(gl.PACK_SKIP_ROWS, previousPackSkipRows);
+          gl.pixelStorei(gl.PACK_SKIP_PIXELS, previousPackSkipPixels);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousReadFramebuffer);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousFramebuffer);
+          gl.viewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
         }
-        pbos.push({
-          pbo,
-          elementOffset: (stripY * rowBytes) / bytesPerElement,
-          elementLength: stripBytes / bytesPerElement,
-        });
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-        gl.bufferData(gl.PIXEL_PACK_BUFFER, stripBytes, gl.STREAM_READ);
-        gl.readPixels(0, stripY, texture.width, rows, format, type, 0);
+        // Without a mutation witness submission remains atomic; yielding could otherwise mix two texture versions.
+        if (
+          initialGeneration !== undefined
+          && stripY + maxStripRows < texture.height
+          && performance.now() - submissionSliceStart >= 3.5
+        ) {
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+          if (
+            signal?.aborted
+            || gl.isContextLost()
+            || (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration !== initialGeneration
+          ) {
+            throw new Error('Raw texture capture invalidated during strip submission.');
+          }
+          submissionSliceStart = performance.now();
+        }
       }
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
       sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (!sync) {
         throw new Error('Unable to create GPU fence for raw texture capture.');
@@ -424,13 +452,6 @@ export async function captureRawTextureSnapshotAsync(
       gl.flush();
       throwOnGlError(gl, 'Submitting async raw texture capture');
     } finally {
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
-      gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
-      gl.pixelStorei(gl.PACK_ROW_LENGTH, previousPackRowLength);
-      gl.pixelStorei(gl.PACK_SKIP_ROWS, previousPackSkipRows);
-      gl.pixelStorei(gl.PACK_SKIP_PIXELS, previousPackSkipPixels);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
-      gl.viewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
       gl.deleteFramebuffer(framebuffer);
     }
 
