@@ -429,4 +429,142 @@ describe('coalesced multi-tile history readback', () => {
     expect(createLayerTexture).toHaveBeenCalledTimes(1);
     expect(adoptLayerTexture).toHaveBeenCalledExactlyOnceWith('backup-2', backupTex);
   });
+
+  it('materializes sibling lazy backups before full-layer Undo/Redo and releases recycled staging on paging', () => {
+    const tileStore = new Map<string, [number, number]>([['photo', [10, 20]]]);
+    const makeTex = (id: string) => ({
+      id,
+      width: 512,
+      height: 256,
+      internalFormat: 1,
+      format: 5,
+      type: 8,
+      handle: { id } as unknown as WebGLTexture,
+      destroy: vi.fn(),
+    }) as unknown as Texture & { id: string; destroy: ReturnType<typeof vi.fn> };
+    const textures = new Map<string, Texture & { id: string; destroy: ReturnType<typeof vi.fn> }>([
+      ['photo', makeTex('photo')],
+    ]);
+
+    const compositor = Object.create(Compositor.prototype) as Record<string, unknown> & {
+      beginLazyLayerBackup: (sourceId: string, targetId: string) => boolean;
+      ensureLazyBackupBeforeRegionWrite: (backupId: string, layerId: string, rect: { x: number; y: number; w: number; h: number }) => void;
+      restoreLayerTexture: (sourceId: string, targetId: string) => boolean;
+      disposeBackupResource: (backupId: string) => void;
+      prepareForDocumentPaging: (documentId: string, resourceIds?: readonly string[]) => void;
+      releaseDocumentPagingResources: (documentId: string, resourceIds?: readonly string[], releaseAllTransient?: boolean) => void;
+      recycledBackupTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
+      cloneMergedSourceTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
+      lazyLayerBackups: Map<string, unknown>;
+    };
+    compositor.gl = { blitFramebuffer: vi.fn() };
+    compositor.lazyLayerBackups = new Map();
+    compositor.recycledBackupTexture = null;
+    compositor.recycledBackupSourceId = null;
+    compositor.recycledMaskBackupTexture = null;
+    compositor.recycledMaskBackupSourceId = null;
+    compositor.coverageStrokeTexture = null;
+    compositor.coverageStrokeLayerId = null;
+    compositor.imageRegionTexture = null;
+    compositor.gpuCoverageTexture = null;
+    compositor.gpuCoverageScratchTexture = null;
+    compositor.cloneMergedSourceTexture = makeTex('clone-merged');
+    compositor.cloneMergedDocumentId = 'doc-1';
+    compositor.materializeLayerPreviewTexture = vi.fn();
+    compositor.bumpLayerSourceRevision = vi.fn();
+    compositor.invalidate = vi.fn();
+    compositor.sourceRevisions = new Map();
+    compositor.blitLazyBackupTiles = (
+      source: Texture & { id: string },
+      dest: Texture & { id: string },
+      _w: number,
+      _h: number,
+      _tx: number,
+      _ty: number,
+      mask: Uint8Array,
+      matchValue: number,
+    ) => {
+      const srcTiles = tileStore.get(source.id)!;
+      const dstTiles = tileStore.get(dest.id)!;
+      for (let i = 0; i < 2; i += 1) {
+        if (mask[i] === matchValue) {
+          dstTiles[i] = srcTiles[i]!;
+        }
+      }
+    };
+    compositor.copyTextureChecked = (source: Texture & { id: string }, dest: Texture & { id: string }) => {
+      const srcTiles = tileStore.get(source.id)!;
+      tileStore.set(dest.id, [srcTiles[0], srcTiles[1]]);
+      return true;
+    };
+    compositor.resources = {
+      getTexture: (id: string) => textures.get(id) ?? null,
+      createLayerTexture: (id: string) => {
+        const tex = makeTex(id);
+        textures.set(id, tex);
+        tileStore.set(id, [-1, -1]);
+        return tex;
+      },
+      adoptLayerTexture: (id: string, tex: Texture & { id: string; destroy: ReturnType<typeof vi.fn> }) => {
+        tex.id = id;
+        textures.set(id, tex);
+        tileStore.set(id, [-1, -1]);
+        return tex;
+      },
+      takeLayerTexture: (id: string) => {
+        const tex = textures.get(id) ?? null;
+        textures.delete(id);
+        tileStore.delete(id);
+        return tex;
+      },
+      dispose: (id: string) => {
+        textures.delete(id);
+        tileStore.delete(id);
+      },
+    };
+
+    expect(compositor.beginLazyLayerBackup('photo', 'before-stroke')).toBe(true);
+    compositor.ensureLazyBackupBeforeRegionWrite('before-stroke', 'photo', { x: 10, y: 10, w: 64, h: 64 });
+    tileStore.get('photo')![0] = 99;
+
+    // Full-layer History fallback creates `after-stroke` lazily without touching any tiles.
+    expect(compositor.beginLazyLayerBackup('photo', 'after-stroke')).toBe(true);
+    expect(tileStore.get('after-stroke')).toEqual([-1, -1]);
+
+    // Undo must materialize `after-stroke` to [99, 20] before restoring `photo` to [10, 20].
+    expect(compositor.restoreLayerTexture('before-stroke', 'photo')).toBe(true);
+    expect(tileStore.get('photo')).toEqual([10, 20]);
+    expect(tileStore.get('after-stroke')).toEqual([99, 20]);
+
+    // Redo must materialize `before-stroke`'s untouched tile 1 ([10, 20]) before overwriting `photo`.
+    expect(compositor.restoreLayerTexture('after-stroke', 'photo')).toBe(true);
+    expect(tileStore.get('photo')).toEqual([99, 20]);
+    expect(tileStore.get('before-stroke')).toEqual([10, 20]);
+    expect(compositor.restoreLayerTexture('before-stroke', 'photo')).toBe(true);
+    expect(tileStore.get('photo')).toEqual([10, 20]);
+
+    // Paging materializes remaining lazy backups before eviction and releases recycled staging textures.
+    expect(compositor.beginLazyLayerBackup('photo', 'paged-backup')).toBe(true);
+    compositor.prepareForDocumentPaging('doc-1', ['photo', 'paged-backup']);
+    expect(compositor.lazyLayerBackups.has('paged-backup')).toBe(false);
+    expect(tileStore.get('paged-backup')).toEqual([10, 20]);
+
+    expect(compositor.beginLazyLayerBackup('photo', 'recycle-me')).toBe(true);
+    compositor.disposeBackupResource('recycle-me');
+    const recycled = compositor.recycledBackupTexture!;
+    const merged = compositor.cloneMergedSourceTexture!;
+    expect(recycled).not.toBeNull();
+
+    // Inactive paging of another document keeps doc-1's recycled backup and merged clone source intact.
+    compositor.releaseDocumentPagingResources('doc-2', ['other-layer'], false);
+    expect(compositor.recycledBackupTexture).toBe(recycled);
+    expect(compositor.cloneMergedSourceTexture).toBe(merged);
+
+    // Inactive paging of doc-1 frees both doc-1-owned staging textures.
+    compositor.releaseDocumentPagingResources('doc-1', ['photo'], false);
+    expect(recycled.destroy).toHaveBeenCalledTimes(1);
+    expect(merged.destroy).toHaveBeenCalledTimes(1);
+    expect(compositor.recycledBackupTexture).toBeNull();
+    expect(compositor.cloneMergedSourceTexture).toBeNull();
+  });
 });

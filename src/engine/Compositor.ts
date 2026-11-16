@@ -1179,10 +1179,15 @@ export class Compositor {
   private liquifyTexture: Texture | null = null;
   // Reused per-stroke coverage texture for dirty-rect brush uploads (texSubImage2D per move).
   private coverageStrokeTexture: Texture | null = null;
+  private coverageStrokeLayerId: string | null = null;
   /** Reused dirty-rectangle staging texture for {@link applyImageRegionToDrawable}. */
   private imageRegionTexture: Texture | null = null;
   /** Single-slot recycled GPU backup texture to avoid per-stroke 48 MP allocation and zero-fill. */
   private recycledBackupTexture: Texture | null = null;
+  private recycledBackupSourceId: string | null = null;
+  private recycledMaskBackupTexture: Texture | null = null;
+  private recycledMaskBackupSourceId: string | null = null;
+  private readonly maskBackupOrigins = new Map<string, string>();
   private gpuBrushDabProgram: Program | null = null;
   private gpuBrushDabSeqProgram: Program | null = null;
   private gpuPaintCoverageProgram: Program | null = null;
@@ -1192,6 +1197,7 @@ export class Compositor {
   private gpuCoverageTexture: Texture | null = null;
   private gpuCoverageScratchTexture: Texture | null = null;
   private cloneMergedSourceTexture: Texture | null = null;
+  private cloneMergedDocumentId: string | null = null;
   private gpuCoverageState: {
     strokeKey: string;
     scale: number;
@@ -1252,6 +1258,7 @@ export class Compositor {
   }
 
   uploadScaledImageToLayer(layerId: string, source: TexImageSource, targetWidth: number, targetHeight: number): void {
+    this.materializeLazyBackupsForSource(layerId);
     const sourceSize = getTexImageSourceSize(source);
     const exactMatch = sourceSize.width === targetWidth && sourceSize.height === targetHeight;
     if (exactMatch) {
@@ -1291,6 +1298,7 @@ export class Compositor {
   }
 
   uploadPixelsToLayer(layerId: string, width: number, height: number, pixels: Uint8Array): void {
+    this.materializeLazyBackupsForSource(layerId);
     this.previewTargetSizes.delete(layerId);
     const destination = this.resources.ensureLayerTexture(layerId, width, height);
     const temp = new Texture(this.gl, {
@@ -2506,18 +2514,103 @@ export class Compositor {
   private releaseStrokeStagingTextures(): void {
     this.coverageStrokeTexture?.destroy();
     this.coverageStrokeTexture = null;
+    this.coverageStrokeLayerId = null;
     this.imageRegionTexture?.destroy();
     this.imageRegionTexture = null;
     this.recycledBackupTexture?.destroy();
     this.recycledBackupTexture = null;
+    this.recycledBackupSourceId = null;
+    this.recycledMaskBackupTexture?.destroy();
+    this.recycledMaskBackupTexture = null;
+    this.recycledMaskBackupSourceId = null;
     this.gpuCoverageTexture?.destroy();
     this.gpuCoverageTexture = null;
     this.gpuCoverageScratchTexture?.destroy();
     this.gpuCoverageScratchTexture = null;
     this.cloneMergedSourceTexture?.destroy();
     this.cloneMergedSourceTexture = null;
+    this.cloneMergedDocumentId = null;
     this.gpuCoverageState = null;
     releaseCachedTileAtlas(this.gl);
+  }
+
+  /**
+   * Materializes any demand-paged backups whose source or backup id belongs to
+   * a document about to be paged out, so cold storage receives complete pixels
+   * before source textures are evicted.
+   */
+  prepareForDocumentPaging(documentId: string, resourceIds?: readonly string[]): void {
+    if (!this.lazyLayerBackups || this.lazyLayerBackups.size === 0) {
+      return;
+    }
+    const owned = new Set(resourceIds ?? (this.resources.documentResourceIds?.(documentId) ?? []));
+    for (const [backupId, lazy] of [...this.lazyLayerBackups.entries()]) {
+      if (owned.size === 0 || owned.has(backupId) || owned.has(lazy.sourceId)) {
+        this.materializeLazyBackup(backupId);
+      }
+    }
+  }
+
+  /**
+   * Releases Compositor-owned recycled backups, stroke staging buffers, and
+   * transient composite targets when a document pages out. Active-tab
+   * transitions pass `releaseAllTransient = true` so the outgoing document's
+   * unmanaged textures leave VRAM alongside its ResourceManager entries;
+   * background visits pass `false` so the visible document keeps its warm state.
+   */
+  releaseDocumentPagingResources(
+    documentId: string,
+    resourceIds?: readonly string[],
+    releaseAllTransient = false,
+  ): void {
+    const owned = new Set(resourceIds ?? (this.resources.documentResourceIds?.(documentId) ?? []));
+    if (this.processedMasks && owned.size > 0) {
+      for (const id of owned) {
+        const cached = this.processedMasks.get(id);
+        if (cached) {
+          this.pool.release(cached.result);
+          this.processedMasks.delete(id);
+        }
+      }
+    }
+    if (releaseAllTransient) {
+      this.releaseStrokeStagingTextures();
+      this.accumulatorA?.destroy();
+      this.accumulatorB?.destroy();
+      this.accumulatorA = null;
+      this.accumulatorB = null;
+      this.cachedComposite = null;
+      this.cachedRootScopeKey = null;
+      this.cachedRootEntryKeys = null;
+      this.penultimateComposite = null;
+      this.penultimateEntryKeys = null;
+      this.cachedWidth = 0;
+      this.cachedHeight = 0;
+      this.pendingDirty = null;
+      this.pool?.releaseIdle();
+      this.invalidate();
+      return;
+    }
+    if (this.recycledBackupTexture && this.recycledBackupSourceId && owned.has(this.recycledBackupSourceId)) {
+      this.recycledBackupTexture.destroy();
+      this.recycledBackupTexture = null;
+      this.recycledBackupSourceId = null;
+    }
+    if (this.recycledMaskBackupTexture && this.recycledMaskBackupSourceId && owned.has(this.recycledMaskBackupSourceId)) {
+      this.recycledMaskBackupTexture.destroy();
+      this.recycledMaskBackupTexture = null;
+      this.recycledMaskBackupSourceId = null;
+    }
+    if (this.coverageStrokeTexture && this.coverageStrokeLayerId && owned.has(this.coverageStrokeLayerId)) {
+      this.coverageStrokeTexture.destroy();
+      this.coverageStrokeTexture = null;
+      this.coverageStrokeLayerId = null;
+    }
+    if (this.cloneMergedSourceTexture && this.cloneMergedDocumentId === documentId) {
+      this.cloneMergedSourceTexture.destroy();
+      this.cloneMergedSourceTexture = null;
+      this.cloneMergedDocumentId = null;
+    }
   }
 
   /**
@@ -2529,6 +2622,7 @@ export class Compositor {
     const coverage = this.coverageStrokeTexture;
     const region = this.imageRegionTexture;
     const recycled = this.recycledBackupTexture;
+    const recycledMask = this.recycledMaskBackupTexture;
     const gpuCov = this.gpuCoverageTexture;
     const gpuScratch = this.gpuCoverageScratchTexture;
     const cloneMerged = this.cloneMergedSourceTexture;
@@ -2537,6 +2631,7 @@ export class Compositor {
     return (coverage ? coverage.width * coverage.height * 4 : 0)
       + (region ? region.width * region.height * 4 : 0)
       + (recycled ? recycled.width * recycled.height * backupPixelBytes : 0)
+      + (recycledMask ? recycledMask.width * recycledMask.height * 4 : 0)
       + (gpuCov ? gpuCov.width * gpuCov.height * gpuCovBytes : 0)
       + (gpuScratch ? gpuScratch.width * gpuScratch.height * gpuCovBytes : 0)
       + (cloneMerged ? cloneMerged.width * cloneMerged.height * backupPixelBytes : 0);
@@ -2801,11 +2896,17 @@ export class Compositor {
   }
 
   restoreDrawableTiles(layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]): void {
+    if (kind === 'layer') {
+      this.materializeLazyBackupsForSource(layerId);
+    }
     this.resources.restoreDrawableTiles(layerId, kind, tiles);
     this.bumpLayerSourceRevision(layerId);
   }
 
   restoreDrawableTilesChecked(layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]): void {
+    if (kind === 'layer') {
+      this.materializeLazyBackupsForSource(layerId);
+    }
     this.resources.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -2835,11 +2936,25 @@ export class Compositor {
    */
   disposeBackupResource(backupId: string): void {
     if (this.lazyLayerBackups?.has(backupId)) {
+      const sourceId = this.lazyLayerBackups.get(backupId)?.sourceId ?? null;
       this.lazyLayerBackups.delete(backupId);
       const recycled = this.resources.takeLayerTexture?.(backupId) ?? null;
       if (recycled) {
         this.recycledBackupTexture?.destroy();
         this.recycledBackupTexture = recycled;
+        this.recycledBackupSourceId = sourceId;
+        this.sourceRevisions?.delete(backupId);
+        return;
+      }
+    }
+    if (this.maskBackupOrigins?.has(backupId)) {
+      const sourceId = this.maskBackupOrigins.get(backupId) ?? null;
+      this.maskBackupOrigins.delete(backupId);
+      const recycled = this.resources.takeLayerTexture?.(backupId) ?? null;
+      if (recycled) {
+        this.recycledMaskBackupTexture?.destroy();
+        this.recycledMaskBackupTexture = recycled;
+        this.recycledMaskBackupSourceId = sourceId;
         this.sourceRevisions?.delete(backupId);
         return;
       }
@@ -3811,6 +3926,7 @@ export class Compositor {
 
   copyLayerTexture(sourceId: string, targetId: string): boolean {
     this.materializeLazyBackup(sourceId);
+    this.materializeLazyBackupsForSource(targetId);
     this.materializeLayerPreviewTexture(sourceId);
     const source = this.resources.getTexture(sourceId);
 
@@ -3844,6 +3960,7 @@ export class Compositor {
    */
   stageLayerBackup(sourceId: string, targetId: string): boolean {
     this.materializeLazyBackup(sourceId);
+    this.materializeLazyBackupsForSource(targetId);
     this.materializeLayerPreviewTexture(sourceId);
     const source = this.resources.getTexture(sourceId);
     if (!source || sourceId === targetId) {
@@ -3870,27 +3987,32 @@ export class Compositor {
 
   /**
    * Pre-warms GPU paint programs and the single-slot recycled stroke backup
-   * texture during pointer hover so the first stroke on a newly opened 24–50 MP
-   * layer pays neither shader link nor ANGLE robust-resource zero-fill at pointer-down.
+   * texture during pointer hover or after full-resolution presentation so the
+   * first stroke on a newly opened 24–50 MP drawable pays neither shader link
+   * nor ANGLE robust-resource zero-fill at pointer-down.
    */
-  warmStrokeBackup(sourceId: string): void {
+  warmStrokeBackup(sourceId: string, kind: DrawableKind = 'layer'): void {
     if (this.disposed || this.isContextLost()) {
       return;
     }
     this.ensureGpuPaintPrograms();
-    if (this.lazyLayerBackups && this.lazyLayerBackups.size > 0) {
+    if (kind === 'layer' && this.previewTargetSizes?.has(sourceId)) {
       return;
     }
-    const source = this.resources.getTexture(sourceId);
+    if (kind === 'layer' && this.lazyLayerBackups && this.lazyLayerBackups.size > 0) {
+      return;
+    }
+    const source = kind === 'mask' ? this.resources.getMask(sourceId) : this.resources.getTexture(sourceId);
     const maybeGl = this.gl as Partial<WebGL2RenderingContext>;
     if (
       !source
       || typeof maybeGl.blitFramebuffer !== 'function'
       || typeof this.resources.takeLayerTexture !== 'function'
+      || (kind === 'mask' && typeof this.resources.createMaskBackupTexture !== 'function')
     ) {
       return;
     }
-    const existing = this.recycledBackupTexture;
+    const existing = kind === 'mask' ? this.recycledMaskBackupTexture : this.recycledBackupTexture;
     if (
       existing
       && existing.width === source.width
@@ -3899,15 +4021,31 @@ export class Compositor {
       && existing.format === source.format
       && existing.type === source.type
     ) {
+      if (kind === 'mask') {
+        this.recycledMaskBackupSourceId = sourceId;
+      } else {
+        this.recycledBackupSourceId = sourceId;
+      }
       return;
     }
-    const warmId = '__warm_stroke_backup__';
+    const warmId = kind === 'mask' ? '__warm_mask_stroke_backup__' : '__warm_stroke_backup__';
     try {
-      this.resources.createLayerTexture(warmId, source.width, source.height);
+      if (kind === 'mask') {
+        this.resources.createMaskBackupTexture(warmId, source.width, source.height);
+      } else {
+        this.resources.createLayerTexture(warmId, source.width, source.height);
+      }
       const tex = this.resources.takeLayerTexture(warmId);
       if (!tex) return;
-      this.recycledBackupTexture?.destroy();
-      this.recycledBackupTexture = tex;
+      if (kind === 'mask') {
+        this.recycledMaskBackupTexture?.destroy();
+        this.recycledMaskBackupTexture = tex;
+        this.recycledMaskBackupSourceId = sourceId;
+      } else {
+        this.recycledBackupTexture?.destroy();
+        this.recycledBackupTexture = tex;
+        this.recycledBackupSourceId = sourceId;
+      }
       const gl = this.gl;
       const prevReadFbo = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
       const prevDrawFbo = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
@@ -3948,6 +4086,7 @@ export class Compositor {
    */
   beginLazyLayerBackup(sourceId: string, targetId: string): boolean {
     this.materializeLazyBackup(sourceId);
+    this.materializeLazyBackupsForSource(targetId);
     this.materializeLayerPreviewTexture(sourceId);
     const source = this.resources.getTexture(sourceId);
     if (!source || sourceId === targetId) {
@@ -3973,6 +4112,7 @@ export class Compositor {
           && typeof this.resources.adoptLayerTexture === 'function'
         ) {
           this.recycledBackupTexture = null;
+          this.recycledBackupSourceId = null;
           this.resources.adoptLayerTexture(targetId, recycled);
         } else {
           this.resources.createLayerTexture(targetId, source.width, source.height);
@@ -4001,6 +4141,15 @@ export class Compositor {
   restoreLayerTexture(sourceId: string, targetId: string): boolean {
     const lazy = this.lazyLayerBackups?.get(sourceId);
     if (lazy && lazy.sourceId === targetId && typeof (this.gl as Partial<WebGL2RenderingContext>).blitFramebuffer === 'function') {
+      // Materialize any sibling lazy backup referencing `targetId` (such as a
+      // full-layer post-stroke `finalId`) before restoring pre-stroke tiles over `targetId`.
+      if (this.lazyLayerBackups) {
+        for (const [otherId, otherLazy] of [...this.lazyLayerBackups.entries()]) {
+          if (otherId !== sourceId && otherLazy.sourceId === targetId) {
+            this.materializeLazyBackup(otherId);
+          }
+        }
+      }
       const backup = this.resources.getTexture(sourceId);
       const destination = this.resources.getTexture(targetId);
       if (
@@ -4081,7 +4230,25 @@ export class Compositor {
       return;
     }
 
-    const destination = this.resources.createMaskBackupTexture(targetId, source.width, source.height);
+    let destination: Texture;
+    const recycled = this.recycledMaskBackupTexture;
+    if (
+      recycled
+      && !this.resources.getTexture?.(targetId)
+      && recycled.width === source.width
+      && recycled.height === source.height
+      && recycled.internalFormat === source.internalFormat
+      && recycled.format === source.format
+      && recycled.type === source.type
+      && typeof this.resources.adoptLayerTexture === 'function'
+    ) {
+      this.recycledMaskBackupTexture = null;
+      this.recycledMaskBackupSourceId = null;
+      destination = this.resources.adoptLayerTexture(targetId, recycled);
+    } else {
+      destination = this.resources.createMaskBackupTexture(targetId, source.width, source.height);
+    }
+    this.maskBackupOrigins?.set(targetId, layerId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(targetId);
   }
@@ -4255,6 +4422,7 @@ export class Compositor {
     } else if (coverageTexture.width !== width || coverageTexture.height !== height) {
       coverageTexture.resize(width, height);
     }
+    this.coverageStrokeLayerId = layerId;
 
     coverageTexture.uploadSubPixels(rx, ry, rw, rh, coverage, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
 
@@ -4397,11 +4565,13 @@ export class Compositor {
     }
 
     let paintTexture = this.imageRegionTexture;
+    const allocW = Math.min(width, Math.max(rw, Math.ceil(rw / 256) * 256));
+    const allocH = Math.min(height, Math.max(rh, Math.ceil(rh / 256) * 256));
 
     if (!paintTexture) {
       paintTexture = new Texture(this.gl, {
-        width: rw,
-        height: rh,
+        width: allocW,
+        height: allocH,
         internalFormat: this.gl.RGBA8,
         format: this.gl.RGBA,
         type: this.gl.UNSIGNED_BYTE,
@@ -4409,11 +4579,19 @@ export class Compositor {
         wrap: this.gl.CLAMP_TO_EDGE,
       });
       this.imageRegionTexture = paintTexture;
-    } else if (paintTexture.width !== rw || paintTexture.height !== rh) {
-      paintTexture.resize(rw, rh);
+    } else if (
+      paintTexture.width < rw
+      || paintTexture.height < rh
+      || paintTexture.width > width
+      || paintTexture.height > height
+    ) {
+      paintTexture.resize(
+        Math.min(width, Math.max(allocW, Math.min(width, paintTexture.width))),
+        Math.min(height, Math.max(allocH, Math.min(height, paintTexture.height))),
+      );
     }
 
-    paintTexture.uploadPixels(pixels.subarray(0, rw * rh * 4), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+    paintTexture.uploadSubPixels(0, 0, rw, rh, pixels.subarray(0, rw * rh * 4), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
 
     // Top-left row `ry` lands at framebuffer rows measured from the top, so the
     // bottom-left scissor origin flips Y.
@@ -4790,6 +4968,11 @@ export class Compositor {
       return false;
     }
     try {
+      for (const layer of document.layers) {
+        if (layer.type === 'raster' && layer.visible) {
+          this.materializeLayerPreviewTexture(layer.id);
+        }
+      }
       const source = this.directSingleLayerSampleTexture(document) ?? this.composite(document).texture;
       if (source.width !== document.width || source.height !== document.height) {
         return false;
@@ -4816,6 +4999,7 @@ export class Compositor {
         merged.resize(document.width, document.height);
       }
       this.copyTexture(source, merged);
+      this.cloneMergedDocumentId = document.id;
       return true;
     } catch {
       return false;
@@ -6891,6 +7075,13 @@ export class Compositor {
     writeRect: { x: number; y: number; w: number; h: number },
     extraReadRect?: { x: number; y: number; w: number; h: number } | null,
   ): void {
+    if (this.lazyLayerBackups && this.lazyLayerBackups.size > 0) {
+      for (const [otherId, otherLazy] of [...this.lazyLayerBackups.entries()]) {
+        if (otherId !== backupId && otherLazy.sourceId === layerId) {
+          this.materializeLazyBackup(otherId);
+        }
+      }
+    }
     const lazy = this.lazyLayerBackups?.get(backupId);
     if (!lazy) return;
     if (lazy.sourceId !== layerId) {
@@ -7004,8 +7195,17 @@ export class Compositor {
     const source = this.resources.getTexture(lazy.sourceId);
     const backup = this.resources.getTexture(backupId);
     if (!source || !backup) return;
+    let hadUncopied = false;
+    for (let i = 0; i < lazy.copiedTiles.length; i += 1) {
+      if (lazy.copiedTiles[i] === 0) {
+        hadUncopied = true;
+        break;
+      }
+    }
+    if (!hadUncopied) return;
     this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.copiedTiles, 0);
     lazy.copiedTiles.fill(1);
+    this.sourceRevisions?.set(backupId, (this.sourceRevisions.get(backupId) ?? 0) + 1);
   }
 
   private materializeLazyBackupsForSource(layerId: string): void {
