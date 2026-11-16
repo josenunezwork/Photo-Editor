@@ -698,7 +698,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     let bytes: Uint8Array;
     let digest: string | null = null;
     let prebuiltFloatMask: Float32Array | null = null;
-    const expectedPrefix = `a8:${sourceDocument.width}x${sourceDocument.height}:${alpha8.length}:`;
+    // An identifier, not copy: the ASCII x is part of the mask digest format.
+    const expectedPrefix = `a8:${[sourceDocument.width, sourceDocument.height].join('x')}:${alpha8.length}:`;
     if (precomputed && precomputed.digest.startsWith(expectedPrefix)) {
       bytes = precomputed.ownedAlpha8 ? alpha8 : alpha8.slice();
       digest = precomputed.digest;

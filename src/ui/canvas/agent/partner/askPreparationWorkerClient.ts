@@ -55,7 +55,8 @@ async function chunkedAlpha8Digest(
     { signal },
   );
   if (!completed) return null;
-  return `a8:${width}x${height}:${alpha8.length}:${first >>> 0}:${second >>> 0}`;
+  // An identifier, not copy: the ASCII x is part of the mask digest format.
+  return `a8:${[width, height].join('x')}:${alpha8.length}:${first >>> 0}:${second >>> 0}`;
 }
 
 async function chunkedFlippedFloatMask(

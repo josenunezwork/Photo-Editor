@@ -1786,7 +1786,8 @@ export function canDraftCreativeAssignmentInRegionV1(
     height,
     mapping: 'identity-v1' as const,
     maskGeneration: 0,
-    maskDigest: `a8:${width}x${height}:${width * height}:1:255`,
+    // An identifier, not copy: the ASCII x is part of the mask digest format.
+    maskDigest: `a8:${[width, height].join('x')}:${(width * height).toString()}:1:255`,
     provenance: 'drawn' as const,
     polarity: 'edit-inside' as const,
   };

@@ -1,5 +1,6 @@
 import { deltaE2000Srgb8, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import { dilate, erode, nearestSiteIndex, squaredDistanceTransform } from './morphology';
@@ -335,8 +336,8 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     check: 'size',
     passed: sizeOk,
     value: Math.max(W, H),
-    limit: `${expectedSize.width}x${expectedSize.height}`,
-    detail: `${W}x${H}`,
+    limit: dimensionText(expectedSize.width, expectedSize.height),
+    detail: dimensionText(W, H),
   });
 
   if (!sizeOk) {
