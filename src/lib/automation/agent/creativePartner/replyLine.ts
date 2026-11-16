@@ -55,7 +55,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyDark: 'Already dark enough.',
   alreadyHighContrast: 'Already high contrast.',
   alreadyVivid: 'Already as vivid as this photo allows.',
-  featurelessBackground: 'The background is already smooth — there is nothing to blur.',
+  alreadySoftBackground: (amountText: string) => `Blurred, ${amountText} (already soft)`,
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
@@ -177,6 +177,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   skipped?: readonly string[];
   requestedScope?: CreativeAssignmentScopeV1;
   targetForRegion?: (region: CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
+  backgroundAlreadySoft?: boolean;
 }>): CreativeAssignmentReplyV1 | null {
   const before = parseCreativeAssignmentGraphV1(input.before), after = parseCreativeAssignmentGraphV1(input.after);
   if (!before || !after || typeof input.text !== 'string') return null;
@@ -314,6 +315,11 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
   }
   if (singleIntentListed.length === 0) return reply(copy.noChange);
+  if (!follow && target === 'background' && input.backgroundAlreadySoft === true
+    && isBackgroundBlurOnlyRequestV1(input.text, 'local')
+    && singleIntentListed.length === 1 && singleIntentListed[0]!.change.kind === 'gaussian-blur') {
+    return reply(copy.alreadySoftBackground(amount(singleIntentListed[0]!.change)));
+  }
   const lessColor = /\bless (yellow|orange|blue|green|magenta|pink)\b/iu.exec(input.text)?.[1]?.toLowerCase();
   if (lessColor && singleIntentListed.length === 1) return reply(`${copy.lessColor(lessColor)}, ${amount(singleIntentListed[0]!.change)}`);
   if (singleIntentListed.length === 1 && !singleIntentListed[0]!.reduction) return reply(`${capitalise(singleIntentListed[0]!.words)}, ${amount(singleIntentListed[0]!.change)}`);
@@ -459,7 +465,6 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
   const kind = autoCorrectionKind(text);
   if (kind) return describeBalancedPhotoReplyV1(kind);
   if (isSkyScopeFollowUpV1(text)) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noSkyFound);
-  if (isBackgroundBlurOnlyRequestV1(text, 'local')) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.featurelessBackground);
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   switch (creativeAssignmentAlreadySatisfiedKindV1(text)) {
     case 'bright': return hintOf('already-there', copy.alreadyBright);

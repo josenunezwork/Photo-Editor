@@ -3,7 +3,7 @@ import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
-import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -558,38 +558,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         const adapter = native;
         const preparation = await loadSubjectBackground();
-        let preResolvedBackground: Uint8Array | null = null;
-        if (isBackgroundBlurOnlyRequestV1(request.text, request.attempt.origin)) {
-          if (!subjectBackgroundRegions.has('background')) {
-            preResolvedBackground = await preparation.resolve('background', signal);
-            if (!preResolvedBackground) return refused(signal.aborted ? 'cancelled' : 'unsupported');
-          } else if (await preparation.prepare() !== 'ready') {
-            return refused(signal.aborted ? 'cancelled' : 'unsupported');
-          }
-          if (native !== adapter || !environmentCurrent()) return refused('stale-source');
-          if (preparation.isBackgroundFeatureless()) {
-            const clauseId = `intent-${request.attempt.intentRevision}-0`;
-            const brief = parseCreativeAssignmentBriefV1({
-              ...request.brief,
-              clauses: [...request.brief.clauses, {
-                clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
-                operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
-                assessment: 'unattempted', dependsOn: [], conflictsWith: [],
-              }],
-            });
-            return brief
-              ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-              : refused('capacity');
-          }
-        }
         const bindings: { target: SubjectBackgroundTarget; region: CreativeAssignmentRegionV1 }[] = [];
         for (const target of targets) {
           let region = subjectBackgroundRegions.get(target.target);
           if (!region) {
-            const alpha8 = target.target === 'background' && preResolvedBackground
-              ? preResolvedBackground
-              : await preparation.resolve(target.target, signal);
-            if (target.target === 'background') preResolvedBackground = null;
+            const alpha8 = await preparation.resolve(target.target, signal);
             if (!alpha8) return refused(signal.aborted ? 'cancelled' : 'unsupported');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
             const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: target.target, alpha8, forKeep: keepSignal => preparation.forKeep(target.target, keepSignal) }, signal);
@@ -756,6 +729,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
     targetForSubjectBackgroundRegion: region => [...subjectBackgroundRegions].find(([, binding]) =>
       binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
+    isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.
     progressiveDisplay: progressiveChannel,
     onSharingNeeded: request => { void provider.sharingNeeded(request); },

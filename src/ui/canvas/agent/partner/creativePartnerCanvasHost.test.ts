@@ -158,7 +158,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(subjectCutout.compute).not.toHaveBeenCalled();
   });
 
-  it('says there is nothing to blur when the background is featureless instead of drafting an invisible blur', async () => {
+  it('still drafts a visible blur step and notes when the background was already soft', async () => {
     const f = fixture(40, 30);
     const alpha = Uint8Array.from({ length: 1200 }, (_, i) => {
       const x = i % 40, y = Math.floor(i / 40);
@@ -192,15 +192,15 @@ describe('source-bound subject proposals through the canvas host', () => {
       text: 'blur the background',
       context: f.session.client.getView().inputContext,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
-    expect(f.session.client.getView().currentDraft).toBeNull();
+    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     expect(f.session.client.getView().refusal).toBeNull();
-    expect(f.session.client.getView().reply).toEqual({
-      kind: 'hint',
-      reason: 'already-there',
-      text: 'The background is already smooth — there is nothing to blur.',
+    expect(f.session.client.getView().currentDraft!.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'gaussian-blur', scope: { kind: 'region', regionId: 'typed-region' } }),
+    ]);
+    expect(f.session.client.getView().reply).toMatchObject({
+      kind: 'draft',
+      text: expect.stringMatching(/^Background blurred, [\d.]+ px \(already soft\)$/u),
     });
-    expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
 

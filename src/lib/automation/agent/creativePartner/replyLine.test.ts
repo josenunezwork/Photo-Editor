@@ -205,6 +205,12 @@ describe('computed subject and background replies', () => {
       after: regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -900 }) })?.text).not.toBe('Background black and white');
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'darken the background', before: EMPTY,
       after: regional({ kind: 'exposure', exposureMilliEv: -1000 }) })?.text).toBe('Background darker, −1 EV');
+    expect(describeCreativeAssignmentDraftReplyV1({
+      text: 'blur the background a little',
+      before: EMPTY,
+      after: regional({ kind: 'gaussian-blur', stdDevMilliPixels: 5800 }),
+      backgroundAlreadySoft: true,
+    })?.text).toBe('Background blurred, 5.8 px (already soft)');
     const after = regional({ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 });
     const mixed: CreativeAssignmentGraphV1 = { ...after, operations: [...after.operations, { kind: 'gaussian-blur', stdDevMilliPixels: 3800,
       instanceId: 'blur', scope: { kind: 'region', regionId: region.regionId } }] };

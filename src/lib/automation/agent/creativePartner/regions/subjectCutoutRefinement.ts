@@ -249,9 +249,10 @@ export function isBackgroundFeaturelessV1(width: number, height: number, rgba: U
   const gridRgba = new Uint8Array(w * h * 4);
   const gridAlpha = new Uint8Array(w * h);
   for (let y = 0; y < h; y += 1) {
-    const sy = Math.min(height - 1, Math.floor((y + 0.5) / scale));
+    const sy = Math.min(height - 1, Math.floor((y + 0.5) * height / h));
     for (let x = 0; x < w; x += 1) {
-      const sx = Math.min(width - 1, Math.floor((x + 0.5) * scale));
+      // Divide by scale along both axes so smoothness is measured across the full background width, not a left-margin strip.
+      const sx = Math.min(width - 1, Math.floor((x + 0.5) * width / w));
       const si = sy * width + sx, di = y * w + x;
       gridAlpha[di] = subjectAlpha[si]!;
       gridRgba[di * 4] = rgba[si * 4]!;
