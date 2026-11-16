@@ -102,7 +102,7 @@ canvas. Fixed actions such as Equalize run without a parameter dialog.
 The selected operation's photographic controls come first. Opacity and TRC live under **More
 settings**; shared range settings and Levels clipping have their own compact disclosures. These
 choices are remembered on this device. With the default Pro split, selecting an adjustment gives
-the Inspector a continuous viewport while retaining a layer row; a split you resize yourself stays
+the Inspector a continuous viewport beside a compact Layers area; a split you resize yourself stays
 in control.
 
 Open the **Inspector** panel. Its main card is titled **Adjustments & Filters**, with a subtitle
