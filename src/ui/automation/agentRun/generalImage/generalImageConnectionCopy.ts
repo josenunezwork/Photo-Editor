@@ -4,7 +4,7 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   connected: 'Image engine connected',
   working: 'Image engine working…',
   absent: 'Image engine not connected',
-  showSetup: 'Connect Image Engine…',
+  showSetup: 'Set Up Image Engine…',
   setup: 'Start the optional image engine on this computer:',
   command: 'npm run engine',
   copy: 'Copy engine command',
