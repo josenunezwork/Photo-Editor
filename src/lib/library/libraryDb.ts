@@ -1109,8 +1109,11 @@ export async function pushProjectDocumentVersion(
 ): Promise<ProjectMutationResult> {
   const nextSnapshot = { ...next };
   const optionsSnapshot = options ? { ...options } : undefined;
-  const { planProjectDocumentVersionV1 } = await loadLibraryVersionActions();
-  return mutateProjectTileReferences(
+  const [{ planProjectDocumentVersionV1 }, maintenance] = await Promise.all([
+    loadLibraryVersionActions(),
+    loadLibraryMaintenance(),
+  ]);
+  return maintenance.mutateProjectTileReferencesWithTileIntegrity(
     projectId,
     (project) => planProjectDocumentVersionV1(
       project, refId, nextSnapshot, versionId, savedAt, MAX_DOCUMENT_VERSIONS, optionsSnapshot,
@@ -1764,7 +1767,11 @@ async function loadLibraryMaintenance(): Promise<LibraryMaintenance> {
     projectSyncConsentKey: projectSyncConsentKeyV1, projectSyncOperationKey: projectSyncOperationKeyV2,
     projectSyncWriteReplayKey: projectSyncWriteReplayKeyV2,
     seriesCleanupKey,
-    jsonBytes: creativeContinuityJsonBytes, journalDroppedTiles,
+    jsonBytes: creativeContinuityJsonBytes,
+    assertProjectStorable,
+    assertCanAddTileReferences,
+    cancelMaintenanceForReferences,
+    journalDroppedTiles,
     pendingError: (project, operationId, cause) => new ProjectDeletionCleanupPendingError(project, operationId, cause),
   });
   return libraryMaintenance;
@@ -1782,6 +1789,15 @@ export async function deleteProjectWithTileIntegrity(
   expectedIncarnation?: string,
 ): Promise<LibraryProject | null> {
   return (await loadLibraryMaintenance()).deleteProjectWithTileIntegrity(id, now, expectedIncarnation);
+}
+
+export async function removeProjectDocumentWithTileIntegrity(
+  projectId: string,
+  documentId: string,
+  updatedAt: number,
+  now = Date.now(),
+): Promise<ProjectMutationResult> {
+  return (await loadLibraryMaintenance()).removeProjectDocumentWithTileIntegrity(projectId, documentId, updatedAt, now);
 }
 
 /**

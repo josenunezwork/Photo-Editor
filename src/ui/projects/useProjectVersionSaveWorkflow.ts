@@ -354,6 +354,19 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
   };
   const keepForeverAndSave = (shown: ProjectVersionSaveView) => resolveEviction(shown, 'pin');
   const replaceOldestAndSave = (shown: ProjectVersionSaveView) => resolveEviction(shown, 'replace');
+  const retry = (shown: ProjectVersionSaveView) => {
+    const attempt = owner.current;
+    if (!attempt || attempt.view !== shown || shown.phase !== 'blocked' || attempt.running || !attempt.current()) return;
+    if (!attempt.reserved) {
+      const releaseWork = ports.current.work.claim();
+      if (!releaseWork) return;
+      attempt.releaseWork = releaseWork;
+      attempt.reserved = true;
+    }
+    attempt.view = { ...shown, fidelity: 'editable', phase: 'assessing', message: COPY.assessing, evictingVersion: undefined };
+    setView(attempt.view);
+    void run(attempt, false);
+  };
   const dismiss = (shown: ProjectVersionSaveView, focusOwner?: HTMLElement) => {
     const attempt = owner.current;
     if (attempt && attempt.view === shown && !attempt.running) {
@@ -370,5 +383,5 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       publish(attempt, { ...shown, message: `${shown.message} ${COPY.unavailable}` });
     }
   };
-  return { view, resultRef, begin, confirm, keepForeverAndSave, replaceOldestAndSave, dismiss, viewVersions };
+  return { view, resultRef, begin, confirm, keepForeverAndSave, replaceOldestAndSave, retry, dismiss, viewVersions };
 }

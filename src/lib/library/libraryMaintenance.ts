@@ -1,7 +1,7 @@
 /** Deferred local maintenance. The Library opener owns and injects every storage capability. */
 import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
-import type { TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
+import type { ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
 import type { SeriesDraftCleanupV1 as SeriesCleanup } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { DeferredSeriesDraftCleanupV1 as DeferredCleanup } from '@/lib/automation/project/jobs/database';
 import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectProjectTileIds, collectProjectsTileIds,
@@ -25,6 +25,9 @@ interface MaintenancePort {
   projectSyncWriteReplayKey(id: string): IDBValidKey;
   seriesCleanupKey(operationId: string): IDBValidKey;
   jsonBytes(value: unknown): number;
+  assertProjectStorable(project: LibraryProject): void;
+  assertCanAddTileReferences(added: ReadonlySet<string>, maintenance: ReadonlyMap<string, TileMaintenanceRecord>): void;
+  cancelMaintenanceForReferences(store: IDBObjectStore, referenced: ReadonlySet<string>): void;
   journalDroppedTiles(store: IDBObjectStore, rows: MaintenanceRows, dropped: ReadonlySet<string>, referencedAfter: ReadonlySet<string>, reason: TileMaintenanceReason, now: number): void;
   pendingError(project: LibraryProject, operationId: string, cause: unknown): Error;
 }
@@ -66,6 +69,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     referencedAfter: ReadonlySet<string>,
     leaseOwner: string,
     now: number,
+    reason: TileMaintenanceReason = 'project-delete',
   ): TileDeletionClaim[] {
     const claims: TileDeletionClaim[] = [];
     for (const tileDocumentId of dropped) {
@@ -80,7 +84,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       const candidate = existing ?? createTileMaintenanceRecord(
         tileDocumentId,
         'candidate',
-        'project-delete',
+        reason,
         now,
         now,
       );
@@ -88,7 +92,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       const deleting: TileMaintenanceRecord = {
         ...candidate,
         phase: 'deleting',
-        reason: 'project-delete',
+        reason,
         updatedAt: now,
         notBefore: now,
         fence: candidate.fence + 1,
@@ -306,6 +310,171 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     }
   }
 
+  async function resolveSnapshotDeletionQueue(): Promise<
+    typeof import('./projectDocuments').withProjectSnapshotDeletionQueue | undefined
+  > {
+    try {
+      const projectDocuments = await import('./projectDocuments');
+      return typeof projectDocuments.withProjectSnapshotDeletionQueue === 'function'
+        ? projectDocuments.withProjectSnapshotDeletionQueue
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function replaceProjectRow(projects: LibraryProject[], next: LibraryProject): LibraryProject[] {
+    return projects.map((candidate) => (candidate.id === next.id ? next : candidate));
+  }
+
+  /**
+   * Removes one document ref, claims newly unreferenced head/version tiles in the
+   * same metadata transaction, and immediately drains their physical storage so
+   * storage meters and blocked saves/imports see freed capacity without reload.
+   */
+  async function removeProjectDocumentWithTileIntegrity(
+    projectId: string,
+    documentId: string,
+    updatedAt: number,
+    now = Date.now(),
+  ): Promise<ProjectMutationResult> {
+    const queueDeletion = await resolveSnapshotDeletionQueue();
+    if (!queueDeletion) {
+      return port.transact((rows, store) => {
+        const project = rows.projects.find((candidate) => candidate.id === projectId);
+        if (!project) return { status: 'missing' } as const;
+        const removed = project.documents.find((document) => document.id === documentId);
+        if (!removed) return { status: 'no-op', project } as const;
+        const next = {
+          ...project,
+          updatedAt: Math.max(updatedAt, project.updatedAt + 1),
+          documents: project.documents.filter((document) => document.id !== documentId),
+        };
+        port.assertProjectStorable(next);
+        const projectsAfter = replaceProjectRow(rows.projects, next);
+        store.put(next);
+        port.journalDroppedTiles(
+          store,
+          rows,
+          collectProjectTileIds({ ...project, documents: [removed] }),
+          collectProjectsTileIds(projectsAfter),
+          'document-remove',
+          now,
+        );
+        return { status: 'changed', project: next } as const;
+      });
+    }
+
+    let committedResult: ProjectMutationResult | undefined;
+    try {
+      return await queueDeletion(async (deleteSnapshotNow) => {
+        const claimNow = Date.now();
+        const leaseOwner = `document-remove:${projectId}:${documentId}:${claimNow}`;
+        const outcome = await port.transact((rows, store) => {
+          const project = rows.projects.find((candidate) => candidate.id === projectId);
+          if (!project) return { result: { status: 'missing' } as const, claims: [] as TileDeletionClaim[] };
+          const removed = project.documents.find((document) => document.id === documentId);
+          if (!removed) return { result: { status: 'no-op', project } as const, claims: [] as TileDeletionClaim[] };
+          const next = {
+            ...project,
+            updatedAt: Math.max(updatedAt, project.updatedAt + 1),
+            documents: project.documents.filter((document) => document.id !== documentId),
+          };
+          port.assertProjectStorable(next);
+          const projectsAfter = replaceProjectRow(rows.projects, next);
+          store.put(next);
+          const claims = claimDroppedProjectTiles(
+            store,
+            rows,
+            collectProjectTileIds({ ...project, documents: [removed] }),
+            collectProjectsTileIds(projectsAfter),
+            leaseOwner,
+            claimNow,
+            'document-remove',
+          );
+          return { result: { status: 'changed', project: next } as const, claims };
+        });
+        committedResult = outcome.result;
+        if (outcome.claims.length > 0) {
+          await drainProjectTileDeletions(outcome.claims, deleteSnapshotNow);
+        }
+        return outcome.result;
+      });
+    } catch (error) {
+      if (committedResult) return committedResult;
+      throw error;
+    }
+  }
+
+  /**
+   * Mutates project tile references and immediately drains any dropped unreferenced
+   * tiles (such as evicted versions) inside the snapshot deletion queue.
+   */
+  async function mutateProjectTileReferencesWithTileIntegrity(
+    projectId: string,
+    transform: (project: LibraryProject) => LibraryProject | null,
+    reason: TileMaintenanceReason,
+    now = Date.now(),
+  ): Promise<ProjectMutationResult> {
+    const queueDeletion = await resolveSnapshotDeletionQueue();
+    if (!queueDeletion) {
+      return port.transact((rows, store) => {
+        const project = rows.projects.find((candidate) => candidate.id === projectId);
+        if (!project) return { status: 'missing' } as const;
+        const next = transform(project);
+        if (!next || next === project) return { status: 'no-op', project } as const;
+        if (next.id !== projectId) throw new Error('A library project mutation cannot change the project id.');
+        port.assertProjectStorable(next);
+        const beforeIds = collectProjectTileIds(project);
+        const afterIds = collectProjectTileIds(next);
+        const added = new Set([...afterIds].filter((id) => !beforeIds.has(id)));
+        const dropped = new Set([...beforeIds].filter((id) => !afterIds.has(id)));
+        port.assertCanAddTileReferences(added, rows.maintenance);
+        const projectsAfter = replaceProjectRow(rows.projects, next);
+        store.put(next);
+        port.cancelMaintenanceForReferences(store, afterIds);
+        port.journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
+        return { status: 'changed', project: next } as const;
+      });
+    }
+
+    let committedResult: ProjectMutationResult | undefined;
+    try {
+      return await queueDeletion(async (deleteSnapshotNow) => {
+        const claimNow = Date.now();
+        const leaseOwner = `${reason}:${projectId}:${claimNow}`;
+        const outcome = await port.transact((rows, store) => {
+          const project = rows.projects.find((candidate) => candidate.id === projectId);
+          if (!project) return { result: { status: 'missing' } as const, claims: [] as TileDeletionClaim[] };
+          const next = transform(project);
+          if (!next || next === project) return { result: { status: 'no-op', project } as const, claims: [] as TileDeletionClaim[] };
+          if (next.id !== projectId) throw new Error('A library project mutation cannot change the project id.');
+          port.assertProjectStorable(next);
+          const beforeIds = collectProjectTileIds(project);
+          const afterIds = collectProjectTileIds(next);
+          const added = new Set([...afterIds].filter((id) => !beforeIds.has(id)));
+          const dropped = new Set([...beforeIds].filter((id) => !afterIds.has(id)));
+          port.assertCanAddTileReferences(added, rows.maintenance);
+          const projectsAfter = replaceProjectRow(rows.projects, next);
+          store.put(next);
+          port.cancelMaintenanceForReferences(store, afterIds);
+          const claims = dropped.size > 0
+            ? claimDroppedProjectTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), leaseOwner, claimNow, reason)
+            : [];
+          return { result: { status: 'changed', project: next } as const, claims };
+        });
+        committedResult = outcome.result;
+        if (outcome.claims.length > 0) {
+          await drainProjectTileDeletions(outcome.claims, deleteSnapshotNow);
+        }
+        return outcome.result;
+      });
+    } catch (error) {
+      if (committedResult) return committedResult;
+      throw error;
+    }
+  }
+
   async function claimTileDeletion(
     leaseOwner: string,
     now = Date.now(),
@@ -510,5 +679,15 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     });
   }
 
-  return { inspectPendingSeriesCleanup, retryPendingProjectSeriesCleanupV1, deleteProjectWithTileIntegrity, claimTileDeletion, completeTileDeletion, failTileDeletion, reconcileTileIntegrity };
+  return {
+    inspectPendingSeriesCleanup,
+    retryPendingProjectSeriesCleanupV1,
+    deleteProjectWithTileIntegrity,
+    removeProjectDocumentWithTileIntegrity,
+    mutateProjectTileReferencesWithTileIntegrity,
+    claimTileDeletion,
+    completeTileDeletion,
+    failTileDeletion,
+    reconcileTileIntegrity,
+  };
 }

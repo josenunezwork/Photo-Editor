@@ -42,7 +42,7 @@ import {
   pushProjectDocumentVersion,
   pushProjectDocumentVersionIfCapacityV1,
   restoreProjectDocumentVersion,
-  removeProjectDocument,
+  removeProjectDocumentWithTileIntegrity,
   replaceProjectWithTileIntegrity,
   saveProject,
   saveRecentAsset,
@@ -850,7 +850,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   removeDocumentFromProject: async (projectId, documentId) => {
     const now = Date.now();
-    const result = await removeProjectDocument(projectId, documentId, now, now);
+    const result = await removeProjectDocumentWithTileIntegrity(projectId, documentId, now, now);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
   },

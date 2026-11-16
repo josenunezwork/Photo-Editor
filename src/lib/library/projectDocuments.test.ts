@@ -1308,4 +1308,64 @@ describe('preallocated fresh project snapshots', () => {
     expect(await discardFreshProjectDocumentSnapshotV1(output)).toEqual({ status: 'retained', reason: 'referenced-or-moved' });
     expect(await loadProjectDocumentSnapshot(output.tileDocumentId)).not.toBeNull();
   });
+
+  it('reclaims physical snapshot bytes immediately when removeDocumentFromProject removes a snapshot', async () => {
+    const { useLibraryStore } = await import('@/state/libraryStore');
+    const source = input();
+    const saved = await saveProjectDocumentSnapshotDetailed(source);
+    const project = await useLibraryStore.getState().createProject('Immediate reclaim');
+    const ref: LibraryDocumentRef = {
+      id: 'doc-reclaim',
+      title: 'Large photo',
+      width: source.document.width,
+      height: source.document.height,
+      layerCount: source.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+      storageBytes: saved.estimatedBytes,
+      addedAt: 10,
+    };
+    await useLibraryStore.getState().addDocumentToProject(project.id, ref);
+
+    const before = await assessProjectSnapshotCapacity(source.document, 'editable');
+    expect(before.aggregateBytes).toBeGreaterThan(0);
+
+    // Remove the snapshot from the project WITHOUT reloading or running hydration reconciliation.
+    await useLibraryStore.getState().removeDocumentFromProject(project.id, ref.id);
+
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).toBeNull();
+    const after = await assessProjectSnapshotCapacity(source.document, 'editable');
+    expect(after.aggregateBytes).toBe(0);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('keeps shared snapshot bytes when removing from one project and reclaims immediately on the final removal', async () => {
+    const { useLibraryStore } = await import('@/state/libraryStore');
+    const source = input();
+    const saved = await saveProjectDocumentSnapshotDetailed(source);
+    const first = await useLibraryStore.getState().createProject('First');
+    const ref: LibraryDocumentRef = {
+      id: 'doc-shared',
+      title: 'Shared photo',
+      width: source.document.width,
+      height: source.document.height,
+      layerCount: source.document.layers.length,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+      storageBytes: saved.estimatedBytes,
+      addedAt: 10,
+    };
+    await useLibraryStore.getState().addDocumentToProject(first.id, ref);
+    const duplicate = await useLibraryStore.getState().duplicateProject(first.id);
+    expect(duplicate).not.toBeNull();
+
+    // Removing from the first project keeps the shared physical snapshot alive.
+    await useLibraryStore.getState().removeDocumentFromProject(first.id, ref.id);
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).not.toBeNull();
+
+    // Removing from the duplicate project reclaims physical bytes immediately.
+    await useLibraryStore.getState().removeDocumentFromProject(duplicate!.id, duplicate!.documents[0]!.id);
+    expect(await loadProjectDocumentSnapshot(saved.tileDocumentId)).toBeNull();
+    expect((await assessProjectSnapshotCapacity(source.document, 'editable')).aggregateBytes).toBe(0);
+  });
 });

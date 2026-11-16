@@ -371,7 +371,7 @@ export function ProjectPanel() {
 
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} />
       <ProjectCleanupNotice />
-      <ProjectVersionSaveNotice view={versionSave.view} resultRef={versionSave.resultRef} onDismiss={versionSave.dismiss} onViewVersions={versionSave.viewVersions} />
+      <ProjectVersionSaveNotice view={versionSave.view} resultRef={versionSave.resultRef} onRetry={versionSave.retry} onDismiss={versionSave.dismiss} onViewVersions={versionSave.viewVersions} />
 
       {projects.length === 0 ? (
         <div

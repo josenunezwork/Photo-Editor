@@ -506,4 +506,45 @@ describe('ProjectPanel save-version document identity', () => {
     expect(afterReplace?.versions?.some((v) => v.id === 'ver-1')).toBe(false);
     expect(afterReplace?.versions).toHaveLength(MAX_DOCUMENT_VERSIONS + 1);
   });
+
+  it('lets a blocked Save Version retry immediately after space is freed', async () => {
+    const open = createBlankDocument(800, 600, 'Hero retouch');
+    useEditorStore.setState({ document: open });
+    mocks.assessCapacity
+      .mockResolvedValueOnce({
+        decision: 'blocked',
+        estimatedBytes: 100 * 1024 * 1024,
+        aggregateBytes: 500 * 1024 * 1024,
+        transientLimitExceeded: false,
+      })
+      .mockResolvedValueOnce({
+        decision: 'save-requested',
+        estimatedBytes: 2048,
+        aggregateBytes: 2048,
+        transientLimitExceeded: false,
+      });
+
+    const capture = vi.fn(async () => ({
+      estimatedBytes: 2048,
+      fidelity: 'editable' as const,
+      tileDocumentId: 'tiles/retried-head',
+    })) as unknown as CanvasActions['captureLibrarySnapshot'];
+    mocks.actions.current = makeActions(capture);
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+
+    const retryBtn = await screen.findByRole('button', { name: 'Try Again' });
+    expect(capture).not.toHaveBeenCalled();
+
+    // After freeing space elsewhere, clicking Try Again re-runs assessment and saves the version.
+    await user.click(retryBtn);
+
+    await waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushDocumentVersion).toHaveBeenCalledWith('project-1', 'snapshot-ref', expect.objectContaining({
+      tileDocumentId: 'tiles/retried-head',
+      fidelity: 'editable',
+    })));
+  });
 });

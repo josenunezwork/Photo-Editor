@@ -19,6 +19,7 @@ export const PROJECT_VERSION_SAVE_COPY = {
   unconfirmed: 'The version save is unconfirmed. Attachment was requested and may have completed. Inspect Versions before starting another save.',
   blocked: 'The version was not attached to the project.',
   failed: 'The snapshot could not be prepared.',
+  retry: 'Try Again',
   dismiss: 'Dismiss',
   view: 'View Versions',
   viewNotice: 'View Versions opens current cached Library metadata and clears photo filters while preserving selected documents. It performs no save or restore.',
