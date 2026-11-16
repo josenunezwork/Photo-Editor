@@ -8811,10 +8811,10 @@ export function CanvasView() {
     }
   }, []);
 
-  const beginWandBusyOverlay = useCallback((onCancel: () => void): (() => void) => {
+  const beginWandBusyOverlay = useCallback((onCancel: () => void, label = wandSelectionBusyLabel): (() => void) => {
     const entry = {
       firstFrame: null as number | null,
-      label: wandSelectionBusyLabel,
+      label,
       reject: onCancel,
       resolve: () => { /* settled by caller */ },
       secondFrame: null as number | null,
@@ -8822,10 +8822,10 @@ export function CanvasView() {
       timer: null as number | null,
     };
     deferHeavyWorkRef.current.add(entry);
-    setBusyLabel(wandSelectionBusyLabel);
+    setBusyLabel(label);
     setCancellableBusyWork({
       cancel: onCancel,
-      label: wandSelectionBusyLabel,
+      label,
       owner: entry,
     });
     return () => {
@@ -8898,7 +8898,11 @@ export function CanvasView() {
     return useEditorStore.getState().document === expectedDocument && !signal.aborted ? fallback : null;
   }, [resolveWandWorkerHost]);
 
-  const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; });
+  const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
+    () => !!latestRef.current.document && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
+      && canvasInteractionState.panRef.current === null && pinchRef.current === null
+      && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
+    beginWandBusyOverlay);
   const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode) => {
     if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode);
     const currentDocument = useEditorStore.getState().document;

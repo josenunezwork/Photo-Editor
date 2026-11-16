@@ -930,6 +930,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
+  'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['local-segmentation', 'marketplace-batch'],
 } as const;
 
 function sourceFiles(root: string): string[] {
@@ -1063,6 +1064,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/morphology.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
