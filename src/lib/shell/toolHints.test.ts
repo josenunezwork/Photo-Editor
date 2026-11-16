@@ -1,3 +1,4 @@
+import { transformGeometryCopy } from './transformGeometryCopy';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -91,7 +92,7 @@ describe('toolHintText', () => {
 
   it('summarizes move and transform gestures for editable raster layers', () => {
     expect(toolHintText('move', rasterContext)).toBe('Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.');
-    expect(toolHintText('transform', rasterContext)).toBe('Drag handles to scale or outside to rotate; release applies, Undo reverts.');
+    expect(toolHintText('transform', rasterContext)).toBe(transformGeometryCopy.scaleHint);
   });
 
   it('adds a clear-selection hint when a selection exists', () => {
@@ -249,4 +250,8 @@ describe('toolHintStatusMeta', () => {
       tooltip: 'Drag to define the selection; use the options bar for New/Add/Subtract/Intersect. Cmd+D clears the current selection.',
     });
   });
+});
+
+it('describes the explicit distort mode', () => {
+  expect(toolHintText('transform', { activeLayer: { type: 'raster', locked: false }, editingMask: false, hasDocument: true, hasSelection: false, transformMode: 'distort' })).toBe(transformGeometryCopy.distortHint);
 });

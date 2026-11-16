@@ -3,11 +3,13 @@ import { findLayerById } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 
+import { effectStrengthControl, effectStrengthText, steppedEffectParams } from './effectStrength';
+
 type EditorSnapshot = ReturnType<typeof useEditorStore.getState>;
 
 /**
  * An offer owns one new History command that only appends effects to one layer.
- * Strength scales each effect's application opacity; each press publishes one
+ * Strength adjusts a filter's main parameter, or a look's application opacity; each press publishes one
  * native command, and Undo checks the owned chain before removing it.
  * Commands are weakly held so an offer cannot retain trimmed History.
  */
@@ -16,6 +18,7 @@ export interface AppliedEffectOfferV1 {
   readonly replacementEpoch: number;
   readonly layerId: string;
   readonly nodeId: string;
+  readonly strengthDirections: Readonly<Record<string, number>>;
   readonly effects: readonly { nodeId: string; opacity: number }[];
   /** What the person ran, as History names it ("Auto Contrast", "Gaussian Blur"). */
   readonly label: string;
@@ -26,8 +29,9 @@ export interface AppliedEffectOfferV1 {
 }
 
 export interface AppliedEffectStatusV1 {
-  /** Strength relative to the application opacities, as a whole percentage. */
+  /** Main parameter relative to its range, or opacity relative to the applied look. */
   readonly strengthPercent: number;
+  readonly valueText: string;
   readonly canLess: boolean;
   readonly canMore: boolean;
 }
@@ -108,6 +112,8 @@ export function appliedEffectFromChange(next: EditorSnapshot, baseline: AppliedE
     replacementEpoch: next.documentReplacementEpoch,
     layerId: added.layerId,
     nodeId: added.nodes[0]!.id,
+    strengthDirections: Object.fromEntries(Object.entries(added.nodes[0]!.params)
+      .filter(([, value]) => typeof value === 'number').map(([name, value]) => [name, (value as number) < 0 ? -1 : 1])),
     effects: added.nodes.map((node) => ({ nodeId: node.id, opacity: node.opacity ?? 1 })),
     label: command.label.replace(/^(?:Add |Apply )/, ''),
     originatingCommandLabel: command.label,
@@ -176,16 +182,23 @@ function chainIsNewest(offer: AppliedEffectOfferV1, state: EditorSnapshot): bool
 export function appliedEffectStatus(offer: AppliedEffectOfferV1, state: EditorSnapshot): AppliedEffectStatusV1 | null {
   const layer = findLayerById(state.document?.layers, offer.layerId);
   const nodes = offer.effects.map((effect) => layer?.effects.find((node) => node.id === effect.nodeId));
-  if (inspectorCommands.has(offer.addition.deref()!) || nodes.some((node) => !node) || !quiet(state) || state.document?.id !== offer.documentId
+  if (inspectorCommands.has(offer.addition.deref()!) || nodes.some((node) => !node || !Number.isFinite(node.opacity ?? 1) || (node.opacity ?? 1) < 0 || (node.opacity ?? 1) > 1) || !quiet(state) || state.document?.id !== offer.documentId
     || state.documentReplacementEpoch !== offer.replacementEpoch || !chainIsNewest(offer, state)
     || commandPublishedForDocument(state.document) !== newestCommand(state)) return null;
+  const node = nodes.length === 1 ? nodes[0] : null;
+  const control = node ? effectStrengthControl(node) : null;
+  if (node && control) {
+    const changes = (direction: AppliedEffectStepDirection) => Object.entries(steppedEffectParams(node, control, direction, offer.strengthDirections))
+      .some(([name, value]) => value !== node.params[name]);
+    return { strengthPercent: Math.round(Math.abs(node.params[control.params[0]!] as number) / control.max * 100), valueText: effectStrengthText(node, control), canLess: changes('less'), canMore: changes('more') };
+  }
   const anchor = offer.effects.findIndex((effect) => effect.opacity > 0);
   if (anchor < 0) return null;
   const strength = (nodes[anchor]!.opacity ?? 1) / offer.effects[anchor]!.opacity;
   if (!Number.isFinite(strength) || strength < 0 || strength > 1
     || offer.effects.some((effect, index) => Math.abs((nodes[index]!.opacity ?? 1) - effect.opacity * strength) > 1e-8)) return null;
   const strengthPercent = Math.round(strength * 100);
-  return { strengthPercent, canLess: strengthPercent > FLOOR_PERCENT, canMore: strengthPercent < 100 };
+  return { strengthPercent, valueText: 'Opacity ' + strengthPercent.toString() + '%', canLess: strengthPercent > FLOOR_PERCENT, canMore: strengthPercent < 100 };
 }
 
 /** The strength one press of Less or More moves to, on the step grid, as 0..1. */
@@ -201,8 +214,31 @@ export function stepAppliedEffect(offer: AppliedEffectOfferV1, direction: Applie
   const before = useEditorStore.getState();
   const status = appliedEffectStatus(offer, before);
   if (!status || !(direction === 'less' ? status.canLess : status.canMore)) return null;
-  const strength = steppedStrength(status.strengthPercent, direction);
-  before.setEffectsOpacity(offer.layerId, offer.effects.map((effect) => ({ nodeId: effect.nodeId, opacity: effect.opacity * strength })));
+  const node = findLayerById(before.document?.layers, offer.layerId)?.effects.find((effect) => effect.id === offer.nodeId);
+  const control = offer.effects.length === 1 && node ? effectStrengthControl(node) : null;
+  if (node && control) {
+    const values = Object.entries(steppedEffectParams(node, control, direction, offer.strengthDirections));
+    if (values.length === 1) {
+      before.setEffectParam(offer.layerId, node.id, values[0]![0], values[0]![1]);
+    } else {
+      // Linked axes use the Inspector's owned transaction so one press has one Undo step.
+      const draft = before.beginEffectParamChange(offer.layerId, node.id);
+      if (draft.status !== 'started') return null;
+      for (const [name, value] of values) {
+        if (useEditorStore.getState().previewEffectParam(draft.token, name, value).status !== 'previewed') {
+          useEditorStore.getState().cancelEffectParamChange(draft.token);
+          return null;
+        }
+      }
+      if (useEditorStore.getState().commitEffectParamChange(draft.token).status !== 'committed') {
+        useEditorStore.getState().cancelEffectParamChange(draft.token);
+        return null;
+      }
+    }
+  } else {
+    const strength = steppedStrength(status.strengthPercent, direction);
+    before.setEffectsOpacity(offer.layerId, offer.effects.map((effect) => ({ nodeId: effect.nodeId, opacity: effect.opacity * strength })));
+  }
   const after = useEditorStore.getState();
   const command = newestCommand(after);
   if (!command || after.history.undoStack.length !== before.history.undoStack.length + 1

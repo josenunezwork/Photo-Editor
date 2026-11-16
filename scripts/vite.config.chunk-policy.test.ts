@@ -80,6 +80,9 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'image-size-pack',
   'content-aware-scale',
   'export-dialog',
+  'wand-select-host',
+  'photoshop',
+  'photoshop-vendor',
   'text-format',
   'color-comparison',
   'library-organization',
@@ -112,7 +115,6 @@ const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'history-return',
   'layer-alignment',
   'channel-mixer-review',
-  'levels-review',
   'library-version-review',
   'saved-selection-management',
 ] as const;
@@ -195,6 +197,48 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/node_modules/react/index.js')).toBeUndefined();
   });
 
+  it('keeps selection and inspection calculations out of the boot co-location set', () => {
+    for (const path of [
+      'src/tools/select/fuzzy.ts',
+      'src/lib/automation/agent/agentImageInspection.ts',
+      'src/lib/automation/agent/selection/agentColorRangeSelection.ts',
+    ]) {
+      expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
+    }
+    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentImageInspection.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/execution/agentExactResourceCommand.ts')).toBe('agent-run');
+  });
+
+  it('co-locates the asynchronous readback pieces fetched together for layer thumbnails', () => {
+    for (const file of ['asyncTextureReadback', 'TextureUploadVerifier', 'layerThumbnailRetention']) {
+      expect(manualChunkForPinnedSource('/project/src/engine/' + file + '.ts')).toBe('compositor-readback-async');
+    }
+    expect(emittedChunkFileName('compositor-readback-async')).toBe('assets/[name]-[hash].js');
+    const manifest = JSON.parse(buildPrecacheManifest(['assets/compositor-readback-async-abc123.js'])) as string[];
+    expect(manifest).toContain('./assets/compositor-readback-async-abc123.js');
+  });
+
+  it('keeps Color Range out of the idle dialog warmer while precaching its complete first-use surface', () => {
+    for (const file of ['ColorRangeDialogHost.tsx', 'ColorRangeDialog.tsx', 'colorRangeSelection.ts']) {
+      expect(manualChunkForPinnedSource('/project/src/ui/dialogs/' + file)).toBe('color-range-dialog');
+    }
+    expect(emittedChunkFileName('color-range-dialog')).toBe('assets/[name]-[hash].js');
+  });
+
+  it('loads undo tile serialization and storage together without changing offline availability', () => {
+    for (const file of ['regionTileSpillSerialization', 'regionTileSpillStorage']) {
+      expect(manualChunkForPinnedSource('/project/src/ui/canvas/pixelOps/' + file + '.ts')).toBe('undo-tile-spill');
+    }
+    expect(emittedChunkFileName('undo-tile-spill')).toBe('assets/[name]-[hash].js');
+  });
+
+  it('fetches Wand calculation and its first outline together, retaining installed offline selection', () => {
+    for (const path of ['src/ui/canvas/overlay/selectionOutline.ts', 'src/tools/select/wandSelectionMath.ts', 'src/tools/select/wandReducedPreview.ts', 'src/tools/select/fuzzy.ts']) {
+      expect(manualChunkForPinnedSource('/project/' + path)).toBe('native-selection');
+    }
+    expect(emittedChunkFileName('native-selection')).toBe('assets/[name]-[hash].js');
+  });
+
   it('keeps only the first-draft controls in the dedicated Agent chunk', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const name of ['AskStrength', 'AskBeforePreview']) {
@@ -232,12 +276,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
   });
 
-  it('keeps the PSD encoder adapter in the existing install-precached vendor chunk', () => {
+  it('keeps the PSD encoder adapter in the on-demand vendor chunk', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/project/psdCompressionAdapter.ts'))
       .toBe('photoshop-vendor');
     expect(manualChunkForPinnedSource('/project/src/lib/project/psdCompressionAdapterExtra.ts'))
       .toBeUndefined();
-    expect(emittedChunkFileName('photoshop-vendor')).toBe('assets/[name]-[hash].js');
+    expect(emittedChunkFileName('photoshop-vendor')).toBe('photoshop-vendor-lazy/[name]-[hash].js');
   });
 
   it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
@@ -929,6 +973,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
+  'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['local-segmentation', 'marketplace-batch'],
 } as const;
 
 function sourceFiles(root: string): string[] {
@@ -1000,6 +1045,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportScopeCopy.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/lib/seamCarving.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
+  { chunk: 'wand-select-host', match: 'exact', path: 'src/tools/select/wandSelectWorkerFactory.ts' },
+  { chunk: 'wand-select-host', match: 'exact', path: 'src/tools/select/wandSelectWorkerHost.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
@@ -1013,6 +1060,14 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/CapturedColorComparison.tsx' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonModel.ts' },
   { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshop.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
+  { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
+  { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
@@ -1051,7 +1106,6 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'history-return', match: 'prefix', path: 'src/ui/panels/history-return-lazy/' },
   { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
-  { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
@@ -1059,6 +1113,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/morphology.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },

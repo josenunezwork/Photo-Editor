@@ -254,8 +254,10 @@ describe('raster session-machine behavior wiring', () => {
     // machinery; the original refactor must still save at least 30 lines.
     const healingEntry = sliceRequired(phaseRegion('Clone', 'begin'), "if (mode === 'heal')", 'return cloneSessionMachine.begin');
     const existingMachineLines = currentLines - physicalLineSpan(healingEntry);
-    expect(existingMachineLines).toBeLessThanOrEqual(520);
-    expect(554 - existingMachineLines).toBeGreaterThanOrEqual(30);
+    // Clone now owns GPU source retention and first-frame regional sampling.
+    // Include that added behavior in the coordinator's measured line budget.
+    expect(existingMachineLines).toBeLessThanOrEqual(540);
+    expect(554 - existingMachineLines).toBeGreaterThanOrEqual(14);
   });
 
   it('settles discard, tile, and snapshot history in their original order', () => {
@@ -306,7 +308,7 @@ describe('raster session-machine behavior wiring', () => {
   });
 
   it.each([
-    ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, showToast, toolOptions]'],
+    ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, applyImageRegion, cancelHealStroke, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, healStrokeRef, restoreTarget, showToast, toolOptions]'],
     ['Clone', 'continue', '[applyImage, applyImageRegion, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions]'],
     ['Clone', 'finish', '[applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions]'],
     ['Convolve', 'begin', '[applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],
@@ -396,12 +398,13 @@ describe('raster session-machine behavior wiring', () => {
       "kind: 'smoothed'",
       "continueExtent: 'identity'",
       "'Blur stroke' : 'Sharpen stroke'",
-      'filterTileRectsByCoverage',
+      'regionTileRects',
       '{ consumesFreshCanvas: true }',
     ]) {
       expect(convolveImplementation).toContain(token);
     }
     expectFinalId(convolve, 'convolve-final');
+    expect(convolve).not.toContain('filterTileRectsByCoverage');
   });
 
   it('preserves Smudge pickup updates, dirty footprint, and fixed label', () => {

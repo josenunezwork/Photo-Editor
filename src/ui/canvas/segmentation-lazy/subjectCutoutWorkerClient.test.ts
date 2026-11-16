@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import type { SubjectCutoutWorkerRequest } from './subjectCutoutWorkerClient';
+
+class FakeWorker {
+  static instances: FakeWorker[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: (() => void) | null = null;
+  postMessage = vi.fn<(request: SubjectCutoutWorkerRequest) => void>();
+  terminate = vi.fn();
+  constructor() { FakeWorker.instances.push(this); }
+}
+afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); FakeWorker.instances = []; });
+it('retains one worker from model warm-up into inference, using only a same-origin asset URL', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const signal = new AbortController().signal, warm = runSubjectCutoutWorker(null, signal), worker = FakeWorker.instances[0]!;
+  const request = worker.postMessage.mock.calls[0]![0];
+  expect(new URL(request.wasmUrl).origin).toBe(location.origin);
+  worker.onmessage!({ data: { id: request.id, ok: true, result: null } } as MessageEvent);
+  await warm;
+  const source = { width: 2, height: 2, documentId: 'photo', rgba: new Uint8Array(16), renderer: () => undefined };
+  const inference = runSubjectCutoutWorker(source, signal), next = worker.postMessage.mock.calls[1]![0];
+  expect(next.kind === 'cutout' ? Object.keys(next.source).sort() : []).toEqual(['documentId', 'height', 'rgba', 'width']); expect(FakeWorker.instances).toHaveLength(1);
+  const result = { alpha: Uint8Array.of(0, 255, 0, 0), method: 'portrait' };
+  worker.onmessage!({ data: { id: next.id, ok: true, result } } as MessageEvent);
+  await expect(inference).resolves.toBe(result); expect(worker.terminate).not.toHaveBeenCalled();
+});
+it('terminates an unobserved warm-up immediately on input and creates a fresh worker for a click', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const abort = new AbortController(), warm = runSubjectCutoutWorker(null, abort.signal);
+  abort.abort(); await expect(warm).rejects.toMatchObject({ name: 'AbortError' });
+  expect(FakeWorker.instances[0]!.terminate).toHaveBeenCalledOnce();
+  const nextAbort = new AbortController(), next = runSubjectCutoutWorker(null, nextAbort.signal);
+  expect(FakeWorker.instances).toHaveLength(2); nextAbort.abort(); await expect(next).rejects.toMatchObject({ name: 'AbortError' });
+});
+it('cancels only the idle request when a foreground caller still needs the worker', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const idleAbort = new AbortController(), foregroundAbort = new AbortController();
+  const warm = runSubjectCutoutWorker(null, idleAbort.signal), foreground = runSubjectCutoutWorker(null, foregroundAbort.signal);
+  const worker = FakeWorker.instances[0]!;
+  idleAbort.abort(); await expect(warm).rejects.toMatchObject({ name: 'AbortError' });
+  expect(worker.terminate).not.toHaveBeenCalled(); expect(worker.postMessage).toHaveBeenLastCalledWith({ kind: 'cancel', id: 1 });
+  foregroundAbort.abort(); await expect(foreground).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+it('ignores an obsolete worker error after cancellation replaces that worker', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const abort = new AbortController(), first = runSubjectCutoutWorker(null, abort.signal), old = FakeWorker.instances[0]!;
+  abort.abort(); await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+  const replacement = runSubjectCutoutWorker(null, new AbortController().signal), live = FakeWorker.instances[1]!;
+  old.onerror!(); expect(live.terminate).not.toHaveBeenCalled();
+  live.onmessage!({ data: { id: live.postMessage.mock.calls[0]![0].id, ok: true, result: null } } as MessageEvent);
+  await expect(replacement).resolves.toBeNull();
+});

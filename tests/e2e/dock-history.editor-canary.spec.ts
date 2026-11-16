@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
+import { CURVE_EDIT_COPY } from '@/ui/panels/properties/toneWidgetsCopy';
 import { openFreshEditor, openLayeredSample, settleRender } from './helpers';
 
 async function openPhoto(page: Page) {
@@ -83,11 +84,50 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       await page.mouse.up();
       const saved = await separator.getAttribute('aria-valuenow');
       expect(Number(saved)).toBeGreaterThan(before);
+      await expect.poll(() => page.locator('[data-pro-dock-group="inspector"]').evaluate(group => {
+        const panel = group.querySelector('section')!;
+        return Math.abs(panel.getBoundingClientRect().height - group.clientHeight) < 2;
+      })).toBe(true);
       expect(await page.evaluate(() => localStorage.getItem('gimpshop:proPanelDockSplit'))).toBe(saved);
       await page.getByRole('button', { name: /Current workspace: Pro/ }).click();
       await page.getByRole('button', { name: /Current workspace: Essentials/ }).click();
       await expect(separator).toHaveAttribute('aria-valuenow', saved!);
       await expect(page.locator('[data-pro-panel-dock]')).toHaveAttribute('data-pro-dock-custom-split', 'true');
+    });
+
+    test('twelve layers retain rows, Find stays explicit, and tone controls fit', async ({ page }) => {
+      await openFreshEditor(page);
+      await openLayeredSample(page);
+      await page.getByRole('button', { name: /Current workspace: Essentials/ }).click();
+      for (let index = 0; index < 5; index += 1) await page.getByRole('button', { name: 'Add raster layer', exact: true }).click();
+      const list = page.locator('[data-layer-list-scroll]');
+      await expect.poll(() => list.evaluate(element => element.clientHeight)).toBe((height === 720 ? 5 : 8) * 53);
+      await expect(page.getByRole('searchbox', { name: 'Search layers' })).toHaveCount(0);
+      const find = page.locator('header [data-layer-find-tools]');
+      await find.focus();
+      await page.keyboard.press('ControlOrMeta+f');
+      await expect(page.getByRole('searchbox', { name: 'Search layers' })).toBeFocused();
+      const beforeFind = await page.getByRole('separator', { name: /Resize Pro dock groups/ }).boundingBox();
+      await page.keyboard.press('Escape');
+      await expect(find).toBeFocused();
+      expect(await page.getByRole('separator', { name: /Resize Pro dock groups/ }).boundingBox()).toEqual(beforeFind);
+      await page.getByRole('row', { name: 'Layer 9', exact: true }).click();
+      for (const type of ['Levels', 'Curves']) {
+        await page.getByRole('button', { name: 'Layer', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'New Adjustment Layer', exact: true }).hover();
+        await page.getByRole('menuitem', { name: 'New ' + type + ' Adjustment Layer', exact: true }).click();
+        await expect(page.locator('[data-layer-id][aria-selected="true"]')).toHaveCount(1);
+        await expect.poll(() => list.evaluate(element => element.clientHeight)).toBe((height === 720 ? 2 : 4) * 53);
+        await expect(page.locator('[data-layer-id][aria-selected="true"]')).toBeInViewport({ ratio: 1 });
+        const primary = type === 'Levels' ? page.locator('[data-levels-fields] > div').nth(height === 720 ? 0 : 1)
+          : page.getByRole('group', { name: CURVE_EDIT_COPY.editor, exact: true });
+        if (type === 'Curves' && height === 720) continue;
+        await expect.poll(() => primary.evaluate(element => {
+          const box = element.getBoundingClientRect();
+          const viewport = element.closest('[data-pro-dock-scroll]')!.getBoundingClientRect();
+          return box.top >= viewport.top && box.bottom <= viewport.bottom;
+        })).toBe(true);
+      }
     });
 
     test('History reveals current on first visit and on edits without taking focus or following manual scroll', async ({ page }) => {

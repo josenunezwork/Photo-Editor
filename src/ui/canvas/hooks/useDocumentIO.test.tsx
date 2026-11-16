@@ -1,4 +1,9 @@
 // @vitest-environment jsdom
+import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
+import * as photoshopLoader from '@/lib/project/photoshopLoader';
+import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -18,6 +23,7 @@ import * as sessionRecovery from '@/lib/platform/sessionRecovery';
 import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 
+import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
@@ -58,6 +64,7 @@ function lifecyclePorts(
   setCloseDocumentRequest: (request: CloseDocumentRequest | null) => void = vi.fn(),
   sourceDocumentEditIsActive: () => boolean = () => false,
 ): DocumentLifecyclePorts {
+  let compositor: DocumentLifecyclePorts['compositorRef']['current'] = null;
   return {
     document,
     activeDocumentTabIdRef: {
@@ -76,7 +83,16 @@ function lifecyclePorts(
     recentCaptureStatesRef: { current: new Map() },
     cloneRef: { current: null },
     closeLoadedProjectLayers: vi.fn(),
-    compositorRef: { current: null },
+    compositorRef: {
+      get current() { return compositor; },
+      set current(value) {
+        if (value) {
+          Object.assign(value, Object.assign({ getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), captureCompositeSample: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }, value));
+          Object.assign(value, { resources: Object.assign({ residentLayerResourceIds: () => [], documentResourceIds: () => undefined, rememberDocumentResourceIds: vi.fn(), pageLayerResource: vi.fn().mockResolvedValue(true), hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false }, value.resources) });
+        }
+        compositor = value;
+      },
+    },
     confirmDiscardIfNeeded: vi.fn().mockResolvedValue(true),
     deferHeavyWorkRef: { current: new Set() },
     dirtyRef: { current: false },
@@ -455,8 +471,64 @@ describe('useDocumentIO', () => {
 describe('useDocumentLifecycle close ordering', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(documentPaging, 'captureDocumentTabPreview').mockResolvedValue('data:image/png;base64,preview');
     resetTabAndEditorStores();
   });
+
+  it('offers Retry for a first-use PSD fetch failure after restoring the source tab', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const showToast = vi.fn();
+    const ports = { ...lifecyclePorts(source, showToast), isPhotoshop: () => true };
+    ports.compositorRef.current = {
+      resources: { disposeLayer: vi.fn() }, invalidate: vi.fn(),
+    } as never;
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockRejectedValue(
+      new photoshopLoader.PhotoshopSupportUnavailableError(new TypeError('offline')),
+    );
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await expect(result.current.openPhotoshopInDocumentTab(new File(['psd'], 'offline.psd'))).resolves.toBe(false);
+      expect(showToast).toHaveBeenCalledWith(photoshopSupportCopy.unavailable, 'error', expect.objectContaining({ label: photoshopSupportCopy.retry }));
+      expect(useEditorStore.getState().document).toBe(source);
+      expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      expect(useEditorStore.getState().history).toBe(session.history);
+      const action = showToast.mock.calls.find(call => call[2]?.label === photoshopSupportCopy.retry)?.[2];
+      action.run();
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(ports.tabOperationBusyRef.current).toBe(false));
+    } finally { load.mockRestore(); }
+  });
+
+  it('offers Retry for a PSD export fetch failure without readback or History', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const history = useEditorStore.getState().history;
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    const readLayerPixelsSrgb = vi.fn();
+    ports.compositorRef.current = { isContextLost: () => false, readLayerPixelsSrgb } as never;
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockRejectedValue(
+      new photoshopLoader.PhotoshopSupportUnavailableError(new TypeError('offline')),
+    );
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await expect(result.current.exportPhotoshop()).resolves.toMatchObject({ status: 'not-requested', reason: photoshopSupportCopy.unavailable });
+      expect(showToast).toHaveBeenCalledWith(photoshopSupportCopy.unavailable, 'error', expect.objectContaining({ label: photoshopSupportCopy.retry }));
+      expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(source);
+      expect(useEditorStore.getState().history).toBe(history);
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      const action = showToast.mock.calls.find(call => call[2]?.label === photoshopSupportCopy.retry)?.[2];
+      action.run();
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(ports.tabOperationBusyRef.current).toBe(false));
+    } finally { load.mockRestore(); }
+  });
+
 
   it.each([false, true])('pages ordinary opens but retains a temporary lease source (retained busy: %s)', async retainBusyOnSuccess => {
     const source = createBlankDocument(8, 8, 'Source');
@@ -467,14 +539,84 @@ describe('useDocumentLifecycle close ordering', () => {
     const ports = lifecyclePorts(source);
     ports.compositorRef.current = {
       resources: { pageLayerResource, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false },
-      invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
+      getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
     } as never;
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await result.current.prepareAskSetPaging();
     await expect(result.current.runAsNewDocumentTab('Opened', async token => {
       useEditorStore.getState().setDocument(opened, { transitionToken: token });
     }, { retainBusyOnSuccess })).resolves.toBe(true);
-    expect(pageLayerResource).toHaveBeenCalledTimes(retainBusyOnSuccess ? 0 : source.layers.length);
+    expect(pageLayerResource).toHaveBeenCalledTimes(retainBusyOnSuccess ? 0 : source.layers.length * 2);
+  });
+
+  it('opens beyond the old 512 MB cap and restores the exact edited session and History on return', async () => {
+    const source = createBlankDocument(6000, 4000, 'Source');
+    const opened = createBlankDocument(6000, 4000, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: true });
+    const undo = { label: 'Retained edit', do: vi.fn(), undo: vi.fn(), memoryBytes: 616 * 1024 * 1024 };
+    useEditorStore.setState({ history: { ...createHistoryState(), undoStack: [undo], estimatedMemoryBytes: undo.memoryBytes } });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession)], 'source');
+    const cold = new Set<string>();
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = { resources: {
+      pageLayerResource: vi.fn(async (id: string) => { cold.add(id); return true; }),
+      hydrateLayerResource: vi.fn(async (id: string) => { cold.delete(id); }),
+      isLayerResourcePaged: (id: string) => cold.has(id),
+    }, invalidate: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await expect(result.current.runAsNewDocumentTab('Opened', async token => {
+      expect(cold.has(source.layers[0]!.id)).toBe(true);
+      useEditorStore.getState().setDocument(opened, { transitionToken: token });
+    })).resolves.toBe(true);
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
+    await result.current.switchDocumentTab('source');
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
+    expect(cold.has(source.layers[0]!.id)).toBe(false);
+    expect(cold.has(opened.layers[0]!.id)).toBe(true);
+    useEditorStore.getState().undo();
+    expect(undo.undo).toHaveBeenCalledOnce();
+  });
+
+  it('creates another document within the GPU dimensions without a fixed session byte ceiling', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(source);
+    const allocate = vi.fn();
+    ports.compositorRef.current = { caps: { maxTextureSize: 16384 }, resources: { createLayerTexture: allocate }, clearLayer: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await result.current.createNewDocumentInTab({ width: 15000, height: 10000, dpi: 72, fill: 'white' });
+    expect(allocate).toHaveBeenCalledWith(expect.any(String), 15000, 10000);
+    expect(useEditorStore.getState().document?.width).toBe(15000);
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
+  });
+
+  it('retires the storage refusal after keeping the exact source and retrying successfully', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: true });
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const captured: { current: CloseDocumentRequest | null } = { current: null };
+    const ports = lifecyclePorts(source, vi.fn(), request => { captured.current = request; });
+    const page = vi.fn().mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError')).mockResolvedValue(true);
+    ports.compositorRef.current = { resources: { pageLayerResource: page }, invalidate: vi.fn() } as never;
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const operation = vi.fn(async token => useEditorStore.getState().setDocument(opened, { transitionToken: token }));
+    await expect(result.current.runAsNewDocumentTab('Opened', operation)).resolves.toBe(false);
+    expect(operation).not.toHaveBeenCalled();
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), session)).toBe(true);
+    expect(captured.current?.storagePressure).toBe(true);
+    // Even a stale or synthetic discard cannot bypass the download/save choice.
+    captured.current!.resolve('discard');
+    await waitFor(() => expect(captured.current).toBeNull());
+    await new Promise<void>(resolve => queueMicrotask(resolve));
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+    await expect(result.current.runAsNewDocumentTab('Opened', operation)).resolves.toBe(true);
+    expect(ports.showToast).not.toHaveBeenCalledWith(expect.any(String), 'error');
+    expect(captured.current).toBeNull();
   });
 
   it('refuses queued set preparation after a temporary open retains its transition fence', async () => {
@@ -486,7 +628,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const ports = lifecyclePorts(source);
     ports.compositorRef.current = {
       resources: { pageLayerResource, hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false },
-      invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
+      getSourceRevision: () => 0, invalidateLayerCache: vi.fn(), invalidate: vi.fn(),
     } as never;
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await result.current.prepareAskSetPaging();
@@ -535,7 +677,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(owner.epoch).toBe(useEditorStore.getState().documentReplacementEpoch);
   });
 
-  it('does not publish Recents or success feedback when the post-loader tab-memory capture rolls back', async () => {
+  it('does not publish Recents or success feedback when an invalid post-loader estimate rolls back', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
     useEditorStore.getState().setDocument(source, { dirty: false });
@@ -561,12 +703,13 @@ describe('useDocumentLifecycle close ordering', () => {
 
     await expect(result.current.runAsNewDocumentTab('Opened', async (token) => {
       useEditorStore.getState().setDocument(opened, { transitionToken: token });
+      useEditorStore.setState({ history: { ...useEditorStore.getState().history, estimatedMemoryBytes: Number.NaN } });
     }, { afterPublished: () => { recent(); success(); } })).resolves.toBe(false);
 
     expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler-a', 'filler-b']);
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('live-session safety limit'), 'error');
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('invalid memory estimate'), 'error');
     expect(recent).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();
   });
@@ -611,11 +754,11 @@ describe('useDocumentLifecycle close ordering', () => {
     useAgentWorkspaceStore.setState({ pendingPhotoId: null, showAskOnPhotoOpen: false });
     expect(rememberRecentFile).toHaveBeenCalledWith('opened.png', 'image');
     expect(capture).toHaveBeenCalledWith('opened.png', 'image', token);
-    expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info');
+    expect(showToast).toHaveBeenCalledWith('Color profile preserved.', 'info', undefined, undefined, operationNotificationPolicy(opened.id, 'info'));
     rememberRecentFile.mockRestore();
   });
 
-  it('discards actual image-loader Recents and warnings when post-loader tab capture exceeds memory', async () => {
+  it('discards actual image-loader Recents and warnings when post-loader tab capture is invalid', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
     useEditorStore.getState().setDocument(source, { dirty: false });
@@ -655,6 +798,11 @@ describe('useDocumentLifecycle close ordering', () => {
     const capture = vi.fn();
     ports.captureRecentAssetRef.current = capture;
     const rememberRecentFile = vi.spyOn(useEditorStore.getState(), 'rememberRecentFile');
+    const observe = useEditorStore.subscribe(state => {
+      if (state.document === opened && !Number.isNaN(state.history.estimatedMemoryBytes)) {
+        useEditorStore.setState({ history: { ...state.history, estimatedMemoryBytes: Number.NaN } });
+      }
+    });
     const { result } = renderHook(() => useDocumentLifecycle(ports));
 
     await expect(result.current.openImageInDocumentTab(
@@ -663,12 +811,13 @@ describe('useDocumentLifecycle close ordering', () => {
       { recentCaptureToken: Object.freeze({}) },
     )).resolves.toBe(false);
 
+    observe();
     expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source', 'filler-a', 'filler-b']);
     expect(rememberRecentFile).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('live-session safety limit'), 'error');
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('invalid memory estimate'), 'error');
     rememberRecentFile.mockRestore();
   });
 
@@ -1496,9 +1645,9 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(ports.tabOperationBusyRef.current).toBe(false);
   });
 
-  it('upgrades a progressive hub open to full resolution only while its preview layer witness still matches', async () => {
+  it.each([true, false])('uses progressive full pixels from Hub %s and protects the preview until its witness matches', async (hubOpen) => {
     useEditorStore.getState().setDocument(null, { dirty: false });
-    useEditorStore.getState().setHubOpen(true);
+    useEditorStore.getState().setHubOpen(hubOpen);
     const emptyTab = createEmptyDocumentTab('hub-tab');
     useDocumentTabsStore.getState().publish([emptyTab], emptyTab.id);
 
@@ -1547,6 +1696,8 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(useEditorStore.getState().dirty).toBe(false);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
+    expect(fullResolutionBlockReason(openedDoc.id)).toBe(FULL_RESOLUTION_COPY.pending);
+    expect(() => useEditorStore.getState().setLayerOpacity(primaryLayer.id, 0.5)).toThrow(FULL_RESOLUTION_COPY.pending);
     ports.dirtyRef.current = false;
     const closeFirst = vi.fn();
     const fullBitmap = { width: 4800, height: 3200 } as ImageBitmap;
@@ -1557,7 +1708,8 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     expect(useEditorStore.getState().dirty).toBe(false);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
-    // Second open where the user edits the layer before Stage 2 finishes: witness mismatch skips upload.
+    expect(fullResolutionBlockReason(openedDoc.id)).toBeNull();
+    // A changed resource witness cannot silently promote a preview to the original.
     useEditorStore.getState().setDocument(null, { dirty: false });
     useEditorStore.getState().setHubOpen(true);
     useDocumentTabsStore.getState().publish([emptyTab], emptyTab.id);
@@ -1579,6 +1731,9 @@ describe('useDocumentLifecycle automation variant failure reporting', () => {
     resolveSecond({ layerId: secondDoc.layers[0]!.id, bitmap: fullBitmap, close: closeSecond });
     await waitFor(() => expect(closeSecond).toHaveBeenCalledTimes(1));
     expect(uploadImageToLayer).not.toHaveBeenCalled();
+    await expect(awaitPendingFullResolutionUpgrade(secondDoc.id)).rejects.toThrow(FULL_RESOLUTION_COPY.failed);
+    expect(() => useEditorStore.getState().setLayerOpacity(secondDoc.layers[0]!.id, 0.5)).toThrow(FULL_RESOLUTION_COPY.failed);
+    forgetFullResolutionUpgrade(secondDoc.id);
   });
 });
 

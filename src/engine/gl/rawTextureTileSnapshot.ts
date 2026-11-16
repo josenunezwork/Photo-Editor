@@ -63,6 +63,14 @@ export interface StrokeCoverageReader {
   } | null;
 }
 
+/**
+ * How far past a dab's exact footprint a GPU stroke pass may change texels: its float
+ * coverage is evaluated on a grid up to 4x coarser than the drawable and upsampled
+ * LINEAR. Every undo tile set retained for a GPU stroke is padded by this much, so no
+ * texel outside the retained tiles differs from the pre-stroke drawable.
+ */
+export const GPU_COVERAGE_BLEED_PX = 5;
+
 /** Drops tile-grid cells whose brush coverage is entirely zero. */
 export function filterTileRectsByCoverage(
   rects: readonly { x: number; y: number; width: number; height: number }[],
@@ -1593,4 +1601,75 @@ export function restoreRawTextureTiles(
 
 export function rawTextureTilesByteLength(tiles: readonly RawTextureTileSnapshot[]): number {
   return tiles.reduce((total, tile) => total + tile.data.byteLength, 0);
+}
+
+/** A bounded native page read uses a pixel-pack buffer so the GPU never stalls the input thread. */
+export async function captureRawTextureTileAsync(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  role: RawTextureSnapshotRole,
+  rect: { x: number; y: number; width: number; height: number },
+): Promise<RawTextureTileSnapshot> {
+  if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+    return captureRawTextureTiles(gl, texture, role, [rect], { preferHalfFloat: true })[0]!;
+  }
+  if (rect.x < 0 || rect.y < 0 || rect.width <= 0 || rect.height <= 0
+    || rect.x + rect.width > texture.width || rect.y + rect.height > texture.height) throw new Error('Local page rectangle is outside its texture.');
+  const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const previousBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+  const fields = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_ROWS, gl.PACK_SKIP_PIXELS];
+  const previousPack = fields.map(field => gl.getParameter(field) as number);
+  const framebuffer = gl.createFramebuffer();
+  const buffer = gl.createBuffer();
+  let sync: WebGLSync | null = null;
+  if (!framebuffer || !buffer) {
+    if (framebuffer) gl.deleteFramebuffer(framebuffer);
+    if (buffer) gl.deleteBuffer(buffer);
+    throw new Error('Unable to prepare a native photo page read.');
+  }
+  try {
+    let storage: RawTextureTileStorage;
+    let data: RawTextureTileSnapshot['data'];
+    const glY = rawTileGlY(texture.height, rect.y, rect.height);
+    try {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+      if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Local photo source is not framebuffer complete.');
+      storage = resolveCaptureStorage(gl, rawTextureStorageForInternalFormat(gl, texture.internalFormat), { preferHalfFloat: true });
+      data = allocate(storage, rect.width * rect.height * channels(storage));
+      for (const field of fields) gl.pixelStorei(field, field === gl.PACK_ALIGNMENT ? 1 : 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, data.byteLength, gl.STREAM_READ);
+      gl.readPixels(rect.x, glY, rect.width, rect.height, channels(storage) === 1 ? gl.RED : gl.RGBA, pixelType(gl, storage), 0);
+      sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) throw new Error('Unable to fence the local photo page read.');
+      gl.flush();
+    } finally {
+      fields.forEach((field, index) => gl.pixelStorei(field, previousPack[index]!));
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousBuffer);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead);
+    }
+    const fence = sync;
+    await new Promise<void>((resolve, reject) => {
+      const poll = () => {
+        if (gl.isContextLost()) { reject(new Error('The photo renderer was lost while paging.')); return; }
+        const status = gl.clientWaitSync(fence, 0, 0);
+        if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) resolve();
+        else if (status === gl.WAIT_FAILED) reject(new Error('The native photo page read failed.'));
+        else setTimeout(poll, 2);
+      };
+      poll();
+    });
+    const packBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+    try {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
+    } finally { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, packBuffer); }
+    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('The native photo page could not be read exactly.');
+    return { ...rect, glY, role, storage, data };
+  } finally {
+    if (sync) gl.deleteSync(sync);
+    gl.deleteBuffer(buffer);
+    gl.deleteFramebuffer(framebuffer);
+  }
 }

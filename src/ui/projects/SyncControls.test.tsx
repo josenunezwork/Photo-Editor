@@ -89,6 +89,7 @@ function backend(overrides: Partial<ProjectSyncBackend> = {}): ProjectSyncBacken
 }
 
 beforeEach(() => {
+  vi.stubEnv('VITE_HOSTED_ACCESS_ENABLED', 'true');
   controls.backend = backend();
   controls.state.syncAuthorityAccountId = 'account-a';
   controls.state.syncAuthorityByProjectId = {};
@@ -98,9 +99,16 @@ beforeEach(() => {
   controls.retry.mockClear();
 });
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe('Cloud backup authority controls', () => {
+  it('omits hosted controls from a standalone build even with an enabled test context', () => {
+    vi.stubEnv('VITE_HOSTED_ACCESS_ENABLED', 'false');
+    const view = renderControls(<><BrowserRefreshButton /><CloudBackupSection onDialogOpenChange={() => undefined} project={project} /></>);
+    expect(view.container.textContent).toBe('');
+    expect(view.container.querySelector('button')).toBeNull();
+  });
+
   it('shows a checking state and exposes no cloud mutation while authority is unknown', () => {
     renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={project} />);
 

@@ -1,15 +1,12 @@
+import { maskGeometry } from '@/lib/layer/maskProperties';
 import { useCallback } from 'react';
 
-import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { ActiveEditTarget } from '@/state/editorStore';
 
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
-
-function activeRasterLayer(document: Document | null): Layer | null {
-  const layer = activeLayerOf(document);
-  return layer?.type === 'raster' && !layer.locked ? layer : null;
-}
+import { warmRegionTileCodec } from '@/ui/canvas/pixelOps/regionTileCodec';
 
 export interface DrawableTargetPorts {
   readonly document: Document | null;
@@ -19,15 +16,17 @@ export interface DrawableTargetPorts {
 /** Resolves the one drawable that raster gestures are allowed to mutate. */
 export function useDrawableTarget(ports: DrawableTargetPorts): () => DrawableTarget | null {
   return useCallback((): DrawableTarget | null => {
-    const layer = activeRasterLayer(ports.document);
-    if (!ports.document || !layer) return null;
+    const layer = activeLayerOf(ports.document);
+    if (!ports.document || !layer || layer.locked) return null;
     const kind = ports.activeEditTarget?.layerId === layer.id
       && ports.activeEditTarget.kind === 'mask'
       && layer.hasMask
       ? 'mask'
       : 'layer';
+    if (kind === 'layer' && layer.type !== 'raster') return null;
     const sourceSize = layerSourceSize(layer);
-    return { layer, kind, width: sourceSize.w, height: sourceSize.h, offset: layer.offset };
+    const drawable = kind === 'mask' ? maskGeometry(layer) : layer;
+    return { layer: drawable, kind, width: sourceSize.w, height: sourceSize.h, offset: drawable.offset };
   }, [ports]);
 }
 
@@ -41,8 +40,11 @@ export interface DrawableBackupPort {
 }
 
 export function copyDrawableTarget(bridge: DrawableBackupPort | null | undefined, target: DrawableTarget, backupId: string): void {
-  if (target.kind === 'mask') bridge?.copyMask(target.layer.id, backupId);
-  else if (bridge?.beginLazyLayerBackup) bridge.beginLazyLayerBackup(target.layer.id, backupId);
+  if (target.kind === 'mask') {
+    // A mask gesture is starting: its undo tiles are stored deflated, so fetch the codec now.
+    warmRegionTileCodec();
+    bridge?.copyMask(target.layer.id, backupId);
+  } else if (bridge?.beginLazyLayerBackup) bridge.beginLazyLayerBackup(target.layer.id, backupId);
   else if (bridge?.stageLayerBackup) bridge.stageLayerBackup(target.layer.id, backupId);
   else bridge?.copyLayer(target.layer.id, backupId);
 }

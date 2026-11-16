@@ -6,6 +6,7 @@
  */
 import { useEffect } from 'react';
 
+import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
@@ -65,7 +66,8 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
           .find((candidate): candidate is File => candidate !== null);
       if (!file) return;
       event.preventDefault();
-      ports.openImage(file, imageImportIntent(ports.getViewState())).catch(ports.showError);
+      const pastedFile = new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified });
+      ports.openImage(pastedFile, imageImportIntent(ports.getViewState())).catch(ports.showError);
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);

@@ -21,6 +21,8 @@ const fixtures: string[] = [];
 const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
   '../../src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts',
+  '../../src/ui/canvas/segmentation-lazy/subjectCutoutIdle.ts',
+  '../../src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts',
   '../../src/lib/selection/subjectSelection.ts',
   '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
   '../../src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts',
@@ -28,6 +30,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/lib/selection/subjectMask.ts',
   '../../src/lib/selection/subjectPhotoKey.ts',
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutout.ts',
+  '../../src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts',
   '../../src/lib/marketplace/plainBackgroundCutout.ts',
   '../../src/lib/marketplace/morphology.ts',
   '../../src/lib/marketplace/cutoutDetails.ts',

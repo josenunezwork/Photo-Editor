@@ -1531,8 +1531,12 @@ accounting without increasing its cap.
 
 Precise Crop entry seeds the existing transient tool preview from exact canvas or selection bounds.
 It adds no geometry algorithm or commit path. Named grouping shares the native structural projection
-between detached review and one named command. Levels review stages a complete five-channel map
-and confirms native document/History publication; its quick controls and shaders stay independent.
+between detached review and one named command. Levels edits all five channels inline through the
+native effect-draft gestures, with exact number entry directly below the histogram. Its former
+review launcher focuses those fields; the detached Levels body and its optional chunk are removed.
+Adjustment-layer Levels and Curves use a labeled, bounded composite histogram, retaining the sample
+through transient revisions and refreshing after settlement. Raster-layer histogram ownership and
+shader math stay unchanged.
 
 Saved-version comparison reads local metadata and composites serially under the existing project
 work reservation. Its independently fitted previews have a bounded display/conversion allowance;
@@ -1547,7 +1551,7 @@ record/brief set and invokes existing includeReviewed once on changed Apply; act
 state remains distinct. Local request composition generates only bounded goal text and uses an exact
 Workspace freshness bridge before writeGoal; ordinary preparation and consent teardown remain native.
 
-Grouping, Levels, version comparison and saved-selection management have separately routed optional
+Grouping, version comparison and saved-selection management have separately routed optional
 non-Agent bodies. The request composer is optional within the existing Agent family. Resident hooks,
 native bridges, resource costs and deferred acceptance are recorded in UX263; caps remain unchanged.
 

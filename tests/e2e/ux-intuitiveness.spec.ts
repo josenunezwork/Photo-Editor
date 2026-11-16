@@ -291,7 +291,8 @@ test.describe('menu bar row at 375 x 812', () => {
 });
 
 /** ADR 0112 fills ordinary fields and restores outlines under increased contrast. */
-test('the Pro dock keeps a panel header reachable', async ({ page }) => {
+test('the Pro dock keeps seven sample rows and a filling Inspector with a reachable header', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -304,6 +305,8 @@ test('the Pro dock keeps a panel header reachable', async ({ page }) => {
     .getByRole('row', { name: 'Hero glass card', exact: true })
     .click();
 
+  await expect.poll(() => page.locator('[data-layer-list-scroll]').evaluate(element => element.clientHeight)).toBe(7 * 53);
+  await expect(page.getByRole('searchbox', { name: 'Search layers' })).toHaveCount(0);
   const inspectorGroup = page.locator('[data-pro-dock-group="inspector"]');
   const positionSection = inspectorGroup.locator('[data-inspector-section="position"]');
   await expect(positionSection).toBeVisible();
@@ -311,51 +314,64 @@ test('the Pro dock keeps a panel header reachable', async ({ page }) => {
   const offsetX = positionSection.getByRole('spinbutton', { exact: true, name: 'X' });
   await expect(offsetX).toBeVisible();
 
-  const inspectorScroll = inspectorGroup.locator('[data-pro-dock-scroll="inspector"]');
+  // Each Pro panel body is its own scroll region, named for its panel, and the
+  // panel header sits outside it. Five more panels share the group's attribute.
+  const inspectorScroll = inspectorGroup.locator('[data-pro-dock-scroll="inspector"][aria-label="Inspector"]');
   await expect(inspectorScroll).toBeVisible();
   const metrics = await inspectorScroll.evaluate((element) => ({
     box: element.clientHeight,
     content: element.scrollHeight,
   }));
+  expect(metrics.box).toBeGreaterThan(100);
+  await expect.poll(() => inspectorGroup.evaluate(group => {
+    const panel = group.querySelector('section')!;
+    return Math.abs(panel.getBoundingClientRect().height - group.clientHeight) < 2;
+  })).toBe(true);
   expect(
     metrics.content,
-    'the Inspector group should have a body long enough to scroll its own header past',
+    'the Inspector panel should have a body long enough to scroll',
   ).toBeGreaterThan(metrics.box);
+  const inspectorHeader = inspectorGroup.getByRole('button', { name: /^Collapse Inspector panel\./ });
   await inspectorScroll.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
   await expect.poll(() => inspectorScroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  await expect(
-    inspectorGroup.getByRole('button', { name: /^Collapse Inspector panel\./ }),
-  ).toBeInViewport();
+  await expect(inspectorHeader).toBeInViewport({ ratio: 1 });
 
-  // WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum). `scroll-pt-9` on the group
-  // viewport matches PanelHeader's `h-9`, so when the browser scrolls a newly
-  // focused control into view it stops BELOW the sticky header instead of
-  // under it. Poll on quiet ground: the scroll settles before anything is read.
-  const stickyHeader = inspectorGroup
-    .getByRole('button', { name: /^Collapse Inspector panel\./ })
-    .locator('xpath=ancestor::header[1]');
-  await expect(stickyHeader).toBeVisible();
-
-  await inspectorScroll.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-  await expect.poll(() => inspectorScroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-
+  // WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum). The header is no longer
+  // sticky content inside the scrolling body, so a control the browser scrolls
+  // into view on focus lands inside the body and below the header. Poll on
+  // quiet ground: the scroll settles before anything is read.
+  const panelHeader = inspectorHeader.locator('xpath=ancestor::header[1]');
+  await expect(panelHeader).toBeVisible();
   await offsetX.focus();
   await expect
     .poll(async () => {
       const focused = await offsetX.boundingBox();
-      const header = await stickyHeader.boundingBox();
-      if (!focused || !header) return null;
+      const header = await panelHeader.boundingBox();
+      const body = await inspectorScroll.boundingBox();
+      if (!focused || !header || !body) return null;
       // Rounded to the pixel: a focused control may sit exactly at the header's
-      // bottom edge, which is what the padding is for, and must never sit above it.
-      return Math.round(focused.y) >= Math.round(header.y + header.height);
+      // bottom edge and must never sit above it or below the body.
+      return Math.round(focused.y) >= Math.round(header.y + header.height)
+        && Math.round(focused.y + focused.height) <= Math.round(body.y + body.height);
     })
     .toBe(true);
 
-  // The scroll padding is what makes that true: strip it and the assertion above
-  // fails, which is the mutation this pin exists to catch.
-  await expect(inspectorScroll).toHaveClass(/scroll-pt-9/);
+  // What makes that true is structure: put the header back inside the scrolling
+  // body and it scrolls away with it, which is the mutation this pin exists to catch.
+  // `has` is matched inside each candidate, so it takes a locator with no group prefix.
+  const collapseInspector = page.getByRole('button', { name: /^Collapse Inspector panel\./ });
+  await expect(inspectorScroll.locator('header').filter({ has: collapseInspector })).toHaveCount(0);
+  await expect(inspectorScroll.locator('xpath=preceding-sibling::header[1]').filter({ has: collapseInspector })).toHaveCount(1);
+
+  // A short Inspector group scrolls as a group to the panels under Inspector:
+  // the last header is reachable, and Inspector's is again once scrolled back.
+  const lastHeader = inspectorGroup.getByRole('button', { name: /^Expand Project panel/ });
+  await lastHeader.scrollIntoViewIfNeeded();
+  await expect(lastHeader).toBeInViewport({ ratio: 1 });
+  await inspectorHeader.scrollIntoViewIfNeeded();
+  await expect(inspectorHeader).toBeInViewport({ ratio: 1 });
   browserErrors.assertClean();
 });
 

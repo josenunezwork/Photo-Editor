@@ -519,17 +519,16 @@ Any layer that does not already have one can get a mask — raster, group, adjus
 
 ### Adding a mask
 
-The panel footer's dashed-square button opens a menu with three entries:
+The panel footer’s dashed-square button and **Layer ▸ Masks** offer four choices:
 
-- **Add white mask** — fully reveals the layer.
-- **Add black mask** — fully hides it.
-- **Mask from selection** — builds the mask from the current selection. Disabled with the reason
-  "Make a selection first" when there is no selection.
+- **Reveal All** — starts with a white mask.
+- **Hide All** — starts with a black mask.
+- **Reveal Selection** — reveals the current selection, including its soft edges.
+- **Hide Selection** — hides the current selection, including its soft edges.
 
-All three are disabled with "Active layer already has a mask" once one exists, and with "Select a
-layer first" when nothing is active. The same actions are **Layer ▸ Masks ▸ Add White Layer Mask /
-Add Black Layer Mask / Add Mask from Selection**, and **Add white mask / Add black mask / Mask from
-selection** under **Masks** in a row's context menu.
+The selection choices explain “Make a selection first” when no selection exists. All four
+explain “Active layer already has a mask” once one exists, and “Select a layer first” when
+nothing is active. A row’s **Masks** context submenu offers the same choices.
 
 Adding a mask switches the edit target to the mask automatically.
 
@@ -559,12 +558,31 @@ The mask thumbnail in the row is the edit target switch:
   is still editable, but stops affecting compositing; the status target reads **Mask off** with the
   tooltip "Editing disabled layer mask for <name> - enable the mask to affect compositing".
 
+**Alt/Option-click** the mask thumbnail to inspect it alone in greyscale; repeat to return.
+With the mask targeted, `\` toggles a red rubylith overlay over the hidden coverage. With
+pixels targeted the same key retains the before-effects hold-to-peek behavior. Both mask views
+are inspection only and write no History.
+
+The **Mask Properties** button names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
+**Mask feather (px)** and **Mask density (%)** stay live and leave painted coverage intact.
+Commit a numeric field with Enter or by leaving it; Escape cancels an uncommitted number.
+Each committed property change has one Undo step. Density 0% reveals everything and 100%
+uses the full mask.
+
+**Unlink Mask** lets the Move tool drag or nudge the targeted mask independently of the pixels.
+Target the pixels to move them while the mask stays in place; **Link Mask** moves them together.
+**Ctrl/Cmd-click** the mask thumbnail makes a selection; add Shift to add, Alt/Option to subtract,
+or both to intersect. Each selection change is one Undo step. **Alt/Option-drag** a mask thumbnail
+onto another layer to copy it in document coordinates, replacing an existing mask if present.
+Undo restores the destination’s original mask and properties in one step. The **Copy Mask…**
+controls offer the same action without dragging, with keyboard-accessible destination selection.
+
 ### Disabling, applying, deleting
 
 - **Layer ▸ Masks ▸ Disable Layer Mask / Enable Layer Mask** (context menu: **Disable mask** /
   **Enable mask**).
 - **Layer ▸ Masks ▸ Apply Layer Mask** makes the masked areas part of the layer’s transparency and removes
-  the editable mask. It is available for raster layers only. A disabled mask’s stored coverage is
+  the editable mask. It includes live inversion, feather, density and mask placement. It is available for raster layers only. A disabled mask’s stored coverage is
   still applied; enabled effects can look different when coverage becomes part of their source.
 - **Layer ▸ Masks ▸ Delete Layer Mask** discards the editable mask and keeps the layer.
 
@@ -1050,6 +1068,11 @@ original layers, masks, and effects are not independently editable in it.
 | Toggle focused row in the selection | **Cmd/Ctrl + Space** |
 | Solo a layer | **Option/Alt-click** its eye icon |
 | Enable/disable a mask | **Shift-click** its mask thumbnail |
+| Inspect mask alone | **Alt/Option-click** its mask thumbnail |
+| Toggle rubylith (mask targeted) | `\` |
+| Mask to selection | **Cmd/Ctrl-click** its mask thumbnail |
+| Add / subtract / intersect mask selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
+| Copy mask to another layer | **Alt/Option-drag** its mask thumbnail |
 | Command palette | **Cmd/Ctrl+K** |
 
 Useful command-palette searches: `new layer`, `group layer`, `ungroup`, `passthrough group`,

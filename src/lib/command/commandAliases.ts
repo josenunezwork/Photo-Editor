@@ -181,9 +181,10 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'merge selected as hdr (exposure fusion)': 'hdr merge exposure blend bracketed bracket fusion mertens tone map dynamic range combine photos',
   'focus stack selected layers': 'focus stack sharpness depth of field macro bracket combine photos all in focus',
   'stamp visible': 'merge visible composite snapshot new layer flatten copy',
-  'add white layer mask': 'create reveal mask white visible',
-  'add black layer mask': 'create hide mask black concealed',
-  'add mask from selection': 'mask selection create selection mask reveal selected',
+  'reveal all': 'add white layer mask create reveal mask white visible',
+  'hide all': 'add black layer mask create hide mask black concealed',
+  'reveal selection': 'add mask from selection mask selection create selection mask reveal selected',
+  'hide selection': 'hide mask selection inverted conceal selected',
   'enable layer mask': 'turn on mask activate',
   'disable layer mask': 'turn off mask deactivate',
   'apply layer mask': 'commit bake mask pixels',
@@ -360,7 +361,9 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 /** Exact requests share one preference order across Search Commands and Ask. */
 export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'gaussian blur': ['blur'],
-  'blur / sharpen brush': ['blur brush', 'blur and sharpen', 'blur sharpen brush'],
+  'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
+  'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise'],
+  'free transform': ['straighten it', 'level the horizon'],
   'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
   'crop: 4:3': ['crop 4:3'],
   'crop: 4:5': ['crop 4:5', 'instagram portrait'],
@@ -368,7 +371,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'crop: 16:9': ['crop 16:9', 'widescreen crop'],
   'crop: 9:16': ['crop 9:16', 'story', 'reel'],
   'crop: original ratio': ['crop to original ratio'],
-  crop: ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram', 'crop 4:3', 'crop 4:5', 'instagram portrait', 'crop 3:2', 'crop 16:9', 'widescreen crop', 'crop 9:16', 'story', 'reel', 'crop to original ratio'],
+  crop: ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram', 'crop 4:3', 'crop 4:5', 'instagram portrait', 'crop 3:2', 'crop 16:9', 'widescreen crop', 'crop 9:16', 'story', 'reel', 'crop to original ratio', 'straighten it', 'level the horizon'],
   'flip horizontal': ['flip it', 'flip', 'mirror it'],
   'flip vertical': ['flip it', 'flip', 'mirror it'],
   'prepare image sizes': ['resize for instagram', 'resize for facebook', 'resize for web', 'resize for email'],
@@ -381,14 +384,34 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'canvas size': ['add a border', 'frame it'],
   'image size': ['make it smaller', 'shrink it'],
   'fit on screen': ['fit to screen'],
+  // The four create rows are titled Reveal/Hide inside Layer > Masks; a search for the noun still lists them first.
+  'reveal all': ['mask', 'add mask', 'layer mask'],
+  'hide all': ['mask', 'add mask', 'layer mask'],
+  'reveal selection': ['mask', 'add mask', 'layer mask'],
+  'hide selection': ['mask', 'add mask', 'layer mask'],
   'show before/after effects': ['compare', 'before and after'],
   'hide before/after effects': ['compare', 'before and after'],
 };
 
+function stripPhraseFiller(query: string): string {
+  return query
+    .replace(/^(?:please |can you |could you )+/u, '')
+    .replace(/ please$/u, '')
+    .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
+    .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')
+    .replace(/\bthe noise\b/gu, 'noise');
+}
+
 /** Lower ranks name the photo before its individual layers, without changing command ids. */
 export function commandPhraseRank(title: string, query: string): number | null {
   const normalizedQuery = normalizeTitle(query);
-  const titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(normalizedQuery));
+  let titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(normalizedQuery));
+  if (titles.length === 0) {
+    const stripped = stripPhraseFiller(normalizedQuery);
+    if (stripped !== normalizedQuery) {
+      titles = Object.keys(COMMAND_PHRASES).filter(key => COMMAND_PHRASES[key].includes(stripped));
+    }
+  }
   const rank = titles.indexOf(normalizeTitle(title));
   return rank < 0 ? null : rank;
 }

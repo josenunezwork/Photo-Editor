@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   filterTileRectsByCoverage,
+  GPU_COVERAGE_BLEED_PX,
   mergeContiguousTileRects,
   STROKE_HISTORY_SUBTILE_SIZE,
   tightenTileRectsByCoverage,
@@ -392,7 +393,7 @@ describe('non-destructively scaled layer brush geometry', () => {
 });
 
 describe('deferred GPU dab tracking and tight subtile bounds', () => {
-  it('batches pending dabs, computes exact merged subtile rects, and lazily materializes identical CPU coverage', () => {
+  it('batches pending dabs, pads merged subtile rects by the GPU coverage bleed, and lazily materializes identical CPU coverage', () => {
     const eagerOpts = options({ size: 80, hardness: 45, flow: 60, spacing: 25, deferCpuRaster: false });
     const deferredOpts = options({ size: 80, hardness: 45, flow: 60, spacing: 25, deferCpuRaster: true });
     const eager = beginBrushStroke(600, 600, { x: 0, y: 0 }, { x: 100, y: 120, pressure: 1 }, eagerOpts, null, 0);
@@ -423,7 +424,37 @@ describe('deferred GPU dab tracking and tight subtile bounds', () => {
         eager.width,
       ),
     );
-    expect(fastTightRects).toEqual(referenceTightRects);
+    // The GPU pass upsamples coarse coverage, so the deferred footprint is the exact one
+    // grown by GPU_COVERAGE_BLEED_PX: every exact texel is retained, nothing is retained
+    // further than the bleed from one, and the padding really is there.
+    const covers = (rects: readonly { x: number; y: number; width: number; height: number }[], x: number, y: number) =>
+      rects.some((rect) => x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height);
+    const bounds = (rects: readonly { x: number; y: number; width: number; height: number }[]) => ({
+      x0: Math.min(...rects.map((rect) => rect.x)),
+      y0: Math.min(...rects.map((rect) => rect.y)),
+      x1: Math.max(...rects.map((rect) => rect.x + rect.width)),
+      y1: Math.max(...rects.map((rect) => rect.y + rect.height)),
+    });
+    const reach = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
+    let uncovered = 0;
+    for (let y = 0; y < eager.height; y += 1) {
+      for (let x = 0; x < eager.width; x += 1) {
+        if ((eagerSource instanceof Float32Array ? eagerSource[y * eager.width + x] ?? 0 : eagerSource.coverageAt(x, y)) <= 0) continue;
+        for (const [dx, dy] of reach) {
+          const px = Math.min(eager.width - 1, Math.max(0, x + dx * GPU_COVERAGE_BLEED_PX));
+          const py = Math.min(eager.height - 1, Math.max(0, y + dy * GPU_COVERAGE_BLEED_PX));
+          if (!covers(fastTightRects!, px, py)) uncovered += 1;
+        }
+      }
+    }
+    expect(uncovered, 'texels within the bleed of a covered texel that the history footprint misses').toBe(0);
+    const exact = bounds(referenceTightRects);
+    const padded = bounds(fastTightRects!);
+    // One texel of slack: the padded chord rounds outward where the exact one rounds inward.
+    for (const grown of [exact.x0 - padded.x0, exact.y0 - padded.y0, padded.x1 - exact.x1, padded.y1 - exact.y1]) {
+      expect(grown).toBeGreaterThanOrEqual(GPU_COVERAGE_BLEED_PX);
+      expect(grown).toBeLessThanOrEqual(GPU_COVERAGE_BLEED_PX + 1);
+    }
 
     // Reading CPU coverage on the deferred stroke materializes exact matching float values.
     expect(Array.from(deferred.coverage)).toEqual(Array.from(eager.coverage));

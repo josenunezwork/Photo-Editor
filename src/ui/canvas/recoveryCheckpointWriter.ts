@@ -4,7 +4,10 @@ import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoveryS
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 
-type Pixels = Pick<SaveTiledRecoverySessionOptions, 'readLayerPixels' | 'readMaskPixels'> & {
+type Pixels = Pick<
+  SaveTiledRecoverySessionOptions,
+  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision'
+> & {
   prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
 };

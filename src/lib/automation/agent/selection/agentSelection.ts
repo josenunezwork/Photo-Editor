@@ -1,7 +1,7 @@
 import type { SelectionCombineMode } from '@/model/Selection';
 import { MAX_SAVED_SELECTIONS_PER_DOCUMENT } from '@/model/SavedSelection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
-import { parseAgentColorRangeSelectionV1, type AgentColorRangeReferenceV1 } from './agentColorRangeSelection';
+import { parseAgentColorRangeSelectionV1, type AgentColorRangeReferenceV1 } from './agentColorRangeSelectionContract';
 
 /**
  * Strict, non-spatial wire contract for the Agent selection algebra tool.

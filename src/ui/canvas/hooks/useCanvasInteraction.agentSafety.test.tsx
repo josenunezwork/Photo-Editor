@@ -206,6 +206,31 @@ describe('Clone and guide gesture safety', () => {
     unmount();
   });
 
+  it.each(['pointerup', 'pointercancel'] as const)('samples the first Clone frame regionally and retires its source on %s', (ending) => {
+    const bridge = useEditorStore.getState().resourceBridge!;
+    const applyImageRegion = vi.fn(() => true);
+    useEditorStore.setState({ resourceBridge: { ...bridge, applyImageRegion }, toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 8 } });
+    const snapshot = {
+      width: 64, height: 64, dispose: vi.fn(),
+      readRegion: vi.fn((rect: { w: number; h: number }) => ({ width: rect.w, height: rect.h, data: new Uint8Array(rect.w * rect.h * 4).fill(255) })),
+    };
+    const compositor = {
+      createRasterStrokeSource: vi.fn(() => snapshot),
+      readLayerPixelsSrgb: vi.fn(() => { throw new Error('Whole-photo readback on press'); }),
+    } as unknown as Compositor;
+    const { result, unmount } = renderHook(() => useHarness({ tool: 'clone', compositor }));
+    act(() => result.current.onPointerDown(pointer('pointerdown', 37, 4, 4, true)));
+    act(() => result.current.onPointerDown(pointer('pointerdown', 38, 40, 40)));
+    expect(snapshot.readRegion).toHaveBeenCalledOnce();
+    expect(applyImageRegion).toHaveBeenCalledOnce();
+    expect(bridge.applyImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    act(() => result.current.endPointer(pointer(ending, 38, 40, 40)));
+    expect(snapshot.dispose).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(ending === 'pointerup' ? 1 : 0);
+    unmount();
+  });
+
   it('moves an existing guide on release and cancellation preserves its position', () => {
     let guideId: string | null = null;
     act(() => { guideId = useEditorStore.getState().addGuide('vertical', 20); });

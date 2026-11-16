@@ -5,10 +5,13 @@ export const GUIDE_WORKFLOW_COPY = {
   title: 'Inspect Guides',
   description: 'Choose an existing guide to review its exact position. Move and delete change the document; Locate on Canvas changes only the camera.',
   all: 'All Orientations', horizontal: 'Horizontal', vertical: 'Vertical', filter: 'Guide orientation',
-  previous: 'Previous Page', next: 'Next Page', empty: 'This view has no existing guides.',
+  previous: 'Previous Page', next: 'Next Page', empty: 'No guides here yet.',
   invalid: 'The guide inventory has invalid coordinates or identities. This workspace cannot edit it.',
   unavailable: 'The reviewed guide list is no longer available. Its selected draft is retained. Choose Review Current Guides.',
-  choose: 'Choose a guide to prepare a correction.',
+  choose: 'Choose a guide to edit its position.',
+  addHorizontal: 'Add Horizontal Guide', addVertical: 'Add Vertical Guide',
+  rulerHint: 'You can also drag a guide from the rulers.', diagnostics: 'Diagnostics',
+  added: 'Guide added at the centre. Enter a position to move it.',
   positionX: 'X position in pixels', positionY: 'Y position in pixels', identity: 'Guide identity',
   move: 'Move Guide', delete: 'Delete This Guide…', confirmDelete: 'Confirm Delete This Guide', cancelDelete: 'Cancel Deletion',
   locate: 'Locate on Canvas', show: 'Show Guides', hidden: 'Guides are hidden. Choose Show Guides before locating a guide.',
@@ -27,10 +30,10 @@ export const GUIDE_WORKFLOW_COPY = {
 
 export function guideRowText(row: GuideRow): string {
   return '#' + row.ordinal.toString() + ' · ' + (row.orientation === 'vertical' ? GUIDE_WORKFLOW_COPY.vertical + ' · X ' : GUIDE_WORKFLOW_COPY.horizontal + ' · Y ')
-    + row.position.toString() + ' px';
+    + (Number.isInteger(row.position) ? row.position.toString() : row.position.toFixed(1)) + ' px';
 }
 export function guideInventoryText(total: number, page: number, pages: number): string {
   return countNoun(total, 'guide') + ' · Page ' + (page + 1).toString() + ' of ' + pages.toString();
 }
 export function guideBoundsText(max: number): string { return 'Allowed position: 0–' + max.toString() + ' px'; }
-export function guideDeleteText(row: GuideRow): string { return 'Delete exactly ' + guideRowText(row) + ' (“' + row.id + '”)?'; }
+export function guideDeleteText(row: GuideRow): string { return 'Delete ' + guideRowText(row) + '?'; }

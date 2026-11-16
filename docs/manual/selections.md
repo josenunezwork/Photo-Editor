@@ -674,6 +674,8 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 | Deselect | **Cmd/Ctrl+D** |
 | Invert selection | **Shift+Cmd/Ctrl+I** |
 | Toggle Quick Mask | **Shift+Q** |
+| Mask to selection | **Cmd/Ctrl-click** the mask thumbnail |
+| Add / subtract / intersect mask selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Cut selected pixels | **Cmd/Ctrl+X** |
 | Close polygon lasso / magnetic lasso | **Enter** |
 | Remove last magnetic-lasso anchor | **Backspace** or **Delete** |

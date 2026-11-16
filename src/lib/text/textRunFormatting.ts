@@ -1,6 +1,6 @@
 import { graphemeStarts, MAX_TEXT_RUNS_PER_LAYER, resolveRunStyle, type ResolvedRunStyle, type TextContent, type TextRun, type TextRunStyle } from '@/model/Layer';
 
-export const TEXT_FORMAT_FIELDS = ['fontFamily', 'fontSize', 'bold', 'fontWeight', 'italic', 'fontStretch', 'letterSpacing'] as const;
+export const TEXT_FORMAT_FIELDS = ['fontFamily', 'fontSize', 'bold', 'fontWeight', 'italic', 'fontStretch', 'letterSpacing', 'color'] as const;
 export type TextFormatField = typeof TEXT_FORMAT_FIELDS[number];
 export type TextFormatPatch = Pick<TextRunStyle, TextFormatField>;
 export type TextRunFormatChange = { readonly kind: 'patch'; readonly style: TextFormatPatch } | { readonly kind: 'defaults' };
@@ -39,6 +39,7 @@ export function textFormatRangeFailure(content: string, range: TextFormatRange):
 function validPatch(style: TextFormatPatch): boolean {
   return Object.entries(style).every(([key, value]) => {
     switch (key) {
+      case 'color': return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
       case 'fontFamily': return typeof value === 'string' && value.trim().length > 0;
       case 'bold': case 'italic': return typeof value === 'boolean';
       case 'fontSize': return typeof value === 'number' && Number.isFinite(value) && value >= 6 && value <= 400;
@@ -79,7 +80,7 @@ export function formatTextRuns(text: TextContent, range: TextFormatRange, change
     if (span.start >= range.start && span.end <= range.end) {
       const next = { ...style };
       if (change.kind === 'defaults') {
-        for (const key of TEXT_FORMAT_FIELDS) delete next[key];
+        for (const key of TEXT_FORMAT_FIELDS) { if (key !== 'color') delete next[key]; }
       } else {
         Object.assign(next, change.style);
         // A deliberate Bold choice must override an inherited numeric weight too.
@@ -106,6 +107,7 @@ export function summarizeTextFormat(text: TextContent, range: TextFormatRange): 
     .map(span => resolveRunStyle(text, span.style));
   const first = styles[0] ?? resolveRunStyle(text, undefined);
   return {
+    color: styles.every(style => style.color === first.color) ? first.color : null,
     fontFamily: styles.every(style => style.fontFamily === first.fontFamily) ? first.fontFamily : null,
     fontSize: styles.every(style => style.fontSize === first.fontSize) ? first.fontSize : null,
     bold: styles.every(style => style.fontWeight === first.fontWeight) ? first.fontWeight >= 700 : null,

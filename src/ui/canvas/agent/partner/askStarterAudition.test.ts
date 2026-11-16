@@ -30,7 +30,7 @@ function fixture() {
   });
   const controller = createAskStarterAudition({
     readEnvironment: () => ({ document, history, renderer: {} as Compositor, bridge: {} as LayerResourceBridge, documentEpoch: 0, contextGeneration: 1 }),
-    previewTransientDocument: preview, markDirty: vi.fn(),
+    previewTransientDocument: preview, previewTransientResources: vi.fn(() => ({ code: 'installed' as const, installedLayerIds: [] })), markDirty: vi.fn(),
   });
   return { controller, preview, history, document: () => document, change: () => { document = createBlankDocument(4000, 3000); } };
 }
@@ -70,4 +70,17 @@ describe('Ask starter render leases', () => {
     f.preview.mockReturnValue({ code: 'occupied' });
     expect(f.controller.show(graph, presentation)).toEqual({ code: 'refused', reason: 'busy' });
   });
+});
+
+it('uses a private mask for a light-background hover without adding History or source effects', () => {
+  const f = fixture();
+  const mask = { width: 2, height: 2, alpha: new Uint8Array([0, 255, 255, 0]) };
+  const handle = f.controller.show(graph, presentation, mask);
+  expect(handle.code).toBe('auditioning');
+  const request = f.preview.mock.calls[0]![0];
+  if (request.kind !== 'show') throw new Error('Expected a preview');
+  expect(request.previewDocument.layers.at(-1)!.hasMask).toBe(true);
+  expect(request.previewDocument.layers.at(-1)!.effects[0]!.params.temperature).toBe(.2);
+  expect(f.document().layers[0]!.effects).toHaveLength(0);
+  expect(f.history.undoStack).toHaveLength(0);
 });

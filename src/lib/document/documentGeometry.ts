@@ -17,14 +17,15 @@ export type DocumentGeometryOperation =
   | { readonly kind: 'flip-horizontal' }
   | { readonly kind: 'flip-vertical' }
   | { readonly kind: 'rotate-90-cw' }
-  | { readonly kind: 'rotate-90-ccw' };
+  | { readonly kind: 'rotate-90-ccw' }
+  | { readonly kind: 'rotate-180' };
 
 export interface DocumentGeometryResourceEntry {
   readonly layerId: string;
   readonly source: { readonly from: Size; readonly to: Size } | null;
   /** Masks owned by groups/adjustments, and canvas-bound mask changes, use document coordinates. */
   readonly mask: { readonly from: Size; readonly to: Size; readonly documentGrid: boolean } | null;
-  readonly operation: 'none' | 'resize-canvas' | 'crop' | 'scale-image' | 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw';
+  readonly operation: 'none' | 'resize-canvas' | 'crop' | 'scale-image' | 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw' | 'rotate-180';
 }
 
 export interface DocumentGeometryPlan {
@@ -75,6 +76,7 @@ function canonicalOperation(input: DocumentGeometryOperation): DocumentGeometryO
     case 'flip-vertical': return Object.freeze({ kind: 'flip-vertical' });
     case 'rotate-90-cw': return Object.freeze({ kind: 'rotate-90-cw' });
     case 'rotate-90-ccw': return Object.freeze({ kind: 'rotate-90-ccw' });
+    case 'rotate-180': return Object.freeze({ kind: 'rotate-180' });
     default: return null;
   }
 }
@@ -109,7 +111,7 @@ function permuteQuad(corners: readonly Point[], operation: DocumentGeometryOpera
   const order = operation === 'flip-horizontal' ? [1, 0, 3, 2]
     : operation === 'flip-vertical' ? [3, 2, 1, 0]
       : operation === 'rotate-90-cw' ? [3, 0, 1, 2]
-        : operation === 'rotate-90-ccw' ? [1, 2, 3, 0] : [0, 1, 2, 3];
+        : operation === 'rotate-90-ccw' ? [1, 2, 3, 0] : operation === 'rotate-180' ? [2, 3, 0, 1] : [0, 1, 2, 3];
   return order.map((index) => corners[index] as Point);
 }
 
@@ -217,10 +219,11 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     selectionOperation = { kind: 'scale', width: output.w, height: output.h, sampling: operation.sampling };
     annotations = mappedAnnotations(before, map, output, false);
   } else {
-    output = operation.kind.startsWith('rotate') ? { w: before.height, h: before.width } : { w: before.width, h: before.height };
+    output = (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') ? { w: before.height, h: before.width } : { w: before.width, h: before.height };
     const horizontal = operation.kind === 'flip-horizontal';
     const clockwise = operation.kind === 'rotate-90-cw';
-    map = operation.kind === 'flip-horizontal' ? (point) => ({ x: before.width - point.x, y: point.y })
+    map = operation.kind === 'rotate-180' ? (point) => ({ x: before.width - point.x, y: before.height - point.y })
+      : operation.kind === 'flip-horizontal' ? (point) => ({ x: before.width - point.x, y: point.y })
       : operation.kind === 'flip-vertical' ? (point) => ({ x: point.x, y: before.height - point.y })
         : clockwise ? (point) => ({ x: before.height - point.y, y: point.x })
           : (point) => ({ x: point.y, y: before.width - point.x });
@@ -230,6 +233,10 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     layoutFrames = operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical'
       ? flipLayoutFrames(before.layoutFrames, horizontal ? 'horizontal' : 'vertical', { w: before.width, h: before.height })
       : rotateLayoutFrames90(before.layoutFrames, clockwise, { w: before.width, h: before.height });
+    if (operation.kind === 'rotate-180') {
+      guides = flipGuides(flipGuides(before.guides, 'horizontal', { width: before.width, height: before.height }), 'vertical', { width: before.width, height: before.height });
+      layoutFrames = flipLayoutFrames(flipLayoutFrames(before.layoutFrames, 'horizontal', output), 'vertical', output);
+    }
     selectionOperation = { kind: operation.kind };
     annotations = mappedAnnotations(before, map, output, false);
   }
@@ -253,13 +260,13 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       continue;
     }
     const editable = editableLayer(layer);
-    const physical = !editable && (operation.kind === 'scale-image' || operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical' || operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw');
+    const physical = !editable && (operation.kind === 'scale-image' || operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical' || operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw' || operation.kind === 'rotate-180');
     const nextSource = physical && operation.kind === 'scale-image'
       ? { w: Math.max(1, Math.round(layer.sourceSize.w * scaleX)), h: Math.max(1, Math.round(layer.sourceSize.h * scaleY)) }
-      : physical && operation.kind.startsWith('rotate') ? { w: layer.sourceSize.h, h: layer.sourceSize.w } : layer.sourceSize;
+      : physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') ? { w: layer.sourceSize.h, h: layer.sourceSize.w } : layer.sourceSize;
     const nextSize = physical && operation.kind === 'scale-image'
       ? { w: layer.size.w * scaleX, h: layer.size.h * scaleY }
-      : physical && operation.kind.startsWith('rotate') ? { w: layer.size.h, h: layer.size.w } : layer.size;
+      : physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') ? { w: layer.size.h, h: layer.size.w } : layer.size;
     let next: Layer;
     if (editable) {
       const needsQuad = Boolean(layer.quad) || operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical'
@@ -268,8 +275,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
         const quad = quadForMappedCorners(layer, map);
         if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
         next = { ...layer, quad };
-      } else if (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') {
-        next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2)) };
+      } else if (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw' || operation.kind === 'rotate-180') {
+        next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'rotate-180' ? Math.PI : operation.kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2)) };
       } else if (operation.kind === 'scale-image') {
         const size = { w: layer.size.w * scaleX, h: layer.size.h * scaleY };
         next = { ...layer, ...affineAtMappedCenter(map(layerRotationCenter(layer)), size, layer.rotation), size };
@@ -286,11 +293,11 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       // The physical source reflection cancels the document reflection. Their
       // conjugation reverses only the residual affine rotation, so no quad is needed.
       next = { ...layer, ...affineAtMappedCenter(map(layerRotationCenter(layer)), nextSize, layer.rotation === 0 ? 0 : -layer.rotation) };
-    } else if (physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') && layer.quad) {
+    } else if (physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw' || operation.kind === 'rotate-180') && layer.quad) {
       const quad = mapRasterQuad(layer, map, operation.kind);
       if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
       next = { ...layer, sourceSize: nextSource, size: nextSize, quad };
-    } else if (physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw')) {
+    } else if (physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw' || operation.kind === 'rotate-180')) {
       // Reoriented bytes carry the quarter turn. The layer's residual rotation
       // therefore remains untouched while its old center follows the document map.
       const center = map(layerRotationCenter(layer));
@@ -299,8 +306,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
       const quad = physical ? mapRasterQuad(layer, map, operation.kind) : quadForMappedCorners(layer, map);
       if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
       next = { ...layer, sourceSize: nextSource, size: nextSize, quad };
-    } else if (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') {
-      next = { ...layer, sourceSize: nextSource, size: nextSize, ...affineFromMappedCenter({ ...layer, size: nextSize }, map, layer.rotation + (operation.kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2)) };
+    } else if (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw' || operation.kind === 'rotate-180') {
+      next = { ...layer, sourceSize: nextSource, size: nextSize, ...affineFromMappedCenter({ ...layer, size: nextSize }, map, layer.rotation + (operation.kind === 'rotate-180' ? Math.PI : operation.kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2)) };
     } else if (operation.kind === 'scale-image') {
       if (Math.abs(layer.rotation) > 1e-12 && scaleX !== scaleY) {
         const quad = quadForMappedCorners(layer, map);

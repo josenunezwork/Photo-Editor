@@ -210,6 +210,9 @@ export interface SaveTiledRecoverySessionOptions {
   isCurrent?: () => boolean;
   readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null;
   readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null;
+  /** Optional revision tokens letting unchanged GPU resources retain their stored tile manifests without readback. */
+  readLayerPixelRevision?: (layer: Layer) => string | null;
+  readMaskPixelRevision?: (layer: Layer) => string | null;
   tabId: string;
   viewport: Viewport;
 }
@@ -232,8 +235,9 @@ export interface TiledRecoverySaveResult {
 
 // ── 2. Storage ownership ─────────────────────────────────────────
 
-export const MAX_RECOVERY_RECORD_BYTES = 256 * 1024 * 1024;
-export const MAX_RECOVERY_AGGREGATE_BYTES = 512 * 1024 * 1024;
+export const MAX_RECOVERY_RECORD_BYTES = 1024 * 1024 * 1024;
+export const MAX_RECOVERY_AGGREGATE_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_LEGACY_RECOVERY_RECORD_BYTES = 256 * 1024 * 1024;
 /**
  * Recovery records retained across the session. Coupled to `MAX_DOCUMENT_TABS`: a tab with no
  * record gets no crash checkpoint and reports "Not protected", so this must never sit below the tab
@@ -243,6 +247,17 @@ export const MAX_RECOVERY_AGGREGATE_BYTES = 512 * 1024 * 1024;
 export const MAX_RECOVERY_SESSION_RECORDS = 24;
 export const MAX_RECOVERY_METADATA_BYTES = 4 * 1024 * 1024;
 
+interface SavedTabResourceState {
+  checkpointId: string;
+  document: Document;
+  layerMaskRevisions: ReadonlyMap<string, string>;
+  layerSourceRevisions: ReadonlyMap<string, string>;
+  savedSelections: WeakRef<readonly SavedSelection[]>;
+  selectionData: WeakRef<Float32Array> | null;
+  selectionHeight: number;
+  selectionWidth: number;
+}
+
 const DB_NAME = 'gimpshop-recovery';
 const DB_VERSION = 1;
 const STORE = 'session';
@@ -250,10 +265,7 @@ const KEY = 'current';
 const TILED_DOCUMENT_PREFIX = 'recovery-v2/';
 const TILED_PAYLOAD_KIND = 'tiled-v2';
 const tileStore = new IndexedDbTileStore();
-const lastSavedDocumentByTab = new Map<string, {
-  document: Document;
-  savedSelections: WeakRef<readonly SavedSelection[]>;
-}>();
+const lastSavedDocumentByTab = new Map<string, SavedTabResourceState>();
 let recoveryMutationQueue: Promise<void> = Promise.resolve();
 
 function idbAvailable(): boolean {
@@ -429,7 +441,7 @@ export function isTiledRecoverySession(session: StoredSession): session is Store
 // ── 3. Checkpoint writing ─────────────────────────────────────────
 
 export async function saveRecoverySession(archive: Uint8Array, meta: SessionRecoveryMeta, tabId = KEY): Promise<void> {
-  if (!idbAvailable() || archive.byteLength === 0 || archive.byteLength > MAX_RECOVERY_RECORD_BYTES) {
+  if (!idbAvailable() || archive.byteLength === 0 || archive.byteLength > MAX_LEGACY_RECOVERY_RECORD_BYTES) {
     return;
   }
 
@@ -488,6 +500,8 @@ async function runTiledRecoverySave({
   isCurrent,
   readLayerPixels,
   readMaskPixels,
+  readLayerPixelRevision,
+  readMaskPixelRevision,
   tabId,
   viewport,
 }: SaveTiledRecoverySessionOptions): Promise<TiledRecoverySaveResult> {
@@ -504,10 +518,10 @@ async function runTiledRecoverySave({
         return emptySaveResult('superseded');
       }
 
+      const previousSession = previousRecord ? tiledSessionFromRecord(previousRecord) : null;
       const previousCapture = lastSavedDocumentByTab.get(tabId);
       if (
-        previousRecord
-        && tiledSessionFromRecord(previousRecord)
+        previousSession
         && previousCapture?.document === document
         && previousCapture.savedSelections.deref() === savedSelections
       ) {
@@ -525,8 +539,9 @@ async function runTiledRecoverySave({
         ? createTileReference(selectionResourceId(), document.selection.width, document.selection.height)
         : null;
       const savedAt = Date.now();
+      const checkpointId = createRecoveryCheckpointId();
       const storedSession: StoredTiledSession = {
-        checkpointId: createRecoveryCheckpointId(),
+        checkpointId,
         kind: TILED_PAYLOAD_KIND,
         document: documentMetadata,
         layerResources,
@@ -554,13 +569,25 @@ async function runTiledRecoverySave({
         return { ...emptySaveResult('superseded'), estimatedBytes };
       }
 
-      const resources = captureTileResources(
+      const committedState = (
+        previousSession
+        && previousSession.checkpointId !== undefined
+        && previousCapture?.checkpointId === previousSession.checkpointId
+      )
+        ? { previousSession, state: previousCapture }
+        : null;
+
+      const capturedResources = captureTileResources(
         document,
         tileDocumentId,
         savedAt,
         readLayerPixels,
         readMaskPixels,
+        readLayerPixelRevision,
+        readMaskPixelRevision,
+        committedState,
       );
+      const resources = capturedResources.resources;
       const resourceIds = resources.map(({ checkpoint }) => checkpoint.layerId);
       const record: TileDocumentRecord<StoredTiledSession> = {
         documentId: tileDocumentId,
@@ -572,7 +599,16 @@ async function runTiledRecoverySave({
         version: 1,
       };
       const result = await tileStore.saveDocument(record, resources);
-      lastSavedDocumentByTab.set(tabId, { document, savedSelections: new WeakRef(savedSelections) });
+      lastSavedDocumentByTab.set(tabId, {
+        checkpointId,
+        document,
+        layerMaskRevisions: capturedResources.layerMaskRevisions,
+        layerSourceRevisions: capturedResources.layerSourceRevisions,
+        savedSelections: new WeakRef(savedSelections),
+        selectionData: document.selection ? new WeakRef(document.selection.data) : null,
+        selectionHeight: document.selection?.height ?? 0,
+        selectionWidth: document.selection?.width ?? 0,
+      });
       // A checkpoint now exists and this context is the live editor of it, so
       // a second window must not be offered — or allowed to discard — the
       // record underneath us.
@@ -800,10 +836,13 @@ function recoverySnapshotBytes(session: StoredTiledSession): number {
       total += bytes;
     };
     addRecord(binaryBytes);
-    addRecord(tileReferenceBytes(session.selectionResource));
-    for (const refs of session.layerResources) {
-      addRecord(tileReferenceBytes(refs.source));
-      addRecord(tileReferenceBytes(refs.mask));
+    addRecord(tileReferenceBytes(session.selectionResource, { singleChannel: true }));
+    for (let index = 0; index < session.layerResources.length; index += 1) {
+      const refs = session.layerResources[index]!;
+      const layer = Array.isArray(session.document.layers) ? session.document.layers[index] : undefined;
+      const sparseProcedural = Boolean(layer && (layer.text !== undefined || layer.vector !== undefined));
+      addRecord(tileReferenceBytes(refs.source, { sparseProcedural }));
+      addRecord(tileReferenceBytes(refs.mask, { singleChannel: true }));
     }
     return total;
   } catch { return Number.POSITIVE_INFINITY; }
@@ -1285,61 +1324,178 @@ function createTileReference(resourceId: string, width: number, height: number):
   return { height, resourceId, tileSize: DEFAULT_TILE_SIZE, width };
 }
 
+function hasMatchingCommittedReference(
+  reference: RecoveryTileReference | null | undefined,
+  resourceId: string,
+  width: number,
+  height: number,
+): boolean {
+  return Boolean(
+    reference
+    && reference.resourceId === resourceId
+    && reference.width === width
+    && reference.height === height
+    && reference.tileSize === DEFAULT_TILE_SIZE,
+  );
+}
+
+function createRetainedResourceSave(
+  documentId: string,
+  resourceId: string,
+  width: number,
+  height: number,
+  revision: number,
+  savedAt: number,
+): TileDocumentResourceSave {
+  return {
+    checkpoint: {
+      documentId,
+      height,
+      layerId: resourceId,
+      revision,
+      savedAt,
+      tileSize: DEFAULT_TILE_SIZE,
+      width,
+    },
+  };
+}
+
 function captureTileResources(
   document: Document,
   tileDocumentId: string,
   savedAt: number,
   readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null,
   readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null,
-): TileDocumentResourceSave[] {
+  readLayerPixelRevision?: (layer: Layer) => string | null,
+  readMaskPixelRevision?: (layer: Layer) => string | null,
+  committedState?: { previousSession: StoredTiledSession; state: SavedTabResourceState } | null,
+): {
+  layerMaskRevisions: Map<string, string>;
+  layerSourceRevisions: Map<string, string>;
+  resources: TileDocumentResourceSave[];
+} {
   const resources: TileDocumentResourceSave[] = [];
+  const layerSourceRevisions = new Map<string, string>();
+  const layerMaskRevisions = new Map<string, string>();
+  const previousByLayerId = new Map<string, RecoveryLayerTileReferences>(
+    committedState
+      ? committedState.previousSession.layerResources.map((refs) => [refs.layerId, refs])
+      : [],
+  );
 
   for (const layer of document.layers) {
     const sourceSize = layerSourceSize(layer);
+    const previousRefs = previousByLayerId.get(layer.id);
 
     if (layer.type === 'raster') {
-      const pixels = readLayerPixels(layer);
-      assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
-      resources.push(createResourceSave(
-        tileDocumentId,
-        layerSourceResourceId(layer.id),
-        sourceSize.w,
-        sourceSize.h,
-        document.revision,
-        savedAt,
-        pixels.data,
-      ));
+      const resourceId = layerSourceResourceId(layer.id);
+      const sourceRevision = readLayerPixelRevision?.(layer) ?? null;
+      if (
+        sourceRevision !== null
+        && committedState?.state.layerSourceRevisions.get(layer.id) === sourceRevision
+        && hasMatchingCommittedReference(previousRefs?.source, resourceId, sourceSize.w, sourceSize.h)
+      ) {
+        layerSourceRevisions.set(layer.id, sourceRevision);
+        resources.push(createRetainedResourceSave(
+          tileDocumentId,
+          resourceId,
+          sourceSize.w,
+          sourceSize.h,
+          document.revision,
+          savedAt,
+        ));
+      } else {
+        const pixels = readLayerPixels(layer);
+        assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
+        if (sourceRevision !== null) {
+          layerSourceRevisions.set(layer.id, sourceRevision);
+        }
+        resources.push(createResourceSave(
+          tileDocumentId,
+          resourceId,
+          sourceSize.w,
+          sourceSize.h,
+          document.revision,
+          savedAt,
+          pixels.data,
+        ));
+      }
     }
 
     if (layer.hasMask) {
-      const pixels = readMaskPixels(layer);
-      assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `mask "${layer.name}"`);
-      resources.push(createResourceSave(
-        tileDocumentId,
-        layerMaskResourceId(layer.id),
-        sourceSize.w,
-        sourceSize.h,
-        document.revision,
-        savedAt,
-        pixels.data,
-      ));
+      const resourceId = layerMaskResourceId(layer.id);
+      const maskRevision = readMaskPixelRevision?.(layer) ?? null;
+      if (
+        maskRevision !== null
+        && committedState?.state.layerMaskRevisions.get(layer.id) === maskRevision
+        && hasMatchingCommittedReference(previousRefs?.mask, resourceId, sourceSize.w, sourceSize.h)
+      ) {
+        layerMaskRevisions.set(layer.id, maskRevision);
+        resources.push(createRetainedResourceSave(
+          tileDocumentId,
+          resourceId,
+          sourceSize.w,
+          sourceSize.h,
+          document.revision,
+          savedAt,
+        ));
+      } else {
+        const pixels = readMaskPixels(layer);
+        assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `mask "${layer.name}"`);
+        if (maskRevision !== null) {
+          layerMaskRevisions.set(layer.id, maskRevision);
+        }
+        resources.push(createResourceSave(
+          tileDocumentId,
+          resourceId,
+          sourceSize.w,
+          sourceSize.h,
+          document.revision,
+          savedAt,
+          pixels.data,
+        ));
+      }
     }
   }
 
   if (document.selection) {
-    const rgba = maskToRgba8(document.selection.width, document.selection.height, document.selection.data);
-    resources.push(createResourceSave(
-      tileDocumentId,
-      selectionResourceId(),
-      document.selection.width,
-      document.selection.height,
-      document.revision,
-      savedAt,
-      rgba,
-    ));
+    const resourceId = selectionResourceId();
+    const selWidth = document.selection.width;
+    const selHeight = document.selection.height;
+    if (
+      committedState
+      && committedState.state.selectionData?.deref() === document.selection.data
+      && committedState.state.selectionWidth === selWidth
+      && committedState.state.selectionHeight === selHeight
+      && hasMatchingCommittedReference(committedState.previousSession.selectionResource, resourceId, selWidth, selHeight)
+    ) {
+      resources.push(createRetainedResourceSave(
+        tileDocumentId,
+        resourceId,
+        selWidth,
+        selHeight,
+        document.revision,
+        savedAt,
+      ));
+    } else {
+      const rgba = maskToRgba8(selWidth, selHeight, document.selection.data);
+      resources.push(createResourceSave(
+        tileDocumentId,
+        resourceId,
+        selWidth,
+        selHeight,
+        document.revision,
+        savedAt,
+        rgba,
+      ));
+    }
   }
 
-  return resources;
+  return {
+    layerMaskRevisions,
+    layerSourceRevisions,
+    resources,
+  };
 }
 
 function createResourceSave(
@@ -1395,12 +1551,15 @@ function maskToRgba8(width: number, height: number, data: Float32Array): Uint8Ar
 export function estimateTiledSessionBytes(session: StoredTiledSession): number {
   let pixelBytes = 0;
 
-  for (const refs of session.layerResources) {
-    pixelBytes += tileReferenceBytes(refs.source);
-    pixelBytes += tileReferenceBytes(refs.mask);
+  for (let index = 0; index < session.layerResources.length; index += 1) {
+    const refs = session.layerResources[index]!;
+    const layer = Array.isArray(session.document.layers) ? session.document.layers[index] : undefined;
+    const sparseProcedural = Boolean(layer && (layer.text !== undefined || layer.vector !== undefined));
+    pixelBytes += tileReferenceBytes(refs.source, { sparseProcedural });
+    pixelBytes += tileReferenceBytes(refs.mask, { singleChannel: true });
   }
 
-  pixelBytes += tileReferenceBytes(session.selectionResource);
+  pixelBytes += tileReferenceBytes(session.selectionResource, { singleChannel: true });
   const embeddedProfileBytes = session.document.embeddedColorProfile?.byteLength ?? 0;
   // A record written before LUT assets existed carries no map and no LUT bytes.
   const lutBytes = session.document.lutAssets ? documentLutAssetBytes(session.document.lutAssets) : 0;
@@ -1419,12 +1578,21 @@ export function estimateTiledSessionBytes(session: StoredTiledSession): number {
   return Number.isSafeInteger(total) ? total : Number.POSITIVE_INFINITY;
 }
 
-function tileReferenceBytes(reference: RecoveryTileReference | null): number {
+function tileReferenceBytes(
+  reference: RecoveryTileReference | null,
+  options: { singleChannel?: boolean; sparseProcedural?: boolean } = {},
+): number {
   if (!reference || !validDimension(reference.width) || !validDimension(reference.height)) {
     return reference ? Number.POSITIVE_INFINITY : 0;
   }
 
-  const bytes = reference.width * reference.height * 4;
+  const pixels = reference.width * reference.height;
+  if (!Number.isSafeInteger(pixels)) {
+    return Number.POSITIVE_INFINITY;
+  }
+
+  const bytesPerPixel = options.singleChannel || options.sparseProcedural ? 1 : 4;
+  const bytes = pixels * bytesPerPixel;
   return Number.isSafeInteger(bytes) ? bytes : Number.POSITIVE_INFINITY;
 }
 

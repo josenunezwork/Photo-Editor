@@ -1,11 +1,33 @@
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 
+export interface CommandSpillController {
+  /** Large structural checkpoints hydrate only for an explicit traversal, never speculative prefetch. */
+  readonly prefetch?: boolean;
+  /** True when an on-device backing store is available and bytes are still counted in RAM. */
+  readonly canSpill: () => boolean;
+  /** Current in-RAM byte footprint (`0` once spilling or spilled to disk). */
+  readonly residentMemoryBytes: () => number;
+  /** True when the in-RAM payload was released and `hydrate()` must resolve before replay. */
+  readonly needsHydration: () => boolean;
+  /** Writes the payload to OPFS/IndexedDB and releases JS heap arrays once persisted. */
+  readonly beginSpill: () => Promise<boolean>;
+  /** Reloads the payload from OPFS/IndexedDB into RAM so synchronous replay can run. */
+  readonly hydrate: () => Promise<boolean>;
+}
+
 export interface Command {
   label: string;
   do: () => void;
   undo: () => void;
   icon?: HistoryIcon;
   memoryBytes?: number;
+  /** Optional controller allowing old pixel-tile diffs to spill to OPFS/IndexedDB. */
+  spill?: CommandSpillController;
+  /**
+   * True when this command replaces document dimensions or layer resource topology
+   * with an unspillable snapshot, so older commands cannot replay across its eviction.
+   */
+  structuralSnapshot?: boolean;
   /** CPU backing allocations retained by document Undo/Redo closures. */
   retainedSelectionBuffers?: readonly RetainedSelectionBuffer[];
   /** Compressed saved-selection records retained by reversible metadata commands. */
@@ -165,12 +187,15 @@ export interface HistoryPushPlan {
   history: HistoryState;
   /** Commands detached by this transition and safe to dispose after publish. */
   retiredCommands: readonly Command[];
+  /** Commands selected to spill their pixel tiles to OPFS/IndexedDB after publish. */
+  spilledCommands: readonly Command[];
   trimSignal: HistoryTrimSignal | null;
 }
 
 interface HistoryTrimResult {
   commands: Command[];
   retiredCommands: Command[];
+  spilledCommands: Command[];
   evictedForMemory: number;
   keptOversizedEntry: boolean;
 }
@@ -213,7 +238,80 @@ export interface HistoryPanelSearchMeta {
   tooltip: string;
 }
 
-const DEFAULT_MAX_HISTORY_MEMORY = 512 * 1024 * 1024;
+const MIB = 1024 * 1024;
+const GIB = 1024 * MIB;
+const MIN_HISTORY_MEMORY_BUDGET_BYTES = 256 * MIB;
+const FALLBACK_HISTORY_MEMORY_BUDGET_BYTES = 1 * GIB;
+const MAX_HISTORY_MEMORY_BUDGET_BYTES = 4 * GIB;
+const HOT_RESIDENT_SPILLABLE_BYTES = 256 * MIB;
+const HOT_RESIDENT_SPILLABLE_COMMANDS = 16;
+const CHEAP_METADATA_MAX_BYTES = 64 * 1024;
+
+export const DEFAULT_MAX_HISTORY_DEPTH = 2000;
+
+export interface HistoryMemoryDeviceSignals {
+  readonly deviceMemoryGb?: number | null;
+  readonly jsHeapSizeLimitBytes?: number | null;
+  readonly usedJsHeapSizeBytes?: number | null;
+}
+
+/**
+ * Sizes the in-memory undo budget from device RAM and live JS heap headroom
+ * instead of a fixed 512 MiB constant. Chromium caps `navigator.deviceMemory`
+ * at 8 even on 32-64 GB machines, so when `deviceMemory >= 8` (or is omitted)
+ * and V8 exposes a larger 64-bit heap ceiling, 75% of live heap headroom lifts
+ * desktop machines into the multi-GB range while clamping down under pressure.
+ */
+export function resolveDeviceHistoryMemoryBudgetBytes(signals?: HistoryMemoryDeviceSignals): number {
+  const rawDeviceGb = signals && 'deviceMemoryGb' in signals
+    ? signals.deviceMemoryGb
+    : (globalThis.navigator as { deviceMemory?: unknown } | undefined)?.deviceMemory;
+  const deviceMemoryGb = typeof rawDeviceGb === 'number' && Number.isFinite(rawDeviceGb) && rawDeviceGb > 0
+    ? rawDeviceGb
+    : null;
+
+  const ambientPerfMemory = (
+    globalThis.performance as { memory?: { jsHeapSizeLimit?: unknown; usedJSHeapSize?: unknown } } | undefined
+  )?.memory;
+  const rawHeapLimit = signals && 'jsHeapSizeLimitBytes' in signals
+    ? signals.jsHeapSizeLimitBytes
+    : ambientPerfMemory?.jsHeapSizeLimit;
+  const rawUsedHeap = signals && 'usedJsHeapSizeBytes' in signals
+    ? signals.usedJsHeapSizeBytes
+    : ambientPerfMemory?.usedJSHeapSize;
+
+  const heapLimit = typeof rawHeapLimit === 'number' && Number.isFinite(rawHeapLimit) && rawHeapLimit > 0
+    ? rawHeapLimit
+    : null;
+  const usedHeap = typeof rawUsedHeap === 'number' && Number.isFinite(rawUsedHeap) && rawUsedHeap >= 0
+    ? rawUsedHeap
+    : 0;
+  const heapHeadroom = heapLimit !== null ? Math.max(0, heapLimit - usedHeap) : null;
+  const headroomAllowance = heapHeadroom !== null ? Math.floor(heapHeadroom * 0.75) : null;
+
+  let targetBytes: number;
+  if (deviceMemoryGb !== null) {
+    const deviceScaled = Math.round(deviceMemoryGb * 256 * MIB);
+    if (deviceMemoryGb >= 8 && headroomAllowance !== null && headroomAllowance > deviceScaled) {
+      targetBytes = headroomAllowance;
+    } else {
+      targetBytes = deviceScaled;
+    }
+  } else if (headroomAllowance !== null) {
+    targetBytes = headroomAllowance;
+  } else {
+    targetBytes = FALLBACK_HISTORY_MEMORY_BUDGET_BYTES;
+  }
+
+  if (headroomAllowance !== null && targetBytes > headroomAllowance) {
+    targetBytes = headroomAllowance;
+  }
+
+  return Math.max(
+    MIN_HISTORY_MEMORY_BUDGET_BYTES,
+    Math.min(MAX_HISTORY_MEMORY_BUDGET_BYTES, targetBytes),
+  );
+}
 
 class CleanupAggregateError extends Error {
   readonly errors: readonly unknown[];
@@ -225,7 +323,10 @@ class CleanupAggregateError extends Error {
   }
 }
 
-export function createHistoryState(maxDepth = 120, maxMemoryBytes = DEFAULT_MAX_HISTORY_MEMORY): HistoryState {
+export function createHistoryState(
+  maxDepth = DEFAULT_MAX_HISTORY_DEPTH,
+  maxMemoryBytes = resolveDeviceHistoryMemoryBudgetBytes(),
+): HistoryState {
   return {
     undoStack: [],
     redoStack: [],
@@ -233,6 +334,49 @@ export function createHistoryState(maxDepth = 120, maxMemoryBytes = DEFAULT_MAX_
     maxMemoryBytes,
     estimatedMemoryBytes: 0,
   };
+}
+
+/** Starts asynchronous OPFS/IndexedDB persistence for commands chosen to spill. */
+export function initiateHistorySpills(commands: readonly Command[] | undefined): void {
+  if (!commands || commands.length === 0) {
+    return;
+  }
+  for (const command of commands) {
+    void command.spill?.beginSpill();
+  }
+}
+
+/** Prefetches spilled commands near the Undo/Redo cursor back into RAM. */
+export function warmHistoryNearCursor(history: HistoryState, windowSize = 8): void {
+  const undoStart = Math.max(0, history.undoStack.length - windowSize);
+  for (let index = history.undoStack.length - 1; index >= undoStart; index -= 1) {
+    const command = history.undoStack[index];
+    if (command?.spill?.prefetch !== false && command?.spill?.needsHydration()) {
+      void command.spill.hydrate();
+    }
+  }
+  const redoStart = Math.max(0, history.redoStack.length - windowSize);
+  for (let index = history.redoStack.length - 1; index >= redoStart; index -= 1) {
+    const command = history.redoStack[index];
+    if (command?.spill?.prefetch !== false && command?.spill?.needsHydration()) {
+      void command.spill.hydrate();
+    }
+  }
+}
+
+/** Hydrates all spilled commands in `history` so synchronous batch Undo/Redo loops run without waiting. */
+export async function hydrateHistoryTimeline(history: HistoryState): Promise<boolean> {
+  const tasks: Array<Promise<boolean>> = [];
+  for (const command of [...history.undoStack, ...history.redoStack]) {
+    if (command.spill?.needsHydration()) {
+      tasks.push(command.spill.hydrate());
+    }
+  }
+  if (tasks.length === 0) {
+    return true;
+  }
+  const outcomes = await Promise.all(tasks);
+  return outcomes.every(Boolean);
 }
 
 export function pushCommand(
@@ -246,6 +390,7 @@ export function pushCommand(
     onTrimSignal?.(plan.trimSignal);
   }
 
+  initiateHistorySpills(plan.spilledCommands);
   // Compatibility wrapper for callers outside the store. Store-backed edits
   // use planPushCommand and publish before they dispose retired commands.
   disposeHistoryCommands(plan.retiredCommands);
@@ -261,17 +406,25 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
   const mergedUndoStack = coalescing
     ? [...history.undoStack.slice(0, -1), command]
     : [...history.undoStack, command];
-  const { commands: undoStack, retiredCommands: trimmedCommands, evictedForMemory, keptOversizedEntry } = trimUndoStack(
+  const {
+    commands: undoStack,
+    retiredCommands: trimmedCommands,
+    spilledCommands,
+    evictedForMemory,
+    keptOversizedEntry,
+  } = trimUndoStack(
     mergedUndoStack,
     history.maxDepth,
     history.maxMemoryBytes,
+    [],
   );
+  const plannedSpills = new Set<Command>(spilledCommands);
 
   const nextHistory: HistoryState = {
     ...history,
     undoStack,
     redoStack: [],
-    estimatedMemoryBytes: estimateRetainedMemory(undoStack, []),
+    estimatedMemoryBytes: estimateRetainedMemory(undoStack, [], plannedSpills),
   };
 
   // A malformed external caller can reuse command identities. Never dispose a
@@ -285,6 +438,7 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
   return {
     history: nextHistory,
     retiredCommands,
+    spilledCommands: spilledCommands.filter((entry) => retained.has(entry)),
     trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
   };
 }
@@ -321,20 +475,29 @@ export function redoCommand(history: HistoryState): {
   history: HistoryState;
   command: Command | null;
   retiredCommands: readonly Command[];
+  spilledCommands: readonly Command[];
   trimSignal: HistoryTrimSignal | null;
 } {
   const command = history.redoStack[history.redoStack.length - 1] ?? null;
 
   if (!command) {
-    return { history, command, retiredCommands: [], trimSignal: null };
+    return { history, command, retiredCommands: [], spilledCommands: [], trimSignal: null };
   }
 
-  const { commands: undoStack, retiredCommands: trimmedCommands, evictedForMemory, keptOversizedEntry } = trimUndoStack(
+  const redoStack = history.redoStack.slice(0, -1);
+  const {
+    commands: undoStack,
+    retiredCommands: trimmedCommands,
+    spilledCommands,
+    evictedForMemory,
+    keptOversizedEntry,
+  } = trimUndoStack(
     [...history.undoStack, command],
     history.maxDepth,
     history.maxMemoryBytes,
+    redoStack,
   );
-  const redoStack = history.redoStack.slice(0, -1);
+  const plannedSpills = new Set<Command>(spilledCommands);
   // Never hand back a command that is still reachable in the new timeline:
   // a malformed external caller can reuse command identities.
   const retained = new Set<Command>([...undoStack, ...redoStack]);
@@ -345,9 +508,10 @@ export function redoCommand(history: HistoryState): {
       ...history,
       undoStack,
       redoStack,
-      estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
+      estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack, plannedSpills),
     },
     retiredCommands: uniqueDetachedCommands(trimmedCommands, retained),
+    spilledCommands: spilledCommands.filter((entry) => retained.has(entry)),
     trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
   };
 }
@@ -659,9 +823,52 @@ function labelHasAny(label: string, terms: readonly string[]): boolean {
   return terms.some((term) => label.includes(term));
 }
 
-function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: number): HistoryTrimResult {
+function isCheapMetadataCommand(
+  command: Command,
+  maxMemoryBytes: number,
+  plannedSpills?: ReadonlySet<Command>,
+): boolean {
+  if (command.structuralSnapshot) {
+    return false;
+  }
+  if ((command.retainedSelectionBuffers?.length ?? 0) > 0 || (command.retainedSavedSelectionBuffers?.length ?? 0) > 0) {
+    return false;
+  }
+  const threshold = maxMemoryBytes > 0
+    ? Math.min(CHEAP_METADATA_MAX_BYTES, Math.floor(maxMemoryBytes / 32))
+    : 0;
+  return commandMemoryBytes(command, plannedSpills) <= threshold;
+}
+
+function estimateSpillableResidentBytes(
+  commands: readonly Command[],
+  endExclusive: number,
+  plannedSpills: ReadonlySet<Command>,
+): number {
+  let total = 0;
+  for (let index = 0; index < endExclusive; index += 1) {
+    const command = commands[index];
+    if (!command || plannedSpills.has(command) || !command.spill?.canSpill()) {
+      continue;
+    }
+    const bytes = commandMemoryBytes(command, plannedSpills);
+    if (bytes === Number.MAX_SAFE_INTEGER || total > Number.MAX_SAFE_INTEGER - bytes) {
+      return Number.MAX_SAFE_INTEGER;
+    }
+    total += bytes;
+  }
+  return total;
+}
+
+function trimUndoStack(
+  commands: Command[],
+  maxDepth: number,
+  maxMemoryBytes: number,
+  redoStack: readonly Command[] = [],
+): HistoryTrimResult {
   let trimmed = commands;
   const retiredCommands: Command[] = [];
+  const plannedSpills = new Set<Command>();
 
   if (trimmed.length > maxDepth) {
     const dropCount = trimmed.length - maxDepth;
@@ -669,25 +876,84 @@ function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: nu
     trimmed = trimmed.slice(dropCount);
   }
 
-  let memory = estimateRetainedMemory(trimmed, []);
-  // Counted separately from the depth drop above: only memory eviction is news to the user.
-  let evictedForMemory = 0;
-
-  // Evict oldest entries for memory pressure, but never the most-recent command: the edit has already
-  // been applied (do() runs before pushCommand), so dropping the newest entry would leave the user's
-  // pixels changed with no way to undo. GIMP keeps at least one entry; we let the budget temporarily
-  // exceed for a single oversized edit and signal the store so it can warn instead of silently evicting.
-  while (trimmed.length > 1 && memory > maxMemoryBytes) {
-    const dropped = trimmed[0];
-    trimmed = trimmed.slice(1);
-    memory = estimateRetainedMemory(trimmed, []);
-    if (dropped) {
-      retiredCommands.push(dropped);
-      evictedForMemory += 1;
+  // First, spill older pixel-tile commands beyond the hot cursor window when
+  // resident tile bytes grow past the hot resident tile cap, or whenever total
+  // retained memory exceeds maxMemoryBytes. Spilling preserves full Undo/Redo
+  // without evicting any history state.
+  const coldBoundary = Math.max(0, trimmed.length - HOT_RESIDENT_SPILLABLE_COMMANDS);
+  const hotTileBudget = maxMemoryBytes > 0
+    ? Math.min(HOT_RESIDENT_SPILLABLE_BYTES, Math.floor(maxMemoryBytes / 2))
+    : 0;
+  if (coldBoundary > 0 && hotTileBudget > 0) {
+    let coldResidentBytes = estimateSpillableResidentBytes(trimmed, coldBoundary, plannedSpills);
+    for (let index = 0; index < coldBoundary && coldResidentBytes > hotTileBudget; index += 1) {
+      const candidate = trimmed[index];
+      if (candidate && !plannedSpills.has(candidate) && candidate.spill?.canSpill()) {
+        const freed = commandMemoryBytes(candidate, plannedSpills);
+        plannedSpills.add(candidate);
+        coldResidentBytes = Math.max(0, coldResidentBytes - freed);
+      }
     }
   }
 
-  return { commands: trimmed, retiredCommands, evictedForMemory, keptOversizedEntry: trimmed.length > 0 && memory > maxMemoryBytes };
+  let memory = estimateRetainedMemory(trimmed, redoStack, plannedSpills);
+  if (trimmed.length > 1 && memory > maxMemoryBytes) {
+    for (let index = 0; index < trimmed.length - 1 && memory > maxMemoryBytes; index += 1) {
+      const candidate = trimmed[index];
+      if (candidate && !plannedSpills.has(candidate) && candidate.spill?.canSpill()) {
+        plannedSpills.add(candidate);
+        memory = estimateRetainedMemory(trimmed, redoStack, plannedSpills);
+      }
+    }
+  }
+
+  // Counted separately from the depth drop and tile spilling above: only actual
+  // loss of an undo state due to unspillable memory pressure is news to the user.
+  let evictedForMemory = 0;
+
+  // Evict oldest heavy pixel snapshots before cheap metadata steps (adjustments,
+  // blend modes, layer properties), never dropping the newest command so the
+  // just-applied edit always remains undoable.
+  while (trimmed.length > 1 && memory > maxMemoryBytes) {
+    let victimIndex = -1;
+    for (let index = 0; index < trimmed.length - 1; index += 1) {
+      if (!isCheapMetadataCommand(trimmed[index]!, maxMemoryBytes, plannedSpills)) {
+        victimIndex = index;
+        break;
+      }
+    }
+
+    if (victimIndex === -1) {
+      // Only cheap metadata commands remain behind an oversized newest command;
+      // evicting 0-byte adjustments would lose user edits without freeing RAM.
+      break;
+    }
+
+    const victim = trimmed[victimIndex]!;
+    if (victim.structuralSnapshot) {
+      const droppedSlice = trimmed.slice(0, victimIndex + 1);
+      for (const dropped of droppedSlice) {
+        plannedSpills.delete(dropped);
+        retiredCommands.push(dropped);
+      }
+      evictedForMemory += droppedSlice.length;
+      trimmed = trimmed.slice(victimIndex + 1);
+    } else {
+      plannedSpills.delete(victim);
+      retiredCommands.push(victim);
+      evictedForMemory += 1;
+      trimmed = [...trimmed.slice(0, victimIndex), ...trimmed.slice(victimIndex + 1)];
+    }
+    memory = estimateRetainedMemory(trimmed, redoStack, plannedSpills);
+  }
+
+  return {
+    commands: trimmed,
+    retiredCommands,
+    spilledCommands: [...plannedSpills],
+    evictedForMemory,
+    keptOversizedEntry: trimmed.length > 0 && memory > maxMemoryBytes,
+  };
 }
 
 function uniqueDetachedCommands(candidates: readonly (Command | undefined)[], retained: ReadonlySet<Command>): Command[] {
@@ -704,10 +970,10 @@ function uniqueDetachedCommands(candidates: readonly (Command | undefined)[], re
   return detached;
 }
 
-function estimateStackMemory(commands: readonly Command[]): number {
+function estimateStackMemory(commands: readonly Command[], plannedSpills?: ReadonlySet<Command>): number {
   let total = 0;
   for (const command of commands) {
-    const memoryBytes = commandMemoryBytes(command);
+    const memoryBytes = commandMemoryBytes(command, plannedSpills);
     if (memoryBytes === Number.MAX_SAFE_INTEGER || total > Number.MAX_SAFE_INTEGER - memoryBytes) {
       return Number.MAX_SAFE_INTEGER;
     }
@@ -717,18 +983,25 @@ function estimateStackMemory(commands: readonly Command[]): number {
 }
 
 /** Invalid producer costs must never lower a retained-memory budget. */
-function commandMemoryBytes(command: Command): number {
+function commandMemoryBytes(command: Command, plannedSpills?: ReadonlySet<Command>): number {
+  if (plannedSpills?.has(command)) {
+    return 0;
+  }
   try {
-    const bytes = command.memoryBytes ?? 0;
+    const bytes = command.spill ? command.spill.residentMemoryBytes() : (command.memoryBytes ?? 0);
     return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : Number.MAX_SAFE_INTEGER;
   } catch {
     return Number.MAX_SAFE_INTEGER;
   }
 }
 
-export function estimateRetainedMemory(undoStack: readonly Command[], redoStack: readonly Command[]): number {
-  const undoTotal = estimateStackMemory(undoStack);
-  const redoTotal = estimateStackMemory(redoStack);
+export function estimateRetainedMemory(
+  undoStack: readonly Command[],
+  redoStack: readonly Command[],
+  plannedSpills?: ReadonlySet<Command>,
+): number {
+  const undoTotal = estimateStackMemory(undoStack, plannedSpills);
+  const redoTotal = estimateStackMemory(redoStack, plannedSpills);
   let total = undoTotal === Number.MAX_SAFE_INTEGER
     || redoTotal === Number.MAX_SAFE_INTEGER
     || undoTotal > Number.MAX_SAFE_INTEGER - redoTotal

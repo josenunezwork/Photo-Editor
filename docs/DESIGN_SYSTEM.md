@@ -11,6 +11,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 
 ```css
 --bg-canvas:             #121212;
+--bg-inset:              #121212;
 --bg-app:                #1c1c1e;
 --bg-panel:              #2c2c2e;
 --bg-panel-raised:       #3a3a3c;
@@ -65,6 +66,9 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --radius-floating:       10px;
 --bg-floating:           color-mix(in srgb, var(--bg-canvas) 85%, transparent);
 --material-blur:         20px;
+--shadow-raised:         rgba(0, 0, 0, 0.2);
+--shadow-floating:       rgba(0, 0, 0, 0.3);
+--shadow-modal:          rgba(0, 0, 0, 0.5);
 --toolbar-w:             52px;
 --panel-w:               288px;
 --topbar-h:              40px;
@@ -73,6 +77,10 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --checker-tint:          rgba(255, 255, 255, 0.045);
 ```
 
+`--bg-inset` holds nested editor controls and their labels, including tone, range, gradient and style editors.
+It retains the dark inset fill and becomes white in light appearance. Reserve `--bg-canvas` for image stages;
+only `--text-on-canvas` carries prose on that surround.
+
 Light overrides every colour role; dimensions and radii are shared. Its opaque floating material
 prevents a dark photo from changing text contrast. The neutral `#404040` canvas surround is
 intentionally darker than the chrome, keeping photographs off white while avoiding a tinted surround.
@@ -80,6 +88,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
 ```css
 :root[data-theme='light'] {
   --bg-canvas: #404040;
+  --bg-inset: #ffffff;
   --bg-app: #e6e6e6;
   --bg-panel: #f2f2f2;
   --bg-panel-raised: #fafafa;
@@ -130,6 +139,9 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --control-hairline: #707070;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
+  --shadow-raised: rgba(0, 0, 0, 0.08);
+  --shadow-floating: rgba(0, 0, 0, 0.12);
+  --shadow-modal: rgba(0, 0, 0, 0.18);
   --checker-tint: rgba(0, 0, 0, 0.06);
 }
 ```
@@ -151,7 +163,8 @@ action/label pair.
 `scripts/check-ui-contract.ts` checks both themes' action labels at 4.5:1 and frames at 3:1.
 
 While a draft is visible, including a held Before or closed Ask, the tool rail, tool options and
-folded dock rail recede to 60% opacity with a 150 ms ease. Hover or focus inside each region restores
+folded dock rail recede to 60% opacity with a 150 ms ease in dark appearance. Light controls stay
+opaque to retain text and icon contrast. Hover or focus inside each region restores
 it, and all targets remain operable. Ask, the draft bar and the canvas stay fully opaque. Reduced
 motion removes the transition; increased contrast disables the dimming entirely.
 
@@ -231,6 +244,13 @@ to force existing chrome onto it:
 - **Floating chrome** — `shadow-xl shadow-black/30` (transient over-canvas panels: zoom readout,
   notification toasts, suggestion strip, corner HUDs).
 - **Small raised affordances** — `shadow-sm shadow-black/20` (low-lift cards and inline raised controls).
+
+Light appearance maps existing black shadow utilities to `--shadow-raised` (small/medium),
+`--shadow-floating` (ordinary floating chrome), and `--shadow-modal` (2xl). The lighter ramp
+avoids black halos against neutral light chrome; dark utilities retain their existing values.
+Blue action buttons use a white inset and `--action-border` outer keyboard ring in light appearance.
+Light crop and transform outlines use `--action-border` at 2px so fractional canvas positions retain
+an opaque edge, with at least 3:1 contrast over both white and black. Dark outlines keep their existing ink and width.
 
 **Radius spelling.** Use the bare Tailwind `rounded` utility (which maps to `--radius`), never
 `rounded-md`. The two render identically, so `rounded-md` is pure drift — normalize it to `rounded`.

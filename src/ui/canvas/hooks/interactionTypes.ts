@@ -1,3 +1,4 @@
+import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/editorStore';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
@@ -78,6 +79,7 @@ export interface CloneSession {
   height: number;
   backupId: string;
   stroke: BrushStroke;
+  sourceSnapshot?: ReturnType<Compositor['createRasterStrokeSource']>;
   sourcePixels: PixelBuffer;
   destPixels: PixelBuffer | null;
   /**
@@ -110,6 +112,8 @@ export interface CloneSession {
     pendingAsyncCommitRef?: { current: { settleSync: () => void; cancel: () => void } | null };
     isActive: () => boolean;
   } | null;
+  /** See {@link ConvolveSession.wholeDrawableRewrite}. */
+  wholeDrawableRewrite?: boolean;
 }
 
 export interface ConvolveSession {
@@ -215,6 +219,8 @@ interface RectInteraction {
 export interface TransformInteraction {
   type: 'transform';
   mode: 'scale' | 'rotate' | 'corner' | 'edge' | 'quad-move';
+  distort?: boolean;
+  lockAspect?: boolean;
   layerId: string;
   before: EditorDocument;
   start: LocalPoint;

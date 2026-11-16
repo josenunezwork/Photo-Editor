@@ -1,4 +1,5 @@
 import {
+  GPU_COVERAGE_BLEED_PX,
   mergeContiguousTileRects,
   STROKE_HISTORY_SUBTILE_SIZE,
   type StrokeCoverageReader,
@@ -785,10 +786,6 @@ function recordDeferredStandardDab(backing: StrokeCoverageBacking, stroke: Brush
     if (rowX1 > dabX1) dabX1 = rowX1;
     if (dabY0 === Infinity) dabY0 = y;
     dabY1 = y;
-    if (dab.flow > 0 && backing.subtileBoundsAuthoritative) {
-      backing.hasNonZero = true;
-      recordRowSubtileBounds(backing, y, rowX0, rowX1);
-    }
   }
 
   if (dabY1 >= 0) {
@@ -797,7 +794,37 @@ function recordDeferredStandardDab(backing: StrokeCoverageBacking, stroke: Brush
     if (dab.flow > 0) {
       extendPendingBounds(stroke, dabX0, dabY0);
       extendPendingBounds(stroke, dabX1, dabY1);
+      if (backing.subtileBoundsAuthoritative) {
+        backing.hasNonZero = true;
+        recordPaddedDabSubtileBounds(backing, stroke, dab, dabY0, dabY1);
+      }
     }
+  }
+}
+
+/**
+ * A deferred dab is composited by the GPU from coarse, LINEAR-upsampled coverage, which
+ * reaches up to GPU_COVERAGE_BLEED_PX past the exact chord. The history footprint is
+ * therefore the chord grown by that much on every side: an undo tile set built from it
+ * covers every texel the GPU pass can change. The stroke's dirty bounds stay exact —
+ * they are the pass's scissor, and a tighter scissor only writes less.
+ */
+function recordPaddedDabSubtileBounds(
+  backing: StrokeCoverageBacking,
+  stroke: BrushStroke,
+  dab: BrushDab,
+  dabY0: number,
+  dabY1: number,
+): void {
+  const pad = GPU_COVERAGE_BLEED_PX;
+  const y0 = Math.max(0, dabY0 - pad);
+  const y1 = Math.min(stroke.height - 1, dabY1 + pad);
+  for (let y = y0; y <= y1; y += 1) {
+    const dyNorm = Math.max(0, Math.abs(y + 0.5 - dab.y) - pad) / dab.radiusY;
+    const halfChord = dab.radiusX * Math.sqrt(Math.max(0, 1 - dyNorm * dyNorm));
+    const rowX0 = Math.max(0, Math.floor(dab.x - halfChord - 0.5) - pad);
+    const rowX1 = Math.min(stroke.width - 1, Math.ceil(dab.x + halfChord - 0.5) + pad);
+    if (rowX0 <= rowX1) recordRowSubtileBounds(backing, y, rowX0, rowX1);
   }
 }
 

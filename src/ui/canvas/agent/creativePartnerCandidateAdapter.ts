@@ -1,3 +1,5 @@
+import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
@@ -9,7 +11,7 @@ import { readHistoryRecipeMintTransitionV1 } from '@/lib/automation/recipe/histo
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
 import { combineSubjectBackgroundCapabilitiesV1, issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { regionMaskIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionAdmission';
-import type { SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import type { DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
 import type { CreativePartnerProviderImageV1, CreativePartnerProviderCaptureV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/providerTypes';
@@ -107,7 +109,7 @@ export interface CreativePartnerCandidateAdapterV1 {
   getSource(): CreativeAssignmentSourceV1;
   isFrameCurrent(frame: CreativeAssignmentFrameV1): boolean;
   adoptRegion(input: Readonly<{ region: CreativeAssignmentRegionV1; alpha8: Uint8Array; frame: CreativeAssignmentFrameV1 }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1 }> | CreativeAssignmentRefusedV1>;
-  adoptLocalSubjectBackground(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; target: SubjectBackgroundTarget; alpha8: Uint8Array; forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null> }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
+  adoptLocalSubjectBackground(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; target: DraftScopeRegionTargetV1; alpha8: Uint8Array; forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null> }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
   getSubjectBackgroundCapability(): SubjectBackgroundCapabilityV1 | undefined;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
@@ -123,7 +125,7 @@ export interface CreativePartnerCandidateAdapterV1 {
    * MAGIC1 S3. Render-only audition of a whole-photo graph in the canvas's speculative slot. See
    * `CreativePartnerAuditionV1` in `partner/creativePartnerCanvasTypes.ts` for the contract.
    */
-  audition(graph: CreativeAssignmentGraphV1, presentation?: TransientDocumentPreviewPresentation): CreativePartnerAdapterAuditionV1 | CreativeAssignmentRefusedV1;
+  audition(graph: CreativeAssignmentGraphV1, presentation?: TransientDocumentPreviewPresentation, lightMask?: LightBackgroundMask | null): CreativePartnerAdapterAuditionV1 | CreativeAssignmentRefusedV1;
   dispose(): void;
 }
 /** The adapter-level audition handle the canvas host wraps; see `CreativePartnerAuditionV1`. */
@@ -823,7 +825,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!c || !region || !adapter.isFrameCurrent(input.frame) || signal.aborted || !same(region.source, c.attempt.source)
         || region.referenceBranchId !== c.draft.branchId || region.referenceFrameId !== input.frame.frameId
         || region.width !== sourceDocument.width || region.height !== sourceDocument.height
-        || new Set([...masks.values()].map(value => value.region.regionId)).size >= 3 && ![...masks.values()].some(value => value.region.regionId === region.regionId)) return refused('stale-region');
+        || new Set([...masks.values()].filter(value => value.region.provenance !== 'local-match').map(value => value.region.regionId)).size >= 3 && ![...masks.values()].some(value => value.region.regionId === region.regionId)) return refused('stale-region');
       if (!(input.alpha8 instanceof Uint8Array) || !(input.alpha8.buffer instanceof ArrayBuffer)
         || masks.has(region.acceptanceId)) return refused('invalid-input');
       const bytes = new Uint8Array(input.alpha8.length); bytes.set(input.alpha8);
@@ -837,9 +839,22 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async adoptLocalSubjectBackground(input, signal) {
       const attempt = parseCreativeAssignmentAttemptV1(input.attempt);
       if (!attempt || attempt.origin !== 'local' || !same(attempt.source, source) || signal.aborted || !anchorCurrent()) return refused('stale-attempt');
-      if (tier === 'S4') return refused('unsupported');
-      if (input.target !== 'subject' && input.target !== 'background'
-        || !regionMaskIsAdmittedV1(input.alpha8, sourceDocument.width, sourceDocument.height, Number.MAX_SAFE_INTEGER) || masks.size >= 3) return refused('invalid-input');
+      const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
+      if (!admittedTargets.includes(input.target)
+        || !regionMaskIsAdmittedV1(input.alpha8, sourceDocument.width, sourceDocument.height, Number.MAX_SAFE_INTEGER)) return refused('invalid-input');
+      if (masks.size >= 8) {
+        const referencedLocal = new Set<string>([
+          ...(committedDraft?.graph.regions.map(item => item.acceptanceId) ?? []),
+          ...[...candidates.values()].flatMap(item => item.draft.graph.regions.map(r => r.acceptanceId)),
+        ]);
+        for (const [accId, entry] of masks) {
+          if (masks.size < 8) break;
+          if (entry.region.provenance === 'local-match' && !referencedLocal.has(accId) && frozenProtection?.binding.regionId !== entry.region.regionId) {
+            masks.delete(accId);
+          }
+        }
+      }
+      if (masks.size >= 8) return refused('invalid-input');
       const bytes = input.alpha8.slice();
       const digest = reviewedSelectionAlpha8DigestV1(sourceDocument.width, sourceDocument.height, bytes);
       if (!digest || signal.aborted || !anchorCurrent() || !same(attempt.source, source)) return refused('stale-source');
@@ -848,14 +863,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         mapping: 'identity-v1', maskGeneration: 0, maskDigest: digest, provenance: 'local-match', polarity: 'edit-inside' });
       const prior = subjectBackgroundRegions.filter(value => masks.has(value.acceptanceId)
         && (same(value.source, attempt.source) || committedDraft?.graph.regions.some(kept => same(kept, value))));
-      if (prior.length !== subjectBackgroundRegions.length) {
-        if (prior.length) return refused('stale-region');
-        subjectBackgroundCapability = undefined;
-      }
+      if (!prior.length) subjectBackgroundCapability = undefined;
       const freshCapability = issueSubjectBackgroundCapabilityV1(attempt, [region]);
-      const capability = freshCapability && subjectBackgroundCapability
+      let capability = freshCapability && subjectBackgroundCapability
         ? combineSubjectBackgroundCapabilitiesV1([subjectBackgroundCapability, freshCapability]) : freshCapability;
-      if (!capability || prior.length >= 2) return refused('unsupported');
+      if (!capability && freshCapability && prior.every(value => same(value.source, attempt.source))) {
+        capability = issueSubjectBackgroundCapabilityV1(attempt, [...prior.slice(-7), region]);
+      }
+      if (!capability || prior.length >= 8) return refused('unsupported');
       const regions = [...prior, region];
       masks.set(region.acceptanceId, Object.freeze({ region, alpha8: bytes, localPreview: true, forKeep: input.forKeep }));
       subjectBackgroundRegions = regions; subjectBackgroundCapability = capability;
@@ -953,7 +968,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     dismissPreview() { dropAudition(); return !active || clear(active); },
     recoveryRequired: () => recovery,
     sourceIsCurrent: () => anchorCurrent(),
-    audition(graph, presentation) {
+    audition(graph, presentation, lightMask) {
       if (disposed || recovery) return refused('recovery-required');
       if (pendingResources) return refused('busy');
       if (!anchorCurrent()) return refused('stale-source');
@@ -969,6 +984,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       catch { return refused('unsupported'); }
       if (compiled.code !== 'compiled') return compiled;
       if (compiled.resourcePlan.length) return refused('unsupported');
+      const protectedLook = lightMask ? compileAskLightBackgroundGraphDocumentV1(sourceDocument, parsed) : null;
+      if (lightMask && !protectedLook) return refused('unsupported');
       const previous = audition;
       const state: AuditionState = { lease: null,
         resume: prior ? Object.freeze({ c: prior, frame: prior.frame!, proofDigest: prior.proof!.proofDigest }) : previous?.resume ?? null };
@@ -976,7 +993,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       let shown: ReturnType<CreativePartnerCandidateAdapterDependenciesV1['previewTransientDocument']>;
       try {
         shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
-          previewDocument: compiled.document, affectedEffectNodeIds: compiled.affectedEffectIds, presentation: presentation ?? ports.presentation,
+          previewDocument: protectedLook?.document ?? compiled.document, affectedEffectNodeIds: protectedLook ? protectedLook.document.layers.flatMap(layer => layer.effects.map(effect => effect.id)) : compiled.affectedEffectIds, presentation: presentation ?? ports.presentation,
           // Replaced by anything but this adapter's own next audition: the audition is over, and a
           // draft it displaced is not brought back over whatever took the slot.
           onCleared() { if (audition === state && state.lease !== null) { state.lease = null; audition = null; } } });
@@ -988,6 +1005,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         // displayed-current, so nothing can keep, capture or review it until it is restored and proven.
         prior.suspended = true;
         if (active === prior) { active = null; prior.lease = null; prior.displayed = null; if (!releasePreviewOwners(prior) || !absent(prior)) block(); }
+      }
+      if (protectedLook && lightMask && ports.previewTransientResources({ ownerToken: ports.ownerToken, leaseToken: shown.leaseToken,
+        resources: [{ kind: 'mask', layerId: protectedLook.maskLayerId, width: sourceDocument.width, height: sourceDocument.height,
+          data: Float32Array.from(expandLightBackgroundMask(lightMask, sourceDocument.width, sourceDocument.height, anchor.document.selection), value => value / 255) }] }).code !== 'installed') {
+        dropAudition(); return refused('unsupported');
       }
       ports.markDirty();
       const handle: CreativePartnerAdapterAuditionV1 = {

@@ -1168,3 +1168,174 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   expect(screen.queryByRole('button', { name: 'Golden hour' })).toBeNull();
   expect(document.querySelector('[data-ask-starters]')).toBeNull();
 });
+
+it('offers editor tools without asking to connect the disconnected image engine', () => {
+  const crop = { id: 'tool-options:crop:square', title: 'Crop: Square (1:1)', group: 'Tool Options', enabled: true, run: vi.fn() };
+  const view = creativeAssignmentViewFixtureV1({
+    brief: null,
+    refusal: 'needs-clarification',
+    reply: { kind: 'hint', reason: 'not-understood', text: 'Fallback' },
+  });
+  render(
+    <AskExperience
+      {...props({
+        view,
+        messages: [{ id: 'one', role: 'user', text: 'crop to square' }],
+        editorCommands: [crop],
+        getEditorCommands: () => [crop],
+        onConnectEngine: vi.fn(),
+      })}
+    />,
+  );
+  expect(screen.getByRole('button', { name: crop.title })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.getAllByText(ASK_COPY.editorTools).filter(element => !element.closest('.sr-only'))).toHaveLength(1);
+});
+
+it('gives needs-area requests a direct Brush on Photo action and optional tool alternative without duplicate banners', () => {
+  const sharpenBrush = { id: 'tool.blur-sharpen', title: 'Blur / Sharpen Brush', group: 'Tools', enabled: true, run: vi.fn() };
+  const onDraftChange = vi.fn();
+  const view = creativeAssignmentViewFixtureV1({
+    brief: null,
+    refusal: 'needs-target',
+    reply: { kind: 'hint', reason: 'needs-area', text: ASK_REFUSAL_COPY['needs-target'] },
+  });
+  render(
+    <AskExperience
+      {...props({
+        view,
+        messages: [{ id: 'one', role: 'user', text: 'sharpen the eyes' }],
+        editorCommands: [sharpenBrush],
+        getEditorCommands: () => [sharpenBrush],
+        onDraftChange,
+        onConnectEngine: vi.fn(),
+      })}
+    />,
+  );
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_REFUSAL_COPY['needs-target']);
+  expect(screen.getByRole('status').classList.contains('sr-only')).toBe(true);
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.getByText(ASK_COPY.editorToolsAlternative)).toBeTruthy();
+  expect(screen.getByRole('button', { name: sharpenBrush.title })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.brushAreaOnPhoto }));
+  expect(onDraftChange).toHaveBeenCalledWith({ text: 'sharpen the eyes', context: view.inputContext });
+});
+
+it('keeps background starters reachable as plain buttons before thumbnails arrive, fills thumbnails on arrival, shows progress with Stop when chosen early, and explains no-subject with aria-disabled', () => {
+  const onInput = vi.fn();
+  const baseView = creativeAssignmentViewFixtureV1({ brief: null });
+  const photoStub = {
+    audition: vi.fn(),
+    endAudition: vi.fn(),
+    auditioning: false,
+    captureBefore: vi.fn(),
+  };
+
+  // Never-arrives / first paint: background group is visible as plain labelled buttons.
+  const mounted = render(
+    <AskExperience
+      {...props({
+        view: baseView,
+        subjectBackgroundEligible: true,
+        onInput,
+        photo: { ...photoStub, starterThumbnails: null },
+      })}
+    />,
+  );
+  const bgGroup = screen.getByRole('group', { name: ASK_COPY.subjectBackground });
+  const blurBtn = screen.getByRole('button', { name: 'Blur background' });
+  expect(blurBtn.className).not.toContain('invisible');
+  expect(blurBtn.querySelector('[data-ask-starter-thumb]')).toBeNull();
+  expect(bgGroup.querySelectorAll('button')).toHaveLength(3);
+
+  // Late-arrival: thumbnail fills in without reordering.
+  mounted.rerender(
+    <AskExperience
+      {...props({
+        view: baseView,
+        subjectBackgroundEligible: true,
+        onInput,
+        photo: {
+          ...photoStub,
+          starterThumbnails: {
+            plainUrl: 'data:image/jpeg;base64,PLAIN',
+            ranked: ['golden hour', 'enhance', 'vignette'],
+            subjectStatus: 'ready',
+            looks: { 'Blur the background': 'data:image/jpeg;base64,BLUR' },
+          },
+        },
+      })}
+    />,
+  );
+  expect(blurBtn.querySelector('[data-ask-starter-thumb="ready"] img')?.getAttribute('src')).toBe('data:image/jpeg;base64,BLUR');
+
+  // Choosing before cutout is ready submits, shows visible progress and a working Stop.
+  onInput.mockClear();
+  mounted.rerender(
+    <AskExperience
+      {...props({
+        view: baseView,
+        subjectBackgroundEligible: true,
+        onInput,
+        photo: { ...photoStub, starterThumbnails: null },
+      })}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Blur background' }));
+  expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'Blur the background' }));
+
+  onInput.mockClear();
+  mounted.rerender(
+    <AskExperience
+      {...props({
+        view: {
+          ...baseView,
+          execution: 'interpreting',
+          actions: { ...baseView.actions, stop: { enabled: true } },
+        },
+        messages: [{ id: 'm1', role: 'user', text: 'Blur the background' }],
+        subjectBackgroundEligible: true,
+        onInput,
+        photo: { ...photoStub, starterThumbnails: null },
+      })}
+    />,
+  );
+  const progress = screen.getByText('Understanding Your Request…');
+  expect(progress.className).not.toContain('sr-only');
+  const stopBtn = screen.getByRole('button', { name: ASK_COPY.stop });
+  fireEvent.click(stopBtn);
+  expect(onInput).toHaveBeenCalledWith({ type: 'stop' });
+
+  // No-subject: buttons stay visible with aria-disabled, ignore clicks, and explain on hover/focus.
+  onInput.mockClear();
+  mounted.rerender(
+    <AskExperience
+      {...props({
+        view: baseView,
+        messages: [],
+        subjectBackgroundEligible: true,
+        onInput,
+        photo: {
+          ...photoStub,
+          starterThumbnails: {
+            plainUrl: 'data:image/jpeg;base64,PLAIN',
+            subjectStatus: 'no-subject',
+            looks: { 'Blur the background': null, 'Darken the background': null, 'Colour pop': null },
+          },
+        },
+      })}
+    />,
+  );
+  const disabledBlur = screen.getByRole('button', { name: 'Blur background' });
+  expect(disabledBlur.getAttribute('aria-disabled')).toBe('true');
+  expect(disabledBlur.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(disabledBlur);
+  expect(onInput).not.toHaveBeenCalled();
+  const reason = document.querySelector('[data-ask-subject-reason="true"]')!;
+  expect(reason.textContent).toBe(SUBJECT_BACKGROUND_REFUSAL_COPY['no-subject']);
+  expect(reason.className).toContain('sr-only');
+  fireEvent.focus(disabledBlur);
+  expect(reason.className).not.toContain('sr-only');
+  fireEvent.blur(disabledBlur);
+  expect(reason.className).toContain('sr-only');
+});

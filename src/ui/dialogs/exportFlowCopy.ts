@@ -1,7 +1,8 @@
 export const EXPORT_FLOW_COPY = {
   actualPixels: '100% — actual pixels',
   fit: 'Fit preview',
-  regionEstimate: 'Estimate from a small region. Preparing the exact file size…',
+  samplePreview: 'Encoded region at actual pixels',
+  regionEstimate: 'Estimated from sampled tiles. Preparing the exact file size…',
   web: 'For Web',
   full: 'Full Quality',
   metadata: 'Metadata',

@@ -146,7 +146,8 @@ export function setDocumentForLayerMutation(
   const targetLayer = state.activeEditTarget
     ? findLayerById(document.layers, state.activeEditTarget?.layerId) ?? null
     : null;
-  const activeEditTarget = targetLayer && (state.activeEditTarget?.kind === 'layer' || targetLayer.hasMask)
+  const activeEditTarget = targetLayer && targetLayer.id === document.activeLayerId
+    && (state.activeEditTarget?.kind === 'layer' || targetLayer.hasMask)
     ? state.activeEditTarget
     : document.activeLayerId
       ? { kind: 'layer' as const, layerId: document.activeLayerId }

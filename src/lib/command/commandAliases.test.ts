@@ -119,7 +119,7 @@ describe('alias-driven palette ranking', () => {
     makeCommand('New Curves Adjustment Layer', 'Layer', commandAliasKeywords('New Curves Adjustment Layer')),
     makeCommand('New Levels Adjustment Layer', 'Layer', commandAliasKeywords('New Levels Adjustment Layer')),
     makeCommand('Show Only This Layer', 'Layer', commandAliasKeywords('Show Only This Layer')),
-    makeCommand('Add Mask from Selection', 'Layer', commandAliasKeywords('Add Mask from Selection')),
+    makeCommand('Reveal Selection', 'Layer', commandAliasKeywords('Reveal Selection')),
     makeCommand('Layer Bounds to Selection', 'Layer', commandAliasKeywords('Layer Bounds to Selection')),
     makeCommand('Add Layer Bounds to Selection', 'Layer', commandAliasKeywords('Add Layer Bounds to Selection')),
     makeCommand('Subtract Layer Bounds from Selection', 'Layer', commandAliasKeywords('Subtract Layer Bounds from Selection')),
@@ -374,7 +374,7 @@ describe('alias-driven palette ranking', () => {
   });
 
   it('surfaces mask and visibility workflow phrases', () => {
-    expect(titlesFor('mask selection')[0]).toBe('Add Mask from Selection');
+    expect(titlesFor('mask selection')[0]).toBe('Reveal Selection');
     expect(titlesFor('solo layer')[0]).toBe('Show Only This Layer');
     expect(titlesFor('select layer bounds')[0]).toBe('Layer Bounds to Selection');
     expect(titlesFor('layer footprint ants')[0]).toBe('Layer Bounds to Selection');

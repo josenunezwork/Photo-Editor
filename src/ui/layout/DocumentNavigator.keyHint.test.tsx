@@ -4,8 +4,9 @@
 // The keys now sit in one short visible line, and the full sentence is the
 // search field's accessible description, so a screen reader still hears every
 // key and no fact is dropped.
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { TooltipProvider } from '@/ui/primitives';
@@ -27,10 +28,33 @@ afterEach(cleanup);
 const tab: DocumentTabSummary = { id: 'a', kind: 'document', title: 'Layered sample project', dirty: true, memoryBytes: 1024 };
 
 describe('Open Documents key help', () => {
-  it('shows the keys in one short line and keeps the full sentence as the field description', () => {
+  it('retires a pending activation on close and starts the next visit with fresh filters', async () => {
+    const user = userEvent.setup();
+    let current = () => false;
+    let finish = (_value: boolean) => {};
+    const onActivate = vi.fn((_tabId: string, isCurrent: () => boolean) => {
+      current = isCurrent;
+      return new Promise<boolean>(resolve => { finish = resolve; });
+    });
+    render(<TooltipProvider><DocumentNavigator activeTabId="a" busy={false} onActivate={onActivate} tabs={[tab]} /></TooltipProvider>);
+    await user.click(screen.getByRole('button', { name: copy.open }));
+    const search = await screen.findByRole('combobox', { name: copy.search });
+    await user.type(search, 'Layered');
+    await user.click(screen.getByRole('option'));
+    expect(current()).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(current()).toBe(false);
+    await act(async () => finish(true));
+    await user.click(screen.getByRole('button', { name: copy.open }));
+    const freshSearch = await screen.findByRole('combobox', { name: copy.search });
+    expect((freshSearch as HTMLInputElement).value).toBe('');
+  });
+
+  it('shows the keys in one short line and keeps the full sentence as the field description', async () => {
     render(<TooltipProvider><DocumentNavigator activeTabId="a" busy={false} onActivate={vi.fn(async () => true)} open showTrigger={false} tabs={[tab]} /></TooltipProvider>);
 
-    const search = screen.getByRole('combobox', { name: copy.search });
+    const search = await screen.findByRole('combobox', { name: copy.search });
     const description = document.getElementById(search.getAttribute('aria-describedby') ?? '');
 
     expect(description?.textContent).toBe(copy.keyboardHint);

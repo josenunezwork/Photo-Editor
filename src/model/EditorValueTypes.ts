@@ -42,7 +42,7 @@ export type CanvasAnchor =
   | 'bottom-left'
   | 'bottom'
   | 'bottom-right';
-export type MaskFill = 'white' | 'black' | 'selection';
+export type MaskFill = 'white' | 'black' | 'selection' | 'selection-inverted';
 export type LayerDropPosition = 'above' | 'below' | 'inside';
 export type EffectDropPosition = 'above' | 'below';
 export type MarqueeShape = 'rectangle' | 'ellipse';
@@ -113,6 +113,7 @@ export interface PickedColorReadout {
 }
 
 export interface ToolOptionsState {
+  transformMode?: 'scale' | 'distort';
   moveAutoSelect: MoveAutoSelect;
   selectionMode: SelectionCombineMode;
   marqueeShape: MarqueeShape;

@@ -1,6 +1,8 @@
 // @ts-check
 import { spawn, spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { availableParallelism, totalmem, cpus } from 'node:os';
+import { shardCapacity, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
 import { dirname, resolve, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -218,7 +220,7 @@ export function importedFiles(seeds, root = ROOT) {
 export function isInfrastructure(path) {
   return /^(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path)
     || /^(?:vite|vitest|playwright)(?:[./-])/.test(path)
-    || /^scripts\/(?:gate|refresh-pins)(?:[.]|\/)/.test(path)
+    || /^scripts\/(?:gate|refresh-pins)(?:[.-]|\/)/.test(path)
     // Browser helpers are not listed: both browser suites run on every landing, and a unit test that imports
     // one is found by related selection.
     || path.startsWith('tests/runner/') || path.startsWith('src/test/')
@@ -329,6 +331,7 @@ export function testSteps(groups) {
 /** These contracts read repositories, runtime boundaries or GPU output outside ordinary imports. */
 export const UNIT_GUARDS = [
   ['scripts/refresh-pins.test.ts', 'Protect deterministic pin refresh and read-only checks.'],
+  ['scripts/gate-unit-shards.test.ts', 'Protect exact shard unions, sizing, pool routing and completed reports.'],
   ['scripts/gate.test.ts', 'Planner and runner admission must not depend on the changed import graph.'],
   ['scripts/check-bundle-budget.test.ts', 'Protect shipped byte and authority boundaries.'],
   ['scripts/check-bundle-budget.startupResidency.test.ts', 'Protect startup residency.'],
@@ -382,13 +385,18 @@ export function selectUnitFiles(related, all) {
 /** Vitest owns dependency discovery, including dynamic imports and uncommitted/untracked sources.
  * @param {string[]} groups @param {string | undefined} [base]
  */
-export function discoverUnitFiles(groups, base) {
+export function discoverUnitInventory(groups, base) {
   const args = ['vitest', 'list', '--config', 'vitest.parallel.config.ts', '--file-parallelism', '--filesOnly', '--json'];
   if (base) args.push('--changed', base);
   const child = spawnSync(NPX, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, GATE_UNIT_FILES: '', GATE_UNIT_GROUPS: groups.join(',') } });
   if (child.status !== 0) throw new Error(`Vitest discovery failed: ${child.stderr || child.stdout}`);
-  return [...new Set(/** @type {{file: string}[]} */ (JSON.parse(child.stdout)).map(row => relative(ROOT, row.file)))].sort();
+  return /** @type {{file: string, projectName?: string}[]} */ (JSON.parse(child.stdout)).map(row => ({ ...row, file: relative(ROOT, row.file) }));
+}
+
+/** @param {string[]} groups @param {string | undefined} [base] */
+export function discoverUnitFiles(groups, base) {
+  return [...new Set(discoverUnitInventory(groups, base).map(row => row.file))].sort();
 }
 
 /** @param {string} scope @param {{related: boolean, selected: number, total: number, proven?: boolean}} units @param {string[]} ran */
@@ -398,7 +406,9 @@ export function scopeLine(scope, units, ran) {
 }
 
 /** Keep verify intact; expose each check with the selected landing scope.
- * @param {{full: boolean, selected?: string[]}} [options]
+ * The build follows typecheck so their incremental cache writers cannot race.
+ * Other source checks retain their order while the independent build releases its readers.
+ * @param {{full: boolean, selected?: string[], parallel?: boolean}} [options]
  */
 export function staticSteps(options = { full: true }) {
   const scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts;
@@ -406,7 +416,8 @@ export function staticSteps(options = { full: true }) {
     const match = /^npm run ([\w:-]+)$/.exec(command);
     if (!match) throw new Error(`Unsupported verify step: ${command}`);
     return { name: match[1], command: NPM, args: ['run', match[1], ...(match[1] === 'docs:check' && !options.full ? ['--', '--landing'] : [])],
-      env: match[1] === 'docs:check' ? { GATE_SCOPE: options.full ? 'full' : 'scoped' } : {} };
+      env: match[1] === 'docs:check' ? { GATE_SCOPE: options.full ? 'full' : 'scoped' } : {},
+      ...(options.parallel && match[1] === 'build' ? { after: ['typecheck'] } : { serialGroup: 'static' }) };
   }).filter(step => step.name !== 'hosted:check' || options.full || options.selected?.includes('hosted-browser'));
 }
 
@@ -420,17 +431,35 @@ export function failureReasons(output, code) {
       reasons.push(`${lines[index]}: ${details}`);
     }
     if (/^check-[\w-]+:.*violation/.test(lines[index])) reasons.push(lines[index]);
+    if (/(?:failed|exceeded):$/i.test(lines[index]) && lines[index + 1]?.startsWith('- ')) {
+      reasons.push(lines[index]);
+      for (let bullet = index + 1; lines[bullet]?.startsWith('- '); bullet++) reasons.push(lines[bullet]);
+    }
   }
   if (reasons.length) return [...new Set(reasons)];
-  const diagnostic = lines.filter(line => line && !/^>/.test(line)).slice(-3).join(' — ');
+  const timing = lines.findLastIndex(line => /^real\s+\d+(?:\.\d+)?$/.test(line));
+  let content = lines;
+  if (timing >= 0 && /^user\s+\d+(?:\.\d+)?$/.test(lines[timing + 1] ?? '')
+    && /^sys\s+\d+(?:\.\d+)?$/.test(lines[timing + 2] ?? '')) {
+    const counter = /^\d+\s+(?:maximum resident set size|average (?:shared memory|unshared data|unshared stack) size|page (?:reclaims|faults)|swaps|block (?:input|output) operations|messages (?:sent|received)|signals received|(?:voluntary|involuntary) context switches|instructions retired|cycles elapsed|peak memory footprint)$/;
+    let end = timing + 3;
+    while (end < lines.length && (!lines[end] || counter.test(lines[end]))) end++;
+    content = [...lines.slice(0, timing), ...lines.slice(end)];
+  }
+  const diagnostic = content.filter(line => line && !/^>/.test(line)).slice(-3).join(' — ');
   return [diagnostic ? `exit ${code}: ${diagnostic}` : `exit ${code}`];
 }
 
-/** @param {import('./gate.mjs').GateStep} step @returns {Promise<{code: number, output: string}>} */
+/** @param {import('./gate.mjs').GateStep} step @returns {Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} */
 function executeStep(step) {
   return new Promise(resolveResult => {
     let output = '';
-    const child = spawn(step.command, step.args, { cwd: ROOT, env: { ...process.env, GATE_UNIT_GROUPS: '', GATE_UNIT_FILES: '', ...step.env } });
+    const before = cpus();
+    const timed = existsSync('/usr/bin/time');
+    const command = timed ? '/usr/bin/time' : step.command;
+    const args = timed ? [process.platform === 'darwin' ? '-lp' : '-p', step.command, ...step.args] : step.args;
+    if (step.unitReport) rmSync(step.unitReport, { force: true });
+    const child = spawn(command, args, { cwd: ROOT, env: { ...process.env, GATE_UNIT_GROUPS: '', GATE_UNIT_FILES: '', ...step.env } });
     const record = (/** @type {Buffer} */ chunk, /** @type {NodeJS.WriteStream} */ stream) => {
       stream.write(chunk);
       output += chunk.toString();
@@ -438,56 +467,96 @@ function executeStep(step) {
     child.stdout.on('data', chunk => record(chunk, process.stdout));
     child.stderr.on('data', chunk => record(chunk, process.stderr));
     child.on('error', error => { output += error.message; });
-    child.on('close', code => resolveResult({ code: code ?? 1, output }));
+    child.on('close', status => {
+      let code = status ?? 1;
+      if (code === 0 && step.unitReport && step.unitFiles) {
+        try { validateUnitReport(step.unitReport, step.unitFiles, ROOT); }
+        catch (error) { code = 1; output += `\nError: ${error instanceof Error ? error.message : String(error)}`; }
+      }
+      const after = cpus();
+      const delta = (/** @type {keyof import('node:os').CpuInfo['times']} */ key) => after.reduce((sum, cpu, index) => sum + cpu.times[key] - (before[index]?.times[key] ?? cpu.times[key]), 0);
+      const total = ['user', 'nice', 'sys', 'idle', 'irq'].reduce((sum, key) => sum + delta(/** @type {keyof import('node:os').CpuInfo['times']} */ (key)), 0);
+      const user = [...output.matchAll(/^user\s+(\d+(?:\.\d+)?)$/gm)].at(-1);
+      const system = [...output.matchAll(/^sys\s+(\d+(?:\.\d+)?)$/gm)].at(-1);
+      resolveResult({ code, output, ...(timed && user && system ? { cpuSeconds: Number(user[1]) + Number(system[1]) } : {}), idleCores: total ? delta('idle') / total * after.length : 0 });
+    });
   });
 }
 
 /** @param {import('./gate.mjs').GateStep[]} steps @param {boolean} failFast
- * @param {(step: import('./gate.mjs').GateStep) => Promise<{code: number, output: string}>} [execute]
+ * @param {(step: import('./gate.mjs').GateStep) => Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} [execute]
  */
 export async function runSteps(steps, failFast, execute = executeStep) {
   /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
   const results = [];
   /** @type {string[]} */
   const skipped = [];
+  const seen = new Set();
+  for (const step of steps) {
+    if (seen.has(step.name)) throw new Error(`Duplicate gate step: ${step.name}`);
+    for (const dependency of step.after ?? []) if (!seen.has(dependency)) throw new Error(`Gate dependency must precede ${step.name}: ${dependency}`);
+    seen.add(step.name);
+  }
+  const run = async (/** @type {import('./gate.mjs').GateStep} */ step, alone = false) => {
+    console.log(`\n=== ${step.name}: ${step.command} ${step.args.join(' ')}${alone ? ' (alone)' : ''} ===`);
+    const start = Date.now();
+    let outcome;
+    try { outcome = await execute(step); }
+    catch (error) { outcome = { code: 1, output: `Error: ${error instanceof Error ? error.message : String(error)}` }; }
+    const { code, output, cpuSeconds, idleCores } = outcome;
+    const seconds = (Date.now() - start) / 1000;
+    const metrics = `${cpuSeconds === undefined ? '' : ` cpu=${cpuSeconds.toFixed(2)}s avgCores=${(cpuSeconds / Math.max(seconds, 0.001)).toFixed(2)}`}${idleCores === undefined ? '' : ` hostIdleCores=${idleCores.toFixed(2)}`}`;
+    console.log(`=== ${step.name} exit=${code} wall=${seconds.toFixed(2)}s${metrics}${alone ? ' (alone)' : ''} ===`);
+    return { name: step.name, code, reasons: code ? failureReasons(output, code) : [], seconds };
+  };
+  const buildFailed = (/** @type {typeof results} */ rows) => rows.some(row => row.name === 'build' && row.code !== 0);
   for (let index = 0; index < steps.length; index++) {
-    const step = steps[index];
-    if (step.needsBuild && results.some(result => result.name === 'build' && result.code !== 0)) {
-      console.log(`SKIP ${step.name}: build failed`);
-      skipped.push(step.name);
-      continue;
+    const batch = [steps[index]];
+    while (!failFast && batch[0].overlapGroup && steps[index + 1]?.overlapGroup === batch[0].overlapGroup) batch.push(steps[++index]);
+    /** @type {Map<string, Promise<void>>} */
+    const pending = new Map();
+    /** @type {Map<string, string>} */
+    const lanes = new Map();
+    /** @type {Map<string, typeof results[number]>} */
+    const completed = new Map();
+    for (const member of batch) {
+      const dependencies = [...member.after ?? [], ...(member.serialGroup && lanes.has(member.serialGroup) ? [lanes.get(member.serialGroup)] : [])];
+      if (member.serialGroup) lanes.set(member.serialGroup, member.name);
+      const job = (async () => {
+        await Promise.all(dependencies.map(name => pending.get(name ?? '')));
+        if (member.needsBuild && buildFailed([...results, ...completed.values()])) {
+          console.log(`SKIP ${member.name}: build failed`);
+          skipped.push(member.name);
+          return;
+        }
+        completed.set(member.name, await run(member));
+      })();
+      pending.set(member.name, job);
     }
-    const batch = [step];
-    if (!failFast && step.overlapGroup && steps[index + 1]?.overlapGroup === step.overlapGroup) batch.push(steps[++index]);
-    const completed = await Promise.all(batch.map(async member => {
-      console.log(`\n=== ${member.name}: ${member.command} ${member.args.join(' ')} ===`);
-      const start = Date.now();
-      const { code, output } = await execute(member);
-      const seconds = (Date.now() - start) / 1000;
-      console.log(`=== ${member.name} exit=${code} wall=${seconds.toFixed(2)}s ===`);
-      return { name: member.name, code, reasons: code ? failureReasons(output, code) : [], seconds };
-    }));
-    // A step that shared the machine with another and went red is run once more alone before it counts:
-    // overlap buys time, and it must not buy a false red. A failure that repeats alone is real.
-    if (batch.length > 1) {
-      for (const [position, member] of batch.entries()) {
-        if (completed[position].code === 0) continue;
-        console.log(`\n=== ${member.name}: failed while overlapped; running alone ===`);
-        const start = Date.now();
-        const { code, output } = await execute(member);
-        const seconds = (Date.now() - start) / 1000;
-        console.log(`=== ${member.name} exit=${code} wall=${seconds.toFixed(2)}s (alone) ===`);
-        completed[position] = { name: member.name, code, reasons: code ? failureReasons(output, code) : [], seconds: completed[position].seconds + seconds };
-      }
+    await Promise.all(pending.values());
+    // All peers settle before a failed step runs again; dependent readers cannot race a rebuilt dist.
+    if (batch.length > 1) for (const member of batch) {
+      const prior = completed.get(member.name);
+      if (!prior?.code) continue;
+      console.log(`\n=== ${member.name}: failed while overlapped; running alone ===`);
+      const retry = await run(member, true);
+      completed.set(member.name, { ...retry, seconds: prior.seconds + retry.seconds });
     }
-    results.push(...completed);
-    if (failFast && completed.some(result => result.code)) break;
+    // A build recovered in isolation releases its previously skipped consumers, also in isolation.
+    if (!buildFailed([...results, ...completed.values()])) for (const member of batch) {
+      if (!skipped.includes(member.name)) continue;
+      skipped.splice(skipped.indexOf(member.name), 1);
+      completed.set(member.name, await run(member, true));
+    }
+    results.push(...batch.flatMap(member => completed.has(member.name) ? [completed.get(member.name)] : []).filter(row => row !== undefined));
+    if (failFast && results.some(result => result.code)) break;
   }
   return { results, skipped };
 }
 
 export async function main(argv = process.argv.slice(2)) {
   const options = parseOptions(argv);
+  if (['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
   if (!options.plan) {
     const processes = spawnSync('ps', ['-eo', 'pid=,ppid=,command='], { encoding: 'utf8' });
     if (processes.status !== 0 && options.checkJobs) throw new Error('Cannot inspect active jobs.');
@@ -531,11 +600,13 @@ export async function main(argv = process.argv.slice(2)) {
     .filter(file => /\.test\.tsx?$/.test(file) && unitGroupsSelected.includes(classifyUnitTest(file)));
   let related = !fallback && unitGroupsSelected.includes('editor-unit');
   let selectedUnits = allUnits;
+  /** @type {{file: string, projectName?: string}[]} */
+  let inventory = allUnits.map(file => ({ file }));
   /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
   const discoveryFailures = [];
   const discoveryStart = Date.now();
   try {
-    if (unitGroupsSelected.length) allUnits = discoverUnitFiles(unitGroupsSelected);
+    if (unitGroupsSelected.length) { const discovered = discoverUnitInventory(unitGroupsSelected); if (!discovered.length) throw new Error('Empty unit discovery for selected groups.'); inventory = discovered; allUnits = [...new Set(inventory.map(row => row.file))].sort(); }
     const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit');
     selectedUnits = related ? selectUnitFiles([...(changed?.length ? discoverUnitFiles(['editor-unit'], process.env.GATE_BASE || 'origin/main') : []), ...nonEditor], allUnits) : allUnits;
   } catch (error) {
@@ -552,18 +623,55 @@ export async function main(argv = process.argv.slice(2)) {
   console.log(`=== unit-discovery wall=${((Date.now() - discoveryStart) / 1000).toFixed(2)}s ===`);
   const units = { related, selected: selectedUnits.length, total: allUnits.length };
   console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection plus mandatory guards'}`);
+  const artifactRoot = resolve(ROOT, '.artifacts/gate');
+  mkdirSync(artifactRoot, { recursive: true });
+  const reportRoot = mkdtempSync(resolve(artifactRoot, 'run-'));
+  const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
+  const capacity = shardCapacity(availableParallelism(), totalmem(), qualification.qualifiedSourceWorkers);
+  const shards = unitGroupsSelected.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT)) : [];
+  const parallelUnits = capacity.parallel && shards.some(shard => shard.id !== 'all');
+  console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process} reports=${reportRoot}`);
+  const checks = options.only ? [] : staticSteps({ full: options.full, selected, parallel: parallelUnits });
+  // Hosted journeys share the editor browser command, so the step may be named for one or both groups.
+  const editorBrowser = testSteps(selected).find(step => step.args[1] === 'test:e2e')?.name;
+  const unitSteps = shards.map(shard => ({
+    name: `unit:${shard.id}`, command: NPM,
+    args: ['run', 'test:parallel', '--', '--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${resolve(reportRoot, `${shard.id}.json`)}`],
+    env: { GATE_UNIT_GROUPS: unitGroupsSelected.join(','), GATE_UNIT_FILES: JSON.stringify(shard.files), GATE_SCOPE: options.full ? 'full' : 'scoped' },
+    unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
+    after: !parallelUnits && !options.only ? [checks.at(-1).name] : parallelUnits && shard.browser ? [...(editorBrowser ? [editorBrowser] : []), ...(!options.only ? ['chunk-evaluation'] : []), ...shards.filter(row => !row.browser).map(row => `unit:${row.id}`)] : [],
+    browser: shard.browser && parallelUnits,
+  }));
+  const browserSteps = testSteps(selected).filter(step => step.env.GATE_UNIT_GROUPS === undefined).map(step => ({
+    ...step,
+    after: step.name === editorBrowser ? [...(checks.some(check => check.name === 'build') ? ['build'] : []), ...(!parallelUnits ? unitSteps.map(row => row.name) : [])]
+      : [...(editorBrowser ? [editorBrowser] : []), ...unitSteps.filter(row => !row.browser).map(row => row.name)],
+    env: step.name === 'ask-engine' ? { ...step.env, E2E_WORKERS: process.env.E2E_WORKERS || '2' } : step.env,
+  }));
+  const buildChecks = !options.only ? [
+    { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
+    { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
+  ] : [];
   const steps = [
-    ...(!options.only ? staticSteps({ ...options, selected }) : []),
-    ...testSteps(selected).map(step => step.name === 'ask-engine' ? { ...step, overlapGroup: 'ask-census', env: { ...step.env, E2E_WORKERS: '2' } } : step.env.GATE_UNIT_GROUPS === undefined ? step : {
-      ...step, env: { ...step.env, GATE_UNIT_FILES: related ? JSON.stringify(selectedUnits) : '', GATE_SCOPE: options.full ? 'full' : 'scoped' },
-    }),
-    ...(!options.only ? [
-      { name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', '10900', ...(!options.full ? ['--desktop-only'] : [])], env: {}, overlapGroup: 'ask-census' },
-      { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts'], env: {}, needsBuild: true },
-      { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true },
-    ] : []),
-  ];
+    ...checks,
+    ...unitSteps.filter(step => !step.browser),
+    ...browserSteps.filter(step => step.name === editorBrowser),
+    ...buildChecks,
+    ...unitSteps.filter(step => step.browser),
+    ...browserSteps.filter(step => step.name !== editorBrowser),
+    ...(!options.only ? [{ name: 'ui-census', command: NPM, args: ['run', 'ui:census', '--', '--port', process.env.E2E_PORT_BASE ? String(Number(process.env.E2E_PORT_BASE) + 18) : '10900', ...(!options.full ? ['--desktop-only'] : [])], env: {},
+      after: [...(editorBrowser ? [editorBrowser] : []), ...unitSteps.filter(row => !row.browser).map(row => row.name)] }] : []),
+  ].map(step => ({ ...step, overlapGroup: 'landing' }));
   const rest = options.failFast && discoveryFailures.length ? { results: [], skipped: [] } : await runSteps(steps, options.failFast);
+  const shardResults = rest.results.filter(result => unitSteps.some(step => step.name === result.name));
+  if (unitSteps.length && shardResults.length) {
+    const complete = shardResults.length === unitSteps.length;
+    if (complete && shardResults.every(result => result.code === 0)) retainUnitDurations(ROOT, unitSteps.map(step => step.unitReport));
+    rest.results = rest.results.filter(result => !unitSteps.some(step => step.name === result.name));
+    rest.results.push({ name: unitGroupsSelected.join('+'), code: complete && shardResults.every(result => result.code === 0) ? 0 : 1,
+      reasons: [...shardResults.flatMap(result => result.reasons.map(reason => `${result.name}: ${reason}`)), ...(!complete ? ['Not every unit shard ran.'] : [])],
+      seconds: shardResults.reduce((sum, result) => sum + result.seconds, 0) });
+  }
   const results = [...pinResult.results, ...discoveryFailures, ...rest.results];
   const blocked = rest.skipped;
   for (const id of selected) console.log(`${results.some(result => result.name.split('+').includes(id)) ? 'RAN' : 'NOT RUN'} ${id}`);
