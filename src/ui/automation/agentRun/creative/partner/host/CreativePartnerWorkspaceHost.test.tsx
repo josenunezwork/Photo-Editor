@@ -1327,6 +1327,7 @@ it('finishes one ranked batch across plain and no-op callbacks without restartin
 it('focuses an automatically opened composer without starting photo pixel preparation', async () => {
   const { session } = sessionFixture();
   session.prepareSource = vi.fn();
+  session.renderStarterThumbnails = vi.fn(async () => undefined);
   useAgentWorkspaceStore.setState({ automatic: true });
   useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
   vi.useFakeTimers();
@@ -1339,7 +1340,10 @@ it('focuses an automatically opened composer without starting photo pixel prepar
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
   expect(session.prepareSource).not.toHaveBeenCalled();
+  expect(session.renderStarterThumbnails).not.toHaveBeenCalled();
   fireEvent.click(composer);
   expect(session.prepareSource).toHaveBeenCalledOnce();
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(session.renderStarterThumbnails).toHaveBeenCalled();
   vi.useRealTimers();
 });

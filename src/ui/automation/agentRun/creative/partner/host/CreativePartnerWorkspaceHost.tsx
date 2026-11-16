@@ -550,7 +550,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onClose }: 
   );
   const subjectBackgroundEligible = askSubjectStartersEligible(currentDocumentRevision);
   const { starterThumbnails, onMoreMoodsOpenChange } = useAskStarterThumbnails({
-    active,
+    active: active && preparationEnabled,
     startersVisible,
     area: areaStarters,
     subjectBackgroundEligible,
