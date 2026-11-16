@@ -1,3 +1,4 @@
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
 import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV1 } from './gl/creativePartnerGpuProof';
 import type { SubjectCutoutGpuRefiner } from './gl/subjectCutoutGpuRefine';
@@ -918,17 +919,7 @@ export class Compositor {
   private materializeLayerPreviewTexture(layerId: string): void {
     const target = this.previewTargetSizes?.get(layerId);
     if (!target) return;
-    this.previewTargetSizes.delete(layerId);
-    const texture = this.resources.getTexture(layerId);
-    if (texture && (texture.width !== target.width || texture.height !== target.height)) {
-      this.resampleDrawableToLayer(
-        layerId,
-        'layer',
-        { x: 0, y: 0, w: texture.width, h: texture.height },
-        target.width,
-        target.height,
-      );
-    }
+    throw new Error(FULL_RESOLUTION_COPY.pending);
   }
 
   uploadPixelsToLayer(layerId: string, width: number, height: number, pixels: Uint8Array): void {

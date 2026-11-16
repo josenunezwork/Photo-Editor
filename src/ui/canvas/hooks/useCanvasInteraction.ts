@@ -1,3 +1,4 @@
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { Command } from '@/state/history';
 import { paintForegroundColor } from '@/state/slices/workspaceSlice';
 import {
@@ -4314,6 +4315,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     if (!document) {
+      return;
+    }
+
+    const pixelsBlocked = fullResolutionBlockReason(document.id);
+    if (pixelsBlocked && event.button !== 1 && activeTool !== 'hand' && !spacePressedRef.current) {
+      event.preventDefault();
+      showToast(pixelsBlocked, 'info');
       return;
     }
 
