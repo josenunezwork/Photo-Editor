@@ -9,10 +9,11 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
 /** A Keep-bound capture installs one head, preserving all old versions and the original handle. */
-export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document, actions: CanvasActions, fidelity: SnapshotFidelity = 'editable') {
+export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef, document: Document, actions: CanvasActions,
+  fidelity: SnapshotFidelity = 'editable', options: Readonly<{ assertMaySave?: () => boolean }> = {}) {
   const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   if (!project || project.documents.find(item => item.id === ref.id) !== ref) throw new Error(COPY.changed);
-  const current = () => useEditorStore.getState().document === document;
+  const current = () => useEditorStore.getState().document === document && (options.assertMaySave?.() ?? true);
   const { planCapacitySafeProjectDocumentVersionV1 } = await import('@/lib/library/libraryVersionActions');
   if (!current()) throw new Error(COPY.changed);
   const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
@@ -20,7 +21,8 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   if (!thumbnail || !current()) throw new Error(COPY.changed);
   const saved = await actions.captureLibrarySnapshot(fidelity, request);
   if (!current()) throw new Error(COPY.changed);
-  const next = { ...saved, title: document.name, width: document.width, height: document.height, layerCount: document.layers.length, revision: document.revision };
+  // The project display name belongs to the item; a renamed photo keeps its name across saves.
+  const next = { ...saved, title: ref.title, width: document.width, height: document.height, layerCount: document.layers.length, revision: document.revision };
   const now = Date.now();
   const result = await mutateProjectTileReferences(projectId, fresh => {
     const target = fresh.documents.find(item => item.id === ref.id);
@@ -38,7 +40,8 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
       } : item) };
     }
     const plan = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, next, createId('library-doc-version'), now, MAX_DOCUMENT_VERSIONS,
-      { mode: 'archive-head', assertMaySave: current, expectedHeadTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : undefined });
+      { mode: 'archive-head', assertMaySave: current, expectedHeadTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : undefined,
+        expectedHeadRevisionAtAdd: ref.revisionAtAdd ?? null, expectedVersionCount: ref.versions?.length ?? 0 });
     if (plan.refusal === 'version-slots-full') throw new Error(COPY.full);
     return plan.project ? { ...plan.project, documents: plan.project.documents.map(item => item.id === ref.id ? { ...item, thumbnail } : item) } : null;
   }, 'version-eviction', now);
