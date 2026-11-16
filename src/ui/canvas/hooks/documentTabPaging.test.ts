@@ -5,7 +5,7 @@ import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
-import { acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
+import { captureDocumentTabPreview, acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
 
 function renderer() {
   const resident = new Set<string>();
@@ -209,4 +209,16 @@ it('releases group effect caches without requiring an unmasked group to own a so
   await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
   expect(fake.renderer.resources.pageLayerResource).not.toHaveBeenCalledWith(group.id, expect.any(Function), expect.any(Number));
   expect(fake.renderer.invalidateLayerCache).toHaveBeenCalledWith(group.id);
+});
+
+
+it('reuses a bounded composite preview without a full-size readback', async () => {
+  const document = createBlankDocument(6000, 4000);
+  const captureCompositeSample = vi.fn(() => ({ width: 2, height: 1, data: new Uint8Array([20, 40, 60, 255, 80, 100, 120, 255]) }));
+  const renderer = { captureCompositeSample } as unknown as Compositor;
+  const preview = await captureDocumentTabPreview(renderer, document);
+  expect(preview).toMatch(/^data:image\/png;base64,/);
+  expect(captureCompositeSample).toHaveBeenCalledWith(document, 1024);
+  expect(await captureDocumentTabPreview(renderer, document)).toBe(preview);
+  expect(captureCompositeSample).toHaveBeenCalledOnce();
 });

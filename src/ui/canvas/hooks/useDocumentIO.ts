@@ -268,6 +268,7 @@ export interface DocumentIOPorts {
     title: string,
     operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
     options?: {
+      origin?: DocumentTabSession['origin'];
       retainBusyOnSuccess?: boolean;
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
@@ -1444,6 +1445,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     suggestedTitle: string,
     operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
     options: {
+      origin?: DocumentTabSession['origin'];
       retainBusyOnSuccess?: boolean;
       preserveHubOnOpen?: boolean;
       executionGateAlreadyOwned?: boolean;
@@ -1548,6 +1550,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       captureLiveDocumentTab(nextTabId);
+      if (options.origin) commitDocumentTabState(documentTabsRef.current.map(tab => tab.id === nextTabId
+        ? { ...tab, origin: options.origin } : tab));
       if (!options.retainBusyOnSuccess && !options.transitionToken) await prepareAskSetPaging(true);
       try { options.onPermanentPublication?.(Object.freeze({ tabId: nextTabId, document: new WeakRef(documentAfter), epoch: useEditorStore.getState().documentReplacementEpoch })); } catch { /* Observer cannot change publication. */ }
       // Library callers can own a revocable presentation claim independently
@@ -1687,6 +1691,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         );
       },
       {
+        origin: { kind: 'opened-file', name: file.name },
         retainBusyOnSuccess,
         executionGateAlreadyOwned: options.executionGateAlreadyOwned,
         preserveHubOnOpen: options.preserveHubOnOpen,
@@ -2034,6 +2039,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
       await openProject(file, { ...options, transitionToken, deferPublication: (effect) => publicationEffects.push(effect) });
     }, {
+      origin: { kind: 'project', name: file.name },
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
     });
@@ -2058,6 +2064,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
       await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
     }, {
+      origin: { kind: 'opened-file', name: file.name },
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
@@ -2070,6 +2077,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async (transitionToken) => {
       await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
     }, {
+      origin: { kind: 'opened-file', name: file.name },
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
