@@ -1388,6 +1388,32 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(lastHistoryLabel()).toBe('Move layer to bottom');
   });
 
+  it('keeps an open blend menu through a registry republish and retires it when the preview port is replaced', async () => {
+    installStandardDocument();
+    const user = userEvent.setup();
+    const previewLayerBlendMode = vi.fn(() => true);
+    const tree = (actions: Partial<CanvasActions>) => (
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={actions as CanvasActions}>
+          <TooltipProvider><LayersPanel /></TooltipProvider>
+        </ActionsRegistrar>
+      </CanvasActionsProvider>
+    );
+    const { rerender } = render(tree({ previewLayerBlendMode }));
+
+    await user.click(screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' }));
+    expect(await screen.findByRole('listbox')).toBeTruthy();
+
+    // An idle tab-thumbnail capture republishes the registry with the same commands.
+    rerender(tree({ previewLayerBlendMode }));
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    expect(previewLayerBlendMode).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'end' }));
+
+    rerender(tree({ previewLayerBlendMode: vi.fn(() => true) }));
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    expect(previewLayerBlendMode).toHaveBeenCalledWith(expect.objectContaining({ kind: 'end' }));
+  });
+
   it('dispatches the footer mask menu to the active layer', async () => {
     const { base } = installStandardDocument();
     useEditorStore.getState().setLayerSelection([base.id], base.id);

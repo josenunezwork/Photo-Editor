@@ -445,9 +445,16 @@ test('tonal and effect brushes dispatch from real shortcuts, change pixels, and 
     const undoBefore = (await getStatus(page)).history.undoCount;
     await page.keyboard.press(shortcut);
     await expect.poll(async () => (await getStatus(page)).activeTool).toBe(tool);
+    // A 61 px brush covers the 36 px selection band from the stroke's centre line,
+    // and its 10% dab pitch (6.1 px) lands many dabs along the 56 px drag. The
+    // slider's End is not a size: at the 1000 px maximum the pitch is 100 px, so
+    // Smudge lays only its first dab, which picks up the canvas beneath it and
+    // changes nothing (GIMP_ALGORITHMS.md, Smudge paint).
     const size = page.getByRole('slider', { exact: true, name: 'Brush size' });
     await size.focus();
-    await page.keyboard.press('End');
+    await page.keyboard.press('Home');
+    for (let step = 0; step < 6; step += 1) await page.keyboard.press('PageUp');
+    await expect(size).toHaveAttribute('aria-valuenow', '61');
     const rate = page.getByRole('slider', { exact: true, name: rateLabel });
     await rate.focus();
     await page.keyboard.press('End');

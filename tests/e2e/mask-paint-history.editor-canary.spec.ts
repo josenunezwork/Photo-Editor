@@ -118,7 +118,23 @@ async function readSelectedMask(page: Page): Promise<number[]> {
   });
 }
 
+/** FNV-1a of the selected mask, computed in the page so a poll does not ship the mask each try. */
+async function readSelectedMaskDigest(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const layer = state.document?.layers[0];
+    const mask = layer ? state.resourceBridge?.readMaskPixels?.(layer) : null;
+    if (!mask) throw new Error('Selected-mask readback is unavailable.');
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < mask.data.length; i += 1) hash = Math.imul(hash ^ mask.data[i]!, 0x01000193) >>> 0;
+    return hash.toString(16);
+  });
+}
+
 interface MaskHistoryObserver {
+  /** Whether the bridge offered GPU dabs at each pointer-down: the product's own CPU/GPU path choice. */
+  gpuDabsAtPress: boolean[];
   coverageCalls: Array<{
     kind: string;
     nonZero: number;
@@ -149,6 +165,7 @@ async function observeMaskHistorySettlement(page: Page): Promise<void> {
       captureRects: [],
       copyMaskCount: 0,
       coverageCalls: [],
+      gpuDabsAtPress: [],
       pointerEvents: [],
     };
     const copyMask = bridge.copyMask;
@@ -183,6 +200,7 @@ async function observeMaskHistorySettlement(page: Page): Promise<void> {
     const workspace = document.querySelector<HTMLElement>('#canvas-workspace');
     if (!workspace) throw new Error('Selected-mask pointer observer is unavailable.');
     const recordPointer = (event: PointerEvent) => {
+      if (event.type === 'pointerdown') observer.gpuDabsAtPress.push(Boolean(bridge.applyGpuBrushDabs));
       const rect = workspace.getBoundingClientRect();
       const viewport = editor.useEditorStore.getState().viewport;
       const localX = event.clientX - rect.left;
@@ -227,8 +245,19 @@ for (const { label, size, start, end, y } of [
   // With the default 48px brush radius, this stays inside the top-left 256px
   // history cell on both float and RGBA8 renderers.
   { label: 'single-cell tile branch', size: 512, start: 80, end: 160, y: 128 },
-] as const) for (const forceRgba8 of [false, true]) {
-  test(`selected-mask Brush ${label} and History undo/redo round-trip on ${forceRgba8 ? 'RGBA8' : 'float'} renderer`, async ({ page }) => {
+] as const) for (const forceRgba8 of [false, true]) for (const evaluator of ['held', 'loaded'] as const) {
+  // A stroke picks its dab path at pointer-down: CPU coverage until the lazy
+  // GPU dab evaluator (`src/engine/gpuPaint.ts`) has loaded, GPU dabs after.
+  // Which one a person gets depends on how fast that chunk arrives, so the
+  // result must not: `held` keeps the module request open for the whole
+  // gesture, `loaded` waits for the bridge to offer GPU dabs before the press.
+  test(`selected-mask Brush ${label} and History undo/redo round-trip on ${forceRgba8 ? 'RGBA8' : 'float'} renderer, GPU dab evaluator ${evaluator}`, async ({ page }) => {
+    const heldEvaluatorRequests: Array<() => Promise<void>> = [];
+    if (evaluator === 'held') {
+      await page.route('**/src/engine/gpuPaint.ts*', (route) => {
+        heldEvaluatorRequests.push(() => route.continue());
+      });
+    }
     // The context capability is changed before CanvasView constructs its
     // compositor. The rendering, pointer gesture, capture and history replay
     // remain native browser work.
@@ -245,8 +274,16 @@ for (const { label, size, start, end, y } of [
     await observeMaskHistorySettlement(page);
     await page.keyboard.press('b');
     await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+    const gpuDabsOffered = () => page.evaluate(async () => {
+      const editor = await import('/src/state/editorStore.ts');
+      return Boolean(editor.useEditorStore.getState().resourceBridge?.applyGpuBrushDabs);
+    });
+    if (evaluator === 'loaded') {
+      await expect.poll(gpuDabsOffered, { message: 'Choosing Brush never loaded the GPU dab evaluator.' }).toBe(true);
+    }
 
     const before = await readSelectedMask(page);
+    const beforeDigest = await readSelectedMaskDigest(page);
     const historyBefore = (await getStatus(page)).history.undoCount;
     const geometry = await documentStrokeOnScreen(page, start, end, y);
     expect(geometry.viewport).toEqual({ zoom: 1, panX: 64, panY: 64 });
@@ -254,11 +291,19 @@ for (const { label, size, start, end, y } of [
     await expect.poll(() => readCursor(page)).toEqual({ x: start, y });
     await page.mouse.down();
     const afterPressObserver = await readMaskHistoryObserver(page);
+    expect(afterPressObserver.gpuDabsAtPress).toEqual([evaluator === 'loaded']);
     expect(afterPressObserver.copyMaskCount).toBe(1);
-    expect(afterPressObserver.coverageCalls).toEqual([
-      expect.objectContaining({ kind: 'mask', nonZero: expect.any(Number) }),
-    ]);
-    expect(afterPressObserver.coverageCalls[0]?.nonZero).toBeGreaterThan(0);
+    if (evaluator === 'held') {
+      // The CPU path rasterizes the press dab as one coverage region.
+      expect(afterPressObserver.coverageCalls).toEqual([
+        expect.objectContaining({ kind: 'mask', nonZero: expect.any(Number) }),
+      ]);
+      expect(afterPressObserver.coverageCalls[0]?.nonZero).toBeGreaterThan(0);
+    }
+    // The press alone paints the mask, on either path.
+    await expect.poll(() => readSelectedMaskDigest(page), {
+      message: 'The press dab never reached the selected mask.',
+    }).not.toBe(beforeDigest);
     expect(afterPressObserver.pointerEvents.filter(event => event.type === 'pointerdown')).toEqual([
       expect.objectContaining({
         clientX: geometry.start.x,
@@ -280,8 +325,10 @@ for (const { label, size, start, end, y } of [
     expect(after).not.toEqual(before);
 
     const observer = await readMaskHistoryObserver(page);
-    expect(observer.coverageCalls.length).toBeGreaterThan(1);
-    expect(observer.coverageCalls.every(call => call.kind === 'mask' && call.nonZero > 0)).toBe(true);
+    if (evaluator === 'held') {
+      expect(observer.coverageCalls.length).toBeGreaterThan(1);
+      expect(observer.coverageCalls.every(call => call.kind === 'mask' && call.nonZero > 0)).toBe(true);
+    }
     expect(observer.pointerEvents.at(-1)).toEqual(expect.objectContaining({
       clientX: geometry.end.x,
       clientY: geometry.end.y,
@@ -308,6 +355,11 @@ for (const { label, size, start, end, y } of [
     await page.keyboard.press('Control+Shift+z');
     await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
     expect(await readSelectedMask(page)).toEqual(after);
+    if (evaluator === 'held') {
+      expect(heldEvaluatorRequests.length, 'Choosing Brush never requested the GPU dab evaluator.').toBeGreaterThan(0);
+      await Promise.all(heldEvaluatorRequests.map((release) => release()));
+      await expect.poll(gpuDabsOffered, { message: 'The released GPU dab evaluator never loaded.' }).toBe(true);
+    }
     browserErrors.assertClean();
   });
 }

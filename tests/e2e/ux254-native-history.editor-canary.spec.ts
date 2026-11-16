@@ -140,7 +140,9 @@ test(`masked Ungroup ${route} review restores exact native mask, compositor pixe
   } else {
     await page.getByRole('button', { name: 'Layer', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Groups', exact: true }).hover();
-    await page.getByRole('menuitem', { name: 'Ungroup Layer', exact: true }).click();
+    // A menu item's accessible name ends with its shortcut (`Ungroup Layer Shift+Cmd+G`
+    // on macOS) once one is bound, so match the label and allow that suffix.
+    await page.getByRole('menuitem', { name: /^Ungroup Layer(?: |$)/ }).click();
   }
   const dialog = page.getByRole('dialog', { name: UNGROUP.title });
   await expect(dialog).toBeVisible();
