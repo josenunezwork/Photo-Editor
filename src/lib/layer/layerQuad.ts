@@ -149,12 +149,9 @@ export function translateLayerQuad(quad: LayerQuad, dx: number, dy: number): Lay
 /**
  * Moves a layer to a new offset, carrying any quad along by the same delta.
  *
- * Every offset-writing command (move, nudge, align, center, anchor, fit, fill,
- * the agent `set-position`) routes through here so that a quad layer responds to
- * repositioning instead of silently ignoring it. The raw-box math that produced
- * `offset` is untouched — ADR 0012 keeps those operations AABB-naive — and any
- * *size* change the caller also applies is deliberately not carried into the
- * quad, because the quad supersedes size.
+ * Move, nudge, align, center, anchor and the agent's set-position carry the
+ * quad by the offset delta. Size and rotation do not affect that translation:
+ * quad resizing and Fit/Fill use the explicit geometry helpers below.
  */
 export function layerMovedToOffset<T extends { offset: Point; quad?: LayerQuad }>(layer: T, offset: Point): T {
   const moved = { ...layer, offset };
@@ -173,4 +170,67 @@ export function withQuadCorner(quad: LayerQuad, index: number, point: Point): La
   const corners = quad.corners.map((corner, position) => (position === index ? { x: point.x, y: point.y } : corner));
 
   return layerQuadFromCorners(corners);
+}
+
+/** Rotation must carry the authoritative quad as well as the displayed angle. */
+export function layerRotatedTo<T extends { rotation: number; quad?: LayerQuad }>(layer: T, rotation: number): T {
+  if (!layer.quad) return { ...layer, rotation };
+  const corners = layer.quad.corners;
+  const center = corners.reduce((sum, p) => ({ x: sum.x + p.x / 4, y: sum.y + p.y / 4 }), { x: 0, y: 0 });
+  const delta = rotation - layer.rotation;
+  const c = Math.cos(delta);
+  const s = Math.sin(delta);
+  return { ...layer, rotation, quad: { corners: corners4(corners, (p) => ({
+    x: center.x + c * (p.x - center.x) - s * (p.y - center.y),
+    y: center.y + s * (p.x - center.x) + c * (p.y - center.y),
+  })) } };
+}
+
+/** The average opposing edges define the two resize axes after distortion. */
+export function layerTransformSize(layer: { size: Size; quad?: LayerQuad }): Size {
+  if (!layer.quad) return layer.size;
+  const p = layer.quad.corners;
+  return {
+    w: Math.hypot(p[1].x - p[0].x + p[2].x - p[3].x, p[1].y - p[0].y + p[2].y - p[3].y) / 2,
+    h: Math.hypot(p[3].x - p[0].x + p[2].x - p[1].x, p[3].y - p[0].y + p[2].y - p[1].y) / 2,
+  };
+}
+
+/** Scale in the quad's edge basis, retaining its perspective and source pixels. */
+export function layerSizedTo<T extends { offset: Point; size: Size; rotation: number; quad?: LayerQuad }>(layer: T, size: Size): T {
+  if (!layer.quad) return { ...layer, size };
+  const old = layerTransformSize(layer);
+  const p = layer.quad.corners;
+  const center = p.reduce((sum, point) => ({ x: sum.x + point.x / 4, y: sum.y + point.y / 4 }), { x: 0, y: 0 });
+  const ux = (p[1].x - p[0].x + p[2].x - p[3].x) / 2;
+  const uy = (p[1].y - p[0].y + p[2].y - p[3].y) / 2;
+  const vx = (p[3].x - p[0].x + p[2].x - p[1].x) / 2;
+  const vy = (p[3].y - p[0].y + p[2].y - p[1].y) / 2;
+  const det = ux * vy - uy * vx;
+  if (Math.abs(det) < 1e-9) return layer;
+  const corners = corners4(p, (point) => {
+    const x = point.x - center.x;
+    const y = point.y - center.y;
+    const a = (x * vy - y * vx) / det * size.w / old.w;
+    const b = (y * ux - x * uy) / det * size.h / old.h;
+    return { x: center.x + a * ux + b * vx, y: center.y + a * uy + b * vy };
+  });
+  return layerQuadFromCorners(corners) ? { ...layer, quad: { corners } } : layer;
+}
+
+/** Fit/fill uses the visible quad bounds because the retained box is superseded. */
+export function layerQuadFittedTo<T extends { offset: Point; quad?: LayerQuad }>(layer: T, bounds: { x: number; y: number; w: number; h: number }, fill: boolean): T {
+  if (!layer.quad || bounds.w <= 0 || bounds.h <= 0) return layer;
+  const p = layer.quad.corners;
+  const left = Math.min(...p.map((point) => point.x));
+  const top = Math.min(...p.map((point) => point.y));
+  const width = Math.max(...p.map((point) => point.x)) - left;
+  const height = Math.max(...p.map((point) => point.y)) - top;
+  const factor = (fill ? Math.max : Math.min)(bounds.w / width, bounds.h / height);
+  if (!Number.isFinite(factor) || factor <= 0) return layer;
+  const x = bounds.x + (bounds.w - width * factor) / 2;
+  const y = bounds.y + (bounds.h - height * factor) / 2;
+  const corners = corners4(p, (point) => ({ x: x + (point.x - left) * factor, y: y + (point.y - top) * factor }));
+  if (corners.every((point, index) => Math.abs(point.x - p[index]!.x) < 1e-6 && Math.abs(point.y - p[index]!.y) < 1e-6)) return layer;
+  return layerQuadFromCorners(corners) ? { ...layer, offset: { x, y }, quad: { corners } } : layer;
 }

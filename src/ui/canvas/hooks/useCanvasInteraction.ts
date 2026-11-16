@@ -139,7 +139,7 @@ import {
   cornersRotated,
   cornersTranslated,
   cornersWithMovedCorner,
-  cornersWithSkewedEdge,
+  cornersScaledFromHandle,
   cropCursorClass,
   cursorClassForTransformHandle,
   hitCropTarget,
@@ -3951,13 +3951,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   /**
-   * Quad drags (ADR 0012). Corner drags move one corner, edge drags slide the
-   * edge's two corners along the edge (skew), body drags translate all four.
+   * Quad drags retain the source pixels (ADR 0012). Corners scale unless
+   * distortion is explicit; edges stretch one axis and body drags translate.
    * Returns null when the candidate is degenerate, so the caller keeps the last
    * valid quad instead of committing something the compositor cannot render.
    */
   const nextTransformCorners = useCallback(
-    (draft: TransformInteraction, docPoint: LocalPoint, shiftKey: boolean): TransformCorners | null => {
+    (draft: TransformInteraction, docPoint: LocalPoint, shiftKey: boolean, altKey: boolean): TransformCorners | null => {
       const startCorners = draft.startCorners;
 
       if (!startCorners) {
@@ -3969,13 +3969,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const index = draft.handleIndex ?? 0;
       let candidate: TransformCorners;
 
-      if (draft.mode === 'corner') {
-        candidate = cornersWithMovedCorner(startCorners, index, docPoint);
-      } else if (draft.mode === 'edge') {
-        candidate = cornersWithSkewedEdge(startCorners, index, dx, dy);
+      if (draft.mode === 'corner' && draft.distort) {
+        candidate = cornersWithMovedCorner(startCorners, index, { x: startCorners[index]!.x + dx, y: startCorners[index]!.y + dy });
+      } else if (draft.mode === 'corner' || draft.mode === 'edge') {
+        candidate = cornersScaledFromHandle(startCorners, draft.mode, index, dx, dy, Boolean(draft.lockAspect) !== shiftKey, altKey);
       } else if (draft.mode === 'rotate') {
-        // A quad has no scalar rotation to write, so its rotate arc spins the four
-        // corners about their centroid. Shift snaps the drag delta, not an absolute angle.
+        // The quad is authoritative, so rotation spins its four corners
+        // about their centroid. Shift snaps the drag delta, not an absolute angle.
         const center = quadCentroid(startCorners);
         const startAngle = Math.atan2(draft.start.y - center.y, draft.start.x - center.x);
         const currentAngle = Math.atan2(docPoint.y - center.y, docPoint.x - center.x);
@@ -3993,7 +3993,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     (draft: TransformInteraction, corners: TransformCorners) => updateLayer(
       draft.before,
       draft.layerId,
-      (layer) => ({ ...layer, quad: { corners } }),
+      (layer) => {
+        const start = draft.startCorners!;
+        const delta = Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
+          - Math.atan2(start[1].y - start[0].y, start[1].x - start[0].x);
+        return { ...layer, quad: { corners }, rotation: draft.mode === 'rotate' ? draft.startRotation + delta : layer.rotation };
+      },
     ),
     [],
   );
@@ -4048,9 +4053,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const commitQuadTransform = useCallback(
     (draft: TransformInteraction) => {
-      const label = draft.mode === 'corner'
-        ? 'Perspective transform'
-        : draft.mode === 'edge' ? 'Skew transform' : 'Free transform';
+      const label = draft.mode === 'corner' && draft.distort ? 'Perspective transform' : 'Free transform';
       const after = claimDragPreviewForCommit(draft.before);
       const beforeLayer = findLayerById(draft.before.layers, draft.layerId) ?? null;
       const afterLayer = findLayerById(after?.layers, draft.layerId) ?? null;
@@ -4982,6 +4985,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'transform') {
+      // Pointer gestures own Enter/Escape; leaving focus on the tool button
+      // lets the toolbar consume those keys before the canvas can settle.
+      event.currentTarget.focus({ preventScroll: true });
+      if (useEditorStore.getState().document !== document) {
+        event.preventDefault();
+        return;
+      }
       const layer = activeRasterLayer(document);
 
       if (!layer) {
@@ -5001,13 +5011,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const rect = layerRect(layer);
 
-      // Corner and edge handles drive the non-destructive quad (ADR 0012). On a
-      // layer that already has one, body drags translate it and the rotate arcs
-      // spin it, because offset/size/rotation are superseded while a quad exists.
-      if (handle && (handle.kind === 'corner' || handle.kind === 'edge' || (layer.quad && handle.kind !== 'rotate'))) {
+      // The quad carries the visible geometry for every handle, including a
+      // previously distorted photo; source pixels remain editable.
+      if (handle && handle.kind !== 'rotate') {
         setInteraction({
           type: 'transform',
           mode: handle.kind === 'body' ? 'quad-move' : handle.kind,
+          distort: toolOptions.transformMode === 'distort' || event.ctrlKey || event.metaKey,
+          lockAspect: !layer.text && !layer.vector,
           layerId: layer.id,
           before: document,
           start: docPoint,
@@ -5293,7 +5304,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // startCorners is set exactly when this drag edits the quad (ADR 0012):
       // corner, edge, body-translate, and rotate-on-a-quad-layer all land here.
       if (interaction.startCorners) {
-        const next = nextTransformCorners(interaction, docPoint, event.shiftKey);
+        const next = nextTransformCorners(interaction, docPoint, event.shiftKey, event.altKey);
 
         // A degenerate candidate is refused outright: the drag simply does not
         // move, and the last valid quad stays on screen.
@@ -5301,7 +5312,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           setInteraction({ ...interaction, current: docPoint, corners: next });
           schedulePreviewDocument(
             interaction.before,
-            quadPreviewDocument(interaction, next),
+            quadPreviewDocument({ ...interaction, current: docPoint }, next),
           );
         }
 

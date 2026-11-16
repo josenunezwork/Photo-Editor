@@ -236,7 +236,9 @@ export function StatusBar() {
   const documentStructureMeta = documentStructureStatusMeta(document);
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination);
   const memoryMeta = documentMemoryStatusMeta(document, history);
+  const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
   const hintMeta = toolHintStatusMeta(activeTool, {
+    transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument: document !== null,

@@ -1,3 +1,4 @@
+import { layerTransformSize } from '@/lib/layer/layerQuad';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
@@ -59,4 +60,55 @@ describe('layerPlacementSlice', () => {
 
     expect(commitDocumentChange).toHaveBeenCalledWith('Fit layer to canvas', expect.any(Function));
   });
+});
+
+it('rotates a perspective quad about its centre and skips repeated numeric edits', () => {
+  let document = placementDocument();
+  document.layers[0]!.quad = { corners: [{ x: 5, y: 2 }, { x: 40, y: 0 }, { x: 40, y: 30 }, { x: 0, y: 30 }] };
+  const before = document;
+  const entries: Document[] = [];
+  const slice = createLayerPlacementSlice({ get: () => ({ document }), commitDocumentChange: (_label, map) => {
+    const next = map(document);
+    if (next !== document) entries.push(document);
+    document = next;
+  } });
+  slice.setLayerRotation('active', Math.PI / 6);
+  const rotated = document;
+  expect(rotated.layers[0]!.quad).not.toEqual(before.layers[0]!.quad);
+  const center = (doc: Document) => doc.layers[0]!.quad!.corners.reduce((sum, p) => ({ x: sum.x + p.x / 4, y: sum.y + p.y / 4 }), { x: 0, y: 0 });
+  expect(center(rotated).x).toBeCloseTo(center(before).x);
+  expect(center(rotated).y).toBeCloseTo(center(before).y);
+  slice.setLayerRotation('active', Math.PI / 6);
+  slice.setLayerCorner('active', 0, rotated.layers[0]!.quad!.corners[0]);
+  slice.setLayerOffset('active', rotated.layers[0]!.offset);
+  expect(document).toBe(rotated);
+  expect(entries).toEqual([before]);
+  slice.rotateLayerByDegrees('active', 90);
+  expect(document.layers[0]!.quad).not.toEqual(rotated.layers[0]!.quad);
+});
+
+it('resizes perspective geometry, rejects invalid corners, and makes repeated sizes a no-op', () => {
+  let document = placementDocument();
+  const slice = createLayerPlacementSlice({ get: () => ({ document }), commitDocumentChange: (_label, map) => { document = map(document); } });
+  slice.setLayerCorner('active', 0, { x: 5, y: 2 });
+  const warped = document;
+  const old = layerTransformSize(document.layers[0]!);
+  slice.setLayerSize('active', { w: old.w * 2, h: old.h * 2 });
+  expect(layerTransformSize(document.layers[0]!).w).toBeCloseTo(old.w * 2);
+  expect(document.layers[0]!.quad).not.toEqual(warped.layers[0]!.quad);
+  const sized = document;
+  slice.setLayerSize('active', layerTransformSize(document.layers[0]!));
+  slice.setLayerCorner('active', 0, document.layers[0]!.quad!.corners[1]);
+  expect(document).toBe(sized);
+  slice.fitLayerToBounds('active');
+  expect(document.layers[0]!.quad).not.toEqual(sized.layers[0]!.quad);
+  const fitted = document;
+  const corners = document.layers[0]!.quad!.corners;
+  expect(Math.min(...corners.map((p) => p.x))).toBeCloseTo(0);
+  expect(Math.max(...corners.map((p) => p.x))).toBeCloseTo(100);
+  slice.fitLayerToBounds('active');
+  expect(document).toBe(fitted);
+  slice.fillLayerToBounds('active');
+  expect(Math.min(...document.layers[0]!.quad!.corners.map((p) => p.y))).toBeCloseTo(0);
+  expect(Math.max(...document.layers[0]!.quad!.corners.map((p) => p.y))).toBeCloseTo(80);
 });

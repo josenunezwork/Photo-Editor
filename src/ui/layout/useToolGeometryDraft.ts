@@ -1,3 +1,4 @@
+import { layerRotatedTo } from '@/lib/layer/layerQuad';
 import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type FocusEvent, type KeyboardEvent, type SyntheticEvent } from 'react';
 
 import type { Document } from '@/model/Document';
@@ -52,7 +53,7 @@ function available(state: Editor, tabs: Tabs, field: Field): boolean {
   return state.document !== null && state.document.revision >= 0 && !state.hubOpen && !state.zenMode
     && (state.activeTool === 'move' || state.activeTool === 'transform')
     && layer?.type === 'raster' && !layer.locked && state.activeLayerId === layer.id
-    && (field !== 'angle' || (state.activeTool === 'transform' && !layer.quad))
+    && (field !== 'angle' || state.activeTool === 'transform')
     && !state.effectDraft && !state.opacityDraft && !state.automationDocumentIsolationActive
     && !state.automationIsolationQuarantine && !state.studioPublicationTransitionQuarantine
     && !tabs.busy && !tabs.transitioning && tabs.automationLease === null && tabs.automationIsolation === null;
@@ -103,11 +104,13 @@ function expectedGeometry(before: Document, after: Document, draft: GeometryDraf
     }
     for (const key in source) {
       const property = key as keyof Layer;
-      if ((draft.field === 'angle' ? property !== 'rotation' : property !== 'offset' && property !== 'quad')
+      if ((draft.field === 'angle' ? property !== 'rotation' && property !== 'quad' : property !== 'offset' && property !== 'quad')
         && source[property] !== target[property]) return false;
     }
     if (draft.field === 'angle') {
       if (target.rotation !== value) return false;
+      const expected = layerRotatedTo(source, value);
+      if (JSON.stringify(target.quad) !== JSON.stringify(expected.quad)) return false;
     } else {
       const x = Math.round(draft.field === 'x' ? value : source.offset.x);
       const y = Math.round(draft.field === 'y' ? value : source.offset.y);

@@ -199,7 +199,9 @@ export function Toolbar() {
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const activeLayer = activeLayerOf(document);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
+  const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
   const hintContext = {
+    transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument: document !== null,

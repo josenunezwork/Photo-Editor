@@ -113,6 +113,7 @@ export interface PickedColorReadout {
 }
 
 export interface ToolOptionsState {
+  transformMode?: 'scale' | 'distort';
   moveAutoSelect: MoveAutoSelect;
   selectionMode: SelectionCombineMode;
   marqueeShape: MarqueeShape;
