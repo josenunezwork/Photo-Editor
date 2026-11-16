@@ -35,11 +35,11 @@ describe('InlineTextEditor bundle boundary', () => {
 
   it('hides the committed layer only in the compositor and restores it on every editor exit', () => {
     const renderLoop = sourceRegion(
-      // Delimiter only: the render callback's signature is not what this test
-      // pins, so match the declaration without its parameter list. A wave of
-      // performance work added a timestamp parameter and broke the exact form.
-      '    const render = (',
-      '    frame = window.requestAnimationFrame(render);',
+      // Delimiter only: the frame body's signature is not what this test pins,
+      // so match the declaration without its parameter list. The frame body
+      // is `renderFrame`; `render` is only the loop that reschedules it.
+      '    const renderFrame = (',
+      '    renderNowRef.current = renderFrame;',
     );
     const setter = sourceRegion(
       '  const setInlineTextEdit = useCallback((next: SetStateAction<InlineTextEditState | null>) => {',

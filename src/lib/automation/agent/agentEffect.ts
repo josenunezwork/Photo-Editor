@@ -47,6 +47,20 @@ export const AGENT_EFFECT_OPS_V1 = Object.freeze(OP_DEFINITIONS
 export type AgentEffectOpV1 = typeof AGENT_EFFECT_OPS_V1[number];
 const SUPPORTED = new Set<string>(AGENT_EFFECT_OPS_V1);
 
+const VIGNETTE_PLACEMENT_PARAMS: readonly string[] = Object.freeze(['centerX', 'centerY', 'radiusX', 'radiusY']);
+/**
+ * The settings an unplanned `add` must state in the goal. Vignette placement (centre and ellipse
+ * radii) is one all-or-none group whose defaults draw the centred, full-frame vignette the op drew
+ * before the fields existed: an add that carries none of them is the effect a goal has always
+ * described, and an add that carries any of them owes all four, each stated like any other setting.
+ * Mirrors the Ask vignette value (`assignmentValidation`) and the look snapshot upgrade.
+ */
+export function agentEffectAddStatedParamsV1(op: AgentEffectOpV1, carried: Readonly<Record<string, unknown>> = {}): readonly ParamSpec[] {
+  const specs = getOpDefinition(op).params;
+  if (op !== 'vignette' || VIGNETTE_PLACEMENT_PARAMS.some((name) => Object.hasOwn(carried, name))) return specs;
+  return specs.filter((spec) => !VIGNETTE_PLACEMENT_PARAMS.includes(spec.name));
+}
+
 type UnknownRecord = Record<string, unknown>;
 function record(value: unknown): UnknownRecord | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
