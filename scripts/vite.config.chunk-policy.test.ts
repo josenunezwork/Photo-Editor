@@ -57,6 +57,7 @@ import {
   WORKER_ON_DEMAND_OUTPUT_ROOT,
   WORKER_OUTPUT_FILE_KINDS,
   workerOutputFileName,
+  workerEntryFileName,
 } from './chunk-policy';
 import {
   AGENT_ON_DEMAND_JS_ROOTS,
@@ -183,9 +184,15 @@ const HUB_RECIPE_SOURCES = [
 ] as const;
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
+  it('keeps completed-command witness validation behind Agent first use', () => {
+    const path = 'src/lib/automation/agent/execution/agentCommitWitness.ts';
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
+    expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe('agent-run');
+  });
+
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(226);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(226);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(214);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(214);
     for (const path of EDITOR_BOOT_COLOCATION_SOURCE_PATHS) {
       expect(path.startsWith('src/')).toBe(true);
       expect(BOOT_FORBIDDEN_SOURCE_PREFIXES.some(prefix => path.startsWith(prefix))).toBe(false);
@@ -219,11 +226,11 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manifest).toContain('./assets/compositor-readback-async-abc123.js');
   });
 
-  it('keeps Color Range out of the idle dialog warmer while precaching its complete first-use surface', () => {
+  it('keeps Color Range out of the idle dialog warmer with retryable selection first-use code', () => {
     for (const file of ['ColorRangeDialogHost.tsx', 'ColorRangeDialog.tsx', 'colorRangeSelection.ts']) {
-      expect(manualChunkForPinnedSource('/project/src/ui/dialogs/' + file)).toBe('color-range-dialog');
+      expect(manualChunkForPinnedSource('/project/src/ui/dialogs/' + file)).toBe('native-selection');
     }
-    expect(emittedChunkFileName('color-range-dialog')).toBe('assets/[name]-[hash].js');
+    expect(emittedChunkFileName('native-selection')).toBe('native-selection-lazy/[name]-[hash].js');
   });
 
   it('loads undo tile serialization and storage together without changing offline availability', () => {
@@ -233,11 +240,11 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('undo-tile-spill')).toBe('assets/[name]-[hash].js');
   });
 
-  it('fetches Wand calculation and its first outline together, retaining installed offline selection', () => {
+  it('fetches Wand calculation and its first outline together, runtime-caching it after first use', () => {
     for (const path of ['src/ui/canvas/overlay/selectionOutline.ts', 'src/tools/select/wandSelectionMath.ts', 'src/tools/select/wandReducedPreview.ts', 'src/tools/select/fuzzy.ts']) {
       expect(manualChunkForPinnedSource('/project/' + path)).toBe('native-selection');
     }
-    expect(emittedChunkFileName('native-selection')).toBe('assets/[name]-[hash].js');
+    expect(emittedChunkFileName('native-selection')).toBe('native-selection-lazy/[name]-[hash].js');
   });
 
   it('keeps only the first-draft controls in the dedicated Agent chunk', () => {
@@ -730,6 +737,13 @@ describe('the pinned filter set is derived from the registry, not remembered', (
 });
 
 describe('manualChunks dispatches every source pin through the shared resolver', () => {
+  it('optimizes the shared worker decoder before a cold Export can trigger a page reload', () => {
+    if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
+    const resolved = config({ command: 'serve', mode: 'development' });
+    if (resolved instanceof Promise) throw new Error('Expected synchronous config');
+    expect(resolved.optimizeDeps?.include).toContain('jpeg-js/lib/decoder.js');
+  });
+
   it('keeps the generated preload helper with its core dependency, without matching lookalikes', () => {
     if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
     const resolved = config({ command: 'build', mode: 'production' });
@@ -737,7 +751,7 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     const output = resolved.build?.rollupOptions?.output;
     if (!output || Array.isArray(output) || typeof output.manualChunks !== 'function') throw new Error('Missing manual chunk callback');
     const context = { getModuleInfo: () => null, getModuleIds: () => [][Symbol.iterator]() };
-    expect(output.manualChunks('\0vite/preload-helper.js', context)).toBe('editor-core');
+    expect(output.manualChunks('\0vite/preload-helper.js', context)).toBe('worker-codec-core');
     expect(output.manualChunks('/project/src/preload-helper.js', context)).toBeUndefined();
     expect(output.manualChunks('\0vite/preload-helper-extra.js', context)).toBeUndefined();
   });
@@ -758,7 +772,7 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     const output = resolved.build?.rollupOptions?.output;
     if (!output || Array.isArray(output) || typeof output.manualChunks !== 'function') throw new Error('Missing manual chunk callback');
     const context = { getModuleInfo: () => null, getModuleIds: () => [][Symbol.iterator]() };
-    expect(output.manualChunks('/project/node_modules/fflate/esm/browser.js', context)).toBe('image-codecs');
+    expect(output.manualChunks('/project/node_modules/fflate/esm/browser.js', context)).toBe('image-compression');
     expect(output.manualChunks('/project/node_modules/fflate-extra/index.js', context)).toBe('vendor');
   });
 
@@ -980,6 +994,25 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['local-segmentation', 'marketplace-batch'],
+  'src/lib/export/pngSizePack/admission.ts': ['codec-worker-pack', 'image-size-pack'],
+  'src/lib/export/pngSizePack/baselineJpeg.ts': ['codec-worker-pack', 'image-size-pack'],
+  'src/lib/export/pngSizePack/contract.ts': ['codec-worker-pack', 'image-size-pack'],
+  'src/lib/export/pngSizePack/jpegDecode.ts': ['codec-worker-pack', 'image-size-pack'],
+  'src/lib/export/pngSizePack/jpegTables.ts': ['codec-worker-pack', 'image-size-pack'],
+  'src/lib/export/pngSizePack/plan.ts': ['codec-worker-pack', 'image-size-pack'],
+  'src/lib/export/pngSizePack/process.ts': ['codec-worker-pack', 'image-size-pack'],
+  'src/lib/export/pngSizePack/sizePack.worker.ts': ['codec-worker-pack', 'image-size-pack'],
+  'src/lib/export/pngSizePack/workerProtocol.ts': ['codec-worker-pack', 'image-size-pack'],
+  'src/lib/export/srgbProfile.ts': ['image-codecs', 'flat-export-writers'],
+  'src/lib/export/tiff.ts': ['image-codecs', 'flat-export-writers'],
+  'src/lib/export/tiff16.ts': ['image-codecs', 'flat-export-writers'],
+  'src/lib/image/srgbSource.ts': ['worker-codec-core', 'image-open'],
+  'src/lib/marketplace/color.ts': ['codec-worker-pack', 'marketplace-batch'],
+  'src/lib/marketplace/resample.ts': ['codec-worker-pack', 'marketplace-batch'],
+  'src/lib/marketplace/types.ts': ['codec-worker-pack', 'marketplace-batch'],
+  'src/ui/dialogs/ColorRangeDialog.tsx': ['native-selection', 'color-range-dialog'],
+  'src/ui/dialogs/ColorRangeDialogHost.tsx': ['native-selection', 'color-range-dialog'],
+  'src/ui/dialogs/colorRangeSelection.ts': ['native-selection', 'color-range-dialog'],
 } as const;
 
 function sourceFiles(root: string): string[] {
@@ -1127,6 +1160,20 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 ] as const;
 
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/sizePack.worker.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/contract.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/workerProtocol.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/process.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/admission.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/jpegTables.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/baselineJpeg.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/jpegDecode.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/plan.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/color.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/resample.ts' },
+  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/types.ts' },
+
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
@@ -1375,7 +1422,10 @@ describe('vite.config.ts worker-build output route', () => {
     // registered in chunk-policy.ts that the config never USES emits into
     // assets/ and joins the install precache — silently, with every byte
     // fence green. Reading the real config object is what closes that gap.
-    expect(workerOutput.entryFileNames).toBe(workerOutputFileName('entry'));
+    expect(workerOutput.entryFileNames).toBe(workerEntryFileName);
+    expect(workerEntryFileName({ name: 'askPreparation.worker' })).toBe('agent-lazy/[name]-[hash].js');
+    expect(workerEntryFileName({ name: 'wholeLayerFilter.worker' })).toBe(workerOutputFileName('entry'));
+    expect(workerEntryFileName({ name: 'askPreparation.worker-other' })).toBe(workerOutputFileName('entry'));
     expect(workerOutput.chunkFileNames).toBe(workerOutputFileName('chunk'));
     expect(workerOutput.assetFileNames).toBe(workerOutputFileName('asset'));
     for (const kind of WORKER_OUTPUT_FILE_KINDS) {

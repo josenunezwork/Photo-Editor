@@ -32,7 +32,6 @@ export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | n
  * optional surfaces or independently cached third-party packages.
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
-  'src/engine/Compositor.ts',
   'src/engine/CompositorReadback.ts',
   'src/engine/LayerStyleRenderer.ts',
   'src/engine/ResourceManager.ts',
@@ -76,7 +75,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/agentObservationContractV2.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/execution/agentCanvasCapability.ts',
-  'src/lib/automation/agent/execution/agentCommitWitness.ts',
   'src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts',
   'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
   'src/lib/automation/agent/trust/agentAuthorityProfile.ts',
@@ -87,13 +85,10 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recipe/executionGate.ts',
   'src/lib/automation/recipe/historyRecipeMintWitness.ts',
   'src/lib/automation/studio/creativeStudioLayout.ts',
-  'src/lib/bytes.ts',
   'src/lib/clipboard/clipboardText.ts',
-  'src/lib/color/color.ts',
   'src/lib/color/colorRange.ts',
   'src/lib/color/colorSamplers.ts',
   'src/lib/command/commandPaletteCopy.ts',
-  'src/lib/dimensions.ts',
   'src/lib/document/documentByteAdmission.ts',
   'src/lib/document/documentStats.ts',
   'src/lib/document/documentTabs.ts',
@@ -102,16 +97,12 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/effect/effectSoloPreview.ts',
   'src/lib/effect/effectSoloPreviewCopy.ts',
   'src/lib/effect/lookPresetCapture.ts',
-  'src/lib/export/encode.ts',
-  'src/lib/export/resolution.ts',
-  'src/lib/guards.ts',
   'src/lib/history/historyBaselineCopy.ts',
   'src/lib/history/historyClearCopy.ts',
   'src/lib/history/historySummary.ts',
   'src/lib/history/historyVisuals.ts',
   'src/lib/homography.ts',
   'src/lib/image/documentColorSettings.ts',
-  'src/lib/image/encodedDimensions.ts',
   'src/lib/layer/layerAlign.ts',
   'src/lib/layer/layerAlignment.ts',
   'src/lib/layer/layerBlendPreview.ts',
@@ -133,7 +124,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/recentAssetView.ts',
   'src/lib/library/sharedImageQuota.ts',
   'src/lib/library/tileIntegrity.ts',
-  'src/lib/mathUtils.ts',
   'src/lib/pixelOutput.ts',
   'src/lib/platform/appearance.ts',
   'src/lib/platform/errorLog.ts',
@@ -142,7 +132,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/indexedDb.ts',
   'src/lib/platform/perfStats.ts',
   'src/lib/platform/resourceScope.ts',
-  'src/lib/platform/swPreload.ts',
   'src/lib/platform/tileStore.ts',
   'src/lib/project/projectFileKinds.ts',
   'src/lib/recent/recent.ts',
@@ -156,7 +145,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/autoEnhanceCopy.ts',
   'src/lib/shell/brushTipLibrary.ts',
   'src/lib/shell/cloneSourceRoutes.ts',
-  'src/lib/shell/copyFormat.ts',
   'src/lib/shell/cullKeys.ts',
   'src/lib/shell/dialogMeta.ts',
   'src/lib/shell/engineOffer.ts',
@@ -540,7 +528,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint'] as const);
 
 /**
  * The main-thread host of the Magic Wand worker. The worker it starts already ships in
@@ -955,6 +943,13 @@ export type WorkerOutputFileKind = (typeof WORKER_OUTPUT_FILE_KINDS)[number];
  */
 export function workerOutputFileName(kind: WorkerOutputFileKind): string {
   return `${WORKER_ON_DEMAND_OUTPUT_ROOT}/[name]-[hash].${kind === 'asset' ? '[ext]' : 'js'}`;
+}
+
+/** Ask alone constructs its preparation worker; editor workers keep their own aggregate. */
+export function workerEntryFileName(chunk: { readonly name: string }): string {
+  return chunk.name === 'askPreparation.worker'
+    ? 'agent-lazy/[name]-[hash].js'
+    : workerOutputFileName('entry');
 }
 
 interface WalkResult {

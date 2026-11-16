@@ -92,3 +92,5 @@ export function engineInitFailureState(message: string): EngineErrorState {
     ? { body: `${WEBGL2_REQUIRED_SENTENCE} ${WEBGL2_REMEDY_SENTENCE}`, kind: 'unsupported' }
     : engineFailureState(message);
 }
+
+export const rendererFirstUseFailure = 'The photo renderer could not be initialized. Try opening the photo again.';

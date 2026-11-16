@@ -97,8 +97,7 @@ describe('CanvasView transient-document preview wiring', () => {
     // (canvas capability, image inspection, colour range and colour
     // difference, the pixel-rect contract, checkpoint diff and its image
     // sibling, raster transform, handle resolution, and the exact resource
-    // command), some through both a static and a dynamic edge. The CR1
-    // boundary is that it gains none: the seam is agent-agnostic and the
+    // command), some through both a static and a dynamic edge. The boundary is that it gains none: the seam is agent-agnostic and the
     // proposal mapper stays in the on-demand graph. This is a pinned
     // inventory; the added geometry request contract is checked as type-only below.
     expect(
@@ -107,13 +106,10 @@ describe('CanvasView transient-document preview wiring', () => {
       '@/lib/automation/agent/agentCheckpointDiff',
       '@/lib/automation/agent/agentCheckpointDiffImage',
       '@/lib/automation/agent/agentColorDifference',
-      '@/lib/automation/agent/agentDocumentGraph',
       '@/lib/automation/agent/agentImageInspection',
       '@/lib/automation/agent/agentObservationContractV2',
-      '@/lib/automation/agent/agentRasterTransform',
       '@/lib/automation/agent/creativePartner/regions/regionReviewController',
       '@/lib/automation/agent/execution/agentCanvasCapability',
-      '@/lib/automation/agent/execution/agentExactResourceCommand',
       '@/lib/automation/agent/recipe/agentRecipeActions',
       '@/lib/automation/agent/selection/agentColorRangeSelection',
     ]);

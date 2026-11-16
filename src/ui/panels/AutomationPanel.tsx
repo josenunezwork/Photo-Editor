@@ -562,8 +562,8 @@ export function AutomationPanel() {
       assertDocumentTransitionIdle: () => {
         useEditorStore.getState().assertDocumentTransitionIdle();
       },
-      createBlankDocument: (payload) => {
-        createAutomationBlankDocument(payload);
+      createBlankDocument: async (payload) => {
+        await createAutomationBlankDocument(payload, actions?.ensureRendererReady);
         return currentAutomationStatus();
       },
       getEditorCommands: () => editorCommandRegistry.getCommands(),

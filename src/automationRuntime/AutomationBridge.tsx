@@ -318,8 +318,8 @@ function currentAutomationStatus(): AutomationEditorStatus {
   });
 }
 
-function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload): AutomationEditorStatus {
-  createAutomationBlankDocument(payload);
+async function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload, actions: ReturnType<typeof useCanvasActions>): Promise<AutomationEditorStatus> {
+  await createAutomationBlankDocument(payload, actions?.ensureRendererReady);
 
   return currentAutomationStatus();
 }
@@ -478,7 +478,7 @@ function createAutomationBridgeInstance({
     assertDocumentTransitionIdle: () => {
       useEditorStore.getState().assertDocumentTransitionIdle();
     },
-    createBlankDocument: createAutomationDocument,
+    createBlankDocument: (payload) => createAutomationDocument(payload, actions),
     getEditorCommands: () => editorCommandRegistry.getCommands(),
     getRecipeById: (id) => allRecipes().find((recipe) => recipe.id === id),
     getStatus: currentAutomationStatus,

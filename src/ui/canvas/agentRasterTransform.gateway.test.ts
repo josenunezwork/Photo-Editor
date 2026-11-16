@@ -15,7 +15,7 @@ import {
   agentRasterTransformSnapshotMatchesLayer,
   assessAgentRasterTransformTarget,
   type AgentRasterTransformLocalPlan,
-} from './CanvasView';
+} from './agent/agentRasterTransformExecution';
 
 function snapshot(): AgentLayerResourceSnapshot {
   return {
