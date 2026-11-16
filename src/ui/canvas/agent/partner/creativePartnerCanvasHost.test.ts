@@ -862,7 +862,8 @@ it('computes a 24 MP subject cutout once during idle starter thumbnails and reus
     });
 
     expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
-    expect(rankedSnapshots.at(-1)).toContain('Darken the background');
+    // Background looks sit in their own fixed group, so ranking never reorders the recommended row for them.
+    expect(rankedSnapshots.at(-1)).not.toContain('Darken the background');
     expect(looks.get('Darken the background')).toBeTruthy();
     expect(f.session.subjectBackground!.getFailure?.() ?? null).toBeNull();
 
