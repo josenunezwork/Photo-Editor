@@ -1,3 +1,4 @@
+import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
@@ -345,29 +346,10 @@ export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraph
  * reads it; never from the middle, so a content word that happens to be one of these keeps its place.
  * "A bit" is deliberately absent: at either edge it asks for the small step, which is meaning.
  */
-export const CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1 = Object.freeze({
-  leading: Object.freeze("and|also|then|but|so|now|ok|okay|please|can you|could you|would you|will you|i want|i would like|i'd like|let's|lets|just|with".split('|')),
-  trailing: Object.freeze('please|thanks|thank you|thx'.split('|')),
-});
-const EDGE_LEADING = [...CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1.leading].sort((a, b) => b.length - a.length);
-const EDGE_TRAILING = [...CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1.trailing].sort((a, b) => b.length - a.length);
+export const CREATIVE_ASSIGNMENT_CLAUSE_EDGE_FILLER_V1 = CONVERSATIONAL_EDGE_FILLER_V1;
 /** Lower-cased text without its edge filler. Punctuation that separated the filler goes with it. */
 function stripClauseEdges(text: string): string {
-  let rest = text.replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/gu, '');
-  for (let changed = true; changed && rest.length > 0;) {
-    changed = false;
-    for (const word of EDGE_LEADING) {
-      if (rest === word) { rest = ''; changed = true; break; }
-      if (rest.startsWith(`${word} `) || rest.startsWith(`${word},`)) { rest = rest.slice(word.length).replace(/^[\s,]+/u, ''); changed = true; break; }
-    }
-    for (const word of EDGE_TRAILING) {
-      if (rest === word) { rest = ''; changed = true; break; }
-      if (rest.endsWith(` ${word}`) || rest.endsWith(`,${word}`)) { rest = rest.slice(0, -word.length).replace(/[\s,]+$/u, ''); changed = true; break; }
-    }
-    const withoutAdditiveTail = rest.replace(/(?:[\s,]+(?:too|as well))+$/u, '');
-    if (withoutAdditiveTail !== rest && withoutAdditiveTail.length > 0) { rest = withoutAdditiveTail; changed = true; }
-  }
-  return rest;
+  return stripConversationalEdgesV1(text);
 }
 
 /**
@@ -448,7 +430,7 @@ export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: 
 export function creativeAssignmentContextualFollowUpV1(wording: string, request: InterpretInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
   const ordinary = creativeAssignmentFollowUpV1(wording);
   if (ordinary) return ordinary;
-  if (request.attempt.origin !== 'local' || !/^(?:strong|a lot)$/u.test(wording.trim().toLowerCase().replace(/[.!?]+$/u, ''))) return null;
+  if (request.attempt.origin !== 'local' || !/^(?:strong|a lot)$/u.test(stripClauseEdges(wording))) return null;
   const last = request.conversation?.lastChange;
   if (!last || !last.wordings.some(words => readSubjectBackgroundRequest(words, 'local')?.some(item => item.target === 'background' && item.operations.some(operation => operation.kind === 'gaussian-blur')))) return null;
   const changes = creativeAssignmentFieldChangesV1(last.before, last.after);

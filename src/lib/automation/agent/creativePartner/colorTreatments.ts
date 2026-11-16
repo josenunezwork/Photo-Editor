@@ -1,3 +1,5 @@
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+
 export const COLOR_RANGES = ['reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas'] as const;
 export type ColorRange = typeof COLOR_RANGES[number];
 export type ColorField = `${ColorRange}${'Hue' | 'Saturation' | 'Lightness'}Permille`;
@@ -14,8 +16,7 @@ const TARGETS: Readonly<Record<string, ColorRange>> = {
 
 /** Whole phrases map colours, never object boundaries or a selection. */
 export function readColorTreatment(text: string): Readonly<{ kind: 'color-range' | 'split-tone'; deltas: Readonly<Record<string, number>> }> | null {
-  let words = text.toLowerCase().replace(/[.!?]+$/u, '').trim().replace(/\s+/gu, ' ');
-  words = words.replace(/^(?:(?:please|can you|could you|just) )+/u, '').replace(/ please$/u, '');
+  let words = stripConversationalEdgesV1(text);
   const small = /\b(?:slightly|a little|a bit)\b/u.test(words);
   words = words.replace(/\b(?:slightly|a little|a bit) /gu, '').replace(/ (?:slightly|a little|a bit)$/u, '');
   const amount = small ? 80 : 250;

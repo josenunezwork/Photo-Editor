@@ -1,3 +1,4 @@
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import {
@@ -23,29 +24,10 @@ const ORDER = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
 const NEUTRAL = CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1;
 const AMOUNT_FIELDS = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1;
 
-const EDGE_LEADING = ['can you', 'could you', 'would you', 'will you', 'actually', 'please', 'okay', 'and', 'also', 'then', 'but', 'now', 'so', 'ok'];
-const EDGE_TRAILING = ['thank you', 'thanks', 'please', 'thx'];
-
-function normalizeScopeText(raw: string): string {
-  let rest = raw.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/gu, '');
-  for (let changed = true; changed && rest.length > 0;) {
-    changed = false;
-    for (const word of EDGE_LEADING) {
-      if (rest.startsWith(`${word} `) || rest.startsWith(`${word},`)) {
-        rest = rest.slice(word.length).replace(/^[\s,]+/u, '');
-        changed = true;
-        break;
-      }
-    }
-    for (const word of EDGE_TRAILING) {
-      if (rest.endsWith(` ${word}`) || rest.endsWith(`,${word}`)) {
-        rest = rest.slice(0, -word.length).replace(/[\s,]+$/u, '');
-        changed = true;
-        break;
-      }
-    }
-  }
-  return rest;
+function normalizeScopeCandidates(raw: string): readonly string[] {
+  const keepJust = stripConversationalEdgesV1(raw, { keepLeadingJust: true });
+  const stripped = stripConversationalEdgesV1(raw);
+  return keepJust === stripped ? [keepJust] : [keepJust, stripped];
 }
 
 const SCOPE_PATTERNS: readonly Readonly<[RegExp, DraftScopeTargetV1]>[] = [
@@ -63,8 +45,9 @@ const SCOPE_PATTERNS: readonly Readonly<[RegExp, DraftScopeTargetV1]>[] = [
 /** Recognizes scope-redirecting follow-ups ("only the background", "keep the sky as it was") on the local route. */
 export function readDraftScopeFollowUpV1(text: string, origin: CreativeAssignmentAttemptV1['origin']): DraftScopeTargetV1 | null {
   if (origin !== 'local' || typeof text !== 'string') return null;
-  const cleaned = normalizeScopeText(text);
-  for (const [pattern, target] of SCOPE_PATTERNS) if (pattern.test(cleaned)) return target;
+  for (const cleaned of normalizeScopeCandidates(text)) {
+    for (const [pattern, target] of SCOPE_PATTERNS) if (pattern.test(cleaned)) return target;
+  }
   return null;
 }
 

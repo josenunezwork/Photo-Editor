@@ -1,3 +1,4 @@
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -16,8 +17,7 @@ export function readSubjectBackgroundRequest(
   options?: Readonly<{ studioLightBackground?: boolean }>,
 ): readonly SubjectBackgroundRequest[] | null {
   if (origin !== 'local' || typeof wording !== 'string' || wording.length > 2000) return null;
-  const text = wording.toLowerCase().trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ')
-    .replace(/^please /u, '').replace(/ please$/u, '');
+  const text = stripConversationalEdgesV1(wording);
   const personSubject = '(?:(?:the )?(?:subject|person|people|face|portrait)|them)';
   const productSubject = '(?:the )?(?:product|item|shoe|shoes|sneaker|sneakers|bottle|watch|bag)';
   const sceneSubject = '(?:the )?(?:dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal)';
@@ -44,7 +44,7 @@ export function readSubjectBackgroundRequest(
   if (new RegExp(`^(?:(?:brighten|lighten) ${background}|make ${background} (?:brighter|lighter)|(?:brighter|lighter) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [{ kind: 'exposure', exposureMilliEv: 350 }])]);
   }
-  if (new RegExp(`^(?:make ${background} (?:pure )?white|(?:pure |clean )?white background)$`, 'u').test(text)) {
+  if (new RegExp(`^(?:(?:make )?${background} (?:pure )?white|(?:a )?(?:pure |clean )?white background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [
       { kind: 'exposure', exposureMilliEv: 350 },
       { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -600 },

@@ -13,6 +13,8 @@
  * titles do not collide.
  */
 
+import { stripConversationalEdgesV1 } from './requestNormalizer';
+
 function normalizeTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -378,7 +380,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'prepare image sizes': ['resize for instagram', 'resize for facebook', 'resize for web', 'resize for email'],
   'export for web': ['export as jpeg', 'export as jpg', 'export as png', 'export as webp', 'save as jpeg', 'download as jpg'],
   'rotate 90° ccw': ['rotate left'],
-  'rotate 90° cw': ['rotate right', 'turn it'],
+  'rotate 90° cw': ['rotate', 'rotate right', 'turn it'],
   'rotate layer 90° ccw': ['rotate left'],
   'rotate layer 90° cw': ['rotate right', 'turn it'],
   'add text layer': ['add text', 'write on it'],
@@ -406,9 +408,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
 };
 
 function stripPhraseFiller(query: string): string {
-  return query
-    .replace(/^(?:please |can you |could you )+/u, '')
-    .replace(/ please$/u, '')
+  return stripConversationalEdgesV1(query)
     .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
     .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')
     .replace(/\bthe noise\b/gu, 'noise');
