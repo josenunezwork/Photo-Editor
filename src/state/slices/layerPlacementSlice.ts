@@ -1,3 +1,4 @@
+import { layerDocumentCorners } from '@/lib/layer/layerTransform';
 import {
   alignedLayerOffset,
   anchoredLayerOffset,
@@ -16,10 +17,10 @@ import {
   type LayerAnchor,
   type LayerFitTarget,
 } from '@/lib/layer/layerAlign';
-import { layerMovedToOffset } from '@/lib/layer/layerQuad';
+import { layerMovedToOffset, layerRotatedTo, layerSizedTo, layerTransformSize, layerQuadFromCorners, layerQuadFittedTo } from '@/lib/layer/layerQuad';
 import { updateLayer, type Document } from '@/model/Document';
 import { findLayerById, layerSourceSize } from '@/model/Layer';
-import type { Point } from '@/model/types';
+import type { Point, Size } from '@/model/types';
 import { DEG_TO_RAD, layerRotateCommandLabel } from '@/state/layerStateHelpers';
 
 export interface LayerPlacementSliceState {
@@ -35,6 +36,8 @@ export interface LayerPlacementSlice {
   fitLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
   fillLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
   rotateLayerByDegrees: (layerId: string | undefined, degrees: number) => void;
+  setLayerSize: (layerId: string, size: Size) => void;
+  setLayerCorner: (layerId: string, index: number, point: Point) => void;
   setLayerRotation: (layerId: string, rotation: number) => void;
 }
 
@@ -174,6 +177,12 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         return;
       }
 
+      if (layer.quad) {
+        const next = layerQuadFittedTo(layer, bounds, false);
+        if (next !== layer) commitDocumentChange(LAYER_FIT_LABELS[target], (current) => updateLayer(current, layer.id, () => next));
+        return;
+      }
+
       const fitted = fittedLayerRect(layer, bounds);
 
       if (!fitted) {
@@ -201,6 +210,12 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
       if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
+        return;
+      }
+
+      if (layer.quad) {
+        const next = layerQuadFittedTo(layer, bounds, true);
+        if (next !== layer) commitDocumentChange(LAYER_FILL_LABELS[target], (current) => updateLayer(current, layer.id, () => next));
         return;
       }
 
@@ -239,7 +254,30 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         }
 
         const currentRotation = Number.isFinite(layer.rotation) ? layer.rotation : 0;
-        return updateLayer(document, layer.id, (current) => ({ ...current, rotation: currentRotation + delta }));
+        return updateLayer(document, layer.id, (current) => layerRotatedTo(current, currentRotation + delta));
+      });
+    },
+    setLayerSize: (layerId, size) => {
+      if (!Number.isFinite(size.w) || !Number.isFinite(size.h) || size.w < 1 || size.h < 1) return;
+      commitDocumentChange('Resize layer', (document) => {
+        const layer = findLayerById(document.layers, layerId);
+        if (!layer || layer.type !== 'raster' || layer.locked) return document;
+        const current = layerTransformSize(layer);
+        if (Math.abs(current.w - size.w) < 1e-6 && Math.abs(current.h - size.h) < 1e-6) return document;
+        const next = layerSizedTo(layer, size);
+        return next === layer ? document : updateLayer(document, layerId, () => next);
+      });
+    },
+    setLayerCorner: (layerId, index, point) => {
+      if (!Number.isInteger(index) || index < 0 || index > 3 || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+      commitDocumentChange('Distort layer', (document) => {
+        const layer = findLayerById(document.layers, layerId);
+        if (!layer || layer.type !== 'raster' || layer.locked) return document;
+        const corners = layerDocumentCorners(layer);
+        const old = corners[index]!;
+        if (old.x === point.x && old.y === point.y) return document;
+        const quad = layerQuadFromCorners(corners.map((corner, i) => i === index ? point : corner));
+        return quad ? updateLayer(document, layerId, (current) => ({ ...current, quad })) : document;
       });
     },
     setLayerRotation: (layerId, rotation) => {
@@ -254,7 +292,7 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
           return document;
         }
 
-        return updateLayer(document, layerId, (current) => ({ ...current, rotation }));
+        return updateLayer(document, layerId, (current) => layerRotatedTo(current, rotation));
       });
     },
   };

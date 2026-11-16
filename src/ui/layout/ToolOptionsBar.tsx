@@ -184,6 +184,7 @@ export function ToolOptionsBar() {
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const selectionGuideText = selectionToolGuideText(activeTool, options);
   const activeToolMeta = toolTooltipMeta(activeTool, {
+    transformMode: options.transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument,

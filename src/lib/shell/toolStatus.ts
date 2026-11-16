@@ -1,3 +1,4 @@
+import { layerTransformSize } from '@/lib/layer/layerQuad';
 import type { DodgeBurnRange, LiquifyMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
@@ -55,6 +56,7 @@ type VectorToolOptions = Pick<
   'shapeCornerRadius' | 'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
 >;
 type GeometryGuideLayer = {
+  quad?: Layer['quad'];
   locked: boolean;
   name: string;
   offset: { x: number; y: number };
@@ -885,10 +887,10 @@ function roundedDegrees(value: number): string {
   return (Math.round(value * RAD_TO_DEG * 10) / 10).toString();
 }
 
-function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | 'size'>, includeRotation: boolean): string {
+function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | 'size' | 'quad'>, includeRotation: boolean): string {
   const parts = [
     'x ' + roundedInteger(layer.offset.x) + ', y ' + roundedInteger(layer.offset.y),
-    dimensionText(roundedInteger(layer.size.w), roundedInteger(layer.size.h)),
+    dimensionText(roundedInteger(layerTransformSize(layer).w), roundedInteger(layerTransformSize(layer).h)),
   ];
 
   if (includeRotation) {
@@ -1364,7 +1366,7 @@ export function geometryToolGuideText(activeTool: ToolId, layer: GeometryGuideLa
     return 'Locked ' + layerTypeLabel(layer) + ' · ' + shortenName(layer.name);
   }
 
-  return dimensionText(roundedInteger(layer.size.w), roundedInteger(layer.size.h));
+  return dimensionText(roundedInteger(layerTransformSize(layer).w), roundedInteger(layerTransformSize(layer).h));
 }
 
 /** True when the Move / Transform fields can edit this layer, so the readout is only its size. */
