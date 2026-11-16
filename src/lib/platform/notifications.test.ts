@@ -51,7 +51,13 @@ describe('snapshotNotificationDetails', () => {
 });
 
 describe('appendNotificationHistory', () => {
-  it('retains the newest bounded history without dropping active errors early', () => {
+  it('retains every session occurrence by default, including bursts larger than the former limit', () => {
+    const occurrences = Array.from({ length: 40 }, (_, index) => notice(index));
+    const history = occurrences.reduce<EditorNotification[]>((items, item) => appendNotificationHistory(items, item), []);
+    expect(history).toEqual(occurrences);
+  });
+
+  it('supports an explicitly bounded history for callers that request one', () => {
     expect(appendNotificationHistory([notice(1), notice(2)], notice(3), 2).map((item) => item.id)).toEqual([2, 3]);
   });
 

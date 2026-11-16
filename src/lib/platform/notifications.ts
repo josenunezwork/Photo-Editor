@@ -65,8 +65,6 @@ export function snapshotNotificationDetails(details: readonly NotificationDetail
   })));
 }
 
-export const MAX_NOTIFICATION_HISTORY = 24;
-
 /** History keeps each occurrence; only identical live errors share a card.
  * Action identity and detail equality prevent hiding a different remedy.
  */
@@ -110,8 +108,9 @@ export function notificationAutoDismissDelay(ending: NotificationEnding): number
 export function appendNotificationHistory(
   current: readonly EditorNotification[],
   notification: EditorNotification,
-  limit = MAX_NOTIFICATION_HISTORY,
+  limit?: number,
 ): EditorNotification[] {
+  if (limit === undefined) return [...current, notification];
   const safeLimit = Math.max(1, Math.floor(limit));
   return [...current, notification].slice(-safeLimit);
 }
