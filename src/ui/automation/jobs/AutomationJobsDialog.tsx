@@ -1,4 +1,5 @@
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { formatBytes } from '@/lib/document/documentStats';
 import {
   Suspense,
   useCallback,
@@ -595,7 +596,7 @@ function artifactDescription(
   const size =
     artifact.byteLength === null
       ? 'Size unavailable'
-      : artifact.byteLength.toLocaleString() + ' bytes';
+      : formatBytes(artifact.byteLength);
   return [artifact.mimeType ?? 'File export', size].join(' · ');
 }
 

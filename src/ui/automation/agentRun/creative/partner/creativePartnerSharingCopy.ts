@@ -1,3 +1,4 @@
+import { formatBytes } from '@/lib/document/documentStats';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
 export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
@@ -14,8 +15,8 @@ export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
   stale: 'This sharing review can no longer be approved. Cancel to close it.', unavailable: 'This model route is unavailable. Your local draft remains available.',
   sources: (count: number) => `${count} selected ${count === 1 ? 'photo' : 'photos'}`,
   recipient: (provider: string, model: string) => `${provider === 'openai' ? 'OpenAI' : 'Gemini'} · ${model}`,
-  imageLimits: (edge: number, bytes: number) => `Each shared image is at most ${edge} pixels per edge and ${bytes.toLocaleString()} bytes.`,
-  image: (width: number, height: number, bytes: number) => `${width} × ${height} · ${bytes.toLocaleString()} bytes`,
+  imageLimits: (edge: number, bytes: number) => `Each shared image is at most ${edge} pixels per edge and ${formatBytes(bytes)}.`,
+  image: (width: number, height: number, bytes: number) => `${width} × ${height} · ${formatBytes(bytes)}`,
   remaining: (requests: number, attempts: number) =>
     `${countNoun(requests, 'request')} and ${countNoun(attempts, 'model draft attempt')} remain in this agreement.`,
   context: 'Selected project context is included only through the text shown here.',

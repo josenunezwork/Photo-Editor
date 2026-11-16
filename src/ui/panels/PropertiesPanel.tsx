@@ -1612,7 +1612,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
         <dd className="break-all font-mono text-secondary">{provenance.original.type}</dd>
         <dt className="text-muted">File size</dt>
         <dd className="text-secondary" title={exactByteSize}>
-          {sourceByteSizeLabel(provenance.original.byteSize)} · {exactByteSize}
+          {sourceByteSizeLabel(provenance.original.byteSize)}
         </dd>
         <dt className="text-muted">Modified</dt>
         <dd className="text-secondary">{modified}</dd>

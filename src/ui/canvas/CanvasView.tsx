@@ -1,4 +1,5 @@
 import { solveLaplaceFill } from '@/lib/poisson';
+import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
@@ -964,7 +965,7 @@ async function readImageFileFromClipboard(): Promise<File | null> {
     if (type) {
       const blob = await item.getType(type);
       const extension = type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
-      return new File([blob], `Clipboard Image.${extension}`, { type });
+      return new File([blob], `${PASTED_IMAGE_NAME}.${extension}`, { type });
     }
   }
 

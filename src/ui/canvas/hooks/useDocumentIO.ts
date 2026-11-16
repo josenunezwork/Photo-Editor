@@ -2821,6 +2821,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const initialDocument = useEditorStore.getState().document;
     let deliveredFileName: string | null = null;
     let delivery: ProjectSaveOutcome['delivery'] | null = null;
+    let archiveByteSize: number | undefined;
     let editorComplete = false;
     let refusalReason: string | undefined;
     /**
@@ -2927,6 +2928,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         savedSelections: savingSavedSelections,
       });
+      archiveByteSize = archive.byteLength;
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
@@ -3069,6 +3071,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               fileName: deliveredFileName,
               delivery,
               editorCompletion: editorComplete && !cleanupFailed ? 'complete' : 'needs-review',
+              ...(archiveByteSize === undefined ? {} : { byteSize: archiveByteSize }),
+              savedAt: Date.now(),
               ...(refusalReason === undefined ? {} : { reason: refusalReason }),
             });
             try {
