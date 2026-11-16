@@ -1,0 +1,222 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultCurveMap } from '@/engine/ops/registry';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { TooltipProvider } from '@/ui/primitives';
+import { CurvesWidget } from './ToneWidgets';
+import { CURVE_EDIT_COPY, CURVE_PRESETS } from './toneWidgetsCopy';
+import { useEffectDraftGesture } from './useEffectDraftGesture';
+import { curveSampleTone } from './CurvePhotoPicker';
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+  vi.stubGlobal('PointerEvent', class extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+  });
+  for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) {
+    Object.defineProperties(prototype, {
+      scrollIntoView: { configurable: true, value: vi.fn() },
+      setPointerCapture: { configurable: true, value: vi.fn() },
+      hasPointerCapture: { configurable: true, value: vi.fn(() => false) },
+      releasePointerCapture: { configurable: true, value: vi.fn() },
+    });
+  }
+});
+afterEach(() => {
+  cleanup();
+  const draft = useEditorStore.getState().effectDraft;
+  if (draft) useEditorStore.getState().cancelEffectParamChange(draft.token);
+  useEditorStore.getState().setResourceBridge(null);
+  useEditorStore.getState().setDocument(null);
+  document.getElementById('canvas-workspace')?.remove();
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+function fixture(withInput = false) {
+  const store = useEditorStore.getState();
+  store.newDocument(40, 30, 'transparent');
+  store.addEffectToActiveLayer('curves');
+  const layerId = useEditorStore.getState().activeLayerId!;
+  const nodeId = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!.id;
+  const curves = () => useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!.params.curves as ReturnType<typeof defaultCurveMap>;
+  const original = curves();
+  store.clearHistory();
+  const begin = vi.fn();
+  const capture = vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array([128, 128, 128, 255]) }));
+  let workspace: HTMLElement | null = null;
+  if (withInput) {
+    store.setResourceBridge({ captureCurveInput: capture } as unknown as LayerResourceBridge);
+    workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    store.setViewport({ zoom: 1, panX: 0, panY: 0 });
+  }
+  function Widget() {
+    useEditorStore(state => state.document);
+    const gestures = useEffectDraftGesture(layerId, nodeId);
+    return <CurvesWidget nodeId={withInput ? nodeId : undefined} createGesture={() => { begin(); return gestures.parameter('curves')(); }} curves={curves()} histogram={null} />;
+  }
+  const view = render(<TooltipProvider><Widget /></TooltipProvider>);
+  const graph = screen.getByRole('group', { name: CURVE_EDIT_COPY.editor });
+  vi.spyOn(graph, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 256, height: 178, right: 256, bottom: 178, x: 0, y: 0, toJSON() {} });
+  const history = () => useEditorStore.getState().history.undoStack.length;
+  const add = () => {
+    fireEvent.pointerDown(graph, { pointerId: 1, button: 0, clientX: 128, clientY: 89 });
+    fireEvent.pointerUp(graph, { pointerId: 1, clientX: 128, clientY: 89 });
+  };
+  return { ...view, curves, original, begin, graph, history, add, capture, workspace };
+}
+
+describe('photographic curve gestures', () => {
+  it('clicks to add and previews a continuous new-point drag without history until release', () => {
+    const h = fixture();
+    fireEvent.pointerDown(h.graph, { pointerId: 1, button: 0, clientX: 128, clientY: 89 });
+    expect(h.curves().value).toHaveLength(3);
+    expect(h.history()).toBe(0);
+    fireEvent.pointerMove(h.graph, { pointerId: 1, clientX: 140, clientY: 60 });
+    fireEvent.pointerMove(h.graph, { pointerId: 1, clientX: 150, clientY: 50 });
+    expect(h.curves().value[1]!.y).toBeCloseTo(1 - 50 / 178);
+    expect(h.history()).toBe(0);
+    fireEvent.pointerUp(h.graph, { pointerId: 1, clientX: 150, clientY: 50 });
+    fireEvent.lostPointerCapture(h.graph, { pointerId: 1 });
+    expect(h.begin).toHaveBeenCalledOnce(); expect(h.history()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(h.curves()).toEqual(h.original);
+  });
+  it('removes an interior point off-graph in the same move and restores its exact coordinates with Undo', () => {
+    const h = fixture(); h.add();
+    const before = h.curves();
+    fireEvent.pointerDown(screen.getByLabelText(/Curve point 2,/), { pointerId: 2, button: 0 });
+    fireEvent.pointerMove(h.graph, { pointerId: 2, clientX: 128, clientY: -20 });
+    expect(h.history()).toBe(1);
+    fireEvent.pointerUp(h.graph, { pointerId: 2, clientX: 128, clientY: -20 });
+    expect(h.curves().value).toHaveLength(2); expect(h.history()).toBe(2);
+    act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(before);
+  });
+  it.each(['double-click', 'Delete'])('removes an interior point with %s and retains endpoints', (action) => {
+    const h = fixture(); h.add();
+    const point = screen.getByLabelText(/Curve point 2,/);
+    if (action === 'double-click') fireEvent.doubleClick(point);
+    else fireEvent.keyDown(point, { key: 'Delete' });
+    expect(h.curves().value).toHaveLength(2); expect(h.history()).toBe(2);
+    fireEvent.keyDown(screen.getByLabelText(/Curve point 1,/), { key: 'Delete' });
+    expect(h.curves().value).toHaveLength(2); expect(h.history()).toBe(2);
+  });
+  it('cancels pointer work on Escape and pointercancel without history', () => {
+    const h = fixture();
+    fireEvent.pointerDown(h.graph, { pointerId: 1, button: 0, clientX: 128, clientY: 89 });
+    fireEvent.keyDown(h.graph, { key: 'Escape' });
+    expect(h.curves()).toEqual(h.original); expect(h.history()).toBe(0);
+    fireEvent.pointerDown(h.graph, { pointerId: 2, button: 0, clientX: 128, clientY: 89 });
+    fireEvent.pointerCancel(h.graph, { pointerId: 2 });
+    expect(h.curves()).toEqual(h.original); expect(h.history()).toBe(0);
+  });
+  it('nudges 1 or 10 tone steps, groups held arrows and tabs through point controls', async () => {
+    const h = fixture(); h.add();
+    const point = screen.getByLabelText(/Curve point 2,/);
+    point.focus();
+    fireEvent.keyDown(point, { key: 'ArrowUp' });
+    fireEvent.keyDown(point, { key: 'ArrowUp', repeat: true, shiftKey: true });
+    expect(h.curves().value[1]!.y).toBeCloseTo(0.5 + 11 / 255); expect(h.history()).toBe(1);
+    fireEvent.keyUp(point, { key: 'ArrowUp' }); expect(h.history()).toBe(2);
+    await userEvent.setup().tab(); expect(document.activeElement).toBe(screen.getByLabelText(/Curve point 3,/));
+  });
+  it('edits numeric coordinates in one draft and restores exactly with Undo', () => {
+    const h = fixture(); h.add();
+    const before = h.curves();
+    fireEvent.focus(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel));
+    fireEvent.change(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { target: { value: '0.72' } });
+    expect(h.curves().value[1]!.y).toBe(0.72); expect(h.history()).toBe(1);
+    fireEvent.keyDown(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { key: 'Enter' });
+    expect(h.history()).toBe(2);
+    act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(before);
+  });
+  it.each(CURVE_PRESETS)('applies $label to the selected channel as one undoable edit', async preset => {
+    const h = fixture();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel }));
+    await user.click(screen.getByRole('option', { name: 'Red' }));
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
+    await user.click(screen.getByRole('option', { name: preset.label }));
+    expect(h.curves().red.map(({ x, y }) => ({ x, y }))).toEqual(preset.points);
+    expect(h.curves().value).toEqual(h.original.value);
+    // Reset on an identity curve is deliberately a no-op.
+    expect(h.history()).toBe(preset.value === 'reset' ? 0 : 1);
+    if (preset.value !== 'reset') { act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(h.original); }
+    expect(h.container.querySelectorAll('[data-curve-reference]')).toHaveLength(3);
+  });
+  it('picks a photo tone and drags its output in one draft with no tool bubble-through', async () => {
+    const h = fixture(true);
+    await waitFor(() => expect(screen.getByRole('button', { name: CURVE_EDIT_COPY.picker }).hasAttribute('disabled')).toBe(false));
+    const beforeCalls = h.capture.mock.calls.length;
+    const toolPointer = vi.fn();
+    document.body.addEventListener('pointerdown', toolPointer);
+    fireEvent.click(screen.getByRole('button', { name: CURVE_EDIT_COPY.picker }));
+    const overlay = screen.getByRole('group', { name: CURVE_EDIT_COPY.picker });
+    fireEvent.pointerDown(overlay, { pointerId: 7, button: 0, clientX: 20, clientY: 15 });
+    fireEvent.pointerMove(overlay, { pointerId: 7, clientX: 20, clientY: -10 });
+    expect(h.curves().value[1]!.x).toBeCloseTo(128 / 255);
+    expect(h.curves().value[1]!.y).toBeCloseTo(153 / 255);
+    expect(h.history()).toBe(0); expect(h.capture).toHaveBeenCalledTimes(beforeCalls);
+    expect(toolPointer).not.toHaveBeenCalled();
+    document.body.removeEventListener('pointerdown', toolPointer);
+    fireEvent.pointerUp(overlay, { pointerId: 7 });
+    expect(h.history()).toBe(1); expect(h.begin).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('group', { name: CURVE_EDIT_COPY.picker })).toBeNull();
+    act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(h.original);
+  });
+  it('cancels an on-photo draft with Escape and returns focus to the picker button', async () => {
+    const h = fixture(true);
+    const button = screen.getByRole('button', { name: CURVE_EDIT_COPY.picker });
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(button);
+    const overlay = screen.getByRole('group', { name: CURVE_EDIT_COPY.picker });
+    fireEvent.pointerDown(overlay, { pointerId: 7, button: 0, clientX: 20, clientY: 15 });
+    fireEvent.pointerMove(overlay, { pointerId: 7, clientX: 20, clientY: 0 });
+    fireEvent.keyDown(overlay, { key: 'Escape' });
+    expect(h.curves()).toEqual(h.original); expect(h.history()).toBe(0);
+    expect(document.activeElement).toBe(button);
+  });
+  it('resets all channels with the Reset preset as one command', async () => {
+    const h = fixture(); h.add();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel }));
+    await user.click(screen.getByRole('option', { name: 'Red' }));
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
+    await user.click(screen.getByRole('option', { name: 'Contrast' }));
+    const before = h.curves();
+    const historyBefore = h.history();
+    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
+    await user.click(screen.getByRole('option', { name: 'Reset' }));
+    for (const points of Object.values(h.curves())) {
+      expect(points.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }]);
+    }
+    expect(h.history()).toBe(historyBefore + 1);
+    act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(before);
+  });
+  it('resets only the active channel', () => {
+    const h = fixture(); h.add();
+    fireEvent.click(screen.getByRole('button', { name: CURVE_EDIT_COPY.resetChannel }));
+    expect(h.curves().value.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }]);
+    expect(h.curves().red).toEqual(h.original.red); expect(h.history()).toBe(2);
+  });
+});
+
+describe('photo tone sampling', () => {
+  const sample = { width: 2, height: 2, data: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 128, 128, 128, 0]) };
+  it('addresses top-left pixels and the selected channel, rejects empty space', () => {
+    expect(curveSampleTone(sample, 0, 0, 'red', defaultCurveMap(), false)).toBe(1);
+    expect(curveSampleTone(sample, 0, 0.6, 'blue', defaultCurveMap(), false)).toBe(1);
+    expect(curveSampleTone(sample, 0.6, 0.6, 'red', defaultCurveMap(), false)).toBeNull();
+    expect(curveSampleTone(sample, -0.1, 0, 'red', defaultCurveMap(), false)).toBeNull();
+  });
+  it('samples combined RGB after individual channel maps, in the selected working space', () => {
+    const curves = defaultCurveMap();
+    curves.red = [{ x: 0, y: 0 }, { x: 1, y: 0.5 }];
+    expect(curveSampleTone(sample, 0, 0, 'value', curves, false)).toBeCloseTo(0.2126 * 0.5);
+    const gray = { width: 1, height: 1, data: new Uint8Array([128, 128, 128, 255]) };
+    expect(curveSampleTone(gray, 0, 0, 'red', curves, true)).toBeCloseTo(0.21586);
+  });
+});

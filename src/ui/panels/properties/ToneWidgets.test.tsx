@@ -332,7 +332,7 @@ describe('CurvesWidget point interaction', () => {
     // edit still targets “selected” after normalization reorders the array.
     fireEvent.keyDown(selected, { key: 'ArrowRight', shiftKey: true });
     const keyboardResult = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0];
-    expect(keyboardResult.value.find((point: { id?: string }) => point.id === 'selected')?.x).toBeCloseTo(0.5);
+    expect(keyboardResult.value.find((point: { id?: string }) => point.id === 'selected')?.x).toBeCloseTo(0.45 + 10 / 255);
     // A 2D point intentionally exposes a button, not a misleading scalar slider.
     expect(selected.getAttribute('role')).toBe('button');
     expect(selected.hasAttribute('aria-valuenow')).toBe(false);
@@ -342,7 +342,7 @@ describe('CurvesWidget point interaction', () => {
     const curves = defaultCurveMap();
     curves.value = [
       { id: 'low', x: 0, y: 0 },
-      { id: 'selected', x: 0.45, y: 0.5 },
+      { id: 'selected', x: 0.5 - 10 / 255, y: 0.5 },
       { id: 'neighbour', x: 0.5, y: 0.5 },
       { id: 'high', x: 1, y: 1 },
     ];

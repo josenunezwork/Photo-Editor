@@ -3,7 +3,7 @@ import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 }
 import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV1 } from './gl/creativePartnerGpuProof';
 import type { SubjectCutoutGpuRefiner } from './gl/subjectCutoutGpuRefine';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
-import type { Document } from '@/model/Document';
+import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
 import { recordFrameTiming } from './gl/programDiagnostics';
 import type { IdleProgramWarmup } from './gl/idleProgramWarmup';
 import type { HistogramData } from '@/model/Histogram';
@@ -4351,6 +4351,31 @@ export class Compositor {
    * clipping backdrop that this layer-only API cannot identify truthfully.
    */
   captureLayerHistogram(layer: Layer, bins = 256, maxSampleEdge = 192): HistogramData | null {
+    const sample = this.captureLayerEffectSample(layer, maxSampleEdge);
+    return sample ? histogramFromPixels(sample.data, bins) : null;
+  }
+
+  /** Samples the input of one curve, without the curve or effects above it. */
+  captureCurveInput(document: Document, layerId: string, nodeId: string): ReadbackPixels | null {
+    const layer = document.layers.find(entry => entry.id === layerId);
+    const index = layer?.effects.findIndex(node => node.id === nodeId) ?? -1;
+    if (!layer || index < 0) return null;
+    const inputLayer = { ...layer, effects: layer.effects.slice(0, index) };
+    if (layer.type === 'raster') return this.captureLayerEffectSample(inputLayer, 512);
+    if (layer.type !== 'adjustment') return null;
+    const ordered = flattenLayerTreeTopDown({ ...document, layers: document.layers.map(entry => entry.type === 'group' ? { ...entry, collapsed: false } : entry) });
+    const below = new Set(ordered.slice(ordered.findIndex(entry => entry.id === layer.id)).map(entry => entry.id));
+    let parentId = layer.parentId;
+    while (parentId && !below.has(parentId)) {
+      below.add(parentId);
+      parentId = document.layers.find(entry => entry.id === parentId)?.parentId ?? null;
+    }
+    const inputDocument = { ...document, layers: document.layers.filter(entry => below.has(entry.id))
+      .map(entry => entry.id === layer.id ? inputLayer : entry) };
+    return this.captureCompositeSample(inputDocument, 512);
+  }
+
+  private captureLayerEffectSample(layer: Layer, maxSampleEdge: number): ReadbackPixels | null {
     if (layer.type !== 'raster') {
       return null;
     }
@@ -4410,7 +4435,13 @@ export class Compositor {
       target.destroy();
     }
 
-    return histogramFromPixels(pixels, bins);
+    // Histogram order is immaterial, but the photo picker addresses top-left pixels.
+    const data = new Uint8Array(pixels.length);
+    const rowBytes = width * 4;
+    for (let row = 0; row < height; row += 1) {
+      data.set(pixels.subarray(row * rowBytes, (row + 1) * rowBytes), (height - row - 1) * rowBytes);
+    }
+    return { width, height, data };
   }
 
   async captureLayerHistogramAsync(
