@@ -1168,3 +1168,55 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   expect(screen.queryByRole('button', { name: 'Golden hour' })).toBeNull();
   expect(document.querySelector('[data-ask-starters]')).toBeNull();
 });
+
+it('offers editor tools without asking to connect the disconnected image engine', () => {
+  const crop = { id: 'tool-options:crop:square', title: 'Crop: Square (1:1)', group: 'Tool Options', enabled: true, run: vi.fn() };
+  const view = creativeAssignmentViewFixtureV1({
+    brief: null,
+    refusal: 'needs-clarification',
+    reply: { kind: 'hint', reason: 'not-understood', text: 'Fallback' },
+  });
+  render(
+    <AskExperience
+      {...props({
+        view,
+        messages: [{ id: 'one', role: 'user', text: 'crop to square' }],
+        editorCommands: [crop],
+        getEditorCommands: () => [crop],
+        onConnectEngine: vi.fn(),
+      })}
+    />,
+  );
+  expect(screen.getByRole('button', { name: crop.title })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.editorTools);
+});
+
+it('gives needs-area requests a direct Brush on Photo action and optional tool alternative without duplicate banners', () => {
+  const sharpenBrush = { id: 'tool.blur-sharpen', title: 'Blur / Sharpen Brush', group: 'Tools', enabled: true, run: vi.fn() };
+  const onDraftChange = vi.fn();
+  const view = creativeAssignmentViewFixtureV1({
+    brief: null,
+    refusal: 'needs-target',
+    reply: { kind: 'hint', reason: 'needs-area', text: ASK_REFUSAL_COPY['needs-target'] },
+  });
+  render(
+    <AskExperience
+      {...props({
+        view,
+        messages: [{ id: 'one', role: 'user', text: 'sharpen the eyes' }],
+        editorCommands: [sharpenBrush],
+        getEditorCommands: () => [sharpenBrush],
+        onDraftChange,
+        onConnectEngine: vi.fn(),
+      })}
+    />,
+  );
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_REFUSAL_COPY['needs-target']);
+  expect(screen.getByRole('status').classList.contains('sr-only')).toBe(true);
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(screen.getByText(ASK_COPY.editorToolsAlternative)).toBeTruthy();
+  expect(screen.getByRole('button', { name: sharpenBrush.title })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.brushAreaOnPhoto }));
+  expect(onDraftChange).toHaveBeenCalledWith({ text: 'sharpen the eyes', context: view.inputContext });
+});

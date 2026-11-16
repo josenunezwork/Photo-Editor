@@ -44,6 +44,15 @@ import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativeP
   CreativePartnerRegionReviewV1, CreativePartnerSelectedAreaControlsV1, CreativePartnerSelectedAreaViewV1, CreativePartnerSourceRefusalDetailV1,
   CreativePartnerStarterThumbnailsJobV1, CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
 
+function yieldForLargePhotoPaint(pixels: number): Promise<void> {
+  if (pixels < 5_000_000 || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    return Promise.resolve();
+  }
+  return new Promise(resolve => {
+    window.requestAnimationFrame(() => { window.setTimeout(resolve, 0); });
+  });
+}
+
 /**
  * One settled progressive display: the actual full-resolution displayed pixels are
  * on screen and exact proof is still pending (CP2 §9, CP1 §7 "Progressive render").
@@ -433,6 +442,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     async interpret(request, signal) {
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
+      await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
+      if (signal.aborted) return refused('cancelled');
       let targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
       if (targets && native) {
@@ -511,7 +522,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         interpreted = interpretCreativeAssignmentLocallyV1({ ...request,
           photoStatistics: sample ? sample.source.document.selection ? sample.selected : sample.whole : null,
-          regionPhotoStatistics: regionStatistics });
+          regionPhotoStatistics: regionStatistics,
+          hasMarkedTarget: Boolean(sample?.source.document.selection) });
       }
       if (interpreted.code !== 'interpreted') return interpreted;
       const contextual = applyCreativeAssignmentContextV1({ ...request, brief: interpreted.brief, graph: interpreted.graph });
@@ -536,6 +548,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         subjectBackgroundCapability: native?.getSubjectBackgroundCapability(), attemptOrigin: request.attempt.origin });
       if (support.support !== 'executable') return refused(support.support === 'needs-target' ? 'needs-target' : 'unsupported');
       if (!context.register(request)) return refused('stale-context');
+      await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
+      if (signal.aborted || !native || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
       const result = await native.native.prepare(request.attempt, request.draft, signal);
       if (result.code === 'draft-ready') registerFrame(request.attempt, result.frame);
       return result;
@@ -1080,6 +1094,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         await inFlightPreparation;
       }
       if (!next && !disposed && sequence === admission) {
+        await yieldForLargePhotoPaint((expectedDocument?.width ?? 0) * (expectedDocument?.height ?? 0));
+        if (disposed || sequence !== admission) return refused('stale-source');
         next = await createCreativePartnerCandidateAdapterV1(adapterDependencies(expectedDocument, () => { recovering = true; }));
       }
       if (disposed || sequence !== admission) { next?.dispose(); return refused('stale-source'); }
