@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PROJECT_HUB_SEARCH_COPY } from '@/ui/hub/projectHubSearchCopy';
 
 import {
+  openProjectPhotoDetails,
   assertNoViewportOverflow,
   collectBrowserErrors,
   dropImagePngsOnto,
@@ -155,8 +156,9 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       const tileId = await detail.locator('[data-project-doc-tile]').first().getAttribute('data-project-doc-tile');
       if (!tileId) throw new Error('The grid document has no stable Library identity.');
       const tile = detail.locator(`[data-project-doc-tile="${tileId}"]`);
-      const ratingStar = tile.locator('[data-project-doc-rating-star="4"]');
-      const flagToggle = tile.locator('[data-project-doc-flag-toggle]').first();
+      const photoDetails = await openProjectPhotoDetails(page, tile);
+      const ratingStar = photoDetails.locator('[data-project-doc-rating-star="4"]');
+      const flagToggle = photoDetails.locator('[data-project-doc-flag-toggle]').first();
       await expectInViewport(page, ratingStar, 'document rating control');
       await expectInViewport(page, flagToggle, 'document flag control');
       await expectTouchTarget(ratingStar, 'document rating control');
@@ -171,6 +173,7 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       // Cull mode is a full-bleed, keyboard-first surface. Verify wrapped
       // phone headers, touch-sized rating/flag buttons, and the single-tab-stop
       // filmstrip, then prove closing returns focus to its trigger.
+      await page.keyboard.press('Escape');
       const cullTrigger = detail.locator('[data-cull-open]');
       await cullTrigger.focus();
       await cullTrigger.click();
