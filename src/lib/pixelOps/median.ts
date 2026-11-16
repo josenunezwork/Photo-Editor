@@ -21,18 +21,24 @@ export interface MedianOptions {
   radius?: number;
 }
 
-/** Median of the first `len` entries of `buf` via insertion sort (len is small). */
-function medianOf(buf: Int32Array, len: number): number {
-  for (let i = 1; i < len; i += 1) {
-    const v = buf[i];
-    let j = i - 1;
-    while (j >= 0 && buf[j] > v) {
-      buf[j + 1] = buf[j];
-      j -= 1;
-    }
-    buf[j + 1] = v;
+/**
+ * Returns the exact value at rank `target` (0-indexed) from a 2-level 16 + 256
+ * bin histogram. Matches `sorted[len >> 1]` bit-for-bit for any non-empty count.
+ */
+function rankMedian(coarse: Int32Array, fine: Int32Array, target: number): number {
+  let acc = 0;
+  let bucket = 0;
+  while (bucket < 15 && acc + coarse[bucket] <= target) {
+    acc += coarse[bucket];
+    bucket += 1;
   }
-  return buf[len >> 1];
+  let idx = bucket << 4;
+  const end = idx + 15;
+  while (idx < end && acc + fine[idx] <= target) {
+    acc += fine[idx];
+    idx += 1;
+  }
+  return idx;
 }
 
 /**
@@ -45,43 +51,102 @@ export function medianFilter(img: MedianImage, options: MedianOptions = {}): Med
   if (width < 2 || height < 2) return out;
 
   const r = Math.max(1, Math.floor(options.radius ?? 1));
-  const win = (2 * r + 1) * (2 * r + 1);
-  const rBuf = new Int32Array(win);
-  const gBuf = new Int32Array(win);
-  const bBuf = new Int32Array(win);
+  const fineR = new Int32Array(256);
+  const fineG = new Int32Array(256);
+  const fineB = new Int32Array(256);
+  const coarseR = new Int32Array(16);
+  const coarseG = new Int32Array(16);
+  const coarseB = new Int32Array(16);
+  const rowOffsets = new Int32Array(2 * r + 1);
 
   for (let y = 0; y < height; y += 1) {
+    fineR.fill(0);
+    fineG.fill(0);
+    fineB.fill(0);
+    coarseR.fill(0);
+    coarseG.fill(0);
+    coarseB.fill(0);
+    let winCount = 0;
+
+    for (let dy = -r; dy <= r; dy += 1) {
+      let sy = y + dy;
+      if (sy < 0) sy = 0;
+      else if (sy >= height) sy = height - 1;
+      rowOffsets[dy + r] = sy * width;
+    }
+
+    // Seed window at x = 0 with clamp-to-edge columns [-r .. r].
+    const span = 2 * r + 1;
+    for (let dx = -r; dx <= r; dx += 1) {
+      let sx = dx;
+      if (sx < 0) sx = 0;
+      else if (sx >= width) sx = width - 1;
+      for (let ky = 0; ky < span; ky += 1) {
+        const i = (rowOffsets[ky] + sx) * 4;
+        // Skip transparent neighbours so their hidden RGB cannot pollute the median
+        // of opaque pixels near a transparency boundary.
+        if (data[i + 3] === 0) continue;
+        const rv = data[i];
+        const gv = data[i + 1];
+        const bv = data[i + 2];
+        fineR[rv] += 1;
+        fineG[gv] += 1;
+        fineB[bv] += 1;
+        coarseR[rv >> 4] += 1;
+        coarseG[gv >> 4] += 1;
+        coarseB[bv >> 4] += 1;
+        winCount += 1;
+      }
+    }
+
     for (let x = 0; x < width; x += 1) {
+      if (x > 0) {
+        let sxOut = x - 1 - r;
+        if (sxOut < 0) sxOut = 0;
+        let sxIn = x + r;
+        if (sxIn >= width) sxIn = width - 1;
+        if (sxOut !== sxIn) {
+          for (let ky = 0; ky < span; ky += 1) {
+            const rowBase = rowOffsets[ky];
+            const iOut = (rowBase + sxOut) * 4;
+            if (data[iOut + 3] !== 0) {
+              const rv = data[iOut];
+              const gv = data[iOut + 1];
+              const bv = data[iOut + 2];
+              fineR[rv] -= 1;
+              fineG[gv] -= 1;
+              fineB[bv] -= 1;
+              coarseR[rv >> 4] -= 1;
+              coarseG[gv >> 4] -= 1;
+              coarseB[bv >> 4] -= 1;
+              winCount -= 1;
+            }
+            const iIn = (rowBase + sxIn) * 4;
+            if (data[iIn + 3] !== 0) {
+              const rv = data[iIn];
+              const gv = data[iIn + 1];
+              const bv = data[iIn + 2];
+              fineR[rv] += 1;
+              fineG[gv] += 1;
+              fineB[bv] += 1;
+              coarseR[rv >> 4] += 1;
+              coarseG[gv >> 4] += 1;
+              coarseB[bv >> 4] += 1;
+              winCount += 1;
+            }
+          }
+        }
+      }
+
       const o = (y * width + x) * 4;
       // Leave fully-transparent pixels' RGB untouched (consistent with the sibling
       // ops kuwahara/nlm/crosshatch/dither — straight-alpha layers carry meaningful
       // hidden RGB under alpha 0).
       if (data[o + 3] === 0) continue;
-      let k = 0;
-      for (let dy = -r; dy <= r; dy += 1) {
-        let sy = y + dy;
-        if (sy < 0) sy = 0;
-        else if (sy >= height) sy = height - 1;
-        const rowBase = sy * width;
-        for (let dx = -r; dx <= r; dx += 1) {
-          let sx = x + dx;
-          if (sx < 0) sx = 0;
-          else if (sx >= width) sx = width - 1;
-          const i = (rowBase + sx) * 4;
-          // Skip transparent neighbours so their hidden RGB can't pollute the median
-          // of opaque pixels near a transparency boundary. The (opaque) centre pixel
-          // is always included, so k >= 1.
-          if (data[i + 3] === 0) continue;
-          rBuf[k] = data[i];
-          gBuf[k] = data[i + 1];
-          bBuf[k] = data[i + 2];
-          k += 1;
-        }
-      }
-      out.data[o] = medianOf(rBuf, k);
-      out.data[o + 1] = medianOf(gBuf, k);
-      out.data[o + 2] = medianOf(bBuf, k);
-      // alpha preserved. Fully-opaque layers are byte-identical (k === win always).
+      const target = winCount >> 1;
+      out.data[o] = rankMedian(coarseR, fineR, target);
+      out.data[o + 1] = rankMedian(coarseG, fineG, target);
+      out.data[o + 2] = rankMedian(coarseB, fineB, target);
     }
   }
 
