@@ -146,12 +146,14 @@ export function findSpotHealSource(
     // so a clean sky patch wins over one that would copy another blemish back.
     let contrast = 0;
     let interiorCount = 0;
+    let interiorEnergy = 0;
     for (let oy = -radius; oy <= radius; oy += scoreStride) for (let ox = -radius; ox <= radius; ox += scoreStride) {
       const index = ((candidateY + oy) * image.width + candidateX + ox) * 4;
       const dr = (image.data[index] ?? 0) - sourceR;
       const dg = (image.data[index + 1] ?? 0) - sourceG;
       const db = (image.data[index + 2] ?? 0) - sourceB;
       contrast += dr * dr + dg * dg + db * db;
+      for (let c = 0; c < 3; c++) interiorEnergy += ((image.data[index + c] ?? 0) - (image.data[index + c + 4] ?? 0)) ** 2;
       interiorCount += 1;
     }
     // Penalizing all interior contrast picks a blurred disc on skin and grass.
@@ -159,7 +161,8 @@ export function findSpotHealSource(
     const roughness = (Math.sqrt(sourceEnergy / count) - Math.sqrt(targetEnergy / count)) ** 2;
     const boundaryVariance = sourceEnergy / count;
     const excessContrast = Math.max(0, contrast / interiorCount - boundaryVariance * 8 - 100);
-    return sum / count + roughness * 4 + excessContrast;
+    const interiorRoughness = (Math.sqrt(interiorEnergy / interiorCount) - Math.sqrt(targetEnergy / count)) ** 2;
+    return sum / count + roughness * 4 + interiorRoughness * 2 + excessContrast;
   };
 
   // Stratified golden-angle points cover the *entire* admitted annulus within

@@ -93,3 +93,17 @@ describe('findSpotHealSource', () => {
     expect(spotHealSourceRegionIsOpaque(pixels)).toBe(false);
   });
 });
+
+
+it('keeps textured sources ahead of a smooth interior with an equally matching boundary', () => {
+  const pixels = image(260, 260, (x, y) => [170 + ((x + y) % 2) * 20, 170 + ((x + y) % 2) * 20, 170 + ((x + y) % 2) * 20, 255]);
+  // The closest source's ring is unchanged, but its interior has no texture.
+  for (let y = 114; y <= 146; y++) for (let x = 147; x <= 179; x++) {
+    const i = (y * 260 + x) * 4;
+    pixels.data[i] = 180; pixels.data[i + 1] = 180; pixels.data[i + 2] = 180;
+  }
+  const found = findSpotHealSource(pixels, { x: 130, y: 130 }, { radius: 16 });
+  expect(found).not.toBeNull();
+  const i = (found!.y * 260 + found!.x) * 4;
+  expect(Math.abs(pixels.data[i]! - pixels.data[i + 4]!)).toBe(20);
+});
