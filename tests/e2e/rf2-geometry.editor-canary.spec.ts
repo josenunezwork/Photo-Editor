@@ -429,7 +429,7 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   const positionSection = page.getByRole('button', { name: /^Position & transform/ });
   if ((await positionSection.getAttribute('aria-expanded')) !== 'true') await positionSection.click();
 
-  // A corner drag is the real quad operation. Editable raster layers retain
+  // Ctrl/Cmd-drag explicitly distorts one corner. Editable raster layers retain
   // their canonical source and display dimensions while the quad becomes the
   // active geometry representation.
   await page.getByRole('treegrid', { name: 'Layers' }).getByRole('row', { name: 'Hero glass card', exact: true }).click();
@@ -473,10 +473,25 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   const beforeQuadArtifact = await fullCanvasArtifact(page, testInfo, 'rf2-editable-before-quad');
   const cornerStart = documentPoint(heroBefore.offset.x, heroBefore.offset.y);
   const cornerEnd = documentPoint(heroBefore.offset.x + 13, heroBefore.offset.y + 9);
+  const historyBeforeGesture = (await getStatus(page)).history.undoCount;
+  await page.mouse.move(cornerStart.x, cornerStart.y);
+  await page.mouse.down();
+  await page.mouse.move(cornerEnd.x, cornerEnd.y, { steps: 6 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBeforeGesture);
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Hero glass card')?.quad ?? null;
+  })).toBeNull();
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await fullCanvasArtifact(page, testInfo, 'rf2-escape-restores-transform'), beforeQuadArtifact);
+  await page.keyboard.down('ControlOrMeta');
   await page.mouse.move(cornerStart.x, cornerStart.y);
   await page.mouse.down();
   await page.mouse.move(cornerEnd.x, cornerEnd.y, { steps: 6 });
   await page.mouse.up();
+  await page.keyboard.up('ControlOrMeta');
   await expect.poll(async () => page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     return Boolean(useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Hero glass card')?.quad);
@@ -517,6 +532,37 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   expect(heroAfterQuad.text).toEqual(heroBefore.text);
   expect(heroAfterQuad.vector).toEqual(heroBefore.vector);
   expect(heroAfterQuad.source).toEqual(heroBefore.source);
+  const rotation = page.getByRole('spinbutton', { name: 'Layer rotation degrees', exact: true });
+  const historyBeforeRotation = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().history.undoStack.length;
+  });
+  await rotation.fill('30');
+  await rotation.press('Enter');
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Hero glass card')?.rotation;
+  })).toBeCloseTo(Math.PI / 6);
+  await settleRender(page);
+  expect((await fullCanvasArtifact(page, testInfo, 'rf2-inspector-rotation-after-perspective')).hash).not.toBe(afterQuadArtifact.hash);
+  expect(await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().history.undoStack.length;
+  })).toBe(historyBeforeRotation + 1);
+  await rotation.fill('30');
+  await rotation.press('Enter');
+  expect(await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().history.undoStack.length;
+  })).toBe(historyBeforeRotation + 1);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const layer = useEditorStore.getState().document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+    return { quad: layer?.quad, rotation: layer?.rotation };
+  })).toEqual({ quad: heroAfterQuad.quad, rotation: heroAfterQuad.rotation });
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await fullCanvasArtifact(page, testInfo, 'rf2-inspector-rotation-undo'), afterQuadArtifact);
   await page.getByRole('button', { name: 'Rotate layer right 90 degrees' }).click();
   await expect.poll(async () => page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
