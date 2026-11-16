@@ -15,16 +15,17 @@ export function DocumentNavigator(props: DocumentNavigatorProps) {
     setLocalOpen(next);
     props.onOpenChange?.(next);
   };
+  const { onOpenChange } = props;
   useEffect(() => {
     if (!open) return;
     const cancelLoading = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || globalThis.document.querySelector('[role="dialog"]')) return;
       setLocalOpen(false);
-      props.onOpenChange?.(false);
+      onOpenChange?.(false);
     };
     window.addEventListener('keydown', cancelLoading);
     return () => window.removeEventListener('keydown', cancelLoading);
-  }, [open, props.onOpenChange]);
+  }, [open, onOpenChange]);
   return <>
     {props.showTrigger !== false ? <Tooltip content={copy.open} side="bottom">
       <button aria-label={copy.open} className="focus-ring grid h-7 w-8 shrink-0 place-items-center rounded text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"

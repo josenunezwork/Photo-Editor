@@ -2629,13 +2629,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const expectedDocument = useEditorStore.getState().document;
     const epoch = ++selectionMathLoadEpochRef.current;
     selectionMathLoadFinishRef.current?.();
-    let finish: (() => void) | undefined;
+    const overlay: { finish?: () => void } = {};
     const cleanup = () => {
       if (selectionMathLoadFinishRef.current !== cleanup) return;
       selectionMathLoadFinishRef.current = null;
-      finish?.();
+      overlay.finish?.();
     };
-    finish = beginWandBusyOverlay?.(() => { selectionMathLoadEpochRef.current += 1; cleanup(); });
+    overlay.finish = beginWandBusyOverlay?.(() => { selectionMathLoadEpochRef.current += 1; cleanup(); });
     selectionMathLoadFinishRef.current = cleanup;
     void loadWandSelectionMath().then(() => {
       if (selectionMathLoadEpochRef.current === epoch && useEditorStore.getState().document === expectedDocument) retry();

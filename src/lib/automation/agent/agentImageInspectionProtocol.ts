@@ -72,7 +72,6 @@ export interface AgentImageInspectionCapture {
   readonly readSelectionCoverage?: () => AgentSelectionCoverageInputV1 | null;
 }
 
-type SafeRecord = Record<string, unknown>;
 const own = Object.prototype.hasOwnProperty;
 const METRICS = new Set<AgentImageInspectionMetric>([
   'luminance-percentiles', 'channel-means', 'clipping', 'contrast',

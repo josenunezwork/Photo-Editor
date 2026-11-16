@@ -3738,7 +3738,7 @@ export function CanvasView() {
       }
       window.cancelAnimationFrame(frame);
     };
-  }, [clearActiveTransientDocumentPreview, interactionRef, notePresentedTransientFrame, revokeAllDisplayedTransientFrames]);
+  }, [clearActiveTransientDocumentPreview, interactionRef, notePresentedTransientFrame, revokeAllDisplayedTransientFrames, tabTransitionRef]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
   // delimits the selection identically whether or not the dashes crawl. Held in

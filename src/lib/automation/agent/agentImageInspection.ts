@@ -11,7 +11,6 @@ import {
   type AgentSelectionCoverageInputV1,
   type AgentImageInspectionV1,
   type AgentImageInspectionCapture,
-  type AgentImageInspectionMetric,
 } from './agentImageInspectionProtocol';
 
 type SafeRecord = Record<string, unknown>;
