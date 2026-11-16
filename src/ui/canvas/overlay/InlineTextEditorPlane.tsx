@@ -41,6 +41,9 @@ export function InlineTextEditorPlane({ containerRef, layer, text, value, viewpo
           const source = tryTextViewportToSourcePoint(layer, viewport, { x: x - rect.left, y: y - rect.top });
           return source ? { x: source.x - text.x, y: source.y - text.y } : null;
         }}
+        screenScale={viewport.zoom}
+        maxBoxWidth={layer.sourceSize.w}
+        maxBoxHeight={layer.sourceSize.h}
         text={text}
         value={value}
         zoom={1}

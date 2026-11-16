@@ -5,6 +5,53 @@ staged image candidates, a listing manifest and an exception ledger. It runs una
 device, makes zero provider requests and spends zero provider money. It never follows listing URLs,
 scrapes links, downloads a model, changes an editor document, or publishes to a shop.
 
+## Batch quickstart: local folder to 2000 px square JPEGs
+
+Run from this checkout with its npm dependencies installed. Set `PHOTO_INPUT` to a flat folder
+of product PNG/JPEG originals. The private work directory must be outside that folder; outputs
+and input JSON live there, while originals stay unchanged. No credentials or provider are needed.
+
+```sh
+npm run automation:agent-preflight
+export PHOTO_INPUT="/absolute/path/to/product-photos"
+export BATCH_WORK="$(mktemp -d /private/tmp/catalogue-XXXXXX)"
+node --input-type=module <<'JS'
+import { readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const files = readdirSync(process.env.PHOTO_INPUT, { withFileTypes: true })
+  .filter(f => f.isFile() && /\.(png|jpe?g)$/i.test(f.name))
+  .map(f => f.name).sort();
+if (!files.length) throw new Error('Choose a folder containing PNG/JPEG photographs.');
+writeFileSync(join(process.env.BATCH_WORK, 'listings.json'), JSON.stringify({
+  listings: files.map((path, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path }] }))
+}, null, 2));
+writeFileSync(join(process.env.BATCH_WORK, 'spec.json'), JSON.stringify({
+  version: 1, background: '#ffffff', sizes: [{ name: 'square', width: 2000, height: 2000 }],
+  format: 'jpeg', quality: 95, framing: { rule: 'centre', margin: 0.075 }, mark: null,
+  filename: '{listingId}-{n}.{ext}', blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'],
+  stages: { separation: 'marketplace-cpu', tone: 'none' }
+}, null, 2));
+JS
+npm run catalogue:prepare -- --listings "$BATCH_WORK/listings.json" --assets "$PHOTO_INPUT" \
+  --spec "$BATCH_WORK/spec.json" --out "$BATCH_WORK/prepared" \
+  --local-only --on-error report-and-continue --dry-run
+# Run the same plan; --resume also works on a new destination.
+npm run catalogue:prepare -- --listings "$BATCH_WORK/listings.json" --assets "$PHOTO_INPUT" \
+  --spec "$BATCH_WORK/spec.json" --out "$BATCH_WORK/prepared" \
+  --local-only --on-error report-and-continue --resume
+cat "$BATCH_WORK/prepared/summary.md"
+```
+
+Keep these JSON inputs stable for retries: rerun the final command to reuse intact candidates
+and retry errors, or add `--dry-run` to see each planned action first. The final candidate paths
+are in `summary.json` and `manifest.json`; do not collect stage thumbnails as deliverables.
+The 0.075 margin requests 85% fill on the subject's longest side when separation is available.
+Held candidates still require visual review. Exit 0 means a report was completed, even with errors.
+CMYK, 16-bit and corrupt sources need a local colour-managed re-export to 8-bit sRGB before retry.
+This route does **not** match brightness: `tone: none` preserves source tone. Use the separate
+[bounded local tone workflow](../AUTOMATION.md#bounded-local-catalogue-tone) with an explicit
+policy when tone matching is needed; its browser requirements and PNG/project outputs differ.
+
 ```sh
 npm run catalogue:prepare -- \
   --listings /shop/scrape/listings.json \
@@ -104,7 +151,10 @@ a field-specific error. Every field below is required except `stages`:
   arbitrary imports, shell programs, provider recipients or spending. Unavailable names fail preflight.
 
 The shipped separation is the marketplace CPU border/alpha heuristic. It can preserve clutter or
-miss holes; it is not semantic product recognition. The `none` tone stage preserves colour rather
+miss holes; it is not semantic product recognition. When no plain-background matte or qualified
+local model is available, it retains the full photograph with a failed segmentation check
+rather than cutting a product down to a high-contrast label. This preserves the source background;
+85% frame fill then does not establish 85% subject fill. The `none` tone stage preserves colour rather
 than claiming measured colour normalization. Enlargement can occur in marketplace layout and is
 reported by its QC; include `enlargement` in blocking rules when that needs review. Graphics pack
 does not upscale its already prepared master.
@@ -125,6 +175,7 @@ The output directory must be separate from the assets, listings, spec and mark. 
 | `manifest.csv` | One row per output, or one row for an image without outputs, for spreadsheet review |
 | `exceptions.json` | Image/listing identity, stage, reason, blocking status and available evidence for every failure or non-pass QC finding |
 | `summary.md` | Counts, retained per-stage wall times, grouped exception reasons, consistency findings and unchecked claims |
+| `summary.json` | Per-image status, retained wall time, output paths, reasons and recovery steps; checkpointed after each completed image |
 | `consistency.json` | Shipped set-summary background checks, fill/centre/groundline spreads and outliers across marketplace candidates |
 | `preflight.json` | The environment table for this invocation |
 | `candidates/<input-and-spec-hash>/<attempt>/…` | Named final candidates, separate from original sources and proof files |
@@ -150,11 +201,11 @@ locked output, disk-full and filesystem-permission errors exit **2**. Fatal file
 the run; completed image checkpoints remain. This normalizes differing inner-tool exit conventions.
 
 ```sh
-# Plan and preflight without writing output work.
+# Plan and preflight without writing output work; print per-image filenames and actions.
 npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
   --out ../prepared --local-only --on-error report-and-continue --dry-run
 
-# Reuse unchanged terminal rows, including their exceptions; process new/changed rows.
+# Reuse unchanged prepared/held candidates; retry errors and process new/changed rows.
 npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
   --out ../prepared --local-only --on-error report-and-continue --resume
 
@@ -168,9 +219,10 @@ npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-pre
 ```
 
 The resume fingerprint includes original source bytes, normalized spec, mark bytes, listing/image
-facts, planned filenames and conductor revision. Saved final output hashes are checked before reuse.
+facts, planned filenames, conductor revision and segmentation revision. Saved final output hashes are checked before reuse.
 An interrupted row gets a fresh attempt; previously completed work is not overwritten. An unchanged
-failed row retains its exception on resume; use `--only` to retry it. Changing the source or spec also
+failed row is retried once per invocation. Held candidates retain their QC exceptions without
+repeating expensive work; use `--only` to force those rows. Changing the source or spec also
 invalidates its fingerprint. `--only` forces selected rows even together with `--resume`. Existing
 unselected rows retain their own presentation spec, so a selective policy change can produce a mixed
 set; consistency reports differing layout policies and the manifest shows each policy. Run a full
@@ -182,6 +234,11 @@ A writer lock prevents simultaneous work in one output directory. After a crash,
 candidate bytes in place: if their digest differs, resume creates a fresh attempt and retains the
 damaged evidence. Keep the source folder and fix/relink its image, then select the listing again.
 Concurrent shards must use distinct output roots; there is no automatic shard-merging command.
+
+Dry-run validates the output ownership/isolation rules and hashes source and saved candidate bytes
+using the same reuse checks as execution. Each selected image prints `prepare`, `retry`, `reuse`
+or `source-error`, its source, filenames and reason. It never decodes or renders photographs and
+therefore cannot predict codec admission, segmentation, brightness or photographic quality.
 
 The six-listing process fixture is a retained subset of the CLI survey's generated listings and
 images, including multiple shots and a corrupt PNG. These are procedural images, not real photos.

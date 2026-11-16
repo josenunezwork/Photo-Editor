@@ -603,7 +603,9 @@ describe('IndexedDB recovery persistence', () => {
     expect(restoredPhoto?.data.subarray(0, 1024)).toEqual(photoPixels.subarray(0, 1024));
     expect(restoredMask?.data[0]).toBe(42);
     snapshot?.release();
-  });
+    // Hashes and stores 50 MP twice: 4 s alone, 10 s beside a few jobs, past
+    // the 30 s default only when the whole unit run shares a busy machine.
+  }, 120_000);
 
   it('reads both legacy v1 archive records and older uncompressed tiled-v2 records without checkpointId', async () => {
     // 1. Legacy v1 archive record in gimpshop-recovery.

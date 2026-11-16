@@ -1677,6 +1677,8 @@ export class OpExecutor {
     program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
     program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
     program.setUniform('uAmount', numberParam(node, 'amount', -0.5));
+    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), 1 - numberParam(node, 'centerY', 0.5)]);
+    program.setUniform('uRadius', [numberParam(node, 'radiusX', 1), numberParam(node, 'radiusY', 1)]);
     program.setUniform('uMidpoint', numberParam(node, 'midpoint', 0.5));
     program.setUniform('uRoundness', numberParam(node, 'roundness', 0.5));
     program.setUniform('uFeather', numberParam(node, 'feather', 0.4));

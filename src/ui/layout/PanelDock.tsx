@@ -51,6 +51,7 @@ import {
   PRO_PANEL_DOCK_PANEL_HEADER_PX,
   clampProPanelDockSplitPercent,
   proPanelDockStackHeight,
+  proPanelDockColorHeight,
   hasSavedProPanelDockSplit,
   essentialPanelDockPanelLabel,
   isAutomationPanelCommandEventDetail,
@@ -216,18 +217,22 @@ export function PanelDock({
     loadProPanelDockSplitPercent,
   );
   const [customProSplit, setCustomProSplit] = useState(hasSavedProPanelDockSplit);
+  const [colorHeight, setColorHeight] = useState(232);
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
   // An unsaved split gives the selected adjustment's primary control a continuous viewport;
   // `proPanelDockStackHeight` decides how many layer rows stay beside it.
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
-  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history ? 37 : 84) + (collapsedPanels.color ? 37 : 84);
+  const colorPriority = !customProSplit && !collapsedPanels.color;
+  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : 84) + (collapsedPanels.color ? 37 : colorHeight);
   const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const dock = proDockRef.current;
-    if (!dock || customProSplit || collapsedPanels.layers) return;
+    if (!dock || customProSplit) return;
     const measure = () => {
+      setColorHeight(proPanelDockColorHeight(dock.clientHeight));
+      if (collapsedPanels.layers) return;
       const list = dock.querySelector<HTMLElement>('[role="treegrid"][aria-label="Layers"]');
       const row = list?.querySelector<HTMLElement>('[data-layer-id]');
       const panel = list?.closest<HTMLElement>('[data-layer-search-query]');
@@ -238,7 +243,7 @@ export function PanelDock({
       const panelStyle = getComputedStyle(panel);
       // Everything in the stack group that is not a layer row: the Layers header and controls
       // above the list, its footer, padding and rule, and the History and Color headers below.
-      // An open History or Color shares the stack with Layers instead of moving the divider.
+      // Color reserves its entry controls; History yields its body before Layers yields rows.
       const chrome = listBox.getBoundingClientRect().top + 1 - dock.getBoundingClientRect().top
         + viewport.scrollTop + footer.getBoundingClientRect().height
         + parseFloat(panelStyle.rowGap) + 1
@@ -248,7 +253,7 @@ export function PanelDock({
       const rowHeight = row.getBoundingClientRect().height;
       const height = proPanelDockStackHeight({
         height: dock.clientHeight, handle, chrome, row: rowHeight, layerCount,
-        floor: stackMinimum, adjustmentSelected: prioritizeAdjustment, userSplit: customProSplit,
+        floor: stackMinimum, colorOpen: !collapsedPanels.color, adjustmentSelected: prioritizeAdjustment, userSplit: customProSplit,
       });
       if (height === null) return;
       setDefaultStackHeight(height);
@@ -267,7 +272,7 @@ export function PanelDock({
     const children = new MutationObserver(() => { observeChrome(); measure(); });
     children.observe(panel, { childList: true });
     return () => { observer.disconnect(); children.disconnect(); };
-  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment]);
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment, collapsedPanels.color]);
   useLayoutEffect(() => {
     if (customProSplit) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
@@ -278,7 +283,7 @@ export function PanelDock({
     if (customProSplit || collapsedPanels.properties) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]');
     const editor = viewport?.querySelector<HTMLElement>('[data-inspector-primary="effects"] [data-effect-editor]');
-    if (viewport && editor) revealProPanelDockTarget(viewport, editor, 0);
+    if (viewport && editor) revealProPanelDockTarget(viewport, editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor, 0);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
   const essentialPanelTabRefs = useRef<Partial<Record<EssentialPanelDockPanelId, HTMLButtonElement | null>>>({});
@@ -604,7 +609,7 @@ export function PanelDock({
             : !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers
               ? `${Math.max(defaultStackHeight, stackMinimum)}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : `minmax(${
-              stackMinimum.toString() + 'px'
+              (customProSplit ? 0 : stackMinimum).toString() + 'px'
             }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
@@ -625,9 +630,14 @@ export function PanelDock({
         </Panel>
         <Panel
           badge={panelDockBadgeMeta('history', badgeInput)}
-          collapsed={collapsedPanels.history}
+          collapsed={collapsedPanels.history || colorPriority}
           headerButtonRef={panelHeaderRef('history')}
-          onToggle={togglePanelHeader('history')}
+          onToggle={event => {
+            if (colorPriority && !event.altKey) {
+              togglePanel('color');
+              if (collapsedPanels.history) togglePanel('history');
+            } else togglePanelHeader('history')(event);
+          }}
           title="History"
         >
           <HistoryPanel />
@@ -638,6 +648,7 @@ export function PanelDock({
           headerButtonRef={panelHeaderRef('color')}
           onToggle={togglePanelHeader('color')}
           title="Color"
+          workingHeight={customProSplit ? undefined : colorHeight}
         >
           <ColorPanel />
         </Panel>

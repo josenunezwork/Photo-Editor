@@ -1,5 +1,6 @@
 import { solveLaplaceFill } from '@/lib/poisson';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
@@ -19,6 +20,8 @@ import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, con
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
+import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
+import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
@@ -1645,6 +1648,26 @@ export function CanvasView() {
   const previousViewportRef = useRef<{ panX: number; panY: number; zoom: number } | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
+  const pendingPaintFlushRef = useRef<(() => void) | null>(null);
+  const renderNowRef = useRef<((nowMs: number) => void) | null>(null);
+  const lastPresentAtRef = useRef(0);
+  const presentPaintFrameNow = useCallback(() => {
+    if (dirtyRef.current || pendingPaintFlushRef.current) {
+      renderNowRef.current?.(performance.now());
+    }
+  }, []);
+  const schedulePaintFrameFlush = useCallback((flush: () => void) => {
+    const now = performance.now();
+    if (renderNowRef.current && now - lastPresentAtRef.current >= 5.5) {
+      pendingPaintFlushRef.current = null;
+      flush();
+      if (dirtyRef.current) {
+        renderNowRef.current(now);
+      }
+      return;
+    }
+    pendingPaintFlushRef.current = flush;
+  }, []);
   // Committed-selection quick-mask tint, cached per (selection identity,
   // viewport, canvas size) and refreshed in place while a stroke is live.
   // `strokeRevision` remembers the last stroke revision painted into the tint;
@@ -2049,6 +2072,7 @@ export function CanvasView() {
     if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
+  const inlineTextBox = useInlineTextBox({ editRef: inlineTextEditRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit });
   const sourceDocumentDraftIsActive = useCallback((): boolean => {
     const state = useEditorStore.getState();
     return inlineTextEditRef.current !== null || sourceDocumentDraftBlocksTransientDocument({
@@ -2174,9 +2198,9 @@ export function CanvasView() {
       return;
     }
 
-    const layer = findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
+    const layer = inlineTextEdit.newLayer ?? findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
 
-    if (inlineTextVisibilityTargetRef.current?.documentId !== document?.id) {
+    if ((inlineTextEdit.newLayer ? inlineTextEdit.documentId : inlineTextVisibilityTargetRef.current?.documentId) !== document?.id) {
       inlineTextToastRef.current(textCommitRefusalMessage('document-stale'), 'error');
       setInlineTextEdit(null);
       return;
@@ -2203,11 +2227,16 @@ export function CanvasView() {
   useLayoutEffect(() => {
     const actions = inlineTextActionsRef.current;
     if (!actions) return;
-    const rect = actions.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    setInlineTextActionsSize((current) => current.width === rect.width && current.height === rect.height
-      ? current
-      : { height: rect.height, width: rect.width });
+    const measure = () => {
+      const rect = actions.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      setInlineTextActionsSize((current) => current.width === rect.width && current.height === rect.height
+        ? current : { height: rect.height, width: rect.width });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(actions);
+    return () => observer.disconnect();
   }, [inlineTextEdit, viewport.zoom]);
 
   useEffect(() => {
@@ -2620,6 +2649,7 @@ export function CanvasView() {
       request.layerId,
       request.preset,
       renderRevision,
+      useEditorStore.getState().resourceBridge?.captureCompositeSample(256),
     );
 
     if (!nextPreview) {
@@ -3252,9 +3282,9 @@ export function CanvasView() {
   }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
   useEffect(() => {
-    const titleName = document?.name ?? 'GIMPshop Web';
+    const titleName = labeledDocumentTabs(documentTabs).find(tab => tab.id === activeDocumentTabId)?.title ?? document?.name ?? 'GIMPshop Web';
     window.document.title = document ? `${titleName}${dirty ? '*' : ''} — GIMPshop Web` : 'GIMPshop Web';
-  }, [dirty, document]);
+  }, [activeDocumentTabId, dirty, document, documentTabs]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -3366,6 +3396,8 @@ export function CanvasView() {
         captureDrawableTiles: (layerId, kind, sourceId, rects, options) => compositor.captureDrawableTiles(layerId, kind, sourceId, rects, options),
         captureDrawableTilePair: (layerId, kind, beforeId, afterId, rects, options) =>
           compositor.captureDrawableTilePair(layerId, kind, beforeId, afterId, rects, options),
+        beginCaptureDrawableTilePairAsync: (layerId, kind, beforeId, afterId, rects, options) =>
+          compositor.beginCaptureDrawableTilePairAsync(layerId, kind, beforeId, afterId, rects, options),
         restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
         flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
@@ -3377,6 +3409,7 @@ export function CanvasView() {
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
+        beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),
         restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
         copyLayerChecked: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
@@ -3394,6 +3427,11 @@ export function CanvasView() {
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
+        stageCloneMergedSource: (targetDoc) => compositor.stageCloneMergedSource(targetDoc),
+        applyGpuBrushDabs: (layerId, kind, backupId, strokeKey, width, height, rect, dabs, restyle, color, opacity, erase, blendMode, effect) =>
+          compositor.applyGpuBrushDabsToDrawable(layerId, kind, backupId, strokeKey, width, height, rect, dabs, restyle, color, opacity, erase, blendMode, effect),
+        applyGpuCloneDabs: (layerId, backupId, strokeKey, width, height, rect, dabs, restyle, opacity, sampleMerged, sampleOffset, layerGeometry) =>
+          compositor.applyGpuCloneDabsToDrawable(layerId, backupId, strokeKey, width, height, rect, dabs, restyle, opacity, sampleMerged, sampleOffset, layerGeometry),
         applyImage: (layerId, kind, width, height, pixels, opacity, replace) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace) =>
@@ -3556,7 +3594,12 @@ export function CanvasView() {
     /** Latched by a throwing idle retirement; see the branch that sets it. */
     let retirementFailed = false;
 
-    const render = (nowMs: number) => {
+    const renderFrame = (nowMs: number) => {
+      const pendingPaintFlush = pendingPaintFlushRef.current;
+      if (pendingPaintFlush) {
+        pendingPaintFlushRef.current = null;
+        pendingPaintFlush();
+      }
       const compositor = compositorRef.current;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()
@@ -3689,6 +3732,7 @@ export function CanvasView() {
           }
 
           dirtyRef.current = false;
+          lastPresentAtRef.current = nowMs;
           if (
             latest.document
             && !useEditorStore.getState().hubOpen
@@ -3728,13 +3772,18 @@ export function CanvasView() {
           setEngineError(engineFailureState(errorMessage(error, 'Releasing idle GPU memory failed.')));
         }
       }
+    };
 
+    renderNowRef.current = renderFrame;
+    const render = (nowMs: number) => {
+      renderFrame(nowMs);
       frame = window.requestAnimationFrame(render);
     };
 
     frame = window.requestAnimationFrame(render);
 
     return () => {
+      renderNowRef.current = null;
       if (interactiveSettleTimer !== null) {
         window.clearTimeout(interactiveSettleTimer);
       }
@@ -4520,7 +4569,7 @@ export function CanvasView() {
         drawMarchingAnts(context, overlayPreviewBoundary, antsPhase(120), 'preview');
       }
 
-      if (interaction?.type === 'marquee') {
+      if (interaction?.type === 'marquee' || interaction?.type === 'text-placement') {
         drawRect(interaction.rect);
         drawRectMeasurement(interaction.rect);
       } else if (interaction?.type === 'lasso') {
@@ -4886,6 +4935,7 @@ export function CanvasView() {
   const thumbnailDocumentRevision = document?.revision ?? null;
   type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
   const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
+  useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, thumbnailRefreshNonce, sourceDocumentEditIsActive);
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
     entries: Map<string, RetainedLayerThumbnail<ThumbnailWitness>>;
@@ -5313,6 +5363,15 @@ export function CanvasView() {
       return { kind: 'settled', status: 'inactive' };
     }
 
+    if (edit.newLayer) {
+      const status = commitInlineTextPlacement(edit, inlineTextDraftSessionRef.current?.current.currentText ?? edit.currentText);
+      if (status !== 'committed' && status !== 'unchanged') {
+        showInlineTextToast(textCommitRefusalMessage(status), 'error');
+        return { kind: 'retained', status };
+      }
+      setInlineTextEdit(null);
+      return { kind: 'settled', status };
+    }
     const storeDocument = useEditorStore.getState().document;
     const layer = findLayerById(storeDocument?.layers, edit.layerId) ?? null;
     if (!layer?.text || layer.locked) {
@@ -5325,6 +5384,7 @@ export function CanvasView() {
       baseRevision: edit.baseRevision,
       documentId: edit.documentId,
       expectedDocument: edit.expectedDocument,
+      layout: inlineTextDraftSessionRef.current?.current.currentText ?? edit.currentText,
       finalContent: inlineTextDraftSessionRef.current?.current.currentText.content ?? edit.draft,
       splices: (inlineTextDraftSessionRef.current?.splices ?? edit.splices).slice(0, inlineTextDraftSessionRef.current?.current.spliceCount ?? edit.splices.length),
     });
@@ -5772,7 +5832,7 @@ export function CanvasView() {
             transitionToken,
           });
         }
-      }, { allowSessionByteCeiling: true });
+      }, { allowSessionByteCeiling: true, origin: { kind: 'recovered', name: session.name } });
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);
@@ -9805,6 +9865,7 @@ export function CanvasView() {
     applySelection,
     backgroundColor,
     beginInlineTextEdit,
+    beginInlineTextPlacement: inlineTextBox.beginPlacement,
     beginWandBusyOverlay,
     circleItRing,
     commitCompletedResourceCommand,
@@ -9821,10 +9882,12 @@ export function CanvasView() {
     inlineTextEdit,
     moveGuide,
     openImageInDocumentTab,
+    presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,
     recordPickedColor,
     resolveWandWorkerHost,
+    schedulePaintFrameFlush,
     selectionSourceCacheRef,
     setBackgroundColor,
     setCursor,
@@ -9890,7 +9953,13 @@ export function CanvasView() {
     }
 
     onPointerDown(event);
-  }, [addAnnotation, annotationPlacementActive, canvasPointerBoundary, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
+    if (
+      dirtyRef.current
+      && (canvasInteractionState.strokeRef.current !== null || canvasInteractionState.cloneRef.current !== null)
+    ) {
+      renderNowRef.current?.(performance.now());
+    }
+  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
   const horizontalRulerTicks = document && showRulers
     ? buildRulerTicks({
         documentLength: document.width,
@@ -10070,7 +10139,7 @@ export function CanvasView() {
   const sampleTourItems = emptyCanvasSampleTourItems();
   const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument && !hubOpen);
   const inlineTextLayer = inlineTextEdit
-    ? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
+    ? inlineTextEdit.newLayer ?? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
     : null;
   const inlineTextOrigin = inlineTextLayer && inlineTextEdit
     ? sourceToDocumentPoint(inlineTextLayer, inlineTextLayer.text?.boxWidth
@@ -10329,6 +10398,7 @@ export function CanvasView() {
               onLoadClose={cancelInlineTextEdit}
               ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
               containerRef={containerRef}
+              controlsHost={inlineTextActionsRef}
               fallbackHeight={inlineTextEdit.bounds.h}
               inputRef={inlineTextAreaRef}
               layer={inlineTextLayer}
@@ -10339,12 +10409,13 @@ export function CanvasView() {
               onInputMutation={applyInlineTextMutation}
               onInputRejected={rejectInlineTextInput}
               onHistoryIntent={handleInlineTextHistoryIntent}
+              onLayoutChange={inlineTextBox.changeLayout}
               text={inlineTextEdit.currentText}
               value={inlineTextEdit.draft}
               viewport={viewport}
             />
           </Suspense>
-          <div className="flex items-center justify-between gap-2 rounded border border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
+          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded border border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
             <span className="text-[10px] text-muted">{inlineTextEditorKeyHint}</span>
             <span className="flex gap-1">
               <button

@@ -14,6 +14,7 @@ const formatEngineSnippet = (request: string): string => {
 };
 
 export const ASK_COPY = Object.freeze({
+  requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
   discarded: 'Discarded',
   engineDisconnected: 'Connect the optional image engine to try this change.',
   enginePromptForRequest: (request: string) => {

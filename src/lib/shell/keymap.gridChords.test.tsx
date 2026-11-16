@@ -22,6 +22,9 @@ function makeDialogs() {
     openNewLayer: vi.fn(),
     openExport: vi.fn(),
     openMergeDown: vi.fn(),
+    openUngroupLayer: vi.fn(),
+    openImageSize: vi.fn(),
+    openCanvasSize: vi.fn(),
     copyEditorHandoffPack: vi.fn(),
   };
 }
@@ -131,5 +134,114 @@ describe('mask inspection shortcut routing', () => {
     fireEvent.keyDown(screen.getByTestId('layer-row'), { key: '\\', code: 'Backslash' });
     expect(useMaskViewStore.getState().mode).toBeNull();
     expect(useEditorStore.getState().history).toBe(before);
+  });
+});
+
+describe('audit shortcut bindings and modifier isolation', () => {
+  it('routes Cmd+Alt+I/C, Cmd+Shift+G, Cmd+L/M/U/B/I, Cmd+[/], and Alt+[/] without modifier conflicts', async () => {
+    const { createDocument } = await import('@/model/Document');
+    const { createGroupLayer, createRasterLayer } = await import('@/model/Layer');
+    const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 4, height: 4 });
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 4, height: 4 });
+    const document = createDocument({ name: 'Test', width: 4, height: 4, layers: [bottom, group], activeLayerId: group.id });
+    const addEffectToActiveLayer = vi.fn();
+    const groupActiveLayer = vi.fn();
+    const invertSelection = vi.fn();
+    const moveActiveLayer = vi.fn();
+    const moveActiveLayerToBoundary = vi.fn();
+    const setActiveLayer = vi.fn();
+    const copyCompositeToClipboard = vi.fn(async () => undefined);
+    const saved = {
+      addEffectToActiveLayer: useEditorStore.getState().addEffectToActiveLayer,
+      groupActiveLayer: useEditorStore.getState().groupActiveLayer,
+      invertSelection: useEditorStore.getState().invertSelection,
+      moveActiveLayer: useEditorStore.getState().moveActiveLayer,
+      moveActiveLayerToBoundary: useEditorStore.getState().moveActiveLayerToBoundary,
+      setActiveLayer: useEditorStore.getState().setActiveLayer,
+    };
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.setState({
+      hubOpen: false,
+      addEffectToActiveLayer,
+      groupActiveLayer,
+      invertSelection,
+      moveActiveLayer,
+      moveActiveLayerToBoundary,
+      setActiveLayer,
+    });
+    const dialogs = makeDialogs();
+    const actions = {
+      previewEffectSolo: () => false,
+      openFilePicker: async () => undefined,
+      saveProject: async () => true,
+      copyCompositeToClipboard,
+      cutPixelsToClipboard: async () => undefined,
+      fitToWindow: () => undefined,
+      actualSize: () => undefined,
+    };
+
+    function AuditHarness() {
+      useGlobalKeymap(actions, dialogs);
+      return (
+        <div>
+          <div data-testid="audit-canvas" tabIndex={-1} />
+          <input data-testid="audit-input" type="text" />
+        </div>
+      );
+    }
+
+    try {
+      render(<AuditHarness />);
+      const canvas = screen.getByTestId('audit-canvas');
+      const input = screen.getByTestId('audit-input');
+
+      fireEvent.keyDown(canvas, { key: 'c', metaKey: true, altKey: true });
+      expect(dialogs.openCanvasSize).toHaveBeenCalledTimes(1);
+      expect(copyCompositeToClipboard).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(canvas, { key: 'i', metaKey: true, altKey: true });
+      expect(dialogs.openImageSize).toHaveBeenCalledTimes(1);
+
+      fireEvent.keyDown(canvas, { key: 'g', metaKey: true, shiftKey: true });
+      expect(dialogs.openUngroupLayer).toHaveBeenCalledTimes(1);
+      expect(groupActiveLayer).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(canvas, { key: 'i', metaKey: true });
+      expect(addEffectToActiveLayer).toHaveBeenCalledWith('invert-perceptual');
+      expect(invertSelection).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(canvas, { key: 'l', metaKey: true });
+      fireEvent.keyDown(canvas, { key: 'm', metaKey: true });
+      fireEvent.keyDown(canvas, { key: 'u', metaKey: true });
+      fireEvent.keyDown(canvas, { key: 'b', metaKey: true });
+      fireEvent.keyDown(canvas, { key: 'u', metaKey: true, shiftKey: true });
+      expect(addEffectToActiveLayer).toHaveBeenCalledWith('levels');
+      expect(addEffectToActiveLayer).toHaveBeenCalledWith('curves');
+      expect(addEffectToActiveLayer).toHaveBeenCalledWith('hue-saturation');
+      expect(addEffectToActiveLayer).toHaveBeenCalledWith('color-balance');
+      expect(addEffectToActiveLayer).toHaveBeenCalledWith('desaturate');
+
+      fireEvent.keyDown(canvas, { key: '[', code: 'BracketLeft', metaKey: true });
+      fireEvent.keyDown(canvas, { key: ']', code: 'BracketRight', metaKey: true });
+      expect(moveActiveLayer).toHaveBeenCalledWith(-1);
+      expect(moveActiveLayer).toHaveBeenCalledWith(1);
+
+      fireEvent.keyDown(canvas, { key: '[', code: 'BracketLeft', metaKey: true, shiftKey: true });
+      fireEvent.keyDown(canvas, { key: ']', code: 'BracketRight', metaKey: true, shiftKey: true });
+      expect(moveActiveLayerToBoundary).toHaveBeenCalledWith(-1);
+      expect(moveActiveLayerToBoundary).toHaveBeenCalledWith(1);
+
+      fireEvent.keyDown(canvas, { key: '[', code: 'BracketLeft', altKey: true });
+      expect(setActiveLayer).toHaveBeenCalledWith('bottom');
+
+      // Typing in a text field must not trigger global shortcuts.
+      addEffectToActiveLayer.mockClear();
+      fireEvent.keyDown(input, { key: 'l', metaKey: true });
+      fireEvent.keyDown(input, { key: 'b' });
+      fireEvent.keyDown(input, { key: '5' });
+      expect(addEffectToActiveLayer).not.toHaveBeenCalled();
+    } finally {
+      useEditorStore.setState(saved);
+    }
   });
 });

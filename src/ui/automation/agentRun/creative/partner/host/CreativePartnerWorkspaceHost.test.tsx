@@ -554,10 +554,12 @@ describe('Ask production workspace host', () => {
         && !(element.parentElement?.closest('details:not([open])') && !element.closest('summary'));
       const root = document.querySelector('[data-ask-experience="true"]')!;
       const visible = (selector: string) => [...root.querySelectorAll(selector)].filter(shown);
+      expect(root.querySelector('[data-engine-estimate]')).toBeNull();
+      expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
         .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ...ASK_ENGINE_STARTERS.map(starter => starter.label), ...ASK_IMAGE_STARTERS.map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-      expect(options.contains(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.copy }))).toBe(true);
+      expect(options.contains(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }))).toBe(true);
       expect(options.querySelectorAll('[aria-pressed]')).not.toHaveLength(0);
       expect(visible('input, textarea, select')).toEqual([composer]);
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);

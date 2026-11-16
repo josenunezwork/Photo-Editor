@@ -112,7 +112,7 @@ describe('Ask controlled continuity and admission', () => {
     show({ ...ready, refusal: 'unsupported' }, second);
     show({ ...ready, refusal: 'unsupported', viewRevision: ready.viewRevision + 1 }, second);
     expect(sequence).toEqual([ASK_ANNOUNCEMENT_COPY.working, reply.text, ASK_ANNOUNCEMENT_COPY.working,
-      reply.text, ASK_REFUSAL_COPY.unsupported]);
+      reply.text, ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.unsupported)]);
     expect(sequence).not.toContain(ASK_ANNOUNCEMENT_COPY['draft-ready']);
     for (const code of ['clause-withdrawn', 'paused', 'stopped', 'source-changed', 'recovery-required', 'committed'] as const) {
       show({ ...ready, announcement: { id: code, code } }, second);
@@ -568,7 +568,7 @@ describe('Ask controlled continuity and admission', () => {
     const answer = screen.getByRole('button', { name: ASK_COPY.markArea });
     expect(answer.closest('details[data-ask-advanced="true"]')).toBeNull();
     expect(screen.getAllByRole('button', { name: ASK_COPY.markArea })).toHaveLength(1);
-    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['needs-target']);
+    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY['needs-target']));
   });
 
   it('does not offer area marking before the first request', () => {
@@ -1018,7 +1018,7 @@ it('answers an unsupported follow-up once while preserving the older draft', asy
   render(<AskExperience {...props({ view: { ...checked, refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' },
     brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, unmet] } },
     messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.enginePromptForRequest('Add a red balloon'));
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.requestNotApplied(ASK_COPY.enginePromptForRequest('Add a red balloon')));
   expect(screen.queryByText('Old fallback')).toBeNull();
   expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
   expect(screen.getAllByRole('button', { name: ASK_COPY.connectEngine })).toHaveLength(1);

@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { AskExperience, type AskExperienceProps } from './AskExperience';
+import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+
+const request = { id: 'first', role: 'user' as const, text: 'make the background white' };
+const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn() };
+function input(view: AskExperienceProps['view']): AskExperienceProps {
+  return { view, photo, messages: [request], draft: { text: '', context: null }, onDraftChange: vi.fn(), onInput: vi.fn(),
+    onKeep: vi.fn(), presentation: 'column', activeBody: 'conversation', onBodyChange: vi.fn(), onShowEditorPanels: vi.fn(), onRequestReview: vi.fn() };
+}
+afterEach(() => { cleanup(); document.getElementById('canvas-workspace')?.remove(); });
+
+it.each(['capacity', 'unsupported'] as const)('keeps the successful draft description after %s and gives the new request its own retained reply', async refusal => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const description = 'The successful draft';
+  const view = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
+  const onReply = vi.fn();
+  const props = { ...input(view), onReply };
+  const mounted = render(<AskExperience {...props} />);
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
+  const failure = { ...view, reply: null, refusal, viewRevision: view.viewRevision + 1 };
+  mounted.rerender(<AskExperience {...props} view={failure} messages={[request, { id: 'failed', role: 'user', text: 'make it fill the frame', replyDrafted: false }]} />);
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
+  const line = ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY[refusal]);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
+  expect(onReply).toHaveBeenLastCalledWith(line, false);
+  expect((document.querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(false);
+  mounted.unmount();
+  render(<AskExperience {...props} view={failure} messages={[
+    { ...request, reply: description, replyDrafted: true },
+    { id: 'failed', role: 'user', text: 'make it fill the frame', replyDrafted: false },
+  ]} />);
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
+});
+
+it('answers the latest failure even when an earlier request retains an editor tool suggestion', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const crop = { id: 'tool-options:crop:square', title: 'Crop: Square (1:1)', group: 'Tool Options', enabled: true, run: vi.fn() };
+  const clause = { ...checked.brief!.clauses[0]!, wording: 'crop to square', support: 'guided' as const };
+  const view = { ...checked, brief: { ...checked.brief!, clauses: [clause] }, reply: null, refusal: 'capacity' as const };
+  render(<AskExperience {...input(view)} editorCommands={[crop]} getEditorCommands={() => [crop]}
+    messages={[request, { id: 'latest', role: 'user', text: 'make it cinematic', replyDrafted: false }]} />);
+  expect(screen.getByRole('button', { name: crop.title })).toBeTruthy();
+  const line = ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.capacity);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
+  expect(screen.getByRole('status').textContent).toBe(line);
+});

@@ -7,7 +7,7 @@ import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '@/lib/automation/c
 
 export const LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION = 2 as const;
 /** Bump whenever the op registry's replay semantics or parameter schemas change. */
-export const LOOK_PRESET_OP_ENGINE_VERSION = 'op-registry-v2' as const;
+export const LOOK_PRESET_OP_ENGINE_VERSION = 'op-registry-v3' as const;
 const LEGACY_LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION = 1;
 const LEGACY_LOOK_PRESET_OP_ENGINE_VERSION = 'op-registry-v1';
 
@@ -388,7 +388,7 @@ export function captureLookPresetSnapshotV1(preset: OpPreset): LookPresetSnapsho
  * Gradient Map ramp. They are data-only records, so upgrade them before
  * validation rather than accepting a second mutable runtime grammar.
  */
-function migrateLegacyLookPresetSnapshot(value: unknown): unknown {
+function migrateLegacyLookPresetSnapshot(value: unknown, geometryOnly = false): unknown {
   if (!isPlainRecord(value)) return value;
   let copy: Record<string, unknown>;
   try {
@@ -407,7 +407,10 @@ function migrateLegacyLookPresetSnapshot(value: unknown): unknown {
     const node = cloneClosedData(rawNode) as Record<string, unknown>;
     if (!isPlainRecord(node.params)) return node;
     const params = cloneClosedData(node.params) as Record<string, unknown>;
-    if (node.type === 'gradient-map') {
+    if (node.type === 'vignette' && ['centerX', 'centerY', 'radiusX', 'radiusY'].every(key => !Object.hasOwn(params, key))) {
+      Object.assign(params, { centerX: .5, centerY: .5, radiusX: 1, radiusY: 1 });
+    }
+    if (!geometryOnly && node.type === 'gradient-map') {
       const mix = params.mix;
       if (typeof mix === 'number' && Number.isFinite(mix)) {
         node.opacity = Math.min(1, Math.max(0, typeof node.opacity === 'number' ? node.opacity : 1)) * Math.min(1, Math.max(0, mix));
@@ -422,7 +425,7 @@ function migrateLegacyLookPresetSnapshot(value: unknown): unknown {
         delete params.highlight;
       }
     }
-    if (node.type === 'curves' && isPlainRecord(params.curves)) {
+    if (!geometryOnly && node.type === 'curves' && isPlainRecord(params.curves)) {
       const curves = cloneClosedData(params.curves) as Record<string, unknown>;
       for (const channel of CURVE_CHANNELS) {
         if (!Array.isArray(curves[channel])) continue;
@@ -445,6 +448,7 @@ function migrateLegacyLookPresetSnapshot(value: unknown): unknown {
     node.params = params;
     return node;
   });
+  if (geometryOnly) copy.opEngineVersion = LOOK_PRESET_OP_ENGINE_VERSION;
   return copy;
 }
 
@@ -462,7 +466,8 @@ export function validateLookPresetSnapshotV1(value: unknown): { snapshot: LookPr
   const isLegacyInput = isPlainRecord(value)
     && value.schemaVersion === LEGACY_LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION
     && value.opEngineVersion === LEGACY_LOOK_PRESET_OP_ENGINE_VERSION;
-  const migrated = isLegacyInput ? migrateLegacyLookPresetSnapshot(value) : value;
+  const isFrameVignetteInput = isPlainRecord(value) && value.schemaVersion === 2 && value.opEngineVersion === 'op-registry-v2';
+  const migrated = isLegacyInput ? migrateLegacyLookPresetSnapshot(value) : isFrameVignetteInput ? migrateLegacyLookPresetSnapshot(value, true) : value;
   if (!isPlainRecord(migrated) || !hasExactKeys(migrated, SNAPSHOT_KEYS)) return { snapshot: null, errors: ['Look preset snapshot has unsupported or missing fields.'] };
   const legacyVersion = migrated.schemaVersion === LEGACY_LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION && migrated.opEngineVersion === LEGACY_LOOK_PRESET_OP_ENGINE_VERSION;
   if (!legacyVersion && migrated.schemaVersion !== LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION) return { snapshot: null, errors: ['Unsupported look preset snapshot schema version.'] };

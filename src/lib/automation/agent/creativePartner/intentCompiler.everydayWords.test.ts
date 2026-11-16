@@ -680,7 +680,7 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
       { kind: 'brightness-contrast' }, { kind: 'temperature', temperaturePermille: 110 }, { kind: 'vibrance' },
     ]);
     expect(studioCinematic.code === 'interpreted' && studioCinematic.graph.operations).toMatchObject([
-      { kind: 'curves' }, { kind: 'temperature', temperaturePermille: -165 }, { kind: 'vibrance' }, { kind: 'split-tone', splitTonePermille: 75 },
+      { kind: 'curves' }, { kind: 'temperature', temperaturePermille: -165 }, { kind: 'vibrance' }, { kind: 'vignette', vignettePermille: -280 }, { kind: 'split-tone', splitTonePermille: 75 },
     ]);
 
     // High-range sunset, backlit portrait, and bright-windowed interior get genuine Cinematic and Moody shape from curves without clipping.

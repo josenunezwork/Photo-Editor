@@ -53,6 +53,8 @@ export interface StrokeSession {
   mirrorStrokes: BrushStroke[];
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  gpuStrokeKey?: string | null;
+  pendingFrameFlush?: boolean;
 }
 
 export interface HealSession {
@@ -99,6 +101,17 @@ export interface CloneSession {
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize' | 'quad'>;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  gpuClone?: {
+    strokeKey: string;
+    sampleMerged: boolean;
+    flushedOnce: boolean;
+    pendingFrameFlush: boolean;
+    dirtyRef: { current: boolean };
+    scheduleFrameFlush?: (flush: () => void) => void;
+    presentNow?: () => void;
+    pendingAsyncCommitRef?: { current: { settleSync: () => void; cancel: () => void } | null };
+    isActive: () => boolean;
+  } | null;
   /** See {@link ConvolveSession.wholeDrawableRewrite}. */
   wholeDrawableRewrite?: boolean;
 }
@@ -163,6 +176,7 @@ export interface LayerPickerState {
 }
 
 export interface InlineTextEditState {
+  newLayer?: Layer;
   creationCommand?: Command;
   bounds: SelectionBounds;
   baseContent: string;
@@ -337,6 +351,7 @@ export type CanvasInteraction =
   | LassoInteraction
   | MagneticLassoInteraction
   | GradientInteraction
+  | { type: 'text-placement'; pointerId: number; start: LocalPoint; current: LocalPoint; rect: RectShape }
   | ShapeInteraction
   | PenInteraction
   | VectorEditInteraction

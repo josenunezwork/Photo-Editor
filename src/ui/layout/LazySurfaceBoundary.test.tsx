@@ -45,8 +45,12 @@ describe('retryable lazy surfaces', () => {
     await waitFor(() => expect(load).toHaveBeenCalledOnce());
     expect(screen.queryByRole('dialog')).toBeNull();
     view.rerender(<Suspense fallback={null}><Export open onOpenChange={close} /></Suspense>);
-    await screen.findByRole('dialog');
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    const dialog = await screen.findByRole('dialog');
+    // The dialog listens for Escape from the same effects pass that moves
+    // focus into it. Finding the node only proves the commit, and under load
+    // the key could be sent before that pass ran; focus arriving proves it did.
+    await waitFor(() => expect(dialog.contains(globalThis.document.activeElement)).toBe(true));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(close).toHaveBeenCalledWith(false);
   });
 

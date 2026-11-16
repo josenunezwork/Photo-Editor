@@ -14,6 +14,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 import { removeRedEyeRegion } from '@/tools/paint/redEye';
 import { selectByColor } from '@/tools/select/fuzzy';
+import { loadWandSelectionMath } from '@/tools/select/wandSelectionMathLoader';
 import { useCanvasInteraction, useCanvasInteractionState } from '@/ui/canvas/hooks/useCanvasInteraction';
 import { eraseCoverageForTarget } from '@/ui/canvas/overlay/overlayPainters';
 import { commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
@@ -48,7 +49,7 @@ export const RASTER_MATRIX_TOOLS = [
 export type MatrixToolId = (typeof RASTER_MATRIX_TOOLS)[number];
 
 export interface MatrixPairFailure {
-  readonly pair: `${MatrixToolId} -> ${MatrixToolId}`;
+  readonly pair: `${MatrixToolId} → ${MatrixToolId}`;
   readonly stage: string;
   readonly detail: string;
 }
@@ -83,6 +84,14 @@ export function createCompositorMatrixBackend(compositor: Compositor, width: num
     deleteMask: (id) => compositor.deleteMaskResource(id),
     copyLayer: (s, t) => compositor.copyLayerTexture(s, t),
     stageLayerBackup: (s, t) => compositor.stageLayerBackup(s, t),
+    // The same demand-paged backup and GPU stroke ports CanvasView publishes, so the
+    // matrix proves Undo exactness on the paths a real stroke takes.
+    beginLazyLayerBackup: (s, t) => compositor.beginLazyLayerBackup(s, t),
+    stageCloneMergedSource: (doc) => compositor.stageCloneMergedSource(doc),
+    applyGpuBrushDabs: (id, kind, bId, key, w, h, rect, dabs, restyle, color, op, erase, blend, eff) =>
+      compositor.applyGpuBrushDabsToDrawable(id, kind, bId, key, w, h, rect, dabs, restyle, color, op, erase, blend, eff),
+    applyGpuCloneDabs: (id, bId, key, w, h, rect, dabs, restyle, op, merged, offset, geometry) =>
+      compositor.applyGpuCloneDabsToDrawable(id, bId, key, w, h, rect, dabs, restyle, op, merged, offset, geometry),
     restoreLayer: (s, t) => compositor.restoreLayerTexture(s, t),
     copyLayerChecked: (s, t) => compositor.copyLayerTexture(s, t),
     restoreLayerChecked: (s, t) => compositor.restoreLayerTexture(s, t),
@@ -435,9 +444,20 @@ export function runSmudgePencilLargePhotoSequence(backend: MatrixBackend) {
   }
 }
 
+/**
+ * Bucket Fill takes its selection maths from a lazily loaded module and defers the
+ * click until it arrives; the matrix drives every gesture synchronously, so the module
+ * has to be resident before the first pair runs.
+ */
+export async function prepareRasterMatrix(): Promise<void> {
+  await loadWandSelectionMath();
+}
+
 export function executeOrderedToolPairMatrix(
   backend: MatrixBackend,
   toolIds: readonly MatrixToolId[] = RASTER_MATRIX_TOOLS,
+  /** Applied over every stroke gesture's own options, e.g. a large soft tip. */
+  strokeOverrides: Partial<EditorState['toolOptions']> = {},
 ): { total: number; passed: number; failures: MatrixPairFailure[] } {
   const { width, height, compositor, bridge } = backend;
   const host = globalThis.document.createElement('div');
@@ -579,6 +599,7 @@ export function executeOrderedToolPairMatrix(
           bucketContiguous: true,
           bucketSampleMerged: false,
           ...extraOptions,
+          ...strokeOverrides,
         },
       });
     });
@@ -817,7 +838,7 @@ export function executeOrderedToolPairMatrix(
   try {
     for (const toolA of toolIds) {
       for (const toolB of toolIds) {
-        const pairLabel = `${toolA} -> ${toolB}` as const;
+        const pairLabel = `${toolA} → ${toolB}` as const;
         backend.resetLayerPixels(layer.id, basePixels);
         const needsSelection = selectionTools.has(toolA) || selectionTools.has(toolB);
         const selection = needsSelection

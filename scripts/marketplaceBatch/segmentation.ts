@@ -10,12 +10,12 @@ import { deltaE2000Srgb8 } from '@/lib/automation/agent/agentColorDifference';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { labelComponents, maskSanity, type MaskSanity, type SegmentationStatus } from '@/lib/marketplace';
 import { SAM31_MAX_DIMENSION, SAM31_MAX_PIXELS, SAM31_VERSION, type Sam31InteractivePrompts, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
-import { cleanProductComponents, preserveProductInteriors, separatePlainProduct, type ProductSeparation, type SubjectPolicy, type HolePolicy } from '@/lib/marketplace/productSeparation';
+import { cleanProductComponents, preserveProductInteriors, retainProductSource, separatePlainProduct, type ProductSeparation, type SubjectPolicy, type HolePolicy } from '@/lib/marketplace/productSeparation';
 
 export type SegmentationRoute = 'mask-dir' | 'alpha-input' | 'plain-background' | 'source-retained' | 'sam31-text' | 'sam31-box' | 'border-flood' | 'border-difference' | 'mask-cache';
 
 /** Bumped whenever candidate choice changes, so cached masks from an older rule are not reused. */
-export const SEGMENTATION_REVISION = 'mkt-segmentation-v3-local';
+export const SEGMENTATION_REVISION = 'mkt-segmentation-v4-preserve-unqualified';
 
 export interface SegmenterPorts {
   readonly sam31?: { segment(value: Sam31Request, signal: AbortSignal): Promise<Sam31Response> };
@@ -127,7 +127,7 @@ function borderMedian(source: Raster): [number, number, number] {
 }
 
 /**
- * Last-resort coarse mask when SAM is off and the border is not uniform: pixels whose max channel
+ * Coarse saliency for model prompts: pixels whose max channel
  * difference from the median border colour exceeds 40, reduced to the largest 8-connected
  * component with its enclosed holes filled. Crude by design; the checker judges the result.
  */
@@ -333,7 +333,7 @@ export interface SegmentInput {
   readonly ports: SegmenterPorts;
   /** Serialises SAM calls: each runner accepts one request at a time. */
   readonly samLock: <T>(work: () => Promise<T>) => Promise<T>;
-  /** Skip the white fast path (the cutout child refused it, or its flood failed the polarity test). */
+  /** Bypass the plain-background route when exercising model candidates independently. */
   readonly skipWhite?: boolean;
 }
 
@@ -382,7 +382,13 @@ export async function segmentSource(input: SegmentInput): Promise<CoarseMask> {
   if (localChoice && (localChoice.status === 'ok' || !input.ports.sam31 || input.sam === 'none' || local!.evidence.framePreserved)) return localChoice;
   const whiteFraction = whiteBorderFraction(source);
   notes.push('white border ' + whiteFraction.toFixed(4));
-  if (input.sam === 'none' || !input.ports.sam31) return { route: 'border-flood', mask: null, status: 'uncertain', reason: 'nonuniform-background: no qualified local model; heuristic candidate needs review', notes: [...notes, 'SAM unavailable or disabled: local heuristic only'] };
+  // Border saliency can keep only a label on transparent packaging. Without a qualified matte,
+  // preserve the photograph instead of treating a plausible foreground area as the whole product.
+  const retainSource = (reason: string): CoarseMask => {
+    const local = retainProductSource(source, reason + '; source retained without cropping; supply a reviewed matte for background removal');
+    return { route: 'source-retained', local, mask: local.alpha, status: 'uncertain', reason: local.evidence.reasons[0]!, notes };
+  };
+  if (input.sam === 'none' || !input.ports.sam31) return retainSource('nonuniform-background: no qualified local model');
 
   const prompts = samPrompts(input);
   const cachePath = join(input.cacheDir, input.sourceDigest + '.png');
@@ -442,10 +448,10 @@ export async function segmentSource(input: SegmentInput): Promise<CoarseMask> {
   } catch {
     const failure = 'qualified-local-model-failed: local candidate needs review';
     return localChoice ? { ...localChoice, status: 'uncertain', reason: [localChoice.reason, failure].filter(Boolean).join('; ') }
-      : { route: 'border-flood', mask: null, status: 'uncertain', reason: failure, notes: [...notes, 'local inference failed; no provider fallback'] };
+      : retainSource(failure);
   }
   const choice = chooseCandidate(scored);
-  if (!choice) return localChoice ?? { route: 'border-flood', mask: null, status: 'uncertain', reason: 'local-model-no-mask', notes: [...notes, 'no SAM mask: local heuristic only'] };
+  if (!choice) return localChoice ?? retainSource('local-model-no-mask');
   const { best, status, reason } = choice;
   notes.push('chose ' + best.label + ' (score ' + best.score.toFixed(3) + ', border ' + best.sanity.borderContact.toFixed(3) + ', coverage ' + best.sanity.coverage.toFixed(3) + ') of ' + scored.length.toString() + ' candidates');
   const interior = input.holePolicy === 'preserve' ? preserveProductInteriors(best.mask, raster.width, raster.height) : { mask: best.mask, filled: 0 };

@@ -1938,6 +1938,12 @@ export function MenuBar() {
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
       openMergeDown: openMergeDownDialog,
+      openUngroupLayer: () => {
+        const layer = activeLayerOf(useEditorStore.getState().document);
+        if (layer?.type === 'group') requestLayerUngroupReview(layer.id);
+      },
+      openImageSize: () => setScaleDialogOpen(true),
+      openCanvasSize: () => setCanvasDialogOpen(true),
       copyEditorHandoffPack,
     }),
     [copyEditorHandoffPack, openExportDialog, openMergeDownDialog, openNewDialog, openNewLayerDialog],
@@ -2000,8 +2006,18 @@ export function MenuBar() {
   // If you add a menu item that reads new local state, add that state here too —
   // `editorCommandCatalogPin` gates the command surface's shape, not its freshness.
   const menusWithDisabledReasons = useMemo(() => {
+    const effectShortcuts: Partial<Record<AdjustmentOpType, string>> = {
+      levels: SHORTCUTS.levels,
+      curves: SHORTCUTS.curves,
+      'hue-saturation': SHORTCUTS.hueSaturation,
+      'color-balance': SHORTCUTS.colorBalance,
+      'invert-perceptual': SHORTCUTS.invertColors,
+      desaturate: SHORTCUTS.desaturate,
+    };
+
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
       label,
+      shortcut: effectShortcuts[type],
       disabled: !canAddEffect,
       ...menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type)),
     });
@@ -2548,14 +2564,14 @@ export function MenuBar() {
           { label: '-' },
           ...opItemsForCategories(['Tone', 'Color']),
           { label: '-' },
-          { label: 'Image Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
+          { label: 'Image Size…', opensDialog: true, shortcut: SHORTCUTS.imageSize, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
           { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
-          { label: 'Canvas Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
+          { label: 'Canvas Size…', opensDialog: true, shortcut: SHORTCUTS.canvasSize, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
           { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('horizontal'), actions) },
           { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('vertical'), actions) },
           { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
           { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
-          { label: geometryEditRotate180Label, disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
+          { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },
@@ -2608,7 +2624,7 @@ export function MenuBar() {
             ],
           },
           { label: '-' },
-          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+          { label: 'Duplicate Layer', commandId: 'editor.layer.duplicate-layer', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
           { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
           { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
@@ -2686,13 +2702,13 @@ export function MenuBar() {
               },
             ],
           },
-          { label: 'Move Layer Up', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
-          { label: 'Move Layer Down', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
+          { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
+          { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
           {
             label: 'Move to Boundary',
             children: [
-              { label: 'Move Layer to Top', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
-              { label: 'Move Layer to Bottom', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
+              { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
+              { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
             ],
           },
           {
@@ -2753,6 +2769,7 @@ export function MenuBar() {
                         ? 'Place the layer above a raster layer or group first'
                         : undefined,
                     label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+                    shortcut: SHORTCUTS.toggleClippingMask,
                     onSelect: () => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow),
                   },
                 ],
@@ -3030,7 +3047,7 @@ export function MenuBar() {
                 disabledReason: menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => groupActiveLayer(),
               },
-              { label: 'Ungroup Layer', opensDialog: true, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
+              { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
                 disabled: collapseAllGroupsMeta.disabled,

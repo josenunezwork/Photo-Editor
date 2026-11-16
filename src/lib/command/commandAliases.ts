@@ -182,7 +182,6 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'focus stack selected layers': 'focus stack sharpness depth of field macro bracket combine photos all in focus',
   'stamp visible': 'merge visible composite snapshot new layer flatten copy',
   'add mask': 'add white layer mask create reveal all mask white visible',
-  'reveal all': 'add white layer mask create reveal mask white visible',
   'hide all': 'add black layer mask create hide mask black concealed',
   'reveal selection': 'add mask from selection mask selection create selection mask reveal selected',
   'hide selection': 'hide mask selection inverted conceal selected',
@@ -378,7 +377,8 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'prepare image sizes': ['resize for instagram', 'resize for facebook', 'resize for web', 'resize for email'],
   'export for web': ['export as jpeg', 'export as jpg', 'export as png', 'export as webp', 'save as jpeg', 'download as jpg'],
   'rotate 90° ccw': ['rotate left'],
-  'rotate 90° cw': ['rotate right', 'turn it'],
+  // Bare "rotate" keeps meaning the quarter turn now that the shorter-titled Rotate 180° sits beside it.
+  'rotate 90° cw': ['rotate right', 'turn it', 'rotate'],
   'rotate layer 90° ccw': ['rotate left'],
   'rotate layer 90° cw': ['rotate right', 'turn it'],
   'add text layer': ['add text', 'write on it'],
@@ -387,7 +387,6 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'fit on screen': ['fit to screen'],
   // Enabled actions rank ahead of disabled creation rows when the active layer already has a mask.
   'add mask': ['mask', 'add mask', 'layer mask'],
-  'reveal all': ['mask', 'add mask', 'layer mask'],
   'hide all': ['mask', 'add mask', 'layer mask'],
   'reveal selection': ['mask', 'add mask', 'layer mask'],
   'hide selection': ['mask', 'add mask', 'layer mask'],

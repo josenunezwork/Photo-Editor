@@ -147,8 +147,12 @@ describe('regionTileSpillStore and spilled history replay', () => {
       );
     }
 
-    // Flush async OPFS spill writes.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The spill store is imported on first use, so the first OPFS writes land
+    // after that import rather than within a fixed delay.
+    await vi.waitFor(() => {
+      expect(opfs.files.size).toBeGreaterThanOrEqual(2);
+      expect(useEditorStore.getState().history.undoStack[1]?.spill?.needsHydration()).toBe(true);
+    }, { timeout: 10_000 });
 
     const historyAfterStrokes = useEditorStore.getState().history;
     expect(historyAfterStrokes.undoStack.map((entry) => entry.label)).toEqual([

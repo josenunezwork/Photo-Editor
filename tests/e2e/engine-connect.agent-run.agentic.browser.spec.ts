@@ -49,11 +49,11 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
   await host.getByRole('button', { name: COPY.connect, exact: true }).click();
   await expect(host.locator('[data-engine-connection="connected"]')).toContainText(COPY.connected);
   expect(connects).toBe(1);
-  await expect(host.getByRole('group', { name: ASK_COPY.withEngine }).locator('[data-engine-estimate]')).toContainText(COPY.estimate(null, null));
+  await expect(host.locator('[data-engine-estimate]')).toHaveCount(0);
   await expect(host.locator('[data-ask-starter="engine"]').first()).toBeVisible();
   const composer = host.locator('[data-ask-composer]');
   await composer.fill('Make the tote forest green');
-  await expect(host.locator('[data-engine-estimate]')).toContainText(COPY.estimate(null, null));
+  await expect(host.locator('[data-engine-estimate]')).toHaveCount(0);
   await composer.press('Enter');
   const card = host.locator('[data-general-image-send-card]');
   await expect(card).toBeVisible();
@@ -72,10 +72,14 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
   expect(connects).toBe(1);
 });
 
-test('shows the command when absent and retains engine starting points and a typed request', async ({ page }) => {
+test('reveals the command on setup and retains engine starting points and a typed request', async ({ page }) => {
   await page.route(`${origin}/**`, route => route.abort());
   const host = await open(page);
   await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
+  await expect(host.getByRole('button', { name: COPY.copy })).toHaveCount(0);
+  // Optional engine setup sits under More Options while Ask works on the device.
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
+  await host.getByRole('button', { name: COPY.showSetup, exact: true }).click();
   await expect(host.getByRole('button', { name: COPY.copy })).toContainText(COPY.command);
   await host.getByRole('button', { name: ASK_ENGINE_STARTERS[1]!.label, exact: true }).click();
   const composer = host.locator('[data-ask-composer]');

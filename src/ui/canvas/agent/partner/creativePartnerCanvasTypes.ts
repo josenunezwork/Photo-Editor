@@ -255,7 +255,7 @@ export interface CreativePartnerCanvasSessionV1 {
    * `unsupported`. Optional only so existing session fakes outside the canvas still type-check; the
    * canvas host always provides it (and `captureBeforeImage`).
    */
-  audition?(graph: CreativeAssignmentGraphV1, options?: Readonly<{ presentation?: TransientDocumentPreviewPresentation }>): Promise<CreativePartnerAuditionV1 | CreativeAssignmentRefusedV1>;
+  audition?(graph: CreativeAssignmentGraphV1, options?: Readonly<{ presentation?: TransientDocumentPreviewPresentation; text?: string }>): Promise<CreativePartnerAuditionV1 | CreativeAssignmentRefusedV1>;
   /** Cached current-photo estimates only; this read never samples or waits (ADR 0103). */
   peekPhotoStatistics?(): PhotoStatistics | null;
   subscribePhotoStatistics?(listener: () => void): () => void;
