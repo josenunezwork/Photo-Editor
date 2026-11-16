@@ -8291,7 +8291,10 @@ export function CanvasView() {
           const owner = {};
           await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
-            pauseRendering: paused => { renderHaltedRef.current = paused; if (!paused) dirtyRef.current = true; },
+            pauseRendering: paused => {
+              renderHaltedRef.current = paused || runtime.isContextLost() || !!useEditorStore.getState().automationIsolationQuarantine;
+              if (!paused) dirtyRef.current = true;
+            },
             busy: (label, cancel) => {
               setBusyLabel(label);
               setCancellableBusyWork(label && cancel ? { label, cancel, owner } : null);

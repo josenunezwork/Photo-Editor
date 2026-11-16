@@ -62,3 +62,17 @@ describe('bounded geometry native checkpoints', () => {
     checkpoint.dispose();
   });
 });
+
+it('rejects equal-length corrupted disk payloads before native pixels can be replayed', async () => {
+  const checkpoint = new BoundedGeometryCheckpoint();
+  await checkpoint.append(tile());
+  const original = vi.mocked(readRegionTileSpillRecord).getMockImplementation()!;
+  vi.mocked(readRegionTileSpillRecord).mockImplementation(async id => {
+    const bytes = await original(id);
+    if (bytes) bytes[bytes.length - 1] ^= 1;
+    return bytes;
+  });
+  expect(await checkpoint.hydrate()).toBe(false);
+  await expect(checkpoint.forEachAsync(() => {})).rejects.toThrow(/unavailable/);
+  checkpoint.dispose();
+});

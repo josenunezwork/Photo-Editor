@@ -8,6 +8,7 @@ interface SavedTile {
   readonly metadata: Omit<RawTextureTileSnapshot, 'data'>;
   readonly id: string;
   readonly length: number;
+  readonly digest: Uint8Array;
   payload: Uint8Array | null;
 }
 
@@ -33,13 +34,21 @@ export class BoundedGeometryCheckpoint {
     const { data, ...metadata } = tile;
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     const payload = codec.deflateSync(bytes, { level: 1 });
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(payload)));
     const id = createRegionTileSpillId();
     if (await writeRegionTileSpillRecord(id, payload) === 'unavailable') {
       await deleteRegionTileSpillRecord(id);
       throw new Error('Local storage is unavailable for geometry Undo.');
     }
     if (this.disposed) { await deleteRegionTileSpillRecord(id); throw new Error('Geometry checkpoint was retired.'); }
-    this.tiles.push({ metadata, id, length: payload.byteLength, payload: null });
+    this.tiles.push({ metadata, id, length: payload.byteLength, digest, payload: null });
+  }
+
+  private async read(tile: SavedTile): Promise<Uint8Array | null> {
+    const payload = await readRegionTileSpillRecord(tile.id);
+    if (!payload || payload.byteLength !== tile.length) return null;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(payload)));
+    return digest.every((value, index) => value === tile.digest[index]) ? payload : null;
   }
 
   private decode(tile: SavedTile, payload: Uint8Array): RawTextureTileSnapshot {
@@ -55,7 +64,7 @@ export class BoundedGeometryCheckpoint {
   async forEachAsync(write: (tile: RawTextureTileSnapshot) => void): Promise<void> {
     if (this.disposed) throw new Error('Geometry checkpoint was retired.');
     for (const tile of this.tiles) {
-      const payload = tile.payload ?? await readRegionTileSpillRecord(tile.id);
+      const payload = tile.payload ?? await this.read(tile);
       if (!payload) throw new Error('Geometry Undo tile is unavailable.');
       write(this.decode(tile, payload));
     }
@@ -79,8 +88,8 @@ export class BoundedGeometryCheckpoint {
       try {
         for (const tile of this.tiles) {
           if (tile.payload) continue;
-          const payload = await readRegionTileSpillRecord(tile.id);
-          if (!payload || payload.byteLength !== tile.length || this.disposed) return false;
+          const payload = await this.read(tile);
+          if (!payload || this.disposed) { this.release(); return false; }
           tile.payload = payload;
         }
         return true;
