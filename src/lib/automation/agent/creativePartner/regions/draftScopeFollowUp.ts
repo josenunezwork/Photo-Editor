@@ -1,5 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
+import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import {
@@ -26,8 +27,9 @@ const NEUTRAL = CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1;
 const AMOUNT_FIELDS = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1;
 
 function normalizeScopeCandidates(raw: string): readonly string[] {
-  const keepJust = stripConversationalEdgesV1(raw, { keepLeadingJust: true });
-  const stripped = stripConversationalEdgesV1(raw);
+  const repaired = repairAskSpellingV1(raw).text;
+  const keepJust = stripConversationalEdgesV1(repaired, { keepLeadingJust: true });
+  const stripped = stripConversationalEdgesV1(repaired);
   return keepJust === stripped ? [keepJust] : [keepJust, stripped];
 }
 

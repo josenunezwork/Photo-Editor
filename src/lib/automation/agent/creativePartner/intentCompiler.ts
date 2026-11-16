@@ -1,5 +1,6 @@
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
+import { repairAskSpellingV1 } from './spellingRepair';
 import { readSteeringFollowUpPhraseV1 } from './steeringPhrases';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
@@ -395,7 +396,8 @@ export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGrap
 type Reading = Readonly<{ text: string; tokens: readonly string[]; numbers: readonly string[] }>;
 const NUMBER = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu;
 function read(wording: string): Reading {
-  let text = ` ${stripClauseEdges(wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim())} `;
+  const repaired = repairAskSpellingV1(wording).text;
+  let text = ` ${stripClauseEdges(repaired.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').trim())} `;
   const joins = Object.entries(CREATIVE_ASSIGNMENT_VOCABULARY_V1.phrases).sort((a, b) => b[0].length - a[0].length);
   for (const [phrase, joined] of joins) text = text.split(` ${phrase} `).join(` ${joined} `);
   // Partial desaturation is a direction; an unqualified request still means monochrome.

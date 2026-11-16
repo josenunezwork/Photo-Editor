@@ -1,4 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { repairAskSpellingV1 } from './spellingRepair';
 
 export type SteeringFollowUpKindV1 =
   | 'undo'
@@ -60,7 +61,7 @@ const MORE_RE = new RegExp(
 export function readSteeringFollowUpPhraseV1(
   wording: string,
 ): Readonly<{ kind: SteeringFollowUpKindV1; small: boolean }> | null {
-  const cleaned = stripConversationalEdgesV1(wording);
+  const cleaned = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
   if (!cleaned || /\d/u.test(cleaned)) return null;
   if (MUCH_LESS_RE.test(cleaned)) return { kind: 'much-less', small: false };
   if (BIT_MUCH_RE.test(cleaned)) return { kind: 'less', small: false };

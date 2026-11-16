@@ -1,4 +1,5 @@
 import { readWholeFrameLook } from './lightBackground';
+import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -126,6 +127,16 @@ const REVERSED_RECIPES: Readonly<Record<string, string>> = Object.freeze({
 function joinWords(words: readonly string[], connective: 'and' | 'or'): string {
   return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} ${connective} ${words[words.length - 1]}`;
 }
+function withSpellingRepairs(text: string, repairs: readonly AskSpellingRepairV1[]): string {
+  if (repairs.length === 0) return text;
+  const missing = [...new Set(repairs.map(item => item.to.toLowerCase()))].filter(to => {
+    const escaped = to.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    return !new RegExp(`\\b${escaped}\\b`, 'iu').test(text);
+  });
+  if (missing.length === 0) return text;
+  const note = `(${missing.map(word => `“${word}”`).join(', ')})`;
+  return text.endsWith('.') ? `${text.slice(0, -1)} ${note}.` : `${text} ${note}`;
+}
 const capitalise = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
@@ -187,11 +198,13 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const before = parseCreativeAssignmentGraphV1(input.before), after = parseCreativeAssignmentGraphV1(input.after);
   if (!before || !after || typeof input.text !== 'string') return null;
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
-  const wording = input.text.trim().replace(/[.!?]+$/u, '').slice(0, 120);
+  const repairedInput = repairAskSpellingV1(input.text);
+  const rawWording = input.text.trim().replace(/[.!?]+$/u, '').slice(0, 120);
+  const wording = repairedInput.text.trim().replace(/[.!?]+$/u, '').slice(0, 120);
   const changes = creativeAssignmentFieldChangesV1(before, after);
-  const follow = creativeAssignmentFollowUpV1(input.text);
+  const follow = creativeAssignmentFollowUpV1(repairedInput.text);
   // "A little" only when the person asked for a little: the words decide, not the size of the step.
-  const listed = phrases(changes, follow ? follow.small : /\b(?:bit|little|slightly|touch|tad)\b/iu.test(input.text));
+  const listed = phrases(changes, follow ? follow.small : /\b(?:bit|little|slightly|touch|tad)\b/iu.test(repairedInput.text));
   // Subordinate highlight/shadow headroom helpers keep single-intent replies focused on the quality asked for.
   const singleIntentListed = (() => {
     if (follow || listed.length <= 1 || /\b(?:and|then|also)\b|,|;/iu.test(wording)) return listed;
@@ -228,15 +241,16 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     ? retainedReplyTargetV1(before, after, input.targetForRegion) ?? (requests?.length === 1 ? requests[0]!.target : null) : null;
   const reply = (description: string): CreativeAssignmentReplyV1 => {
     const scopedText = target ? copy.scoped(target, description) : description;
-    const text = overflow.length > 0 ? copy.appliedPartialBudget(scopedText, overflow) : scopedText;
+    const repairedText = input.undone === true ? scopedText : withSpellingRepairs(scopedText, repairedInput.repairs);
+    const text = overflow.length > 0 ? copy.appliedPartialBudget(repairedText, overflow) : repairedText;
     return Object.freeze(skipped.length > 0
       ? { kind: 'draft' as const, text: `${text}${text.endsWith('.') ? '' : '.'} ${copy.skipped(skipped)}`, parts, skipped }
       : { kind: 'draft' as const, text, parts });
   };
-  if (input.undone === true) return reply(copy.undone(wording));
-  if (readWholeFrameLook(input.text).includingBackground) return reply(copy.includingBackground);
+  if (input.undone === true) return reply(copy.undone(rawWording));
+  if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
   if (changes.length === 0) return reply(copy.noChange);
-  const correctionKind = autoCorrectionKind(input.text);
+  const correctionKind = autoCorrectionKind(repairedInput.text);
   if (correctionKind) {
     const tempMag = Math.abs(changes.find(item => item.field === 'temperaturePermille')?.to ?? 0);
     const filtered = listed.filter(item => !(item.change.field === 'tintPermille' && Math.abs(item.change.to) <= 45 && tempMag >= 80));
@@ -270,7 +284,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (toggle && changes.length === 1) return reply(toggle.to === 1 ? copy.inverted : copy.inversionRemoved);
   const colours = changes.filter(change => change.kind === 'color-range');
   const split = changes.find(change => change.kind === 'split-tone');
-  const named = follow ? null : creativeAssignmentNamedTreatmentV1(input.text);
+  const named = follow ? null : creativeAssignmentNamedTreatmentV1(repairedInput.text);
   // A recipe is named only when the draft made it: "warmer and a vintage film look" drafts the warmth alone, and
   // calling that "Vintage feel" would claim the part Ask could not do.
   const allSpecs = Object.values(CREATIVE_ASSIGNMENT_STEPS_V1);
@@ -317,12 +331,12 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (named?.kind === 'recipe' && recipeMade) {
     const forward = recipeSpec ? recipeSpec.steps.some(([, field, step]) => changes.some(item => item.field === field
       && Math.sign(item.to - item.from) === Math.sign(step))) : true;
-    const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(input.text) ? creativeAssignmentLookV1('bw-film') : null;
+    const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(repairedInput.text) ? creativeAssignmentLookV1('bw-film') : null;
     const said = forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label;
     return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
   }
   if (singleIntentListed.length === 0) return reply(copy.noChange);
-  const lessColor = /\bless (yellow|orange|blue|green|magenta|pink)\b/iu.exec(input.text)?.[1]?.toLowerCase();
+  const lessColor = /\bless (yellow|orange|blue|green|magenta|pink)\b/iu.exec(repairedInput.text)?.[1]?.toLowerCase();
   if (lessColor && singleIntentListed.length === 1) return reply(`${copy.lessColor(lessColor)}, ${amount(singleIntentListed[0]!.change)}`);
   if (singleIntentListed.length === 1 && !singleIntentListed[0]!.reduction) return reply(`${capitalise(singleIntentListed[0]!.words)}, ${amount(singleIntentListed[0]!.change)}`);
   return reply(capitalise(joinWords(singleIntentListed.map(item => item.words), 'and')));
@@ -470,16 +484,21 @@ export function describeBalancedPhotoReplyV1(kind: 'all' | 'light' | 'colour' = 
 }
 
 export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmentReplyV1 | null {
-  const kind = autoCorrectionKind(text);
-  if (kind) return describeBalancedPhotoReplyV1(kind);
-  if (isSkyScopeFollowUpV1(text)) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noSkyFound);
-  if (isBackgroundBlurOnlyRequestV1(text, 'local')) return hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.featurelessBackground);
+  const repaired = repairAskSpellingV1(text);
+  const wrap = (reply: CreativeAssignmentReplyV1 | null): CreativeAssignmentReplyV1 | null =>
+    reply && repaired.repairs.length > 0
+      ? Object.freeze({ ...reply, text: withSpellingRepairs(reply.text, repaired.repairs) })
+      : reply;
+  const kind = autoCorrectionKind(repaired.text);
+  if (kind) return wrap(describeBalancedPhotoReplyV1(kind));
+  if (isSkyScopeFollowUpV1(repaired.text)) return wrap(hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noSkyFound));
+  if (isBackgroundBlurOnlyRequestV1(repaired.text, 'local')) return wrap(hintOf('already-there', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.featurelessBackground));
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
-  switch (creativeAssignmentAlreadySatisfiedKindV1(text)) {
-    case 'bright': return hintOf('already-there', copy.alreadyBright);
-    case 'dark': return hintOf('already-there', copy.alreadyDark);
-    case 'contrast': return hintOf('already-there', copy.alreadyHighContrast);
-    case 'vivid': return hintOf('already-there', copy.alreadyVivid);
+  switch (creativeAssignmentAlreadySatisfiedKindV1(repaired.text)) {
+    case 'bright': return wrap(hintOf('already-there', copy.alreadyBright));
+    case 'dark': return wrap(hintOf('already-there', copy.alreadyDark));
+    case 'contrast': return wrap(hintOf('already-there', copy.alreadyHighContrast));
+    case 'vivid': return wrap(hintOf('already-there', copy.alreadyVivid));
     default: return null;
   }
 }

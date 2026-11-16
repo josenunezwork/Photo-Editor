@@ -1,4 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { repairAskSpellingV1 } from './spellingRepair';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 
 /** Local composite estimates, never provider input or preservation evidence (ADR 0103). */
@@ -34,7 +35,7 @@ export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
 
 /** Whole phrases only: unconsumed meaning must keep the existing unserved response. */
 export function autoCorrectionKind(text: string): AutoCorrectionKind | null {
-  const words = stripConversationalEdgesV1(text);
+  const words = stripConversationalEdgesV1(repairAskSpellingV1(text).text);
   if (/^(?:enhance|auto enhance|auto|auto fix|fix it|fix this photo|make it better|improve it|improve this photo|make it look professional)$/u.test(words)) return 'all';
   if (/^fix (?:the )?(?:lighting|exposure)$/u.test(words)) return 'light';
   if (/^(?:(?:fix|correct) (?:the )?(?:colou?rs|white balance)|remove (?:the |a )?colou?r cast|balance (?:the )?colou?rs)$/u.test(words)) return 'colour';
