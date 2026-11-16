@@ -73,12 +73,15 @@ export function PhotoActionPreviewHost({
   readonly values: EditorCommandParameters;
 }) {
   const actions = useOptionalCanvasActions();
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const buffersRef = useRef<SampleTierBuffers | null>(null);
   const hostRef = useRef<WholeLayerFilterWorkerHost | null>(null);
   const hostPromiseRef = useRef<Promise<WholeLayerFilterWorkerHost | null> | null>(null);
   const pumpingRef = useRef(false);
   const disposedRef = useRef(false);
+  const readyRef = useRef(false);
   const refineTimerRef = useRef<number | null>(null);
   const queuedJobRef = useRef<QueuedPreviewJob | null>(null);
 
@@ -158,6 +161,7 @@ export function PhotoActionPreviewHost({
       if (disposedRef.current) return;
 
       if (outcome.kind === 'ok') {
+        readyRef.current = true;
         paintPreviewPixels(canvasRef.current, outcome.width, outcome.height, outcome.data);
         setPreviewState((prev) => ({
           ready: true,
@@ -172,10 +176,13 @@ export function PhotoActionPreviewHost({
     });
   };
 
-  // Capture the active layer sample once per open / filter method.
+  // Capture the active layer sample once per open / filter method. Reading
+  // `actionsRef` prevents unrelated CanvasView re-renders (viewport resize,
+  // toast updates) from re-sampling and overwriting a finished preview frame.
   useEffect(() => {
     disposedRef.current = false;
-    const sampled = actions?.sampleActiveLayerPixels?.(REFINED_MAX_EDGE) ?? null;
+    readyRef.current = false;
+    const sampled = actionsRef.current?.sampleActiveLayerPixels?.(REFINED_MAX_EDGE) ?? null;
     if (!sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
       buffersRef.current = null;
       setHasSample(false);
@@ -194,8 +201,10 @@ export function PhotoActionPreviewHost({
     };
     setHasSample(true);
     setPreviewState({ ready: false, seq: 0, tier: 'pending' });
-    paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
-  }, [actions, method]);
+    if (!readyRef.current) {
+      paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
+    }
+  }, [method]);
 
   // Schedule immediate draft update + debounced 640 px refine whenever values change.
   useEffect(() => {

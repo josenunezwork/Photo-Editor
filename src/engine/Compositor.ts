@@ -1055,6 +1055,139 @@ export class Compositor {
   }
 
   /**
+   * Stages a whole-layer RGBA8 output buffer into a verified linear RGBA16F
+   * scratch texture across short async row bands before a synchronous
+   * publication fence, keeping every main-thread slice well under 100 ms on
+   * 24–50 MP layers without mutating any live document resource.
+   */
+  async prepareWholeLayerPixelsAsync(
+    width: number,
+    height: number,
+    pixels: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<{ readonly texture: Texture; dispose: () => void } | null> {
+    if (signal?.aborted || this.disposed || this.isContextLost()
+      || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
+      return null;
+    }
+    const upload = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    let converted: Texture | null = null;
+    try {
+      const bandRows = Math.max(1, Math.floor((8 * 1024 * 1024) / (width * 4)));
+      let sliceStart = performance.now();
+      for (let y = 0; y < height; y += bandRows) {
+        if (signal?.aborted || this.disposed || this.isContextLost()) {
+          return null;
+        }
+        const bandH = Math.min(bandRows, height - y);
+        const startByte = y * width * 4;
+        const endByte = (y + bandH) * width * 4;
+        upload.uploadSubPixels(0, y, width, bandH, pixels.subarray(startByte, endByte), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+        if (this.gl.getError() !== this.gl.NO_ERROR) {
+          return null;
+        }
+        if (y + bandH < height && performance.now() - sliceStart >= 6) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          sliceStart = performance.now();
+        }
+      }
+
+      if (signal?.aborted || this.disposed || this.isContextLost()) {
+        return null;
+      }
+
+      converted = new Texture(this.gl, {
+        width,
+        height,
+        internalFormat: this.formats.internalFormat,
+        format: this.formats.format,
+        type: this.formats.type,
+        filter: this.gl.NEAREST,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      this.withGlState(() => {
+        this.gl.disable(this.gl.SCISSOR_TEST);
+        const target = new Framebuffer(this.gl, converted!, false);
+        try {
+          target.bind();
+          this.gl.clearColor(0, 0, 0, 0);
+          this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+          this.convertProgram.use();
+          upload.bind(0);
+          this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          this.quad.drawFullscreen(this.convertProgram);
+          if (this.gl.getError() !== this.gl.NO_ERROR) {
+            throw new Error('conversion-failed');
+          }
+        } finally {
+          target.destroy();
+        }
+      });
+
+      const verified = typeof this.gl.fenceSync === 'function' && typeof this.gl.getBufferSubData === 'function'
+        ? await this.readback.verifyTextureMatchesUploadRgba8Async(converted, upload, width, height, signal)
+        : this.readback.verifyInstalledMatchesUploadRgba8Sync(converted, upload, width, height);
+      if (!verified || signal?.aborted || this.disposed || this.isContextLost()) {
+        converted.destroy();
+        converted = null;
+        return null;
+      }
+      const ready = converted;
+      converted = null;
+      let released = false;
+      return {
+        texture: ready,
+        dispose: () => {
+          if (released) return;
+          released = true;
+          ready.destroy();
+        },
+      };
+    } catch {
+      converted?.destroy();
+      return null;
+    } finally {
+      upload.destroy();
+    }
+  }
+
+  /**
+   * Installs a pre-converted, already round-trip-verified native RGBA16F
+   * texture from {@link prepareWholeLayerPixelsAsync} into `layerId` via a
+   * fast GPU-to-GPU checked copy inside the synchronous publication fence.
+   */
+  installPreparedWholeLayerPixelsChecked(
+    layerId: string,
+    width: number,
+    height: number,
+    preparedTexture: Texture,
+  ): boolean {
+    if (this.disposed || this.isContextLost()
+      || preparedTexture.width !== width || preparedTexture.height !== height) {
+      return false;
+    }
+    this.previewTargetSizes.delete(layerId);
+    const destination = this.resources.ensureLayerTexture(layerId, width, height);
+    if (!this.copyTextureChecked(preparedTexture, destination, true)) {
+      return false;
+    }
+    this.bumpLayerSourceRevision(layerId);
+    const installed = this.resources.getTexture(layerId);
+    return !this.gl.isContextLost()
+      && installed === destination
+      && installed.width === width
+      && installed.height === height;
+  }
+
+  /**
    * Exhaustive GPU bit-exact check that `layerId`'s native storage matches `backupId`.
    */
   verifyLayerMatchesBackupBitExact(layerId: string, backupId: string): boolean {

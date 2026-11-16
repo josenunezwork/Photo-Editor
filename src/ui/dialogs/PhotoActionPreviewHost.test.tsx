@@ -175,7 +175,18 @@ describe('PhotoActionPreviewHost', () => {
     expect(canvas.getAttribute('data-photo-action-preview-tier')).toBe('refined');
     expect(canvas.getAttribute('data-photo-action-preview-seq')).toBe('4');
 
-    // Preview never writes History and disposes its worker on close.
+    // Preview never writes History, ignores unrelated CanvasActions identity churn, and disposes on close.
+    canvasActionsMock.current = { sampleActiveLayerPixels };
+    rerender(
+      <PhotoActionPreviewHost
+        createWorkerHost={() => Promise.resolve(fakeHost)}
+        label="Painterly"
+        method="oilPaintImage"
+        values={{ radius: 8, tensorRadius: 2, anisotropy: 5 }}
+      />,
+    );
+    expect(canvas.getAttribute('data-photo-action-preview-ready')).toBe('true');
+    expect(canvas.getAttribute('data-photo-action-preview-tier')).toBe('refined');
     expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore);
     expect(sampleActiveLayerPixels).toHaveBeenCalledTimes(1);
 
