@@ -42,3 +42,23 @@ describe('plain light background', () => {
     expect(readWholeFrameLook('Warm')).toEqual({ text: 'Warm', includingBackground: false });
   });
 });
+
+it('protects a smooth light studio sweep with a 28-level lighting gradient', () => {
+  const sample = photo();
+  for (let y = 0; y < sample.height; y++) for (let x = 0; x < sample.width; x++) {
+    if (x > 22 && x < 58 && y > 12 && y < 48) continue;
+    const v = Math.round(251 - 28 * y / (sample.height - 1)); sample.data.set([v, v, v, 255], (y * sample.width + x) * 4);
+  }
+  const reference = analyseLightBackground(sample);
+  expect(reference).not.toBeNull();
+  const mask = lightBackgroundSubjectMask(sample, reference!);
+  expect(mask.alpha[0]).toBe(0);
+  expect(mask.alpha.at(-1)).toBe(0);
+  expect(mask.alpha[30 * 80 + 40]).toBe(255);
+});
+
+it('intersects the light-background mask with the exact live selection when expanded', () => {
+  const mask = { width: 2, height: 2, alpha: new Uint8Array([255, 255, 255, 0]) };
+  const selection = { width: 2, height: 2, data: new Float32Array([0, 0.5, 1, 1]) };
+  expect(expandLightBackgroundMask(mask, 2, 2, selection)).toEqual(new Uint8Array([0, 128, 255, 0]));
+});

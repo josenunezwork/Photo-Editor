@@ -652,3 +652,41 @@ describe('photo-specific starter ranking', () => {
     ]);
   });
 });
+
+it('compiles every local look as one masked native stack with identical operation values', async () => {
+  const { compileAskLightBackgroundGraphDocumentV1 } = await import('./askStarterThumbnails');
+  const { askOnDeviceGraphV1 } = await import('@/ui/automation/agentRun/creative/partner/askOnDevice');
+  const document = createBlankDocument(4000, 3000);
+  for (const starter of [...ASK_STARTERS, ...ASK_MORE_MOODS]) {
+    const graph = askOnDeviceGraphV1(starter.text, { documentId: document.id, width: 4000, height: 3000 }, unbalancedPhotoStats());
+    if (!graph) continue;
+    const global = compileAskStarterDocumentV1(document, starter.text, unbalancedPhotoStats())!;
+    const masked = compileAskLightBackgroundGraphDocumentV1(document, graph);
+    expect(masked, starter.text).not.toBeNull();
+    const effects = masked!.document.layers.find(layer => layer.id === masked!.maskLayerId)!.effects;
+    expect(effects.map(({ id: _id, ...effect }) => effect), starter.text)
+      .toEqual(global.layers.flatMap(layer => layer.effects).map(({ id: _id, ...effect }) => effect));
+    expect(masked!.document.layers[0]!.effects).toEqual(document.layers[0]!.effects);
+  }
+});
+
+it('passes byte-identical native documents to the sampler for ordinary photos across every local look', async () => {
+  const document = createBlankDocument(800, 600);
+  const pixels = { width: 32, height: 24, data: new Uint8Array(32 * 24 * 4) };
+  for (let i = 0; i < pixels.data.length; i += 4) pixels.data.set([40 + i % 130, 70 + i % 110, 85 + i % 90, 255], i);
+  const stats = analysePhotoStatistics(pixels.data, undefined, pixels)!;
+  const starters = [...ASK_STARTERS, ...ASK_MORE_MOODS];
+  const expected = starters.map(starter => compileAskStarterDocumentV1(document, starter.text, stats)).filter(value => value !== null && value !== document);
+  const samples: string[] = [];
+  const setMask = vi.fn();
+  const renderer: CreativePartnerStarterThumbnailRenderer = {
+    getSourceRevision: () => 1, resources: { getTexture: () => ({}), getMaskGeneration: () => 0 },
+    createDraftThumbnailSampler: () => ({ width: 32, height: 24, scale: 0.04, setMask,
+      sample: value => { if (value !== document) samples.push(JSON.stringify(value)); return pixels; }, dispose: () => undefined }),
+  };
+  await renderAskStarterThumbnailsBatchV1({ source: { document, renderer, contentKey: askStarterPhotoContentKey(document, renderer) },
+    starters, peekPhotoStatistics: () => stats, signal: new AbortController().signal, sliceSize: 100,
+    encodePixels: () => 'data:image/test;', onLook: () => undefined, onRanked: () => undefined });
+  expect(samples).toEqual(expected.map(value => JSON.stringify(value)));
+  expect(setMask).not.toHaveBeenCalled();
+});

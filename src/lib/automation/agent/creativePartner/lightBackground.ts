@@ -32,19 +32,26 @@ export function analyseLightBackground(sample: LightBackgroundSample): LightBack
   let mode = -1, count = 0;
   for (const [bin, n] of bins) if (n > count) { mode = bin; count = n; }
   if (mode < 0) return null;
-  let rSum = 0, gSum = 0, bSum = 0, matches = 0;
+  let rSum = 0, gSum = 0, bSum = 0, matches = 0, lightCount = 0, lightSum = 0, lightSquareSum = 0, textureSum = 0, textureCount = 0;
   const edges = [0, 0, 0, 0], totals = [0, 0, 0, 0];
   for (const i of candidates) {
     const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
     const hit = data[i + 3] === 255 && Math.min(r, g, b) >= 205 && Math.max(r, g, b) - Math.min(r, g, b) <= 20
-      && Math.abs((r + g + b) / 3 - mode * 8) <= 10;
+      && Math.abs((r + g + b) / 3 - mode * 8) <= 24;
     if (hit) { matches++; rSum += r; gSum += g; bSum += b; }
+    const light = (r + g + b) / 3;
+    if (data[i + 3] === 255 && Math.min(r, g, b) >= 205 && Math.max(r, g, b) - Math.min(r, g, b) <= 20) {
+      lightSum += light; lightSquareSum += light * light; lightCount++;
+    }
     const p = i / 4, x = p % w, y = Math.floor(p / w);
+    if (x + 1 < w) { textureSum += Math.abs(light - (data[i + 4]! + data[i + 5]! + data[i + 6]!) / 3); textureCount++; }
+    if (y + 1 < h) { const j = i + w * 4; textureSum += Math.abs(light - (data[j]! + data[j + 1]! + data[j + 2]!) / 3); textureCount++; }
     const at = [x < w * 0.06, x >= w * 0.94, y < h * 0.06, y >= h * 0.94];
     for (let e = 0; e < 4; e++) if (at[e]) { totals[e]!++; if (hit) edges[e]!++; }
   }
   const fraction = matches / candidates.length;
-  if (fraction < 0.7 || edges.filter((n, e) => n / totals[e]! >= 0.65).length < 3) return null;
+  const variance = lightSquareSum / Math.max(1, lightCount) - (lightSum / Math.max(1, lightCount)) ** 2;
+  if (variance > 144 || textureSum / Math.max(1, textureCount) > 3 || fraction < 0.7 || edges.filter((n, e) => n / totals[e]! >= 0.65).length < 3) return null;
   return { rgb: [rSum / matches, gSum / matches, bSum / matches], borderFraction: fraction };
 }
 
@@ -56,7 +63,7 @@ export function lightBackgroundSubjectMask(sample: LightBackgroundSample, refere
   const visit = (p: number) => {
     if (background[p]) return;
     const i = p * 4;
-    if (data[i + 3] !== 255 || Math.max(Math.abs(data[i]! - reference.rgb[0]), Math.abs(data[i + 1]! - reference.rgb[1]), Math.abs(data[i + 2]! - reference.rgb[2])) > 30) return;
+    if (data[i + 3] !== 255 || Math.max(Math.abs(data[i]! - reference.rgb[0]), Math.abs(data[i + 1]! - reference.rgb[1]), Math.abs(data[i + 2]! - reference.rgb[2])) > 56 || Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!) > 25) return;
     background[p] = 1; queue[tail++] = p;
   };
   for (let x = 0; x < w; x++) { visit(x); visit((h - 1) * w + x); }
@@ -72,7 +79,7 @@ export function lightBackgroundSubjectMask(sample: LightBackgroundSample, refere
   for (let p = 0; p < n; p++) {
     const i = p * 4;
     const distance = Math.max(Math.abs(data[i]! - reference.rgb[0]), Math.abs(data[i + 1]! - reference.rgb[1]), Math.abs(data[i + 2]! - reference.rgb[2]));
-    const t = Math.max(0, Math.min(1, (distance - 16) / 14));
+    const t = Math.max(0, Math.min(1, (distance - 40) / 16));
     alpha[p] = background[p] ? Math.round(255 * t * t * (3 - 2 * t)) : 255;
     if (cached && cached.alpha.length === cached.width * cached.height) {
       const x = Math.min(cached.width - 1, Math.floor((p % w + 0.5) * cached.width / w));
@@ -84,8 +91,8 @@ export function lightBackgroundSubjectMask(sample: LightBackgroundSample, refere
 }
 
 /** A private mask is expanded once for native resource admission; no inference is started. */
-export function expandLightBackgroundMask(mask: LightBackgroundMask, width: number, height: number): Uint8Array {
-  if (mask.width === width && mask.height === height) return mask.alpha.slice();
+export function expandLightBackgroundMask(mask: LightBackgroundMask, width: number, height: number, selection?: Readonly<{ width: number; height: number; data: Float32Array }> | null): Uint8Array {
+  if (!selection && mask.width === width && mask.height === height) return mask.alpha.slice();
   const out = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) {
     const sy = Math.max(0, Math.min(mask.height - 1, (y + 0.5) * mask.height / height - 0.5));
@@ -95,7 +102,9 @@ export function expandLightBackgroundMask(mask: LightBackgroundMask, width: numb
       const x0 = Math.floor(sx), x1 = Math.min(mask.width - 1, x0 + 1), fx = sx - x0;
       const top = mask.alpha[y0 * mask.width + x0]! * (1 - fx) + mask.alpha[y0 * mask.width + x1]! * fx;
       const bottom = mask.alpha[y1 * mask.width + x0]! * (1 - fx) + mask.alpha[y1 * mask.width + x1]! * fx;
-      out[y * width + x] = Math.round(top * (1 - fy) + bottom * fy);
+      const coverage = selection ? selection.data[Math.min(selection.height - 1, Math.floor((y + 0.5) * selection.height / height)) * selection.width
+        + Math.min(selection.width - 1, Math.floor((x + 0.5) * selection.width / width))]! : 1;
+      out[y * width + x] = Math.round((top * (1 - fy) + bottom * fy) * coverage);
     }
   }
   return out;
@@ -112,7 +121,10 @@ export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGr
     ? value.kind === 'whole-photo' ? { kind: 'region', regionId: region.regionId } : value
     : value.kind === 'region' && value.regionId === region.regionId ? { kind: 'whole-photo' } : value;
   const regions = input.graph.regions.filter(value => value.regionId !== region.regionId);
-  if (protect) regions.push(region);
-  return { ...input, graph: { ...input.graph, regions, operations: input.graph.operations.map(operation => ({ ...operation, scope: scope(operation.scope) })) },
+  const operations = input.graph.operations.map(operation => ({ ...operation, scope: scope(operation.scope) }));
+  if (protect && operations.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId)) regions.push(region);
+  const rank = (value: CreativeAssignmentScopeV1) => value.kind === 'whole-photo' ? -1 : regions.findIndex(item => item.regionId === value.regionId);
+  operations.sort((a, b) => rank(a.scope) - rank(b.scope));
+  return { ...input, graph: { ...input.graph, regions, operations },
     brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: scope(clause.scope) })) } };
 }

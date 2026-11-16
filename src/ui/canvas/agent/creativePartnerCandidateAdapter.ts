@@ -1,3 +1,5 @@
+import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
@@ -123,7 +125,7 @@ export interface CreativePartnerCandidateAdapterV1 {
    * MAGIC1 S3. Render-only audition of a whole-photo graph in the canvas's speculative slot. See
    * `CreativePartnerAuditionV1` in `partner/creativePartnerCanvasTypes.ts` for the contract.
    */
-  audition(graph: CreativeAssignmentGraphV1, presentation?: TransientDocumentPreviewPresentation): CreativePartnerAdapterAuditionV1 | CreativeAssignmentRefusedV1;
+  audition(graph: CreativeAssignmentGraphV1, presentation?: TransientDocumentPreviewPresentation, lightMask?: LightBackgroundMask | null): CreativePartnerAdapterAuditionV1 | CreativeAssignmentRefusedV1;
   dispose(): void;
 }
 /** The adapter-level audition handle the canvas host wraps; see `CreativePartnerAuditionV1`. */
@@ -837,7 +839,6 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async adoptLocalSubjectBackground(input, signal) {
       const attempt = parseCreativeAssignmentAttemptV1(input.attempt);
       if (!attempt || attempt.origin !== 'local' || !same(attempt.source, source) || signal.aborted || !anchorCurrent()) return refused('stale-attempt');
-      if (tier === 'S4') return refused('unsupported');
       if (input.target !== 'subject' && input.target !== 'background'
         || !regionMaskIsAdmittedV1(input.alpha8, sourceDocument.width, sourceDocument.height, Number.MAX_SAFE_INTEGER) || masks.size >= 3) return refused('invalid-input');
       const bytes = input.alpha8.slice();
@@ -953,7 +954,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     dismissPreview() { dropAudition(); return !active || clear(active); },
     recoveryRequired: () => recovery,
     sourceIsCurrent: () => anchorCurrent(),
-    audition(graph, presentation) {
+    audition(graph, presentation, lightMask) {
       if (disposed || recovery) return refused('recovery-required');
       if (pendingResources) return refused('busy');
       if (!anchorCurrent()) return refused('stale-source');
@@ -969,6 +970,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       catch { return refused('unsupported'); }
       if (compiled.code !== 'compiled') return compiled;
       if (compiled.resourcePlan.length) return refused('unsupported');
+      const protectedLook = lightMask ? compileAskLightBackgroundGraphDocumentV1(sourceDocument, parsed) : null;
+      if (lightMask && !protectedLook) return refused('unsupported');
       const previous = audition;
       const state: AuditionState = { lease: null,
         resume: prior ? Object.freeze({ c: prior, frame: prior.frame!, proofDigest: prior.proof!.proofDigest }) : previous?.resume ?? null };
@@ -976,7 +979,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       let shown: ReturnType<CreativePartnerCandidateAdapterDependenciesV1['previewTransientDocument']>;
       try {
         shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
-          previewDocument: compiled.document, affectedEffectNodeIds: compiled.affectedEffectIds, presentation: presentation ?? ports.presentation,
+          previewDocument: protectedLook?.document ?? compiled.document, affectedEffectNodeIds: protectedLook ? protectedLook.document.layers.flatMap(layer => layer.effects.map(effect => effect.id)) : compiled.affectedEffectIds, presentation: presentation ?? ports.presentation,
           // Replaced by anything but this adapter's own next audition: the audition is over, and a
           // draft it displaced is not brought back over whatever took the slot.
           onCleared() { if (audition === state && state.lease !== null) { state.lease = null; audition = null; } } });
@@ -988,6 +991,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         // displayed-current, so nothing can keep, capture or review it until it is restored and proven.
         prior.suspended = true;
         if (active === prior) { active = null; prior.lease = null; prior.displayed = null; if (!releasePreviewOwners(prior) || !absent(prior)) block(); }
+      }
+      if (protectedLook && lightMask && ports.previewTransientResources({ ownerToken: ports.ownerToken, leaseToken: shown.leaseToken,
+        resources: [{ kind: 'mask', layerId: protectedLook.maskLayerId, width: sourceDocument.width, height: sourceDocument.height,
+          data: Float32Array.from(expandLightBackgroundMask(lightMask, sourceDocument.width, sourceDocument.height, anchor.document.selection), value => value / 255) }] }).code !== 'installed') {
+        dropAudition(); return refused('unsupported');
       }
       ports.markDirty();
       const handle: CreativePartnerAdapterAuditionV1 = {

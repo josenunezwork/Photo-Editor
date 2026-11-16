@@ -125,7 +125,8 @@ describe('source-bound subject proposals through the canvas host', () => {
 
   it('shows a detached background mask with no selection, document or History change', async () => {
     const f = fixture(30, 20);
-    const rgba = new Uint8Array(2400).fill(255);
+    const rgba = new Uint8Array(2400).fill(90);
+    for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
     const alpha = Uint8Array.from({ length: 600 }, (_, i) => i % 30 >= 10 && i % 30 < 20 && i >= 150 && i < 450 ? 255 : 0);
     const capture = vi.fn(() => ({ width: 30, height: 20, data: rgba }));
     f.environment.renderer = { captureCompositeSample: capture, deepColorReadbackSupported: () => false } as unknown as Compositor;
@@ -949,4 +950,57 @@ it('omits background tiles silently with no failure when idle cutout finds no cl
       vi.unstubAllGlobals();
     }
   }
+});
+
+it('keeps light studio backgrounds outside every local look, steers once, and explicitly grades the whole frame on request', async () => {
+  const f = fixture(60, 40);
+  const data = new Uint8Array(60 * 40 * 4).fill(255);
+  for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) data.set([90, 130, 60, 255], (y * 60 + x) * 4);
+  f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+  let capability: SubjectBackgroundCapabilityV1 | undefined;
+  vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8, forKeep }) => {
+    expect(alpha8[0]).toBe(0); expect(alpha8[20 * 60 + 30]).toBe(255);
+    expect(forKeep).toBeUndefined();
+    const region = { regionId: 'light-subject', acceptanceId: 'light-acceptance', source: attempt.source,
+      referenceBranchId: 'light-source', referenceFrameId: 'light-frame', width: 60, height: 40,
+      mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(60, 40, alpha8)!,
+      provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+    capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+    return { code: 'accepted', region, capability: capability! };
+  });
+  f.adapter.getSubjectBackgroundCapability = () => capability;
+  await f.session.admitSource(f.document);
+  const before = useEditorStore.getState();
+  f.session.client.dispatch({ type: 'submit', text: 'cinematic', context: f.session.client.getView().inputContext });
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  const original = f.session.client.getView().currentDraft!.graph;
+  expect(original.operations.every(op => op.scope.kind === 'region')).toBe(true);
+  expect(original.operations.map(op => op.kind)).toContain('curves');
+  expect(f.session.protection.getView().unavailable).toBe('no-area');
+  expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
+  expect(subjectCutout.compute).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+  f.session.client.dispatch({ type: 'steer', text: 'a bit more', context: f.session.client.getView().inputContext! });
+  await vi.waitFor(() => expect(f.session.client.getView().currentDraft!.graph.operations).not.toEqual(original.operations));
+  await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+  const steered = f.session.client.getView().currentDraft!.graph;
+  f.session.client.dispatch({ type: 'steer', text: 'including the background', context: f.session.client.getView().inputContext! });
+  await vi.waitFor(() => expect(f.session.client.getView().currentDraft!.graph.regions).toHaveLength(0));
+  const whole = f.session.client.getView().currentDraft!.graph;
+  expect(whole.operations).toEqual(steered.operations.map(op => ({ ...op, scope: { kind: 'whole-photo' } })));
+  expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
+  expect(f.adapter.keep).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().history).toBe(before.history);
+});
+
+it('leaves an entirely white photo alone when there is no subject for a look to grade', async () => {
+  const f = fixture(30, 20);
+  f.environment.renderer = { captureCompositeSample: () => ({ width: 30, height: 20, data: new Uint8Array(2400).fill(255) }) } as unknown as Compositor;
+  await f.session.admitSource(f.document);
+  f.session.client.dispatch({ type: 'submit', text: 'cinematic', context: f.session.client.getView().inputContext });
+  await vi.waitFor(() => expect(f.session.client.getView().brief?.clauses.every(clause => clause.support === 'already-satisfied')).toBe(true));
+  expect(f.session.client.getView().currentDraft).toBeNull();
+  expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+  expect(f.adapter.keep).not.toHaveBeenCalled();
 });
