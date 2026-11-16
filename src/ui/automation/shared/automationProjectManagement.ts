@@ -1,3 +1,4 @@
+import { PROJECT_MANAGEMENT_COPY as COPY } from './automationProjectManagementCopy';
 import { loadProjectStrict, readProjectIncarnationV1, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
@@ -36,8 +37,8 @@ const renames = new Map<string, PhotoRenameRequest>();
 async function requireProject(projectId: string, deletedAllowed = false): Promise<LibraryProject> {
   await ensureLibraryHydrated();
   const project = await loadProjectStrict(projectId);
-  if (!project) throw new Error('Library project was not found.');
-  if (!deletedAllowed && project.deletedAt !== undefined) throw new Error('Restore the project from Recently deleted first.');
+  if (!project) throw new Error(COPY.projectMissing);
+  if (!deletedAllowed && project.deletedAt !== undefined) throw new Error(COPY.projectDeleted);
   useLibraryStore.getState().applySyncProjectPostimage(project);
   return project;
 }
@@ -45,7 +46,7 @@ async function requireProject(projectId: string, deletedAllowed = false): Promis
 export function requireProjectDocuments(project: LibraryProject, ids: readonly string[]): LibraryDocumentRef[] {
   const selected = new Set(ids);
   const refs = project.documents.filter(ref => selected.has(ref.id));
-  if (refs.length !== ids.length) throw new Error('A requested document was not found in this project.');
+  if (refs.length !== ids.length) throw new Error(COPY.documentMissing);
   return refs;
 }
 
@@ -69,7 +70,7 @@ async function sourceMatches(left: LibraryDocumentRef, right: LibraryDocumentRef
 async function assertSource(project: LibraryProject, ref: LibraryDocumentRef): Promise<void> {
   const current = await requireProject(project.id);
   if (current.createdAt !== project.createdAt || !await sourceMatches(ref, current.documents.find(entry => entry.id === ref.id))) {
-    throw new Error('The project photo changed. Read the current project and try again.');
+    throw new Error(COPY.sourceChanged);
   }
 }
 
@@ -95,9 +96,9 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
       const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
       const loaded = await automationJobsDatabase.load(request.jobId);
       const job = loaded.job;
-      if (!job || job.plan.target.kind !== 'project' || job.plan.target.projectId !== project.id) throw new Error('The batch job was not found in this project.');
+      if (!job || job.plan.target.kind !== 'project' || job.plan.target.projectId !== project.id) throw new Error(COPY.jobMissing);
       const items = await automationJobsDatabase.listItems(job.id);
-      if (items.corruptCount) throw new Error('The batch item ledger could not be read safely.');
+      if (items.corruptCount) throw new Error(COPY.jobUnreadable);
       return { ...base, job: { id: job.id, status: job.status,
         items: items.items.map(item => ({ documentId: item.documentRefId, status: item.status })) } };
     }
@@ -105,8 +106,8 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
     case 'list-project-documents':
     case 'query-project-documents': {
       const query = { ...EMPTY_PROJECT_PHOTO_QUERY, ...request.query };
-      if (projectPhotoDateError(query)) throw new Error('The capture date range is invalid or inverted.');
-      if (query.camera !== 'any' && query.camera !== 'unknown' && !query.camera.startsWith('camera:')) throw new Error('Use any, unknown or a camera: value from the project UI.');
+      if (projectPhotoDateError(query)) throw new Error(COPY.dateInvalid);
+      if (query.camera !== 'any' && query.camera !== 'unknown' && !query.camera.startsWith('camera:')) throw new Error(COPY.cameraInvalid);
       const refs = sortDocuments(filterProjectPhotos(project.documents, query), request.sort ?? 'added');
       const offset = request.offset ?? 0, limit = request.limit ?? 50;
       return { ...base, total: refs.length, nextOffset: offset + limit < refs.length ? offset + limit : null,
@@ -123,16 +124,16 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
           const result = await ingestFilesToProject([{ file, ...(original ? { handle: original.handle } : {}) }], project.id, {
             addDocumentToProject: async (id, ref) => {
               const current = await requireProject(id);
-              if (current.createdAt !== project.createdAt) throw new Error('The destination project changed.');
+              if (current.createdAt !== project.createdAt) throw new Error(COPY.destinationChanged);
               await store.addDocumentToProject(id, ref);
               const saved = await requireProject(id);
-              if (!saved.documents.some(entry => entry.id === ref.id)) throw new Error('The photo was not attached.');
+              if (!saved.documents.some(entry => entry.id === ref.id)) throw new Error(COPY.photoNotAttached);
               added.push(ref.id);
             },
           });
           if (original && result.added === 0) await original.discardUnattached();
           skipped.push(...result.skipped);
-        } catch (error) { skipped.push({ name: photo.name, reason: error instanceof Error ? error.message : 'Photo import failed.' }); }
+        } catch (error) { skipped.push({ name: photo.name, reason: error instanceof Error ? error.message : COPY.photoImportFailed }); }
       }
       return { ...base, added, skipped };
     }
@@ -143,7 +144,7 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
         const result = command === 'set-document-rating'
           ? await store.setDocumentRating(project.id, ref.id, request.rating)
           : await store.setDocumentFlag(project.id, ref.id, request.flag);
-        if (result.status === 'missing') throw new Error('The project or document disappeared during the update.');
+        if (result.status === 'missing') throw new Error(COPY.metadataTargetMissing);
       }
       return { ...base, documentIds: refs.map(ref => ref.id), status: 'saved' };
     }
@@ -151,7 +152,7 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
       const refs = requireProjectDocuments(project, request.documentIds);
       const rename: PhotoRenameRequest = { projectId: project.id, createdAt: project.createdAt, changes: photoNameChanges(refs, request.pattern) };
       const result = await renameProjectPhotos(rename);
-      if (result.status !== 'changed') throw new Error('The photo names changed before the rename. Read the project and try again.');
+      if (result.status !== 'changed') throw new Error(COPY.renameChanged);
       store.applySyncProjectPostimage(result.project);
       const undoToken = crypto.randomUUID();
       renames.set(undoToken, rename);
@@ -160,9 +161,9 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
     }
     case 'undo-rename-documents': {
       const rename = renames.get(request.undoToken);
-      if (!rename || rename.projectId !== project.id) throw new Error('This rename Undo token is unavailable for this project.');
+      if (!rename || rename.projectId !== project.id) throw new Error(COPY.undoUnavailable);
       const result = await renameProjectPhotos(rename, true);
-      if (result.status !== 'changed') throw new Error('The photo names changed; the rename cannot be undone safely.');
+      if (result.status !== 'changed') throw new Error(COPY.undoChanged);
       store.applySyncProjectPostimage(result.project); renames.delete(request.undoToken);
       return { ...base, status: 'undone' };
     }
@@ -177,13 +178,13 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
       const editor = useEditorStore.getState(), document = editor.document;
       const link = document ? getProjectDocumentLink(document.id) : null;
       if (!document || !actions || ref.source.kind !== 'snapshot' || link?.projectId !== project.id || link.refId !== ref.id) {
-        throw new Error('Open this exact saved project photo before saving an edited version.');
+        throw new Error(COPY.versionOpenRequired);
       }
       const revision = document.revision;
       const checkEditor = () => {
         const live = useEditorStore.getState();
         if (live.document !== document || live.document?.revision !== revision || live.history !== editor.history
-          || live.documentReplacementEpoch !== editor.documentReplacementEpoch) throw new Error('The open document changed before the version was saved.');
+          || live.documentReplacementEpoch !== editor.documentReplacementEpoch) throw new Error(COPY.versionDocumentChanged);
       };
       const assertCurrent = async () => {
         checkEditor();
@@ -198,38 +199,42 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
         await discardFreshProjectDocumentSnapshotV1(saved);
         throw error;
       }
-      const result = await store.pushDocumentVersionModeV1(project.id, ref.id, { ...saved, title: document.name.trim() || ref.title,
+      const result = await store.pushDocumentVersionModeV1(project.id, ref.id, { ...saved,
         width: document.width, height: document.height, layerCount: document.layers.length, revision }, crypto.randomUUID(), {
         mode: 'archive-head', expectedHeadTileDocumentId: ref.source.tileDocumentId,
         expectedHeadRevisionAtAdd: ref.revisionAtAdd ?? null, expectedVersionCount: ref.versions?.length ?? 0,
         expectedProjectUpdatedAt: project.updatedAt,
         assertMaySave: () => { try { checkEditor(); return true; } catch { return false; } },
+      }).catch(async error => {
+        const { discardFreshProjectDocumentSnapshotV1 } = await import('@/lib/library/projectDocuments');
+        await discardFreshProjectDocumentSnapshotV1(saved);
+        throw error;
       });
       if (result.status !== 'changed') {
         const { discardFreshProjectDocumentSnapshotV1 } = await import('@/lib/library/projectDocuments');
         await discardFreshProjectDocumentSnapshotV1(saved);
-        throw new Error('The version was not attached: the source changed or the saved-version limit was reached.');
+        throw new Error(COPY.versionRefused);
       }
       return { ...base, documentIds: [ref.id], status: 'saved' };
     }
     case 'restore-version': {
       const [ref] = requireProjectDocuments(project, [request.documentId]);
       const version = ref.versions?.find(version => version.id === request.versionId);
-      if (!version || ref.source.kind !== 'snapshot') throw new Error('The saved version was not found in this project photo.');
+      if (!version || ref.source.kind !== 'snapshot') throw new Error(COPY.versionMissing);
       const incarnation = await readProjectIncarnationV1(project.id, project.createdAt);
-      if (!incarnation) throw new Error('The project changed before the version could be restored.');
+      if (!incarnation) throw new Error(COPY.restoreProjectChanged);
       const result = await restoreProjectDocumentVersion(project.id, ref.id, request.versionId, crypto.randomUUID(), Date.now(), {
         expectedProjectIncarnation: incarnation, expectedProjectUpdatedAt: project.updatedAt,
         expectedHeadTileDocumentId: ref.source.tileDocumentId, expectedHeadRevisionAtAdd: ref.revisionAtAdd,
         expectedVersionTileDocumentId: version.tileDocumentId, expectedVersionRevisionAtSave: version.revisionAtSave,
         expectedVersionSavedAt: version.savedAt,
       });
-      if (result.status !== 'changed') throw new Error('The photo or saved version changed before restoration. Read the project and try again.');
+      if (result.status !== 'changed') throw new Error(COPY.restoreSourceChanged);
       store.applySyncProjectPostimage(result.project);
       return { ...base, documentIds: [ref.id], status: 'restored' };
     }
     case 'export-documents': {
-      if (!actions) throw new Error('Canvas actions are not ready for project export.');
+      if (!actions) throw new Error(COPY.exportCanvasPending);
       const refs = requireProjectDocuments(project, request.documentIds);
       const names = automationProjectExportNames(refs, request.preset.format);
       const files: NonNullable<ProjectManagementResult['files']> = [], failed: NonNullable<ProjectManagementResult['failed']> = [];
@@ -241,15 +246,15 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
           const exportPhoto = async () => {
             await assertSource(project, ref);
             const document = useEditorStore.getState().document;
-            if (!document) throw new Error('The export source could not be opened.');
+            if (!document) throw new Error(COPY.exportSourceMissing);
             const prepared = await actions.prepareReviewedExport({ format: request.preset.format, quality: request.preset.quality ?? .92,
               scale: Math.min(1, request.preset.longEdge / Math.max(document.width, document.height)), background: 'white', metadataPolicy: 'strip-all',
               scope: 'document', fileName, expectedDocument: document, expectedRevision: document.revision,
               maxBytes: 64 * 1024 * 1024, maxPixels: 8192 * 8192 });
-            if (!prepared) throw new Error('The export could not be prepared.');
+            if (!prepared) throw new Error(COPY.exportPreparationFailed);
             try {
               const delivered = await actions.downloadPreparedExport(prepared.handle, () => assertSource(project, ref));
-              if (delivered.status !== 'download-requested') throw new Error('The export source changed before the download.');
+              if (delivered.status !== 'download-requested') throw new Error(COPY.exportSourceChanged);
               requestedFileName = delivered.fileName;
             } finally { actions.discardPreparedExport(prepared.handle); }
           };
@@ -257,12 +262,12 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
             await actions.withTransientLibrarySnapshotDocument({ tileDocumentId: ref.source.tileDocumentId, title: ref.title }, exportPhoto, { isolateDocument: true });
           } else {
             const resolved = await materializeProjectDocuments([ref], { ensureReadPermission: async handle => !handle.queryPermission || (await handle.queryPermission({ mode: 'read' })) === 'granted' });
-            if (!resolved.files[0]) throw new Error(resolved.errors[0]?.message ?? 'The original photo is unavailable.');
+            if (!resolved.files[0]) throw new Error(resolved.errors[0]?.message ?? COPY.originalUnavailable);
             await actions.withTransientImageDocument(resolved.files[0], exportPhoto, { isolateDocument: true });
           }
-          if (!requestedFileName) throw new Error('The export did not request a download.');
+          if (!requestedFileName) throw new Error(COPY.exportNotRequested);
           files.push({ documentId: ref.id, fileName: requestedFileName, status: 'download-requested' });
-        } catch (error) { failed.push({ documentId: ref.id, reason: error instanceof Error ? error.message : 'Project export failed.' }); }
+        } catch (error) { failed.push({ documentId: ref.id, reason: error instanceof Error ? error.message : COPY.exportFailed }); }
       }
       return { ...base, files, failed };
     }
@@ -273,14 +278,14 @@ async function execute(parsed: ProjectManagementPanelCommand, actions: CanvasAct
       return { ...base, brief: (await requireProject(project.id)).brief ?? null };
     case 'rename-project': {
       const result = await store.renameProject(project.id, request.name);
-      if (result.status === 'missing') throw new Error('The project was not found.');
+      if (result.status === 'missing') throw new Error(COPY.projectMissingAfterMutation);
       return { ...base, name: result.project.name, status: 'renamed' };
     }
     case 'archive-project': await store.archiveProject(project.id, true); return { ...base, status: 'archived' };
     case 'unarchive-project': await store.archiveProject(project.id, false); return { ...base, status: 'active' };
     case 'delete-project': await store.deleteProject(project.id); return { ...base, status: 'recently-deleted' };
     case 'restore-project': await store.restoreDeletedProject(project.id); return { ...base, status: 'restored' };
-    case 'run-project-selection': throw new Error('Selection batches must use the durable Jobs coordinator.');
+    case 'run-project-selection': throw new Error(COPY.selectionNeedsCoordinator);
   }
 }
 

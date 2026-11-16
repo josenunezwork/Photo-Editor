@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as snapshots from '@/lib/library/projectDocuments';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveProject, loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
@@ -32,6 +33,8 @@ beforeEach(async () => {
   await saveProject(project());
   useLibraryStore.setState({ projects: [project()] });
 });
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('project management shared runtime', () => {
   it.each(Object.keys(PROJECT_MANAGEMENT_SCHEMAS) as ProjectManagementCommand[])('%s refuses a missing project', async command => {
@@ -136,4 +139,18 @@ describe('version retention and export delivery', () => {
     const refused = await run('export-documents', { projectId: 'p', documentIds: ['d'], preset: { format: 'jpeg', longEdge: 2000 } }, actions);
     expect(refused.files).toEqual([]); expect(refused.failed).toHaveLength(1);
   });
+});
+
+it('discards an owned version capture if attaching it fails, while the native reference guard protects an uncertain commit', async () => {
+  const document = createBlankDocument(4000, 3000, 'Original filename');
+  useEditorStore.setState({ document });
+  rememberProjectDocumentLink(document.id, { projectId: 'p', refId: 'd' });
+  const saved = { tileDocumentId: 'fresh-attachment-test', estimatedBytes: 1, fidelity: 'editable' };
+  const discard = vi.spyOn(snapshots, 'discardFreshProjectDocumentSnapshotV1');
+  vi.spyOn(useLibraryStore.getState(), 'pushDocumentVersionModeV1').mockRejectedValue(new Error('Local storage failed'));
+  const captureLibrarySnapshot = vi.fn(async () => saved);
+  await expect(run('save-document-version', { projectId: 'p', documentId: 'd' }, { captureLibrarySnapshot } as unknown as CanvasActions)).rejects.toThrow(/Local storage failed/);
+  expect(captureLibrarySnapshot).toHaveBeenCalledWith('editable', expect.objectContaining({ ownedFresh: true }));
+  expect(discard).toHaveBeenCalledWith(saved);
+  expect((await loadProjectStrict('p'))?.documents[0].title).toBe('Original d');
 });

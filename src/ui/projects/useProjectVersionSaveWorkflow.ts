@@ -138,7 +138,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     if (!attempt.current()) return;
     attempt.dispatched = true;
     const result = await useLibraryStore.getState().pushDocumentVersion(attempt.view.projectId, attempt.view.refId, {
-      ...saved, title: document.name.trim() || 'Untitled', width: document.width, height: document.height,
+      ...saved, width: document.width, height: document.height,
       layerCount: document.layers.length, revision: attempt.view.revision,
     });
     const ref = result.status === 'changed' && result.project.id === attempt.view.projectId ? result.project.documents.find(candidate => candidate.id === attempt.view.refId) : null;
@@ -190,7 +190,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       document: new WeakRef(document), history: new WeakRef(state.history), epoch: state.documentReplacementEpoch,
       captureSnapshot: new WeakRef(sourceActions.captureLibrarySnapshot), opener: new WeakRef(opener), unsubscribe: () => {}, current: () => false,
       releaseWork, focus: null,
-      view: { projectId: project.id, refId: ref.id, projectName: project.name.slice(0, 256), title: document.name.slice(0, 256),
+      view: { projectId: project.id, refId: ref.id, projectName: project.name.slice(0, 256), title: ref.title.slice(0, 256),
         revision: document.revision, fidelity: 'editable', phase: 'assessing', message: COPY.assessing } };
     owner.current = attempt;
     const observer = sheet ? new MutationObserver(records => {

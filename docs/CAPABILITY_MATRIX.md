@@ -163,7 +163,7 @@ The CLI route is `npm run automation:project -- --url http://127.0.0.1:38100 --p
 | `add-photos-to-project` | Browser data URLs or CLI file paths through the UI ingestion path, with added IDs and independent skipped reasons. Snapshot is default; explicit `local-original` retains original camera bytes on-device through a native file handle. |
 | `set-document-rating`, `set-document-flag` | Batch star and pick/reject updates through the Library store. |
 | `rename-documents`, `undo-rename-documents` | Single or `{n}` pattern names in one atomic metadata transaction, with one conflict-checked Undo token. |
-| `save-document-version`, `list-versions`, `restore-version` | Editable capture of the exact linked open snapshot, bounded non-evicting version saves, version metadata, and guarded head restoration retaining the outgoing head. |
+| `save-document-version`, `list-versions`, `restore-version` | Editable capture of the exact linked open snapshot, bounded non-evicting version saves that preserve photo display names, version metadata, and guarded head restoration retaining the outgoing head. |
 | `export-documents` | Explicit IDs and a JPEG/PNG/WebP preset with long-edge ceiling and quality; native renderer, no enlargement. Browser receipts distinguish requested downloads; the CLI records actual files written. |
 | `archive-project`, `unarchive-project` | Archive and return while retaining documents and versions. |
 | `delete-project`, `restore-project` | Recently deleted and restoration; no permanent-deletion command. |

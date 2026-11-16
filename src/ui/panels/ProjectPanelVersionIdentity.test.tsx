@@ -309,7 +309,6 @@ describe('ProjectPanel save-version document identity', () => {
       layerCount: 1,
       revision: open.revision,
       tileDocumentId: 'tiles/flat-head',
-      title: 'Hero retouch',
       width: 800,
     }));
     expect(errorToasts(actions)).toHaveLength(0);

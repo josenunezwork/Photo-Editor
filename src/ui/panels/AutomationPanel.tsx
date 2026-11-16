@@ -1,3 +1,4 @@
+import { PROJECT_MANAGEMENT_COPY } from '@/ui/automation/shared/automationProjectManagementCopy';
 import { isProjectManagementPanelCommand } from '@/lib/automation/recipe/projectManagement';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
@@ -1249,7 +1250,7 @@ export function AutomationPanel() {
           ? await module.automationProjectSelection(command.request as import('@/lib/automation/recipe/projectManagement').ProjectManagementRequests['run-project-selection'], submitProjectBatch)
           : await module.automationProjectManagement(command.command, command.request, actions);
         setAgentCommandResult(agentCommandResultText(result));
-      } catch (error) { setAgentCommandErrors([errorMessage(error, 'Library project command failed.')]); }
+      } catch (error) { setAgentCommandErrors([errorMessage(error, PROJECT_MANAGEMENT_COPY.commandFailed)]); }
       return;
     }
 
@@ -1290,7 +1291,7 @@ export function AutomationPanel() {
         setAgentCommandResult(agentCommandResultText(await automationProjectAnalytics(command.projectId)));
         actions?.showToast('Read Library project analytics for Agent Command', 'success');
       } catch (error) {
-        const message = errorMessage(error, 'Library project command failed.');
+        const message = errorMessage(error, PROJECT_MANAGEMENT_COPY.commandFailed);
 
         setAgentCommandErrors([message]);
         actions?.showToast(message, 'error');
@@ -1493,7 +1494,6 @@ export function AutomationPanel() {
       }
 
       if (command.command === 'create-and-run-recipe-json' || command.command === 'create-and-run-recipe-json-variants') {
-        if (!('json' in command)) throw new Error('This command has no recipe payload.');
       const recipeParse = parseAutomationRecipeJson(command.json);
 
         if (!recipeParse.recipe) {

@@ -503,7 +503,7 @@ describe('ProjectPanel', () => {
     expect(cappedActions.showToast).toHaveBeenCalledWith('Document tab limit reached — close a tab before opening another.', 'error');
     expect(cappedActions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
 
-    const openedDocument = createBlankDocument(800, 600, 'Hero retouch.psd');
+    const openedDocument = createBlankDocument(800, 600, 'Original camera filename');
     const actions = makeActions({
       openLibrarySnapshotInTab: vi.fn(async () => {
         useEditorStore.setState({ document: openedDocument });
@@ -528,9 +528,10 @@ describe('ProjectPanel', () => {
         layerCount: 1,
         revision: openedDocument.revision,
         tileDocumentId: 'tiles/new-head',
-        title: 'Hero retouch.psd',
       }),
     ));
+    // The Library display name is separate from the snapshot's original filename.
+    expect(pushDocumentVersion.mock.calls[0][2]).not.toHaveProperty('title');
   });
 
   it('exports each available project document through the shared resolver and download seam', async () => {
