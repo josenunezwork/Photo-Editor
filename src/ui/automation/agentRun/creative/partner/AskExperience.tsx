@@ -21,7 +21,7 @@ import {
 } from './area/askAreaState';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
 import { canDraftCreativeAssignmentInRegionV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar } from './AskPhotoDraft';
@@ -463,14 +463,27 @@ export function AskExperience(props: AskExperienceProps) {
   // MAGIC1 A2 item 2: the bar is named by Ask's description of the draft; the person's words until it lands. A hint
   // leaves the draft as it was, so the bar keeps the description of the draft it shows.
   const draftName = useRef<string | null>(null);
+  const keptSummary = useRef<string | null>(null);
   const draftNameSource = useRef('');
   const draftNameSourceKey = `${view.sessionId}:${view.source?.sourceDigest ?? ''}`;
   if (draftNameSource.current !== draftNameSourceKey) {
     draftNameSource.current = draftNameSourceKey;
     draftName.current = null;
+    keptSummary.current = null;
   }
   if (currentRequestDrafted && view.reply?.kind === 'draft') draftName.current = view.reply.text;
-  if (view.currentDraft === null && view.publication !== 'committed') draftName.current = null;
+  if (view.currentDraft !== null) {
+    const graphSummary = describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { maxItems: 4, capitalise: true });
+    const userMessageCount = messages.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0);
+    const multiTurnOrUndo = userMessageCount > 1
+      || draftName.current === null
+      || /^undid\b/iu.test(draftName.current);
+    keptSummary.current = multiTurnOrUndo ? (graphSummary ?? draftName.current) : (draftName.current ?? graphSummary);
+  }
+  if (view.currentDraft === null && view.publication !== 'committed' && view.publication !== 'committing') {
+    draftName.current = null;
+    keptSummary.current = null;
+  }
   const lastSuccessfulDescription = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted === true && message.reply)?.reply;
   // Before Ask has described the draft, the bar carries the words that asked for it: the newest request that was not
   // refused. A later request that failed never names the draft still on the photo.
@@ -715,7 +728,7 @@ export function AskExperience(props: AskExperienceProps) {
           measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
           renderBackgroundStarter={backgroundStarterButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
-          reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={<>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+          reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyAction} followUps={<>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
             if (canDraftInRegion && latestWords.trim().length > 0) {
               beginAskAreaPendingRequest({
                 key: replyRequestKey,

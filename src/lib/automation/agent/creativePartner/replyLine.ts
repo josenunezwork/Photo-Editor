@@ -645,7 +645,7 @@ export function describeAlreadySatisfiedReplyV1(text: string): CreativeAssignmen
 /** Ranked plain-words summary of a draft's active changes, ordered by visual impact (up to four items, then "+N more"). */
 export function describeCreativeAssignmentGraphSummaryV1(
   graph: CreativeAssignmentGraphV1,
-  options?: Readonly<{ maxItems?: number; sentence?: boolean }>,
+  options?: Readonly<{ maxItems?: number; sentence?: boolean; capitalise?: boolean }>,
 ): string | null {
   const parsed = parseCreativeAssignmentGraphV1(graph) ?? graph;
   if (!parsed || !Array.isArray(parsed.operations)) return null;
@@ -661,9 +661,6 @@ export function describeCreativeAssignmentGraphSummaryV1(
     }
     existing.impact = Math.max(existing.impact, impact) + Math.min(existing.impact, impact) * 0.35;
   };
-  const opaqueBackgroundFill = parsed.operations.some(
-    op => op.kind === 'color-fill' && op.scope.kind === 'region' && op.opacityPermille >= 1000,
-  );
   for (const op of parsed.operations) {
     const regional = op.scope.kind === 'region';
     const region = regional ? parsed.regions.find(item => item.regionId === op.scope.regionId) : undefined;
@@ -693,7 +690,6 @@ export function describeCreativeAssignmentGraphSummaryV1(
         break;
       case 'gaussian-blur':
         if (op.stdDevMilliPixels > 0) {
-          if (regional && opaqueBackgroundFill && localRegion) break;
           const label = regional && localRegion ? 'blurred background' : 'blurred';
           record(label, Math.min(860, 320 + op.stdDevMilliPixels / 25));
         }
@@ -767,7 +763,7 @@ export function describeCreativeAssignmentGraphSummaryV1(
         }
         break;
       case 'sharpen':
-        if (op.scalePermille > 0) record('sharper', op.scalePermille * 0.4);
+        if (op.scalePermille > 0) record('sharper', op.scalePermille * (regional ? 0.25 : 0.35));
         break;
       case 'denoise':
         if (op.denoisePermille > 0) record('reduced noise', op.denoisePermille * 0.65);
@@ -812,24 +808,13 @@ export function describeCreativeAssignmentGraphSummaryV1(
   const head = ranked.slice(0, maxItems);
   const rest = ranked.length - head.length;
   const joined = rest > 0 ? `${head.join(', ')}, +${rest} more` : head.join(', ');
-  return options?.sentence ? `${capitalise(joined)}.` : joined;
+  if (options?.sentence) return `${capitalise(joined)}.`;
+  if (options?.capitalise) return capitalise(joined);
+  return joined;
 }
 
-/** Concise plain-words History label for a kept Ask draft. */
+/** Concise plain-words History label for a kept Ask draft: up to four highest-impact changes, then "+N more". */
 export function creativeAssignmentHistoryLabelV1(graph: CreativeAssignmentGraphV1): string {
-  const parsed = parseCreativeAssignmentGraphV1(graph) ?? graph;
-  if (!parsed || !Array.isArray(parsed.operations)) return 'Ask: photo adjustment';
-  const empty: CreativeAssignmentGraphV1 = {
-    version: parsed.version,
-    sourceDigest: parsed.sourceDigest,
-    operations: [],
-    regions: [],
-    protection: null,
-  };
-  const changes = creativeAssignmentFieldChangesV1(empty, parsed);
-  const words = phrases(changes, false).map((item) => item.words);
-  if (words.length > 0) return `Ask: ${words.slice(0, 3).join(', ')}`;
-  if (parsed.operations.some((op) => op.kind === 'color-range')) return 'Ask: color adjustment';
-  if (parsed.operations.some((op) => op.kind === 'split-tone')) return 'Ask: split tone';
-  return 'Ask: photo adjustment';
+  const summary = describeCreativeAssignmentGraphSummaryV1(graph, { maxItems: 4 });
+  return summary ? `Ask: ${summary}` : 'Ask: photo adjustment';
 }

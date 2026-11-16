@@ -221,6 +221,39 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
   });
 
+  it('summarises the whole multi-change draft beside Kept. even when the last turn was an undo', async () => {
+    const view = await drafted();
+    const multiDraft: CreativeAssignmentViewV1 = {
+      ...view,
+      reply: { kind: 'draft', text: 'Undid the extra warming.', parts: [] },
+      currentDraft: {
+        ...view.currentDraft!,
+        graph: {
+          ...view.currentDraft!.graph,
+          operations: [
+            { kind: 'brightness-contrast', instanceId: 'bc-1', scope: { kind: 'whole-photo' }, brightnessPermille: 180, contrastPermille: 150 },
+            { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 220, tintPermille: 0 },
+            { kind: 'clarity', instanceId: 'cl-1', scope: { kind: 'whole-photo' }, amountPermille: 140, radiusPixels: 24 },
+            { kind: 'vignette', instanceId: 'vig-1', scope: { kind: 'whole-photo' }, vignettePermille: -150 },
+          ],
+        },
+      },
+    };
+    const rendered = render(<AskExperience {...props(multiDraft)} />);
+    const kept: CreativeAssignmentViewV1 = {
+      ...multiDraft,
+      publication: 'committed',
+      publicationReview: null,
+      displayedFrame: null,
+      presentation: 'live-document',
+      strength: null,
+      announcement: { id: 'kept-multi', code: 'committed' },
+    };
+    rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: true, onUndo: vi.fn() } })} />);
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent)
+      .toBe('Brighter, warmer, more contrast, more clarity, +1 more');
+  });
+
   it('keeps the bar seat stable when a visible toast stack arrives and leaves', async () => {
     const stack = document.createElement('div'); stack.dataset.canvasToastStack = 'true';
     vi.spyOn(stack, 'getBoundingClientRect').mockReturnValue({ top: 12, bottom: 112, height: 100, left: 0, right: 0, width: 400, x: 0, y: 12, toJSON: () => ({}) });

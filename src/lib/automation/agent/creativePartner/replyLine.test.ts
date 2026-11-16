@@ -3,8 +3,8 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, c
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 import {
-  CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeAlreadySatisfiedReplyV1, describeBalancedPhotoReplyV1,
-  describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1,
+  CREATIVE_ASSIGNMENT_REPLY_COPY_V1, creativeAssignmentHistoryLabelV1, describeAlreadySatisfiedReplyV1, describeBalancedPhotoReplyV1,
+  describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentGraphSummaryV1, describeCreativeAssignmentHintV1,
 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
@@ -327,5 +327,30 @@ describe('one-gesture part-drag fallback hints', () => {
       reason: 'needs-area',
       text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
     });
+  });
+});
+
+describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', () => {
+  it('ranks up to four plain-words changes by visual impact and appends "+N more" without internal op names', () => {
+    const baseRegion = creativeAssignmentRegionFixtureV1();
+    const bgRegion = { ...baseRegion, regionId: 'bg-region', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const eyesRegion = { ...baseRegion, regionId: 'eyes-region', provenance: 'local-match' as const, source: { ...baseRegion.source } };
+    const multiGraph: CreativeAssignmentGraphV1 = {
+      ...EMPTY,
+      regions: [bgRegion, eyesRegion],
+      operations: [
+        { kind: 'brightness-contrast', instanceId: 'bc-1', scope: { kind: 'whole-photo' }, brightnessPermille: 180, contrastPermille: 160 },
+        { kind: 'temperature', instanceId: 'temp-1', scope: { kind: 'whole-photo' }, temperaturePermille: 230, tintPermille: 0 },
+        { kind: 'clarity', instanceId: 'cl-1', scope: { kind: 'whole-photo' }, amountPermille: 130, radiusPixels: 24 },
+        { kind: 'gaussian-blur', instanceId: 'blur-bg', scope: { kind: 'region', regionId: bgRegion.regionId }, stdDevMilliPixels: 8000 },
+        { kind: 'color-fill', instanceId: 'fill-bg', scope: { kind: 'region', regionId: bgRegion.regionId }, redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 },
+        { kind: 'sharpen', instanceId: 'sharp-eyes', scope: { kind: 'region', regionId: eyesRegion.regionId }, stdDevMilliPixels: 750, scalePermille: 450, thresholdPermille: 10 },
+      ],
+    };
+    const label = creativeAssignmentHistoryLabelV1(multiGraph);
+    expect(label).toBe('Ask: white background, blurred background, brighter, warmer, +3 more');
+    expect(label).not.toMatch(/color-fill|gaussian-blur|brightness-contrast/u);
+    expect(describeCreativeAssignmentGraphSummaryV1(multiGraph, { maxItems: 4, capitalise: true }))
+      .toBe('White background, blurred background, brighter, warmer, +3 more');
   });
 });
