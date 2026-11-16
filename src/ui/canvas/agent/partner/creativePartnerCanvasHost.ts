@@ -1202,6 +1202,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
           return (await loadSubjectBackground()).prepareWorking(signal);
         },
+        getSubjectStatus: () => subjectBackground?.getStatus() ?? null,
         isCurrent: () => {
           const now = read();
           return !disposed && !recovering && !publishing && !!now && sameEnvironment(now, initial)
@@ -1210,6 +1211,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         onPlain: job.onPlain,
         onLook: job.onLook,
         onRanked: job.onRanked,
+        onSubjectStatus: job.onSubjectStatus,
       });
     },
     async audition(graph, options) {
