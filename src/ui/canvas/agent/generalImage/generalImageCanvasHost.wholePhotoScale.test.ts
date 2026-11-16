@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   decodeGeneralImagePixels,
@@ -424,13 +425,14 @@ describe('generalImageCanvasHost whole-photo scaling on 24 MP and 48 MP photos',
     expect(installedLayer!.width).toBe(expectedComposite!.bounds.width);
     expect(installedLayer!.height).toBe(expectedComposite!.bounds.height);
     expect(installedLayer!.offset).toEqual({ x: expectedComposite!.bounds.x, y: expectedComposite!.bounds.y });
-    expect(installedLayer!.data).toEqual(expectedComposite!.rgba);
+    // Native byte comparison covers the entire full-size oracle without walking millions of values in the matcher.
+    expect(Buffer.compare(installedLayer!.data, expectedComposite!.rgba)).toBe(0);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
 
     // Undo restores every pixel of the original document with zero byte delta.
     forbidSyncCalls = false;
     useEditorStore.getState().undo();
     const afterUndo = host.renderRect(useEditorStore.getState().document!, { x: 0, y: 0, w: docWidth, h: docHeight });
-    expect(afterUndo).toEqual(fullOriginal);
+    expect(Buffer.compare(afterUndo, fullOriginal)).toBe(0);
   });
 });
