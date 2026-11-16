@@ -29,8 +29,10 @@ import { useAskKeep } from './useAskKeep';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import { decideAskEnginePrompt } from './askEnginePrompt';
+import { AskCropDraftOverlay, AskStraightenNudgeControl } from './AskCropDraftOverlay';
+import { findWholePhotoCropV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
@@ -251,7 +253,8 @@ export function AskExperience(props: AskExperienceProps) {
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
-  const specificLocalHint = view.reply?.kind === 'hint' && view.reply.reason !== 'not-understood';
+  const noStraightenLineHint = view.reply?.kind === 'hint' && view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noStraightenLine;
+  const specificLocalHint = view.reply?.kind === 'hint' && (view.reply.reason !== 'not-understood' || noStraightenLineHint);
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
   const onDeviceCannot = !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported || currentFailure === ASK_REFUSAL_COPY['needs-clarification']);
@@ -275,7 +278,8 @@ export function AskExperience(props: AskExperienceProps) {
   const hasTools = !taskWorkspaceActive && toolCommands.length > 0;
   const nativeSpotRequest = !taskWorkspaceActive && !view.currentDraft && isSpotHealRequest(latestWords)
     && (props.editorCommands ?? []).some(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled);
-  const currentRequestDrafted = currentFailure === null && latestMessage?.replyDrafted !== false
+  // An over-large request still drafts what fits (the clause ledger), so its budget refusal does not unname the draft.
+  const currentRequestDrafted = (currentFailure === null || view.refusal === 'clause-budget' && subjectBackgroundFailure === null) && latestMessage?.replyDrafted !== false
     && (view.reply?.kind === 'draft' || (view.currentDraft !== null && view.reply?.kind !== 'hint' && !onDeviceCannot));
   const replyRequestKey = `${view.sessionId}:${latestMessage?.id ?? view.assignmentId}`;
   const firstEnginePromptRef = useRef<{ sessionId: string; messageId: string | null }>({
@@ -306,7 +310,7 @@ export function AskExperience(props: AskExperienceProps) {
   if (replySettledForPrompt && enginePrompt.kind === 'full' && latestMessage && firstEnginePromptRef.current.messageId === null) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
-  const engineReply = !nativeSpotRequest && !taskWorkspaceActive && onOpenEngine !== undefined && !currentRequestDrafted && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
+  const engineReply = !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -488,10 +492,10 @@ export function AskExperience(props: AskExperienceProps) {
   const unservedReply = replySettled && !currentRequestDrafted
     && view.currentDraft !== null && unservedReason
     ? ASK_COPY.requestNotApplied(unservedReason) : null;
-  const toolOnlyReply = !view.currentDraft && hasTools && !engineReply && !needsAreaHint;
+  const toolOnlyReply = !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
   // Source admission can fail before a conversation exists; the visible status owns that refusal.
   const replyLine = subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
-    : !replySettled ? null : unservedReply ?? (currentFailure && hasTools ? currentFailure : null)
+    : !replySettled ? null : unservedReply ?? (currentFailure && hasTools && !noStraightenLineHint ? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
@@ -565,8 +569,16 @@ export function AskExperience(props: AskExperienceProps) {
     const overflow = bottom - container.getBoundingClientRect().bottom;
     if (overflow > 0) container.scrollTop += overflow + 12;
   }, [replyLine, messages.length, enginePrompt.kind]);
+  const draftCrop = draftOnPhoto && view.currentDraft ? findWholePhotoCropV1(view.currentDraft.graph) : null;
+  const draftStraightenOp = view.currentDraft?.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
+  const draftStraightenAngle = draftStraightenOp?.kind === 'straighten' ? draftStraightenOp.angleMillidegrees : 0;
+  const pureStraightenDraft = draftStraightenOp?.kind === 'straighten' && draftStraightenAngle !== 0 && view.currentDraft?.graph.operations.length === 1;
+  const activeCropDraft = view.currentDraft?.graph.operations.some(op => op.kind === 'crop') === true;
+  const followUpChips = activeCropDraft
+    ? ASK_CROP_FOLLOW_UPS
+    : ASK_FOLLOW_UPS.filter(chip => chip.id !== 'undo' || view.strength !== null);
   const followUps = unkeptDraft ? <div role="group" aria-label={ASK_COPY.followUps} data-ask-follow-ups="true" className="flex flex-wrap gap-2 px-1">
-    {ASK_FOLLOW_UPS.filter(chip => chip.id !== 'undo' || view.strength !== null).map(chip => <button type="button" key={chip.id}
+    {followUpChips.map(chip => <button type="button" key={chip.id}
       className={`${ASK_CONTROL_CLASS} rounded-full`} data-ask-follow-up={chip.id} disabled={!wordsSendable}
       onClick={() => sendWords(chip.text)}>{chip.label}</button>)}
   </div> : null;
@@ -683,7 +695,7 @@ export function AskExperience(props: AskExperienceProps) {
         </div> : null}
       </div> : null}
       <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3' : 'hidden'}>
-        <div className={!taskWorkspaceActive && hasRequests ? 'mt-auto shrink-0' : 'contents'}>
+        <div className={!taskWorkspaceActive && hasRequests ? 'mt-auto min-w-0 shrink-0' : 'contents'}>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
@@ -705,7 +717,7 @@ export function AskExperience(props: AskExperienceProps) {
               if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
               setAskAreaToolMode('brush');
             }
-          }}>{ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint} /> : null}</>} /> : null}
+          }}>{ASK_COPY.brushAreaOnPhoto}</button></div> : null}{props.getEditorCommands ? <AskEditorTools onSpotComplete={onReconcileSource} spotRequestKey={nativeSpotRequest && latestMessage && view.execution === 'idle' ? `${view.sessionId}:${latestMessage.id}` : undefined} commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine) || needsAreaHint || noStraightenLineHint} /> : null}</>} /> : null}
         {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>
         {view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
@@ -819,11 +831,17 @@ export function AskExperience(props: AskExperienceProps) {
         </div>
         </AskOptionsCloseContext.Provider>
       </details>
-      {draftOnPhoto ? <AskDraftBar name={barName || ASK_COPY.draftBar} keep={keepControl} strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense> : null}
+      {draftOnPhoto ? <AskDraftBar name={barName || ASK_COPY.draftBar} keep={keepControl}
+        strength={pureStraightenDraft
+          ? <AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} />
+          : view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense> : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
         discardDisabled={!view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending}
         onDiscard={() => { setHolding(false); emit({ type: 'dismiss-preview' }); inputRef.current?.focus({ preventScroll: true }); }}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} /> : null}
+      {draftCrop ? <AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
+        disabled={keepControl.pending || view.publication === 'committing' || view.execution !== 'idle'}
+        holding={holding} onReposition={photo?.onRepositionCrop} /> : null}
       {hadDraft.current ? <Suspense fallback={null}><AskBeforePreview
         capture={photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null}
         quiet={photoQuiet} draftKey={draftKey} holding={holding} onAvailable={setBeforeAvailable} /></Suspense> : null}

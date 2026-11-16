@@ -1,5 +1,6 @@
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
 import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
@@ -17,6 +18,19 @@ import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import {
+  cropOperationFromRectV1,
+  cropRectFromOperationV1,
+  findWholePhotoCropV1,
+  isStraightenRequestV1,
+  readCropIntentV1,
+  subjectBoundsFromAlphaMaskV1,
+  type CreativeAssignmentStraightenProposalV1,
+  type CreativeAssignmentSubjectBoundsV1,
+} from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
+import { proposeStraighten } from '@/tools/autoStraighten';
+import { cropOutputRect } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
@@ -55,11 +69,11 @@ import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativeP
 //   1. Session Contracts — Progressive display, dependency ports, and admission constants are the host's public shape.
 //   2. Session State and Source Guards — Frames, taste captures, photo statistics, and environment currency share one closure.
 //   3. Kept-appearance Protection — Held and proposed protection, freezing against the kept graph, and its controls stay session state.
-//   4. Context, Stages, and Provider — Context host, local stages, and provider host read the same native adapter and frames.
+//   4. Context, Stages, and Provider — Context host, local stages (with the on-device tilt estimate and subject bounds for crop/straighten), and provider host read the same native adapter and frames.
 //   5. Coordinator and Review Lifecycle — The assignment coordinator, series source, demonstration, review, and subscriptions bind together.
 //   6. Background Preparation — Quiet-time admission prepares a source that only an explicit send may claim.
 //   7. Selected Area and Subject Background — Selection coverage, the selected-area view, and lazy subject-background loading target regions.
-//   8. Public Session — The frozen session object exposes every control over the state above.
+//   8. Public Session — The frozen session object exposes every control over the state above, including dragging a crop draft's frame.
 // Search for "── N." to jump. Readers that parse this file as text: scripts/vite.config.chunk-policy.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -108,7 +122,7 @@ export interface CreativePartnerCanvasSessionWithProgressiveV1 extends CreativeP
 }
 
 export interface CreativePartnerCanvasDependenciesV1 extends Pick<CreativePartnerCandidateAdapterDependenciesV1,
-  'readEnvironment' | 'previewTransientDocument' | 'previewTransientResources' | 'awaitDisplayedTransientFrame' | 'liveFrame' | 'markDirty'> {
+  'readEnvironment' | 'previewTransientDocument' | 'previewTransientResources' | 'awaitDisplayedTransientFrame' | 'commitDocumentGeometry' | 'runDenoiseKernel' | 'liveFrame' | 'markDirty'> {
   readonly reviewRegion?: (controller: RegionReviewControllerV1 | null) => void;
   readonly deferPreparation?: boolean;
   readonly requestRegion: (signal: AbortSignal) => Promise<readonly PointShape[] | null>;
@@ -550,13 +564,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               const alpha8 = withinProtection(sky, request.attempt.source.width, request.attempt.source.height);
               if (!sky) {
                 const clauseId = `intent-${request.attempt.intentRevision}-0`;
-                const brief = parseCreativeAssignmentBriefV1({
-                  ...request.brief,
+                const consolidated = consolidateCreativeAssignmentClausesV1({
                   clauses: [...request.brief.clauses, {
                     clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
                     operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
                     assessment: 'unattempted', dependsOn: [], conflictsWith: [],
                   }],
+                  operations: request.graph.operations,
+                  submittedIds: new Set([clauseId]),
+                });
+                const brief = parseCreativeAssignmentBriefV1({
+                  ...request.brief,
+                  clauses: consolidated,
                 });
                 return brief
                   ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
@@ -617,13 +636,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (native !== adapter || !environmentCurrent()) return refused('stale-source');
           if (preparation.isBackgroundFeatureless()) {
             const clauseId = `intent-${request.attempt.intentRevision}-0`;
-            const brief = parseCreativeAssignmentBriefV1({
-              ...request.brief,
+            const consolidated = consolidateCreativeAssignmentClausesV1({
               clauses: [...request.brief.clauses, {
                 clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
                 operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
                 assessment: 'unattempted', dependsOn: [], conflictsWith: [],
               }],
+              operations: request.graph.operations,
+              submittedIds: new Set([clauseId]),
+            });
+            const brief = parseCreativeAssignmentBriefV1({
+              ...request.brief,
+              clauses: consolidated,
             });
             return brief
               ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
@@ -735,6 +759,43 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ...(talk.firstStep ? { firstStep: unmaskStep(talk.firstStep) } : {}),
           ...(talk.baselineGraph ? { baselineGraph: unmaskGraph(talk.baselineGraph) } : {}),
         } : talk;
+        let straightenProposal: CreativeAssignmentStraightenProposalV1 | null = null;
+        if (request.attempt.origin === 'local' && isStraightenRequestV1(wholeFrame.text)) {
+          const live = read();
+          if (live) {
+            try {
+              live.renderer.invalidate();
+              const tiltSample = live.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(live.document), 384);
+              ports.markDirty();
+              const proposal = proposeStraighten(tiltSample);
+              straightenProposal = proposal
+                ? { confident: true, angleMillidegrees: Math.round(((proposal.angle * 180_000) / Math.PI) / 250) * 250 }
+                : { confident: false };
+            } catch {
+              straightenProposal = { confident: false };
+            }
+          }
+        }
+        let subjectBounds: CreativeAssignmentSubjectBoundsV1 | null = null;
+        // Subject placement only matters to a crop or a crop draft's follow-up; other requests skip the mask scan.
+        if (request.attempt.origin === 'local' && (readCropIntentV1(wholeFrame.text) !== null || findWholePhotoCropV1(request.graph) !== null)) {
+          const cachedCutout = subjectBackground?.peekWorking() ?? null;
+          if (cachedCutout) {
+            subjectBounds = subjectBoundsFromAlphaMaskV1(
+              cachedCutout.alpha, cachedCutout.width, cachedCutout.height,
+              request.attempt.source.width, request.attempt.source.height,
+            );
+          } else if (sample) {
+            const reference = analyseLightBackground(sample.sample);
+            if (reference) {
+              const lightMask = lightBackgroundSubjectMask(sample.sample, reference, null);
+              subjectBounds = subjectBoundsFromAlphaMaskV1(
+                lightMask.alpha, lightMask.width, lightMask.height,
+                request.attempt.source.width, request.attempt.source.height,
+              );
+            }
+          }
+        }
         interpreted = wholeFrame.includingBackground && !wholeFrame.text && region
           ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }
           : interpretCreativeAssignmentLocallyV1({ ...unmasked, graph: interpretGraph, scope: interpretScope,
@@ -742,7 +803,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             text: wholeFrame.text, conversation,
             photoStatistics: sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null,
             regionPhotoStatistics: regionStatistics,
-            hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection) });
+            hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection),
+            subjectBounds,
+            straightenProposal });
         if (interpreted.code === 'interpreted') {
           if (
             markedAreaRegion
@@ -760,7 +823,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if (!markedAreaRegion && !automaticProtectionOff && !wholeFrame.includingBackground && !lookRequestsMood(request.text) && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
             && request.graph.regions.length === 0
-            && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo')
+            && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo' && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind))
             && interpreted.brief.clauses.every(clause => clause.support === 'executable' || clause.support === 'already-satisfied')) {
             const reference = analyseLightBackground(sample.sample);
             if (reference) {
@@ -785,13 +848,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
       }
       if (interpreted.code !== 'interpreted') return interpreted;
+      const budgetInfo = 'clauseBudgetExceeded' in interpreted && interpreted.clauseBudgetExceeded === true
+        ? {
+          clauseBudgetExceeded: true as const,
+          appliedWordings: interpreted.appliedWordings,
+          overflowWordings: interpreted.overflowWordings,
+        }
+        : {};
       const contextual = applyCreativeAssignmentContextV1({ ...request, brief: interpreted.brief, graph: interpreted.graph });
       if (contextual.code !== 'interpreted' || !heldProtection) return contextual.code === 'interpreted'
-        ? { ...contextual, submittedClauseIds: interpreted.submittedClauseIds } : contextual;
+        ? { ...contextual, submittedClauseIds: interpreted.submittedClauseIds, ...budgetInfo } : contextual;
       // CP0 §3: the constraint is ongoing, so it is re-applied to every later correction
       // — a global update that cannot carry it is refused rather than quietly dropping it.
       const composed = applyCreativePartnerProtectionV1({ graph: contextual.graph, protection: heldProtection.binding });
-      return composed.code === 'composed' ? { ...contextual, graph: composed.graph, submittedClauseIds: interpreted.submittedClauseIds }
+      return composed.code === 'composed' ? { ...contextual, graph: composed.graph, submittedClauseIds: interpreted.submittedClauseIds, ...budgetInfo }
         : refused(CREATIVE_PARTNER_PROTECTION_BLOCK_REFUSAL_V1[composed.reason]);
     },
     async propose(request, signal) {
@@ -1504,6 +1574,26 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return Object.freeze(before);
     },
     readKeptLookEffects: () => keptGraph()?.nativeEffects ?? null,
+    repositionCrop(position) {
+      if (disposed || recovering || publishing || currentRegion || !native || !environmentCurrent()) return false;
+      const view = controller.client.getView();
+      const draft = view.currentDraft;
+      const source = view.source;
+      if (!draft || !source || view.sourceStatus !== 'current') return false;
+      const curCrop = findWholePhotoCropV1(draft.graph);
+      if (!curCrop) return false;
+      const curRect = cropRectFromOperationV1(source, curCrop);
+      const straightenOp = draft.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
+      const angle = straightenOp?.kind === 'straighten' ? (straightenOp.angleMillidegrees * Math.PI) / 180_000 : 0;
+      const clamped = cropOutputRect(
+        { x: position.x, y: position.y, w: curRect.w, h: curRect.h },
+        source,
+        angle,
+        true,
+      );
+      const nextCrop = cropOperationFromRectV1(source, clamped, curRect.aspectWidth, curRect.aspectHeight);
+      return controller.host.repositionCrop?.(nextCrop) ?? false;
+    },
     async keep(review) {
       releaseReviewedPreview();
       const view = controller.client.getView();

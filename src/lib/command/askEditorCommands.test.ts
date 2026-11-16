@@ -110,6 +110,10 @@ const phrases: ReadonlyArray<readonly [string, string | null]> = [
   ['hello', null], ['what can you do', null], ['remove the car', null], ['remove the person', 'Subject'], ['delete the sky', null], ['warmer', null], ['golden hour', null],
   ['noir', null], ['cooler', null], ['cinematic', null], ['vintage', null],
   ['moody', null], ['dreamy', null], ['more dramatic', null], ['soft and romantic', null],
+  ['fix this', null], ['fix that', null], ['fix the photo', null], ['make this better', null],
+  ['improve it', null], ['make it look good', null],
+  ['clean it up for my shop', null], ['clean this up for the store', null],
+  ['clean this up for the listing', null], ['clean this up for the website', null],
 ];
 
 describe('everyday tool requests', () => {
@@ -204,4 +208,18 @@ it.each(['remove the car', 'reduce noise only in the sky', 'make a grain silo', 
 
 it.each([['the curves', 'Curves'], ['a vibrance', 'Vibrance'], ['an exposure', 'Exposure']])('ignores articles for uncurated command titles in %s', (words, title) => {
   expect(askEditorCommands(commands, words)[0]?.title).toBe(title);
+});
+
+it('offers Straighten ahead of Free Transform when the Straighten tool command is registered', () => {
+  const straighten = {
+    id: 'tool-options:crop:straighten',
+    title: 'Straighten',
+    group: 'Tool Options',
+    keywords: commandAliasKeywords('Straighten'),
+    enabled: true,
+    run: () => {},
+  };
+  for (const phrase of ['straighten', 'straighten it', 'level the horizon', 'fix the horizon']) {
+    expect(askEditorCommands([...commands, straighten], phrase)[0]?.id).toBe('tool-options:crop:straighten');
+  }
 });

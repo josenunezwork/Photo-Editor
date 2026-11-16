@@ -1,3 +1,6 @@
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { consolidateCreativeAssignmentClausesV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
+import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { creativeAssignmentOperationSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import {
@@ -23,29 +26,11 @@ const ORDER = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
 const NEUTRAL = CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1;
 const AMOUNT_FIELDS = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1;
 
-const EDGE_LEADING = ['can you', 'could you', 'would you', 'will you', 'actually', 'please', 'okay', 'and', 'also', 'then', 'but', 'now', 'so', 'ok'];
-const EDGE_TRAILING = ['thank you', 'thanks', 'please', 'thx'];
-
-function normalizeScopeText(raw: string): string {
-  let rest = raw.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ').replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/gu, '');
-  for (let changed = true; changed && rest.length > 0;) {
-    changed = false;
-    for (const word of EDGE_LEADING) {
-      if (rest.startsWith(`${word} `) || rest.startsWith(`${word},`)) {
-        rest = rest.slice(word.length).replace(/^[\s,]+/u, '');
-        changed = true;
-        break;
-      }
-    }
-    for (const word of EDGE_TRAILING) {
-      if (rest.endsWith(` ${word}`) || rest.endsWith(`,${word}`)) {
-        rest = rest.slice(0, -word.length).replace(/[\s,]+$/u, '');
-        changed = true;
-        break;
-      }
-    }
-  }
-  return rest;
+function normalizeScopeCandidates(raw: string): readonly string[] {
+  const repaired = repairAskSpellingV1(raw).text;
+  const keepJust = stripConversationalEdgesV1(repaired, { keepLeadingJust: true });
+  const stripped = stripConversationalEdgesV1(repaired);
+  return keepJust === stripped ? [keepJust] : [keepJust, stripped];
 }
 
 const SCOPE_PATTERNS: readonly Readonly<[RegExp, DraftScopeTargetV1]>[] = [
@@ -63,8 +48,9 @@ const SCOPE_PATTERNS: readonly Readonly<[RegExp, DraftScopeTargetV1]>[] = [
 /** Recognizes scope-redirecting follow-ups ("only the background", "keep the sky as it was") on the local route. */
 export function readDraftScopeFollowUpV1(text: string, origin: CreativeAssignmentAttemptV1['origin']): DraftScopeTargetV1 | null {
   if (origin !== 'local' || typeof text !== 'string') return null;
-  const cleaned = normalizeScopeText(text);
-  for (const [pattern, target] of SCOPE_PATTERNS) if (pattern.test(cleaned)) return target;
+  for (const cleaned of normalizeScopeCandidates(text)) {
+    for (const [pattern, target] of SCOPE_PATTERNS) if (pattern.test(cleaned)) return target;
+  }
   return null;
 }
 
@@ -325,6 +311,7 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
   const probeGraph: CreativeAssignmentGraphV1 = { ...request.graph, regions, operations };
 
   const submittedIds: string[] = [];
+  const submittedSlotKeys = new Set<string>();
   const nextClauses: CreativeAssignmentClauseV1[] = request.brief.clauses.filter(clause => {
     if (clause.support !== 'executable' || !clause.operation) return true;
     return base.operations.some(op => op.kind === clause.operation!.kind && sameScope(op.scope, clause.scope)
@@ -358,12 +345,14 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
       conflictsWith: [],
     });
     if (support === 'executable') {
+      submittedSlotKeys.add(`${scopeForOp.kind === 'whole-photo' ? 'global' : `region:${scopeForOp.regionId}`}:${kind}`);
       const slot = operations.findIndex(item => item.kind === kind && sameScope(item.scope, scopeForOp));
       const built: CreativeAssignmentOperationV1 = { ...entry.value, scope: { ...scopeForOp }, instanceId: entry.instanceId };
       if (slot >= 0) operations[slot] = built; else operations.push(built);
     }
   }
 
+  pruneNeutralCarriedOperationsV1(operations, submittedSlotKeys, AMOUNT_FIELDS);
   const usedRegionIds = new Set<string>(
     operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
   );
@@ -375,8 +364,14 @@ export function relocateDraftOperationsToScopeV1(input: Readonly<{
     s.kind === 'whole-photo' ? -1 : keptRegions.findIndex(r => r.regionId === s.regionId);
   operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 
+  const boundedSubmitted = submittedIds.slice(0, 8);
+  const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
+    clauses: nextClauses,
+    operations,
+    submittedIds: new Set(boundedSubmitted),
+  });
   const nextGraph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: keptRegions, operations });
-  const nextBrief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: nextClauses });
+  const nextBrief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
   if (!nextGraph || !nextBrief) return { code: 'refused', reason: 'invalid-input' };
-  return { code: 'interpreted', brief: nextBrief, graph: nextGraph, submittedClauseIds: Object.freeze(submittedIds) };
+  return { code: 'interpreted', brief: nextBrief, graph: nextGraph, submittedClauseIds: Object.freeze(boundedSubmitted) };
 }

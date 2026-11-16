@@ -332,6 +332,16 @@ function buildWindowedSelection(
   return scaled;
 }
 
+/**
+ * Keeps pre-downsampled draft textures (such as draft-resolution denoise layers) at viewport
+ * resolution instead of multiplying an already-reduced `sourceSize` by `scale` a second time.
+ */
+export function scaledDraftSourceAxis(sourceAxis: number, displayAxis: number, scale: number): number {
+  const scaledSource = Math.max(1, Math.round(sourceAxis * scale));
+  const scaledDisplay = Math.max(1, Math.round(displayAxis * scale));
+  return Math.min(Math.max(1, Math.round(sourceAxis)), Math.max(scaledSource, scaledDisplay));
+}
+
 export function windowAskDraftDocument(
   document: Document,
   window: AskDraftPreviewWindow,
@@ -351,7 +361,10 @@ export function windowAskDraftDocument(
       offset: cropped ? { x: 0, y: 0 } : { x: layer.offset.x * scale, y: layer.offset.y * scale },
       sourceSize: cropped
         ? { w: width, h: height }
-        : { w: Math.max(1, Math.round(layerSourceSize(layer).w * scale)), h: Math.max(1, Math.round(layerSourceSize(layer).h * scale)) },
+        : {
+            w: scaledDraftSourceAxis(layerSourceSize(layer).w, layer.size.w, scale),
+            h: scaledDraftSourceAxis(layerSourceSize(layer).h, layer.size.h, scale),
+          },
       size: cropped ? { w: width, h: height } : { w: layer.size.w * scale, h: layer.size.h * scale },
       ...(layer.quad ? { quad: { corners: layer.quad.corners.map(point => ({ x: point.x * scale, y: point.y * scale })) as unknown as typeof layer.quad.corners } } : {}),
       effects: scaleAdjustmentEffects(layer.effects, scale, croppedFullSize),

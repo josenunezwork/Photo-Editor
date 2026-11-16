@@ -13,6 +13,8 @@
  * titles do not collide.
  */
 
+import { stripConversationalEdgesV1 } from './requestNormalizer';
+
 function normalizeTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -310,6 +312,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'magnetic lasso': 'intelligent scissors edge snap magnetic livewire trace outline subject cut out select object',
   'magic wand': 'select similar contiguous wand auto',
   crop: 'trim cut frame crop photo reframe straighten level horizon composition',
+  straighten: 'straighten horizon level tilt crooked align vertical edge crop',
   brush: 'paint draw stroke',
   pencil: 'paint draw hard edge stroke',
   eraser: 'delete remove rub clear',
@@ -363,6 +366,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'gaussian blur': ['blur'],
   'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
   'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise', 'make it less grainy', 'less grainy', 'less grain', 'reduce grain'],
+  straighten: ['straighten', 'straighten it', 'level the horizon', 'straighten the horizon', 'fix the horizon', 'fix the tilt', 'level it'],
   'free transform': ['straighten it', 'level the horizon'],
   'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
   'crop: 4:3': ['crop 4:3'],
@@ -409,10 +413,9 @@ export function commandWordsWithoutArticles(query: string): string {
   return normalizeTitle(query).replace(/\b(?:the|a|an)\b/gu, ' ').replace(/\s+/gu, ' ').trim();
 }
 
+/** Conversational edges ("now", "please", "can you"…) come off through Ask's one shared normaliser, then articles. */
 export function normalizeCommandPhrase(query: string): string {
-  return commandWordsWithoutArticles(normalizeTitle(query)
-    .replace(/^(?:please |can you |could you )+/u, '')
-    .replace(/ please$/u, '')
+  return commandWordsWithoutArticles(stripConversationalEdgesV1(query)
     .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
     .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')
   );

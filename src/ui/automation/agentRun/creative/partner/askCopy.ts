@@ -109,6 +109,13 @@ export const ASK_COPY = Object.freeze({
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
   strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',
   strengthValue: (percent: number) => `${percent.toString()} %`,
+  straightenAngle: 'Straighten Angle',
+  straightenLess: 'Less Angle',
+  straightenMore: 'More Angle',
+  cropDraftFrame: (aw: number, ah: number, x: number, y: number) => aw > 0 && ah > 0
+    ? `Draft ${aw.toString()}:${ah.toString()} crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`
+    : `Draft crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`,
+  cropDraftDragHint: 'Drag to reposition crop before Keep',
   samePhoto: 'Same as your photo: nothing to keep', followUps: 'Next words',
 });
 
@@ -153,7 +160,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
   capacity: 'This photo or draft exceeds the currently supported resource limit.',
   // R110: the clause budget is not a resource limit, and the answer to it is not the same answer.
-  'clause-budget': 'This asks for more changes than one request can carry. Send it in smaller parts, or withdraw a part you no longer need.',
+  'clause-budget': 'This asks for more changes than one request can carry. Send the rest in a follow-up.',
   cancelled: 'The action was cancelled. Your request is retained.',
   busy: 'Wait for this step to finish, then try again.',
   'permission-required': 'Review what will be shared before using a model.',
@@ -306,6 +313,13 @@ export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([
 export const ASK_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'more', label: 'A bit more', text: 'A bit more' }),
   Object.freeze({ id: 'less', label: 'A bit less', text: 'A bit less' }),
+  Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
+]);
+
+export const ASK_CROP_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
+  Object.freeze({ id: 'tighter', label: 'A bit tighter', text: 'A bit tighter' }),
+  Object.freeze({ id: 'wider', label: 'Wider', text: 'Wider' }),
+  Object.freeze({ id: 'landscape', label: 'Make it landscape', text: 'Make it landscape' }),
   Object.freeze({ id: 'undo', label: 'Undo that', text: 'Undo that' }),
 ]);
 

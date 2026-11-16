@@ -18,12 +18,9 @@ function operations(text: string, graph = EMPTY, stats = measured(100)) {
   return result.graph.operations;
 }
 
-it.each(['reduce the noise', 'reduce noise', 'make it less grainy', 'less grain', 'clean up the noise', 'denoise'])('offers denoise for %s without inventing film grain', text => {
-  const result = interpret(text);
-  expect(result.code).toBe('interpreted');
-  if (result.code !== 'interpreted') throw new Error(result.code);
-  expect(result.graph.operations).toEqual([]);
-  expect(result.brief.clauses[0]?.support).toBe('guided');
+// The on-device denoise draft answers every noise phrasing; the Denoise tool is only the fallback when no draft can run.
+it.each(['reduce the noise', 'reduce noise', 'make it less grainy', 'less grain', 'clean up the noise', 'denoise'])('drafts denoise for %s without inventing film grain', text => {
+  expect(operations(text).map(op => op.kind)).toEqual(['denoise']);
 });
 it.each(['make it less grainy', 'less grain'])('reduces existing film grain for %s', text => {
   const graph: CreativeAssignmentGraphV1 = { ...EMPTY, operations: [{ kind: 'film-grain', grainPermille: 200, scope: { kind: 'whole-photo' }, instanceId: 'grain' }] };

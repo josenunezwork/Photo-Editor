@@ -1,0 +1,276 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  cropRectFromOperationV1,
+  formatStraightenDegreesV1,
+  type CropOperationValueV1,
+} from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { useEditorStore } from '@/state/editorStore';
+import { cropOutputRect } from '@/tools/cropGeometry';
+import { ASK_COPY } from './askCopy';
+
+const CANVAS_AREA_ID = 'canvas-workspace';
+
+function useCanvasArea(): HTMLElement | null {
+  const [host, setHost] = useState<HTMLElement | null>(() =>
+    typeof globalThis.document !== 'undefined' ? globalThis.document.getElementById(CANVAS_AREA_ID) : null,
+  );
+  useEffect(() => {
+    setHost(current => current ?? globalThis.document.getElementById(CANVAS_AREA_ID));
+  }, []);
+  return host;
+}
+
+export interface AskCropDraftOverlayProps {
+  readonly crop: CropOperationValueV1;
+  readonly angleMillidegrees?: number;
+  readonly disabled?: boolean;
+  readonly holding?: boolean;
+  readonly onReposition?: (position: Readonly<{ x: number; y: number }>) => boolean | void;
+}
+
+interface DragOrigin {
+  readonly pointerId: number;
+  readonly startClientX: number;
+  readonly startClientY: number;
+  readonly startX: number;
+  readonly startY: number;
+}
+
+/**
+ * Draws the Ask draft crop frame over `#canvas-workspace`: the kept rectangle stays at full
+ * brightness while the excluded photo margin is dimmed, and dragging or pressing Arrow keys
+ * repositions the frame before Keep without mutating the document.
+ */
+export function AskCropDraftOverlay({
+  crop,
+  angleMillidegrees = 0,
+  disabled = false,
+  holding = false,
+  onReposition,
+}: AskCropDraftOverlayProps) {
+  const host = useCanvasArea();
+  const document = useEditorStore(state => state.document);
+  const viewport = useEditorStore(state => state.viewport);
+  useEditorStore(state => state.canvasSize);
+
+  const [dragPos, setDragPos] = useState<Readonly<{ x: number; y: number }> | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const originRef = useRef<DragOrigin | null>(null);
+
+  const cropSignature = `${crop.leftPixels}:${crop.topPixels}:${crop.rightPixels}:${crop.bottomPixels}:${crop.aspectWidth}:${crop.aspectHeight}:${angleMillidegrees}`;
+  useEffect(() => {
+    if (!originRef.current) setDragPos(null);
+  }, [cropSignature]);
+
+  if (!host || !document || holding || !(viewport.zoom > 0) || !Number.isFinite(viewport.panX) || !Number.isFinite(viewport.panY)) {
+    return null;
+  }
+
+  const angle = (angleMillidegrees * Math.PI) / 180_000;
+  const rawRect = cropRectFromOperationV1(document, crop);
+  const committedRect = cropOutputRect(
+    { x: rawRect.x, y: rawRect.y, w: rawRect.w, h: rawRect.h },
+    document,
+    angle,
+    true,
+  );
+  const rect = dragPos
+    ? cropOutputRect({ x: dragPos.x, y: dragPos.y, w: committedRect.w, h: committedRect.h }, document, angle, true)
+    : committedRect;
+
+  const uncropped = rect.x === 0 && rect.y === 0 && rect.w >= document.width && rect.h >= document.height;
+  if (uncropped) return null;
+
+  const movable = !disabled && Boolean(onReposition) && (rect.w < document.width || rect.h < document.height);
+
+  const docLeft = viewport.panX;
+  const docTop = viewport.panY;
+  const docWidth = document.width * viewport.zoom;
+  const docHeight = document.height * viewport.zoom;
+  const docRight = docLeft + docWidth;
+  const docBottom = docTop + docHeight;
+
+  const left = docLeft + rect.x * viewport.zoom;
+  const top = docTop + rect.y * viewport.zoom;
+  const width = rect.w * viewport.zoom;
+  const height = rect.h * viewport.zoom;
+  const right = left + width;
+  const bottom = top + height;
+
+  const bracket = Math.min(18, Math.max(8, Math.min(width, height) * 0.08));
+
+  const pointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || !movable) return;
+    const pointerId = event.pointerId ?? 0;
+    event.preventDefault();
+    event.stopPropagation();
+    try { event.currentTarget.setPointerCapture(pointerId); } catch { /* synthetic pointers may omit capture */ }
+    originRef.current = {
+      pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startX: rect.x,
+      startY: rect.y,
+    };
+    setDragging(true);
+    setDragPos({ x: rect.x, y: rect.y });
+  };
+
+  const pointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+    const origin = originRef.current;
+    const pointerId = event.pointerId ?? 0;
+    if (!origin || origin.pointerId !== pointerId || !(viewport.zoom > 0)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const dx = (event.clientX - origin.startClientX) / viewport.zoom;
+    const dy = (event.clientY - origin.startClientY) / viewport.zoom;
+    const clamped = cropOutputRect(
+      { x: origin.startX + dx, y: origin.startY + dy, w: committedRect.w, h: committedRect.h },
+      document,
+      angle,
+      true,
+    );
+    setDragPos({ x: clamped.x, y: clamped.y });
+  };
+
+  const settleDrag = (event: PointerEvent<HTMLButtonElement>, commit: boolean) => {
+    const origin = originRef.current;
+    const pointerId = event.pointerId ?? 0;
+    if (!origin || origin.pointerId !== pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    originRef.current = null;
+    setDragging(false);
+    try { event.currentTarget.releasePointerCapture(pointerId); } catch { /* already released */ }
+    if (!commit) {
+      setDragPos(null);
+      return;
+    }
+    const dx = (event.clientX - origin.startClientX) / viewport.zoom;
+    const dy = (event.clientY - origin.startClientY) / viewport.zoom;
+    const clamped = cropOutputRect(
+      { x: origin.startX + dx, y: origin.startY + dy, w: committedRect.w, h: committedRect.h },
+      document,
+      angle,
+      true,
+    );
+    setDragPos({ x: clamped.x, y: clamped.y });
+    if (clamped.x !== committedRect.x || clamped.y !== committedRect.y) {
+      onReposition?.({ x: clamped.x, y: clamped.y });
+    }
+  };
+
+  const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (!movable) return;
+    const step = event.shiftKey ? 50 : 10;
+    const delta = event.key === 'ArrowLeft' ? { x: -step, y: 0 }
+      : event.key === 'ArrowRight' ? { x: step, y: 0 }
+        : event.key === 'ArrowUp' ? { x: 0, y: -step }
+          : event.key === 'ArrowDown' ? { x: 0, y: step }
+            : null;
+    if (!delta) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const clamped = cropOutputRect(
+      { x: rect.x + delta.x, y: rect.y + delta.y, w: committedRect.w, h: committedRect.h },
+      document,
+      angle,
+      true,
+    );
+    if (clamped.x !== rect.x || clamped.y !== rect.y) {
+      setDragPos({ x: clamped.x, y: clamped.y });
+      onReposition?.({ x: clamped.x, y: clamped.y });
+    }
+  };
+
+  const shieldPath = `M ${docLeft} ${docTop} H ${docRight} V ${docBottom} H ${docLeft} Z M ${left} ${top} H ${right} V ${bottom} H ${left} Z`;
+  const thirdW = width / 3;
+  const thirdH = height / 3;
+
+  return createPortal(
+    <div data-ask-crop-overlay="true" className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
+      <svg aria-hidden="true" className="pointer-events-none h-full w-full">
+        <path d={shieldPath} fill="rgba(0, 0, 0, 0.52)" fillRule="evenodd" data-ask-crop-shield="true" />
+        <rect x={left} y={top} width={width} height={height} fill="none" stroke="rgba(0, 0, 0, 0.55)" strokeWidth={2.5} />
+        <rect x={left} y={top} width={width} height={height} fill="none" stroke="rgba(255, 255, 255, 0.92)" strokeWidth={1.5} />
+        <g stroke={dragging ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.28)'} strokeWidth={1}>
+          <line x1={left + thirdW} y1={top} x2={left + thirdW} y2={bottom} />
+          <line x1={left + thirdW * 2} y1={top} x2={left + thirdW * 2} y2={bottom} />
+          <line x1={left} y1={top + thirdH} x2={right} y2={top + thirdH} />
+          <line x1={left} y1={top + thirdH * 2} x2={right} y2={top + thirdH * 2} />
+        </g>
+        <path
+          d={`M ${left} ${top + bracket} V ${top} H ${left + bracket} M ${right - bracket} ${top} H ${right} V ${top + bracket} M ${left} ${bottom - bracket} V ${bottom} H ${left + bracket} M ${right - bracket} ${bottom} H ${right} V ${bottom - bracket}`}
+          fill="none"
+          stroke="rgba(255, 255, 255, 1)"
+          strokeWidth={3}
+        />
+      </svg>
+      <button
+        type="button"
+        data-ask-crop-frame="true"
+        data-ask-crop-x={rect.x}
+        data-ask-crop-y={rect.y}
+        data-ask-crop-w={rect.w}
+        data-ask-crop-h={rect.h}
+        aria-label={ASK_COPY.cropDraftFrame(crop.aspectWidth, crop.aspectHeight, rect.x, rect.y)}
+        title={movable ? ASK_COPY.cropDraftDragHint : undefined}
+        disabled={!movable}
+        onPointerDown={pointerDown}
+        onPointerMove={pointerMove}
+        onPointerUp={event => settleDrag(event, true)}
+        onPointerCancel={event => settleDrag(event, false)}
+        onKeyDown={keyDown}
+        style={{
+          left,
+          top,
+          width,
+          height,
+          cursor: movable ? (dragging ? 'grabbing' : 'grab') : 'default',
+          touchAction: 'none',
+        }}
+        className={`focus-ring absolute border-0 bg-transparent p-0 ${movable ? 'pointer-events-auto' : 'pointer-events-none'}`}
+      />
+    </div>,
+    host,
+  );
+}
+
+const STEP_BUTTON_CLASS = 'focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-panel text-[14px] leading-none text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
+
+export function AskStraightenNudgeControl({
+  angleMillidegrees,
+  disabled,
+  onNudge,
+}: Readonly<{
+  angleMillidegrees: number;
+  disabled: boolean;
+  onNudge: (direction: 'less' | 'more') => void;
+}>) {
+  return (
+    <div role="group" aria-label={ASK_COPY.straightenAngle} data-ask-straighten-nudge="true" className="flex shrink-0 items-center gap-1.5">
+      <button
+        type="button"
+        className={STEP_BUTTON_CLASS}
+        aria-label={ASK_COPY.straightenLess}
+        title={ASK_COPY.straightenLess}
+        data-ask-straighten-step="less"
+        disabled={disabled}
+        onClick={() => onNudge('less')}
+      >−</button>
+      <span data-ask-straighten-value="true" className="min-w-14 text-center text-[11px] tabular-nums text-secondary">
+        {formatStraightenDegreesV1(angleMillidegrees)}
+      </span>
+      <button
+        type="button"
+        className={STEP_BUTTON_CLASS}
+        aria-label={ASK_COPY.straightenMore}
+        title={ASK_COPY.straightenMore}
+        data-ask-straighten-step="more"
+        disabled={disabled || Math.abs(angleMillidegrees) >= 45000}
+        onClick={() => onNudge('more')}
+      >+</button>
+    </div>
+  );
+}
