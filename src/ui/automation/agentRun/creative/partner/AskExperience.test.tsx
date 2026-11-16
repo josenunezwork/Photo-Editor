@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
@@ -1355,4 +1356,20 @@ it('keeps background starters reachable as plain buttons before thumbnails arriv
   expect(reason.className).not.toContain('sr-only');
   fireEvent.blur(disabledBlur);
   expect(reason.className).toContain('sr-only');
+});
+
+it('keeps engine candidate count in More Options and out of the request composer', () => {
+  const mounted = render(<AskExperience {...props()} />);
+  const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+  const group = within(options).getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel });
+  expect(group.closest('form')).toBeNull();
+  expect(group.querySelectorAll('button')).toHaveLength(2);
+  expect(options.open).toBe(false);
+  mounted.rerender(<AskExperience {...props({ view: noSource() })} />);
+  expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
+  try {
+    mounted.rerender(<AskExperience {...props()} />);
+    expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
+  } finally { vi.stubGlobal('__AGENTIC_PROVIDERS__', true); }
 });
