@@ -1366,11 +1366,13 @@ export function ExportDialog({
   };
   const showNativeRegion = sourceCurrent && samplePreview !== null && (previewAt100 || !displayedPreview.dataUrl);
   const previewImage = (
-    <div className={clsx('relative min-h-[180px] max-h-[min(300px,28vh)] flex-1 overflow-auto p-5', !previewAt100 && !showNativeRegion && 'grid place-items-center')} tabIndex={0} style={backdropStyle}>
+    // A viewport no taller than 760 px (1280 × 720) gives the frame 22vh so the whole preview card, its
+    // encoded size included, stays above the footer under the preset row; taller viewports keep 28vh.
+    <div className={clsx('relative min-h-[180px] max-h-[min(300px,28vh)] flex-1 overflow-auto p-5 [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]', !previewAt100 && !showNativeRegion && 'grid place-items-center')} data-export-preview-frame="true" tabIndex={0} style={backdropStyle}>
       {displayedPreview.dataUrl || sourceCurrent && samplePreview ? (
         <img
           alt={samplePreview && (previewAt100 || !displayedPreview.dataUrl) ? EXPORT_FLOW_COPY.samplePreview : (documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
-          className={clsx('rounded-sm shadow-xl shadow-black/25', !previewAt100 && !showNativeRegion && 'max-h-[min(260px,24vh)] max-w-full object-contain')}
+          className={clsx('rounded-sm shadow-xl shadow-black/25', !previewAt100 && !showNativeRegion && 'max-h-[min(260px,24vh)] max-w-full object-contain [@media(max-height:760px)]:max-h-[calc(22vh-40px)]')}
           style={showNativeRegion && samplePreview ? { maxWidth: 'none', width: samplePreview.width, height: samplePreview.height } : previewAt100 ? { maxWidth: 'none', width: Math.max(1, Math.round((displayedPreview.width ?? 1) * activeTarget.scale)) } : undefined}
           draggable={false}
           decoding="async"
@@ -1490,7 +1492,7 @@ export function ExportDialog({
                 className="focus-ring min-h-8 shrink-0 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
             </div> : null}
-            {!successfulCompletion ? <section className="shrink-0 space-y-2 border-b border-border px-4 py-3">
+            {!successfulCompletion ? <section className="shrink-0 space-y-2 border-b border-border px-4 py-3 [@media(max-height:760px)]:py-2">
               <label className="flex items-center gap-3 text-[11px] text-secondary">
                 <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
                 <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"

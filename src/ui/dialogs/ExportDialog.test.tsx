@@ -442,6 +442,18 @@ describe('ExportDialog', () => {
     expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL);
   });
 
+  it('caps the preview frame on a short viewport so the encoded size stays above the footer', async () => {
+    renderExportDialog({ initialFormat: 'jpeg' });
+    const frame = await waitFor(() => {
+      const element = document.querySelector('[data-export-preview-frame="true"]');
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    // The browser journey at 1280 × 720 (export-decisions.editor-canary.spec.ts) measures the result.
+    expect(frame.className).toContain('[@media(max-height:760px)]:max-h-[22vh]');
+    expect(frame.className).toContain('[@media(max-height:760px)]:min-h-[150px]');
+  });
+
   it.each(['jpeg', 'webp'] as const)('labels an eligible %s encoder rejection as an encoding fallback', async (format) => {
     encodeMocks.encodePixelsToBlob.mockRejectedValueOnce(new Error('Encoder rejected this preview.'));
 
