@@ -14,15 +14,14 @@ interface PanelProps {
   onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
   headerButtonRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
-  compact?: boolean;
   workingHeight?: number;
 }
 
-export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children, scrollGroup, compact, workingHeight }: PanelProps) {
+export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children, scrollGroup, workingHeight }: PanelProps) {
   const contentId = useId();
   // Inspector fills its group before the specialist panels that follow in the group scroll.
   const expandedClassName = title === 'Layers' ? 'min-h-[216px] flex-[2]'
-    : title === 'Inspector' ? 'h-full shrink-0' : workingHeight ? 'shrink-0' : compact ? 'h-[37px] shrink-0' : 'min-h-[84px] flex-1';
+    : title === 'Inspector' ? 'h-full shrink-0' : workingHeight ? 'shrink-0' : 'min-h-[84px] flex-1';
   const layoutClassName = scrollGroup ? ' flex flex-col ' + (collapsed ? 'shrink-0' : expandedClassName) : '';
 
   return (

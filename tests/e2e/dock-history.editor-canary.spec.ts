@@ -71,7 +71,7 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
       await page.getByRole('button', { name: /^Expand Color panel/ }).click();
       const spectrum = page.getByRole('group', { name: 'Color spectrum with saturation, value, and hue controls' });
       await expect(spectrum).toBeVisible();
-      expect(await page.getByRole('region', { name: 'History', exact: true }).evaluate(element => element.parentElement!.getBoundingClientRect().height)).toBe(37);
+      expect(await page.getByRole('button', { name: /^Expand History panel/ }).evaluate(element => element.closest('section')!.getBoundingClientRect().height)).toBe(37);
       for (const control of [spectrum, page.locator('#color-panel-active-hex'),
         page.getByRole('spinbutton', { name: 'Foreground blue channel', exact: true })]) {
         await expect.poll(() => control.evaluate(element => {
@@ -80,6 +80,10 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
           return box.top >= viewport.top && box.bottom <= viewport.bottom;
         })).toBe(true);
       }
+      await expect(page.getByRole('region', { name: 'History', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: /^Expand History panel/ }).click();
+      await expectCurrentVisible(page);
+      await page.getByRole('button', { name: /^Expand Color panel/ }).click();
       const layers = page.getByRole('region', { name: 'Layers', exact: true });
       await expect(layers).toBeInViewport();
       await expect.poll(() => page.locator('[data-layer-list-scroll]').evaluate(element => element.clientHeight)).toBeGreaterThanOrEqual(53);

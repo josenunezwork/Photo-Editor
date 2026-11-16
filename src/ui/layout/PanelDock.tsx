@@ -223,7 +223,8 @@ export function PanelDock({
   // An unsaved split gives the selected adjustment's primary control a continuous viewport;
   // `proPanelDockStackHeight` decides how many layer rows stay beside it.
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
-  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || !collapsedPanels.color ? 37 : 84) + (collapsedPanels.color ? 37 : colorHeight);
+  const colorPriority = !customProSplit && !collapsedPanels.color;
+  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : 84) + (collapsedPanels.color ? 37 : colorHeight);
   const effectiveSplitPercent = customProSplit ? proSplitPercent : defaultSplitPercent;
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -629,11 +630,15 @@ export function PanelDock({
         </Panel>
         <Panel
           badge={panelDockBadgeMeta('history', badgeInput)}
-          collapsed={collapsedPanels.history}
+          collapsed={collapsedPanels.history || colorPriority}
           headerButtonRef={panelHeaderRef('history')}
-          onToggle={togglePanelHeader('history')}
+          onToggle={event => {
+            if (colorPriority && !event.altKey) {
+              togglePanel('color');
+              if (collapsedPanels.history) togglePanel('history');
+            } else togglePanelHeader('history')(event);
+          }}
           title="History"
-          compact={!customProSplit && !collapsedPanels.color}
         >
           <HistoryPanel />
         </Panel>
