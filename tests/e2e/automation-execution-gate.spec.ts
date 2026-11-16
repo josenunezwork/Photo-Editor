@@ -206,6 +206,21 @@ test('serializes direct and DOM automation mutations behind an ordinary delayed 
         });
       }
     };
+    // Opens now decode in a module worker (src/lib/image/decodeWorkerClient.ts),
+    // where neither hook above is visible. Hold the decode request at the worker
+    // boundary: the decode is in flight and unanswered until released.
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      private readonly holdsDecode: boolean;
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.holdsDecode = String(url).includes('/decode.worker');
+      }
+      override postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions): void {
+        if (!this.holdsDecode) { super.postMessage(message, transfer as StructuredSerializeOptions); return; }
+        void holdDecode().then(() => super.postMessage(message, transfer as StructuredSerializeOptions));
+      }
+    };
   });
 
   try {
@@ -654,6 +669,21 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
             transform(chunk, controller) { controller.enqueue(chunk); },
           })),
         });
+      }
+    };
+    // Opens now decode in a module worker (src/lib/image/decodeWorkerClient.ts),
+    // where neither hook above is visible. Hold the decode request at the worker
+    // boundary: the decode is in flight and unanswered until released.
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      private readonly holdsDecode: boolean;
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.holdsDecode = String(url).includes('/decode.worker');
+      }
+      override postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions): void {
+        if (!this.holdsDecode) { super.postMessage(message, transfer as StructuredSerializeOptions); return; }
+        void holdDecode().then(() => super.postMessage(message, transfer as StructuredSerializeOptions));
       }
     };
   });
