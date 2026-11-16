@@ -22,7 +22,7 @@ describe('set look recipe handoff', () => {
   it('saves the existing recipe format referencing a checked device-local preset', () => {
     const recipe = saveAskSetRecipe(look(), 'My catalogue');
     expect(recipe?.name).toBe('My catalogue');
-    expect(recipe?.steps).toEqual([{ type: 'apply-look-preset', presetId: state.customPresets[0]!.id }]);
+    expect(recipe?.steps).toEqual([{ type: 'apply-look-preset', presetId: state.customPresets[0]!.id }, { type: 'export', export: { format: 'png', fileSuffix: 'edited' } }]);
     expect(state.customPresets[0]?.nodes[0]?.params).toMatchObject({ temperature: .2, tint: 0 });
   });
   it('compensates proven append failures, and uncertain retries reuse one preset identity', () => {

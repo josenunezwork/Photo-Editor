@@ -88,7 +88,9 @@ test('a kept local look previews each selected photo and applies one undoable co
   await expect(host.getByRole('heading', { name: ASK_COPY.title, exact: true })).toBeVisible();
   await openCpFixtureAsDocument(page, 'Recipe target photo');
   const run = await page.evaluate(async id => window.gimpshopAutomation!.runRecipeById(id), recipeId);
-  expect(run.steps).toHaveLength(1);
+  expect(run.steps).toHaveLength(2);
+  expect(run.steps[1]?.type).toBe('export');
+  expect(run.exportFiles).toHaveLength(1);
   expect(run.steps[0]?.status).toBe('ran');
   const replayed = await readCcDocument(page);
   expect(replayed?.undo).toBe(1);
