@@ -10,6 +10,7 @@ import { PROJECT_PHOTO_QUERY_COPY, projectPhotoShownCount } from '@/ui/projects/
 import { EMPTY_PROJECT_PHOTO_QUERY } from '@/ui/projects/projectPhotoQueryModel';
 
 import {
+  openProjectPhotoDetails,
   collectBrowserErrors,
   dropImagePngsOnto,
   expectProjectHub,
@@ -139,11 +140,11 @@ test('rates and flags documents by real click, filters to picks, exports them, a
   // REAL mouse clicks only — synthetic .click() cannot detect pointer-capture
   // swallowing (IMP8 bugs b876710/e9a84cd). Playwright's locator.click() drives
   // trusted browser input, so these both set state AND exercise the seal.
-  await tile(docs[0].id).locator('[data-project-doc-rating-star="4"]').click();
+  await (await openProjectPhotoDetails(page, tile(docs[0].id))).locator('[data-project-doc-rating-star="4"]').click();
   await expect(tile(docs[0].id)).toHaveAttribute('data-project-doc-rating', '4');
 
   // The flag toggle cycles none → pick → reject → none; one click lands on pick.
-  await tile(docs[1].id).locator('[data-project-doc-flag-toggle]').click();
+  await (await openProjectPhotoDetails(page, tile(docs[1].id))).locator('[data-project-doc-flag-toggle]').click();
   await expect(tile(docs[1].id)).toHaveAttribute('data-project-doc-flag', 'pick');
 
   // UX4 E3-2, copy half — the Cull trigger names the set the lightbox will walk.
@@ -370,6 +371,7 @@ test('saves a document version from the Project panel, then opens a copy and res
   await gotoProjects(page);
   const detail = await openProjectDetail(page, project.id);
 
+  await openProjectPhotoDetails(page, detail.locator('[data-project-doc-tile]').first());
   const versionsButton = detail.locator('[data-doc-versions]');
   await expect(versionsButton).toHaveAttribute('aria-label', /\(1\)/);
 
@@ -389,6 +391,7 @@ test('saves a document version from the Project panel, then opens a copy and res
   await expectProjectHub(page);
   await gotoProjects(page);
   const detailAgain = await openProjectDetail(page, project.id);
+  await openProjectPhotoDetails(page, detailAgain.locator('[data-project-doc-tile]').first());
   await detailAgain.locator('[data-doc-versions]').click();
   await expect(page.locator('[data-doc-versions-popover]')).toBeVisible();
   await page.locator('[data-doc-version-restore]').first().click();
@@ -498,7 +501,7 @@ test('exports a project as a portable .gimpshoproj and re-imports it with a dedu
   const docs = await seedDocumentsByDrop(page, project.id, ['keeper.png', 'maybe.png']);
 
   // Rate a document so the roundtrip can prove editorial metadata survives.
-  await page.locator(`[data-project-doc-tile="${docs[0].id}"] [data-project-doc-rating-star="4"]`).click();
+  await (await openProjectPhotoDetails(page, page.locator(`[data-project-doc-tile="${docs[0].id}"]`))).locator('[data-project-doc-rating-star="4"]').click();
   await expect(page.locator(`[data-project-doc-tile="${docs[0].id}"]`)).toHaveAttribute('data-project-doc-rating', '4');
 
   // Export → capture the download and stage it for the import file input.
@@ -551,7 +554,7 @@ test('a hub-search jump inside the open project reveals a document the active fi
 
   const tile = (id: string) => page.locator(`[data-project-doc-tile="${id}"]`);
   // The flag toggle cycles none → pick → reject; two real clicks land on reject.
-  const flagToggle = tile(docs[0].id).locator('[data-project-doc-flag-toggle]');
+  const flagToggle = (await openProjectPhotoDetails(page, tile(docs[0].id))).locator('[data-project-doc-flag-toggle]');
   await flagToggle.click();
   await expect(tile(docs[0].id)).toHaveAttribute('data-project-doc-flag', 'pick');
   await flagToggle.click();

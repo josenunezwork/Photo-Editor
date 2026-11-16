@@ -1,0 +1,29 @@
+import { mutateProject, type ProjectMutationResult } from './libraryDb';
+import type { LibraryProject } from './types';
+
+export interface PhotoNameChange { id: string; before: string; after: string }
+export interface PhotoRenameRequest { projectId: string; createdAt: number; changes: readonly PhotoNameChange[] }
+
+export function photoNameChanges(refs: readonly { id: string; title: string }[], pattern: string): PhotoNameChange[] {
+  const name = pattern.trim();
+  if (!name || name.length > 256) return [];
+  return refs.map((ref, index) => ({ id: ref.id, before: ref.title, after: name.replaceAll('{n}', String(index + 1)).slice(0, 256) }));
+}
+
+/** One native metadata transaction renames the entire selection or refuses it, including Undo. */
+export function renamedProject(project: LibraryProject, request: PhotoRenameRequest, undo = false): LibraryProject | null {
+  if (project.id !== request.projectId || project.createdAt !== request.createdAt || request.changes.length === 0
+    || new Set(request.changes.map(change => change.id)).size !== request.changes.length) return null;
+  const byId = new Map(project.documents.map(ref => [ref.id, ref]));
+  for (const change of request.changes) {
+    const name = undo ? change.before : change.after;
+    if (!name.trim() || name.length > 256 || byId.get(change.id)?.title !== (undo ? change.after : change.before)) return null;
+  }
+  const names = new Map(request.changes.map(change => [change.id, undo ? change.before : change.after]));
+  return { ...project, updatedAt: Math.max(Date.now(), project.updatedAt + 1),
+    documents: project.documents.map(ref => names.has(ref.id) ? { ...ref, title: names.get(ref.id)! } : ref) };
+}
+
+export function renameProjectPhotos(request: PhotoRenameRequest, undo = false): Promise<ProjectMutationResult> {
+  return mutateProject(request.projectId, project => renamedProject(project, request, undo));
+}

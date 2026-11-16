@@ -1,0 +1,32 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useLibraryStore } from '@/state/libraryStore';
+import type { LibraryProject } from '@/lib/library/types';
+import { useProjectGridMetadata } from './useProjectGridMetadata';
+import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
+const initial = useLibraryStore.getState();
+afterEach(() => { cleanup(); useLibraryStore.setState(initial); });
+describe('direct grid review keys', () => {
+  it('reserves one metadata write and confirms the returned value without creating a bulk report', async () => {
+    const finish = vi.fn();
+    const project: LibraryProject = { id: 'a', name: 'A', createdAt: 1, updatedAt: 1, documents: [{ id: 'photo', title: 'Photo', width: 8, height: 8, layerCount: 1,
+      addedAt: 1, thumbnail: null, source: { kind: 'placeholder', reason: 'remote-pending' }, rating: 4 }] };
+    const rate = vi.fn(async () => ({ status: 'changed' as const, project }));
+    useLibraryStore.setState({ setDocumentRating: rate });
+    const hook = renderHook(() => useProjectGridMetadata('a', () => ({ current: () => true, finish })));
+    act(() => hook.result.current.rate('photo', 4));
+    await waitFor(() => expect(hook.result.current.status).toEqual({ error: false, message: COPY.metadataSaved }));
+    expect(rate).toHaveBeenCalledWith('a', 'photo', 4); expect(finish).toHaveBeenCalledOnce();
+    act(() => hook.result.current.rate('missing-photo', 4));
+    await waitFor(() => expect(hook.result.current.status).toEqual({ error: true, message: COPY.metadataFailed }));
+  });
+  it('shows write failures and releases the reservation', async () => {
+    const finish = vi.fn();
+    useLibraryStore.setState({ setDocumentFlag: vi.fn(async () => { throw new Error('storage unavailable'); }) });
+    const hook = renderHook(() => useProjectGridMetadata('a', () => ({ current: () => true, finish })));
+    act(() => hook.result.current.flag('photo', 'pick'));
+    await waitFor(() => expect(hook.result.current.status?.error).toBe(true));
+    expect(finish).toHaveBeenCalledOnce();
+  });
+});

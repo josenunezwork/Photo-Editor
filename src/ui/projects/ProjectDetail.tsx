@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, ImageIcon, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -25,7 +25,13 @@ import {
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { ProjectGridThumbnail } from './ProjectGridThumbnail';
+import { ProjectQuickLook } from './ProjectQuickLook';
+import { useProjectGridMetadata } from './useProjectGridMetadata';
+import { useProjectGridInteraction } from './useProjectGridInteraction';
+import { useProjectPhotoRename } from './ProjectPhotoRename';
+import { PROJECT_GRID_COPY } from './projectGridCopy';
+import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import {
   editsSinceAdded,
@@ -198,13 +204,6 @@ export function canAutomateProject(documentCount: number, ingestBusy: boolean): 
   return documentCount > 0 && !ingestBusy;
 }
 
-/** Unrated controls stay discoverable on touch devices while retaining fine-pointer hover disclosure. */
-export function cullControlsVisibilityClass(rating: number | null): string {
-  return rating === null
-    ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100'
-    : '';
-}
-
 /**
  * Mirror ProjectPanel's exact-snapshot linkage after the editor has accepted
  * the hydrated tab. Handle-source and failed snapshot opens deliberately leave
@@ -343,8 +342,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   const [sizeBytes, setSizeBytes] = useState<number | null>(null);
   const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
 
-  // --- Ephemeral culling view state (never persisted) ---
-  const [docSort, setDocSort] = useState<DocumentSortOrder>('added');
+  // Project view preferences stay local and survive editor visits.
+  const [docSort, setDocSort] = useState<DocumentSortOrder>(() => readProjectGridView(project.id).sort);
   const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
@@ -469,6 +468,17 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
+  const photoRename = useProjectPhotoRename(project, selection.reserveWork);
+  const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
+  const grid = useProjectGridInteraction({
+    projectId: project.id, shown: visibleDocuments, selected: selection.ids, pane: tileCull.paneRef,
+    busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
+    select: selection.selectOnly, selectedPhotos: () => captureSelectedDocuments(),
+    open: ref => { if (ref.source.kind !== 'placeholder') void handleOpenDocument(ref); },
+    rename: photoRename.begin, undo: photoRename.undo,
+    rate: (ref, value) => gridMetadata.rate(ref.id, value),
+    flag: (ref, value) => gridMetadata.flag(ref.id, value),
+  });
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
   const openSession = useProjectOpenSessionWorkflow({
@@ -567,7 +577,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     setBriefOpen(false);
     setContextOpen(false);
     setNotesOpen(retainedNotes !== null || notesDefaultOpen(project.notes));
-    setDocSort('added');
+    setDocSort(readProjectGridView(project.id).sort);
     setRemoveRejectsOpen(false);
     setRestoreTarget(null);
     // Cull is now global store state (a full-bleed sibling of the hub); close any
@@ -598,8 +608,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
-  }, [archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
+    onDialogOpenChange(photoRename.open || grid.quickLook !== null || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
+  }, [photoRename.open, grid.quickLook, archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -1309,6 +1319,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       data-project-ingest-drop="true"
       onPointerDownCapture={tileCull.cancelFocus}
       ref={tileCull.paneRef}
+      onScroll={grid.onScroll}
       onDragLeave={(event) => {
         if (event.currentTarget === event.target) {
           setDragActive(false);
@@ -1511,12 +1522,19 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
               <Select
                 className="h-8 [@media(pointer:coarse)]:min-h-11"
                 label="Sort documents"
-                onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); }}
+                onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); writeProjectGridView(project.id, { sort: value as DocumentSortOrder }); grid.setSort(value as DocumentSortOrder); }}
                 options={DOCUMENT_SORT_OPTIONS}
                 value={docSort}
               />
             </div>
             {selectionToggle}
+            <label className="flex items-center gap-1 text-[11px] text-secondary">{PROJECT_GRID_COPY.size}
+              <input aria-label={PROJECT_GRID_COPY.size} className="w-16 accent-accent" type="range" min={0} max={2} step={1}
+                value={grid.scope.size} onChange={event => grid.setSize(Number(event.currentTarget.value))} />
+              <span className="w-3">{PROJECT_GRID_COPY.sizes[grid.scope.size]}</span>
+            </label>
+            <label className="flex items-center gap-1 text-[11px] text-secondary"><input type="checkbox" checked={grid.scope.square}
+              onChange={event => grid.setSquare(event.currentTarget.checked)} />{PROJECT_GRID_COPY.square}</label>
           </ProjectPhotoFilterBar>
         ) : selectionToggle}
       </div>
@@ -1608,6 +1626,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
           subset.begin(ids, selection.ids.size - visibleSelectedCount, opener);
         }}
+        onRename={() => photoRename.begin(captureSelectedDocuments())}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
@@ -1666,6 +1685,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         onRetry={() => { if (selection.result?.operation.kind !== 'export' || actions) selection.retry(selectedExport); }}
         onDismiss={selection.dismiss} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} />
 
+      {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
+      {photoRename.notice}
+      {photoRename.dialog}
+      {grid.quickLook ? <ProjectQuickLook key={grid.quickLook.id} photo={grid.quickLook} onClose={grid.closeQuickLook} /> : null}
       <ProjectDocumentOpenStatus
         busy={working}
         onDismiss={documentOpenWorkflow.dismiss}
@@ -1676,6 +1699,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       <ProjectTileCullStatus outcome={tileCull.outcome} onDismiss={tileCull.dismiss} />
       <ProjectOpenSessionStatus status={openSession.status} onDismiss={openSession.dismiss} />
 
+      {project.documents.length > 0 ? <p className="mt-2 text-[10px] text-muted">{PROJECT_GRID_COPY.keyboard}</p> : null}
       {project.documents.length === 0 ? (
         <div
           className="mt-2 rounded border border-dashed border-border bg-input px-3 py-6 text-center text-[12px] text-muted"
@@ -1697,7 +1721,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         </div>
       ) : (
         <div
-          className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 max-sm:grid-cols-1"
+          className="mt-2 grid items-start gap-2"
+          ref={grid.gridRef}
+          style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))` }}
           data-project-doc-grid="true"
         >
           {visibleDocuments.map((ref) => {
@@ -1721,7 +1747,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             return (
               <div
                 className={
-                  'group flex flex-col overflow-hidden rounded border bg-panel-raised '
+                  'group relative flex min-w-0 flex-col rounded border bg-panel-raised '
+                  + (selection.ids.has(ref.id) ? 'ring-2 ring-accent ' : '')
                   + (searchHitRefId === ref.id
                     ? 'border-accent ring-2 ring-accent'
                     : 'border-border')
@@ -1732,43 +1759,29 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                 data-project-doc-flag={flag ?? 'none'}
                 key={ref.id}
               >
-                {selection.enabled ? <label className="flex min-h-7 cursor-pointer items-center gap-2 border-b border-border px-2 py-1 text-[11px] text-secondary [@media(pointer:coarse)]:min-h-11">
-                  <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selection.ids.has(ref.id)}
-                    className="focus-ring h-4 w-4 shrink-0 accent-accent" disabled={working}
-                    onChange={() => selection.toggle(ref.id)} type="checkbox" />
-                  <span className="min-w-0 break-words">{PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)}</span>
-                </label> : null}
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
-                  {isBoundedLocalLibraryThumbnail(ref.thumbnail) ? (
-                    <img
-                      alt=""
-                      className="h-full w-full object-cover"
-                      data-project-doc-thumbnail={ref.id}
-                      src={ref.thumbnail}
-                    />
-                  ) : (
-                    <div className="grid h-full w-full place-items-center text-muted">
-                      <ImageIcon aria-hidden="true" className="h-7 w-7" />
-                    </div>
-                  )}
-                  {/* (D2) Source badge only for the notable provenances — File and
-                      On another device; snapshot tiles carry none. */}
-                  {shouldShowSourceBadge(ref) ? (
+                <div className="relative w-full overflow-hidden rounded-t bg-neutral-900" style={{ height: grid.scope.square ? undefined : grid.size.height, aspectRatio: grid.scope.square ? '1 / 1' : undefined }}>
+                  <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selection.ids.has(ref.id)}
+                    className="focus-ring absolute inset-0 h-full w-full" type="button" data-project-photo-target={ref.id}
+                    tabIndex={grid.tabIndex(ref.id)} aria-disabled={working || undefined}
+                    onFocus={() => grid.focus(ref.id)} onKeyDown={event => grid.keyDown(event, ref)}
+                    onClick={event => { if (working) return; if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id); else selection.selectOnly(ref.id); }}
+                    onDoubleClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}>
+                    <ProjectGridThumbnail projectId={project.id} photo={ref} square={grid.scope.square} />
+                  </button>
+                  {selection.enabled ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selection.ids.has(ref.id)}
+                    className="focus-ring absolute left-1 top-1 z-10 h-4 w-4 accent-accent" disabled={working}
+                    onChange={() => selection.toggle(ref.id)} type="checkbox" /> : null}
+                  {/* Only unavailable sources need a warning over the photo itself. */}
+                  {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
                     <span
-                      className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-white"
+                      className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-white"
                       data-project-doc-badge={ref.source.kind}
                     >
                       {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
                     </span>
                   ) : null}
-                  {ref.source.kind === 'snapshot' ? (
-                    <span
-                      className="absolute bottom-1.5 right-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-white"
-                      data-project-doc-fidelity={ref.source.fidelity ?? 'legacy'}
-                    >
-                      {ref.source.fidelity === 'editable' ? 'Editable' : ref.source.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
-                    </span>
-                  ) : null}
+                  {edits !== null && edits > 0 ? <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[9px] text-white"
+                    data-project-doc-edits-badge={ref.id}>{countNoun(edits, 'edit')}</span> : null}
                   {/* ARIA 1.2 prohibits aria-label on a roleless span (role=generic),
                       so Chromium discarded the "Flagged …" name these badges carried.
                       The word itself stays in the accessible tree, and the flag toggle
@@ -1776,7 +1789,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                   {flagLabel ? (
                     <span
                       className={
-                        'absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary ' +
+                        'pointer-events-none absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary ' +
                         (flag === 'pick'
                           ? 'border-accent bg-accent-surface'
                           : 'border-danger bg-danger-surface')
@@ -1793,7 +1806,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                       shipped idiom, and the first time this name actually speaks. */}
                   {rating !== null ? (
                     <span
-                      className="numeric absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
+                      className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
                       data-project-doc-rating-badge={rating.toString()}
                     >
                       <span aria-hidden="true">{'★'.repeat(rating)}</span>
@@ -1801,10 +1814,21 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                     </span>
                   ) : null}
                 </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5 p-2.5">
-                  <span className="truncate text-[12px] font-medium text-primary" data-project-doc-title={ref.id}>
-                    {ref.title}
-                  </span>
+                <div className="flex h-7 min-w-0 items-center gap-1 px-1.5">
+                  <button className="focus-ring min-w-0 flex-1 truncate text-left text-[11px] text-primary" data-project-doc-title={ref.id}
+                    title={ref.title} type="button" onDoubleClick={() => { if (!working) photoRename.begin([ref]); }}
+                    onKeyDown={event => { if (event.key === 'F2') { event.preventDefault(); photoRename.begin([ref]); } }}>{ref.title}</button>
+                  <Popover.Root>
+                    <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} type="button"
+                      className="focus-ring h-5 w-5 shrink-0 rounded text-[12px] text-secondary hover:bg-hover">…</button></Popover.Trigger>
+                    <Popover.Portal container={tileCull.paneRef.current}><Popover.Content data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)} className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded border border-border bg-panel-raised p-3 shadow-xl">
+                    <div className="flex min-w-0 flex-col gap-1">
+                      {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
+                      <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
+                        onClick={() => photoRename.begin([ref])}>{PROJECT_GRID_COPY.rename}</button>
+                      {isSnapshot ? <span className="text-[10px] text-muted" data-project-doc-fidelity={ref.source.kind === 'snapshot' ? ref.source.fidelity ?? 'legacy' : undefined}>
+                        {ref.source.kind === 'snapshot' && ref.source.fidelity === 'editable' ? 'Editable' : ref.source.kind === 'snapshot' && ref.source.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
+                      </span> : null}
                   <span className="numeric text-[10px] text-muted">
                     {ref.width.toString()}×{ref.height.toString()} ·{' '}
                     {countNoun(ref.layerCount, 'layer')}
@@ -1827,19 +1851,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                       {`${countNoun(edits, 'edit')} since added`}
                     </span>
                   ) : null}
-                  {/* Compact culling controls: five rating stars + a flag toggle.
-                      In normal flow (not absolutely positioned) so no pointer-capture
-                      seal is needed; real-click e2e lands in wave 3.
-                      (D3) On an unrated tile the row is transparent until hover /
-                      keyboard focus enters the tile — DOM stays present so keyboard
-                      and Playwright actionability are unaffected; rated tiles always
-                      show their stars. */}
                   <div
                     aria-label={`Rate ${ref.title}`}
-                    className={
-                      'mt-1.5 flex items-center gap-0.5 transition-opacity duration-150 ease-pro '
-                      + cullControlsVisibilityClass(rating)
-                    }
+                    className="mt-1.5 flex items-center gap-0.5"
                     data-project-doc-cull-controls={ref.id}
                     role="group"
                   >
@@ -2044,6 +2058,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                       </button>
                     </Tooltip>
                   </div>
+                    </div>
+                    </Popover.Content></Popover.Portal>
+                  </Popover.Root>
                 </div>
               </div>
             );

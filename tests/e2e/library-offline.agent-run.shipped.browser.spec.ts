@@ -1,3 +1,4 @@
+import { openProjectPhotoDetails } from './helpers';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -413,6 +414,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   // Snapshot reopen: the real tile button must materialize the saved document
   // offline and preserve the decoded dimensions/identity exposed by the app.
   detail = await openProjectDetail(page, project.id);
+  await openProjectPhotoDetails(page, detail.locator(`[data-project-doc-tile="${documentId}"]`));
   await expect(
     detail.locator(`[data-project-doc-open="${documentId}"]`),
   ).toBeEnabled();
@@ -485,6 +487,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   await expect(importedDetail.locator('[data-project-doc-tile]')).toHaveCount(
     1,
   );
+  await openProjectPhotoDetails(page, importedDetail.locator(`[data-project-doc-tile="${importedDocument.id}"]`));
   await importedDetail.locator(`[data-project-doc-open="${importedDocument.id}"]`).click();
   await expect(page.locator('#project-hub')).toBeHidden();
   await library.runEditorCommand({ id: 'editor.window.project-hub' });
@@ -500,6 +503,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   // new head, giving restore a real pixel difference to reverse.
   await gotoProjects(page);
   detail = await openProjectDetail(page, project.id);
+  await openProjectPhotoDetails(page, detail.locator(`[data-project-doc-tile="${documentId}"]`));
   await detail.locator(`[data-project-doc-open="${documentId}"]`).click();
   await expect(page.locator('#project-hub')).toBeHidden();
   await library.runEditorCommand({ id: 'editor.view.use-pro-workspace' });
@@ -547,6 +551,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   );
   const changedHead = projectById(await library.listProjects(), project.id);
   expect(changedHead.documents[0]).toMatchObject(seededIdentity);
+  await openProjectPhotoDetails(page, detail.locator(`[data-project-doc-tile="${documentId}"]`));
   const versions = detail.locator(`[data-doc-versions="${documentId}"]`);
   await expect(versions).toHaveAttribute('aria-label', /\(1\)/u);
   await versions.click();
@@ -566,6 +571,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   // Reopen the restored A head and decode its export. The metadata identity
   // must remain the original document while the pixels return byte-for-byte.
   detail = await openProjectDetail(page, project.id);
+  await openProjectPhotoDetails(page, detail.locator(`[data-project-doc-tile="${documentId}"]`));
   await detail.locator(`[data-project-doc-open="${documentId}"]`).click();
   await expect(page.locator('#project-hub')).toBeHidden();
   expect((await library.getStatus()).document).toMatchObject({

@@ -629,3 +629,15 @@ export async function revealAskOptions(host: Locator): Promise<void> {
     if (await details.count() === 1 && await details.getAttribute('open') === null) await details.locator('summary').click();
   }
 }
+
+
+/** Photo actions live in a disclosed panel so every grid row keeps the same compact height. */
+export async function openProjectPhotoDetails(page: Page, tile: Locator): Promise<Locator> {
+  const id = await tile.getAttribute('data-project-doc-tile');
+  if (!id) throw new Error('Photo tile has no Library identity.');
+  const trigger = tile.locator('button[aria-haspopup="dialog"]');
+  if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+  const panel = page.locator(`[data-project-doc-details="${id}"]`);
+  await expect(panel).toBeVisible();
+  return panel;
+}

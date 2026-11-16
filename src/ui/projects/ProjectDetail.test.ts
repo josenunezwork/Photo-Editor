@@ -9,7 +9,6 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   AUTOMATE_PROJECT_INGEST_BUSY_REASON,
   canAutomateProject,
-  cullControlsVisibilityClass,
   EMPTY_PROJECT_PRIMARY_MESSAGE,
   EMPTY_PROJECT_SECONDARY_MESSAGE,
   PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME,
@@ -209,13 +208,6 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(coarseActions).toHaveLength(1);
     expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{canAutomateProject\(/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
-  });
-
-  it('keeps unrated cull controls visible on coarse pointers and hover-revealed on fine pointers', () => {
-    expect(cullControlsVisibilityClass(null)).toContain('group-hover:opacity-100');
-    expect(cullControlsVisibilityClass(null)).toContain('group-focus-within:opacity-100');
-    expect(cullControlsVisibilityClass(null)).toContain('[@media(pointer:coarse)]:opacity-100');
-    expect(cullControlsVisibilityClass(3)).toBe('');
   });
 
   it('links a Hub-opened snapshot only after its tab hydrated, never for failed or handle opens', () => {
