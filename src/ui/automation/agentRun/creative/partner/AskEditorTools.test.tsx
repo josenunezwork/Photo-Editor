@@ -49,7 +49,9 @@ describe('Ask tool handoff', () => {
     expect(screen.getByRole('button', { name: tool.title })).toBeTruthy();
     expect(tool.run).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: tool.title }).compareDocumentPosition(screen.getByTestId('connection')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByTestId('connection').closest('[hidden]')).toBeNull();
+    // The engine entry stays mounted after the tool, but a tool offer is the whole answer: it is not
+    // shown beside it (`decideAskEnginePrompt`), and stays reachable from More Options.
+    expect(screen.getByTestId('connection').closest('[data-ask-engine-entry]')?.hasAttribute('hidden')).toBe(true);
     rendered.rerender(experience([tool], { view, onOpenEngine: vi.fn(), onSendToEngine: vi.fn(), messages: [{ id: 'request', role: 'user', text: 'remove the background' }] }));
     expect(screen.getByRole('button', { name: ASK_COPY.openInEngine })).toBeTruthy();
     rendered.rerender(experience([tool], { view, messages: [{ id: 'request', role: 'user', text: 'make this area warmer' }] }));
