@@ -1,3 +1,5 @@
+import { colourCastOperations, photoComplaintCorrectionWords, readColourCastRequest, readMeasuredWish } from './namedProblems';
+import { measuredEnhancement } from './measuredEnhancement';
 import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
@@ -417,7 +419,7 @@ const FOLLOW_UP_FILLER = new Set('a|an|much|even|again|still|of|that|it|some|ton
  * that names a property ("less warm") is not one: it says what to change itself.
  */
 export function creativeAssignmentFollowUpV1(wording: string): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
-  const reading = read(wording);
+  const reading = read(photoComplaintCorrectionWords(wording));
   if (reading.numbers.length > 0) return null;
   const core = reading.tokens.filter(token => !FOLLOW_UP_POLITE.has(token));
   const smallWord = core.some(token => ['bit', 'little', 'slightly', 'touch', 'tad'].includes(token));
@@ -926,7 +928,7 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
   const wording = clauses[0]!;
   if (readColorTreatment(wording) || autoCorrectionKind(wording) || readSubjectBackgroundRequest(wording, 'local')
     || creativeAssignmentFollowUpV1(wording)) return null;
-  const reading = read(wording);
+  const reading = read(photoComplaintCorrectionWords(wording));
   if (reading.numbers.length > 0) return null;
   const core = reading.tokens.filter(token => !CREATIVE_ASSIGNMENT_VOCABULARY_V1.filler.includes(token));
   if (core.length > 1 && creativeAssignmentLookV1(core.join(' '))) return null;
@@ -945,14 +947,33 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 function parseClause(wording: string, request: InterpretInput, singleClause = true): readonly ParsedItem[] {
-  const reading = read(wording);
+  const reading = read(request.attempt.origin === 'local' ? photoComplaintCorrectionWords(wording) : wording);
   const text = reading.text;
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
-  if (request.attempt.origin === 'local' && isNoiseReductionRequest(wording) && !/\bmore (?:film )?grain\b/iu.test(request.text)) {
-    const grain = findOperation(request.graph, 'film-grain', scope);
-    if (!/\bgrain(?:y)?\b/iu.test(wording) || !grain || grain.kind !== 'film-grain' || grain.grainPermille <= 0) return failure('guided');
+  // Problem statements and everyday wishes use the same measured, additive native slots as other drafts.
+  if (request.attempt.origin === 'local') {
+    const cast = readColourCastRequest(wording);
+    const wish = readMeasuredWish(wording) === 'vitality' ? 'vitality' : null;
+    const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
+    if (statistics && (cast || wish)) {
+      const corrections = cast ? colourCastOperations(statistics, cast) : measuredEnhancement(statistics, wish!);
+      return corrections.map(correction => {
+        const current = valuesOf(findOperation(request.graph, correction.kind, scope)) ?? NEUTRAL[correction.kind];
+        const values = { ...current };
+        for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind]) {
+          const delta = (correction as unknown as Readonly<Record<string, number>>)[field] ?? 0;
+          values[field] = clampField('local', correction.kind, field, (current[field] ?? 0) + delta);
+        }
+        const operation = operationOf('local', correction.kind, values);
+        return { operation, scope, support: operation ? supportAt(request, operation, scope) : 'unsupported' };
+      });
+    }
+    if (isNoiseReductionRequest(wording) && !/\bmore (?:film )?grain\b/iu.test(request.text)) {
+      const grain = findOperation(request.graph, 'film-grain', scope);
+      if (!/\bgrain(?:y)?\b/iu.test(wording) || !grain || grain.kind !== 'film-grain' || grain.grainPermille <= 0) return failure('guided');
+    }
   }
   const color = readColorTreatment(wording);
   if (color) {

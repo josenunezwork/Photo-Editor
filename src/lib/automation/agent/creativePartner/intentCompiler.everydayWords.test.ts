@@ -441,7 +441,7 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
     expect(tooColdOnWarm.code === 'interpreted' && tooColdOnWarm.graph.operations)
       .toMatchObject([{ kind: 'temperature', temperaturePermille: 200 }]);
 
-    // Already wide-dynamic-range image + "too flat" replies already high contrast rather than a sub-pixel clarity pass
+    // A wide tonal range still leaves room to separate midtones without moving either endpoint.
     const wideRgba = makeSyntheticImage(20, 20, (x, y) => {
       const idx = y * 20 + x;
       if (idx < 120) return [5, 5, 6];
@@ -452,8 +452,9 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
     const tooFlatOnWide = interpretCreativeAssignmentLocallyV1({ ...request('too flat'), photoStatistics: wideStats });
     expect(tooFlatOnWide.code).toBe('interpreted');
     if (tooFlatOnWide.code === 'interpreted') {
-      expect(tooFlatOnWide.graph.operations).toEqual([]);
-      expect(tooFlatOnWide.brief.clauses).toMatchObject([{ operation: null, support: 'already-satisfied' }]);
+      expect(tooFlatOnWide.graph.operations).toContainEqual(expect.objectContaining({ kind: 'clarity', amountPermille: expect.any(Number) }));
+      expect(tooFlatOnWide.graph.operations.find(op => op.kind === 'clarity')?.amountPermille).toBeGreaterThan(0);
+      expect(tooFlatOnWide.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
     }
 
     // Already bright photo + "Make it brighter" and monochrome photo + "make the colours pop" answer in one sentence
