@@ -16,6 +16,22 @@ import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 import { creativeAssignmentLookV1, type CreativeAssignmentLookV1 } from './treatmentMapping';
 export { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Submission Contract and Order — Clause budget, submitted clause ids, scope keys, and operation order define one submission.
+//   2. Property Steps and Vocabulary — Step sizes, adjective and phrase tables, follow-up scale, and neutral values are one worded surface.
+//   3. Operation Values and Field Changes — Origin-clamped values, slot lookup, field diffs, edge filler, and look-alike graphs share value semantics.
+//   4. Wording and Follow-up Reading — Tokenised readings classify bare and contextual follow-ups before any clause is parsed.
+//   5. Follow-up and Look Resolution — Follow-up kinds and named looks resolve against the live graph into parsed items.
+//   6. Photo-aware Value Planning — Measured photo statistics choose safe exposure, contrast, colour, and look values.
+//   7. Clause Parsing — Token scanning, already-satisfied readings, clause parsing, and named treatments read one clause.
+//   8. Submission Splitting and Exploration — Held connectives, clause splitting, exploration directions, and inspection questions shape the submission.
+//   9. Interpretation — Clause combination, refusals, and the local and model interpreters produce the submitted result.
+//   10. Applying and Scaling Values — Inert value application and strength scaling reuse the same scope and slot semantics.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Submission Contract and Order ─────────────────────────────────────────
+
 type Result = Awaited<ReturnType<CreativeAssignmentStagePortsV1['interpret']>>;
 type OperationKind = CreativeAssignmentOperationValueV1['kind'];
 type Parsed = Readonly<{ operation: CreativeAssignmentOperationValueV1 | null; scope: CreativeAssignmentScopeV1; support: CreativeAssignmentSupportV1 }>;
@@ -72,6 +88,8 @@ export type CreativeAssignmentConversationV1 = Readonly<{
   triedDirections?: readonly string[];
 }>;
 type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{ text: string; conversation?: CreativeAssignmentConversationV1 | null; photoStatistics?: PhotoStatistics | null; regionPhotoStatistics?: PhotoStatistics | null; hasMarkedTarget?: boolean }>;
+
+// ── 2. Property Steps and Vocabulary ─────────────────────────────────────────
 
 /** The qualities a person can name. Each moves fields of the admitted native operations. */
 export type CreativeAssignmentPropertyV1 = 'temperature' | 'exposure' | 'brightness' | 'contrast' | 'vibrance' | 'saturation' | 'vivid'
@@ -287,6 +305,8 @@ const NEUTRAL = Object.freeze(Object.fromEntries(
 /** Neutral values, shared with regional draft relocation. */
 export const CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1 = NEUTRAL;
 
+// ── 3. Operation Values and Field Changes ────────────────────────────────────
+
 type Values = Record<string, number>;
 const valuesOf = (operation: CreativeAssignmentOperationValueV1 | CreativeAssignmentOperationV1 | undefined | null): Values | null => {
   if (!operation) return null;
@@ -394,6 +414,8 @@ export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGrap
   return true;
 }
 
+// ── 4. Wording and Follow-up Reading ─────────────────────────────────────────
+
 /** Lower-cased, joined and tokenised wording. Numbers are lifted out; everything else is a token. */
 type Reading = Readonly<{ text: string; tokens: readonly string[]; numbers: readonly string[] }>;
 const NUMBER = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)\s*%?/gu;
@@ -457,6 +479,8 @@ export function creativeAssignmentContextualFollowUpV1(wording: string, request:
     && subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, request.graph.regions.find(region => change.scope.kind === 'region' && region.regionId === change.scope.regionId)))) return null;
   return { kind: 'double', small: false };
 }
+
+// ── 5. Follow-up and Look Resolution ─────────────────────────────────────────
 
 type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>> }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
@@ -557,6 +581,8 @@ function look(entry: CreativeAssignmentLookV1, request: InterpretInput, scope: C
     : entry.operations;
   return operations.map(operation => ({ operation, scope, look: entry, support: supportAt(request, operation, scope) }));
 }
+
+// ── 6. Photo-aware Value Planning ────────────────────────────────────────────
 
 const opBc = (b: number, c = 0): [OperationKind, Values] => [K_BC, { [F_BR]: b, [F_CO]: c }];
 const opEx = (ev: number): [OperationKind, Values] => [K_EX, { [F_EX]: ev }];
@@ -886,6 +912,8 @@ function planPhotoAwareValues(
   return null;
 }
 
+// ── 7. Clause Parsing ────────────────────────────────────────────────────────
+
 function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   const properties = new Map<CreativeAssignmentPropertyV1, Implied>();
@@ -1177,6 +1205,8 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
   return null;
 }
 
+// ── 8. Submission Splitting and Exploration ──────────────────────────────────
+
 /**
  * Words that read as one clause although they contain a connective — "black and white", "same but
  * less" — are held together through the split. Their spaces become a placeholder the split cannot
@@ -1237,6 +1267,8 @@ export function isCreativeAssignmentInspectionQuestionV1(wording: string): boole
   const cleaned = stripClauseEdges(wording.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' '));
   return INSPECTION_RE.test(cleaned);
 }
+
+// ── 9. Interpretation ────────────────────────────────────────────────────────
 
 type WordedItem = ParsedItem & Readonly<{ wording: string }>;
 
@@ -1448,6 +1480,8 @@ export function interpretCreativeAssignmentLocallyV1(input: InterpretInput): Cre
 export function interpretCreativeAssignmentForModelV1(input: InterpretInput): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
   return interpretCreativeAssignmentV1(input, 'model');
 }
+
+// ── 10. Applying and Scaling Values ──────────────────────────────────────────
 
 /** Inert model/template values share local scope and slot semantics; they never claim clause completion. */
 export function applyCreativeAssignmentOperationValuesV1(
