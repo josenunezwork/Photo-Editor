@@ -1,12 +1,20 @@
-import { commandAliasKeywords, commandPhraseRank } from './commandAliases';
+import { commandAliasKeywords, commandPhraseRank, commandWordsWithoutArticles } from './commandAliases';
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
 
-/** Reuse Search Commands' first result; additional choices must name the exact same alias. */
+/** Exact command names ignore articles; other requests retain Search Commands’ specific offers. */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
+  const withoutArticles = commandWordsWithoutArticles(words);
+  if (commands.some(command => normalized(command.title) === withoutArticles)) return matchAskEditorCommands(commands, withoutArticles);
+  const offered = matchAskEditorCommands(commands, words);
+  if (offered.length > 0) return offered;
+  return withoutArticles !== normalized(words) ? matchAskEditorCommands(commands, withoutArticles) : [];
+}
+
+function matchAskEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
   // Mood requests belong to the draft, and printing has no registered editor command.
   if (!query || /^(?:warmer|cooler|golden hour|noir|cinematic|vintage|moody|dreamy)$/.test(query)) return [];

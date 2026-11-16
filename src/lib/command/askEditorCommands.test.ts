@@ -197,3 +197,7 @@ it.each([
 it.each(['remove the car', 'reduce noise only in the sky', 'make a grain silo', 'add the text and remove the car'])('preserves unmatched meaning in %s', words => {
   expect(askEditorCommands(commands, words)).toEqual([]);
 });
+
+it.each([['the curves', 'Curves'], ['a vibrance', 'Vibrance'], ['an exposure', 'Exposure']])('ignores articles for uncurated command titles in %s', (words, title) => {
+  expect(askEditorCommands(commands, words)[0]?.title).toBe(title);
+});

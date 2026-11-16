@@ -8,6 +8,8 @@ describe('problem wording preserves intent', () => {
   it.each(['flat', 'dull', 'washed out', 'lifeless', 'dark', 'bright', 'yellow', 'blue', 'red', 'green', 'orange', 'contrasty', 'saturated', 'soft', 'harsh'])('reads the complaint %s without inverting a wish', problem => {
     expect(readPhotoComplaint(`it looks ${problem}`)).toBe(problem);
     expect(readPhotoComplaint(`it is too ${problem}`)).toBe(problem);
+    expect(readPhotoComplaint(`looks ${problem}`)).toBe(problem);
+    expect(readPhotoComplaint(`this photo is too ${problem}`)).toBe(problem);
     expect(readPhotoComplaint(`make it look ${problem}`)).toBeNull();
   });
   it.each(['remove the blue car', 'remove blue cast and crop', 'less yellow in the sky', 'more red', 'less reds', 'make the sky blue'])('leaves additional or different meaning in %s', text => {

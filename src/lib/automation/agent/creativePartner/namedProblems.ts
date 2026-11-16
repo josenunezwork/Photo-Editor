@@ -8,7 +8,7 @@ const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").
 /** A complaint names the unwanted state; an explicit styling wish keeps its own direction. */
 export function readPhotoComplaint(text: string): string | null {
   const words = wordsOf(text);
-  const match = /^(?:(?:it|this|that|the (?:photo|image|picture)) (?:looks?|is|seems?|feels?)|it's) (?:too |overly )?(flat|dull|washed out|lifeless|dark|bright|yellow|blue|red|green|orange|magenta|contrasty|saturated|soft|harsh)$/u.exec(words)
+  const match = /^(?:(?:(?:it|this|that|(?:(?:the|this|that|my) )?(?:photo|image|picture)) )?(?:looks?|is|seems?|feels?)|it's) (?:too |overly )?(flat|dull|washed out|lifeless|dark|bright|yellow|blue|red|green|orange|magenta|contrasty|saturated|soft|harsh)$/u.exec(words)
     ?? /^(?:too|overly) (flat|dull|washed out|lifeless|dark|bright|yellow|blue|red|green|orange|magenta|contrasty|saturated|soft|harsh)$/u.exec(words);
   return match?.[1] ?? null;
 }

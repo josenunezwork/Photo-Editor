@@ -405,13 +405,18 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'hide before/after effects': ['compare', 'before and after'],
 };
 
+/** Articles carry no command meaning; content words remain available to the coverage check. */
+export function commandWordsWithoutArticles(query: string): string {
+  return normalizeTitle(query).replace(/\b(?:the|a|an)\b/gu, ' ').replace(/\s+/gu, ' ').trim();
+}
+
 export function normalizeCommandPhrase(query: string): string {
-  return normalizeTitle(query)
+  return commandWordsWithoutArticles(normalizeTitle(query)
     .replace(/^(?:please |can you |could you )+/u, '')
     .replace(/ please$/u, '')
     .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
     .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')
-    .replace(/\b(?:the|a|an)\b/gu, ' ').replace(/\s+/gu, ' ').trim();
+  );
 }
 
 const PHRASE_TITLES = new Map<string, string[]>();

@@ -30,3 +30,10 @@ it.each(['make it less grainy', 'less grain'])('reduces existing film grain for 
   expect(operations(text, graph).find(op => op.kind === 'film-grain')?.grainPermille).toBeLessThan(200);
 });
 
+
+it.each(['more grain with less grain', 'add grain and less grain', 'increase the grain and less grain'])('keeps opposing grain wishes ambiguous for %s', text => {
+  const result = interpret(text);
+  if (result.code !== 'interpreted') throw new Error(result.code);
+  expect(result.graph.operations).toEqual([]);
+  expect(result.brief.clauses.every(clause => clause.support === 'needs-clarification')).toBe(true);
+});

@@ -970,7 +970,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
         return { operation, scope, support: operation ? supportAt(request, operation, scope) : 'unsupported' };
       });
     }
-    if (isNoiseReductionRequest(wording) && !/\bmore (?:film )?grain\b/iu.test(request.text)) {
+    if (isNoiseReductionRequest(wording) && !/\b(?:more|add|increase|raise|boost) (?:the )?(?:film )?grain\b/iu.test(request.text)) {
       const grain = findOperation(request.graph, 'film-grain', scope);
       if (!/\bgrain(?:y)?\b/iu.test(wording) || !grain || grain.kind !== 'film-grain' || grain.grainPermille <= 0) return failure('guided');
     }
