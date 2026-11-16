@@ -54,7 +54,7 @@ export function ParamControl({ createGesture, histogram, node, setParam, spec, o
 
   if (spec.kind === 'checkbox') {
     return (
-      <label className="flex h-8 items-center justify-between rounded border border-border bg-canvas px-2 text-[12px] text-secondary">
+      <label className="flex h-8 items-center justify-between rounded border border-border bg-inset px-2 text-[12px] text-secondary">
         <span>{spec.label}</span>
         <input
           checked={typeof value === 'boolean' ? value : Boolean(spec.defaultValue)}
@@ -72,7 +72,7 @@ export function ParamControl({ createGesture, histogram, node, setParam, spec, o
       <div className="grid grid-cols-[78px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">{spec.label}</span>
         <div className="min-w-0 space-y-1">
-          <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-border bg-canvas px-2">
+          <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-border bg-inset px-2">
             <input
               aria-label={spec.label}
               className="h-5 w-7 cursor-pointer rounded border border-border bg-transparent p-0"
@@ -135,7 +135,7 @@ function ArraySliderControl({ createGesture, spec, value, onSet }: ArraySliderCo
   const labels = value.length === 9 ? SELECTIVE_COLOR_RANGES : value.length === 7 ? HUE_RANGE_LABELS : BALANCE_RANGE_LABELS;
 
   return (
-    <div className="space-y-2 rounded border border-border bg-canvas p-2">
+    <div className="space-y-2 rounded border border-border bg-inset p-2">
       <div className="text-[11px] font-medium text-secondary">{spec.label}</div>
       {value.map((_entry, index) => {
         const label = labels[index] ?? 'Value ' + (index + 1).toString();

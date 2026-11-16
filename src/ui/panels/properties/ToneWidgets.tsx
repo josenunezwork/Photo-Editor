@@ -55,7 +55,7 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
   };
 
   return (
-    <div className="space-y-3 rounded border border-border bg-canvas p-2">
+    <div className="space-y-3 rounded border border-border bg-inset p-2">
       <div className="grid grid-cols-[72px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Channel</span>
         <Select
@@ -127,7 +127,7 @@ export function CurvesWidget({ createGesture, curves, histogram }: CurvesWidgetP
   };
 
   return (
-    <div className="space-y-3 rounded border border-border bg-canvas p-2" onKeyDownCapture={editing.editorKeyDown}>
+    <div className="space-y-3 rounded border border-border bg-inset p-2" onKeyDownCapture={editing.editorKeyDown}>
       <div className="grid grid-cols-[72px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Channel</span>
         <Select
