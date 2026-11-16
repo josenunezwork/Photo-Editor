@@ -1833,7 +1833,7 @@ export function LayersPanel() {
       query: panel?.getAttribute('data-layer-search-query') ?? null,
       color: panel?.getAttribute('data-layer-color-filter') ?? null,
       filterKey: panel?.getAttribute('data-layer-filter-key') ?? null,
-    });
+    }, actions?.showToast);
   };
   const requestMergeDown = (layer: Layer) => {
     activateLayerForAction(layer.id);
