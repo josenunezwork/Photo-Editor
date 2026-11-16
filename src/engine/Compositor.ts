@@ -3991,16 +3991,16 @@ export class Compositor {
    * first stroke on a newly opened 24–50 MP drawable pays neither shader link
    * nor ANGLE robust-resource zero-fill at pointer-down.
    */
-  warmStrokeBackup(sourceId: string, kind: DrawableKind = 'layer'): void {
+  warmStrokeBackup(sourceId: string, kind: DrawableKind = 'layer'): boolean {
     if (this.disposed || this.isContextLost()) {
-      return;
+      return false;
     }
     this.ensureGpuPaintPrograms();
     if (kind === 'layer' && this.previewTargetSizes?.has(sourceId)) {
-      return;
+      return false;
     }
     if (kind === 'layer' && this.lazyLayerBackups && this.lazyLayerBackups.size > 0) {
-      return;
+      return true;
     }
     const source = kind === 'mask' ? this.resources.getMask(sourceId) : this.resources.getTexture(sourceId);
     const maybeGl = this.gl as Partial<WebGL2RenderingContext>;
@@ -4010,7 +4010,7 @@ export class Compositor {
       || typeof this.resources.takeLayerTexture !== 'function'
       || (kind === 'mask' && typeof this.resources.createMaskBackupTexture !== 'function')
     ) {
-      return;
+      return false;
     }
     const existing = kind === 'mask' ? this.recycledMaskBackupTexture : this.recycledBackupTexture;
     if (
@@ -4026,7 +4026,7 @@ export class Compositor {
       } else {
         this.recycledBackupSourceId = sourceId;
       }
-      return;
+      return true;
     }
     const warmId = kind === 'mask' ? '__warm_mask_stroke_backup__' : '__warm_stroke_backup__';
     try {
@@ -4036,7 +4036,7 @@ export class Compositor {
         this.resources.createLayerTexture(warmId, source.width, source.height);
       }
       const tex = this.resources.takeLayerTexture(warmId);
-      if (!tex) return;
+      if (!tex) return false;
       if (kind === 'mask') {
         this.recycledMaskBackupTexture?.destroy();
         this.recycledMaskBackupTexture = tex;
@@ -4074,8 +4074,10 @@ export class Compositor {
         if (readFbo) gl.deleteFramebuffer(readFbo);
         if (drawFbo) gl.deleteFramebuffer(drawFbo);
       }
+      return true;
     } catch {
       this.resources.dispose(warmId);
+      return false;
     }
   }
 

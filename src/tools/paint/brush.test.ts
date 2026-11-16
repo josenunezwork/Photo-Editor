@@ -16,6 +16,7 @@ import {
   beginBrushStroke,
   clearPendingStrokeBounds,
   combinedPendingStrokeDirtyRect,
+  combinedStrokeCoveredGridTileRects,
   combinedStrokeTightTileRects,
   consumePendingStrokeDabs,
   coverageToTextureBytes,
@@ -458,5 +459,33 @@ describe('deferred GPU dab tracking and tight subtile bounds', () => {
 
     // Reading CPU coverage on the deferred stroke materializes exact matching float values.
     expect(Array.from(deferred.coverage)).toEqual(Array.from(eager.coverage));
+  });
+
+  it('snaps deferred GPU mask stroke bounds onto 256px grid tiles including bleed across tile boundaries', () => {
+    const maskStroke = beginBrushStroke(
+      512,
+      512,
+      { x: 0, y: 0 },
+      { x: 253, y: 40, pressure: 1 },
+      options({ size: 4, hardness: 100, deferCpuRaster: true }),
+      null,
+    );
+    // Analytic radius is 2 px (251..255), within tile 0 (0..255), while GPU_COVERAGE_BLEED_PX
+    // reaches x = 260 in tile 1 (256..511); merged 256 px mask tiles must cover [0..512, 0..256].
+    expect(combinedStrokeCoveredGridTileRects([maskStroke], 512, 512)).toEqual([
+      { x: 0, y: 0, width: 512, height: 256 },
+    ]);
+    // A stroke well inside tile 0 retains only the single 256x256 tile.
+    const singleTileStroke = beginBrushStroke(
+      512,
+      512,
+      { x: 0, y: 0 },
+      { x: 64, y: 64, pressure: 1 },
+      options({ size: 24, hardness: 50, deferCpuRaster: true }),
+      null,
+    );
+    expect(combinedStrokeCoveredGridTileRects([singleTileStroke], 512, 512)).toEqual([
+      { x: 0, y: 0, width: 256, height: 256 },
+    ]);
   });
 });

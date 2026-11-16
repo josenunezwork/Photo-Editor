@@ -3569,6 +3569,8 @@ export function CanvasView() {
 
   useEffect(() => {
     let frame = 0;
+    let warmStrokeFrame = 0;
+    let warmedStrokeTargetKey: string | null = null;
     let interactiveSettleTimer: number | null = null;
     const interactiveEffectTracker = createInteractiveEffectPreviewTracker();
     const resetInteractiveEffectPreview = () => {
@@ -3733,6 +3735,49 @@ export function CanvasView() {
           ) {
             window.requestAnimationFrame(() => clearHubOpenTransitionFrame());
           }
+          if (
+            latest.document
+            && latest.document.width * latest.document.height >= 4_000_000
+            && !tabTransitionRef.current
+          ) {
+            const liveState = useEditorStore.getState();
+            const tool = liveState.activeTool;
+            if (
+              !liveState.hubOpen
+              && (
+                tool === 'brush'
+                || tool === 'pencil'
+                || tool === 'eraser'
+                || tool === 'clone'
+                || tool === 'dodgeBurn'
+                || tool === 'sponge'
+                || tool === 'smudge'
+                || tool === 'blurSharpen'
+                || tool === 'heal'
+              )
+            ) {
+              const targetKind = liveState.activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
+              const targetLayerId = liveState.activeEditTarget?.layerId ?? latest.document.activeLayerId;
+              const warmKey = targetLayerId ? `${latest.document.id}:${targetLayerId}:${targetKind}` : null;
+              if (warmKey && warmKey !== warmedStrokeTargetKey && warmStrokeFrame === 0) {
+                const expectedDocId = latest.document.id;
+                warmStrokeFrame = window.requestAnimationFrame(() => {
+                  warmStrokeFrame = 0;
+                  if (
+                    compositorRef.current === compositor
+                    && !renderHaltedRef.current
+                    && !compositor.isContextLost()
+                    && !tabTransitionRef.current
+                    && useEditorStore.getState().document?.id === expectedDocId
+                    && targetLayerId
+                    && compositor.warmStrokeBackup(targetLayerId, targetKind)
+                  ) {
+                    warmedStrokeTargetKey = warmKey;
+                  }
+                });
+              }
+            }
+          }
         } catch (error) {
           renderHaltedRef.current = true;
           revokeAllDisplayedTransientFrames();
@@ -3776,6 +3821,9 @@ export function CanvasView() {
       renderNowRef.current = null;
       if (interactiveSettleTimer !== null) {
         window.clearTimeout(interactiveSettleTimer);
+      }
+      if (warmStrokeFrame !== 0) {
+        window.cancelAnimationFrame(warmStrokeFrame);
       }
       window.cancelAnimationFrame(frame);
     };

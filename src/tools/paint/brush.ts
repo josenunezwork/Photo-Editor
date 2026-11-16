@@ -611,6 +611,57 @@ export function combinedStrokeTightTileRects(
 }
 
 /**
+ * Snap authoritative subtile dab bounds (already padded by `GPU_COVERAGE_BLEED_PX`
+ * on deferred GPU strokes) onto a fixed tile grid such as the 256 px mask history
+ * grid without flushing deferred dabs onto the CPU.
+ */
+export function combinedStrokeCoveredGridTileRects(
+  strokes: readonly BrushStroke[],
+  width: number,
+  height: number,
+  tileSize = 256,
+  maxMergedHeight = 256,
+): Array<{ x: number; y: number; width: number; height: number }> | null {
+  const primary = strokes[0];
+  const backing = primary ? strokeCoverageBackings.get(primary) : undefined;
+  if (!backing || !backing.subtileBoundsAuthoritative) {
+    return null;
+  }
+  if (backing.subtileBounds.size === 0 || width <= 0 || height <= 0) {
+    return [];
+  }
+  const tilesX = Math.max(1, Math.ceil(width / tileSize));
+  const seen = new Set<number>();
+  for (const sub of backing.subtileBounds.values()) {
+    const tx0 = Math.max(0, Math.floor(sub.x0 / tileSize));
+    const tx1 = Math.min(tilesX - 1, Math.floor(sub.x1 / tileSize));
+    const ty0 = Math.max(0, Math.floor(sub.y0 / tileSize));
+    const ty1 = Math.max(0, Math.floor(Math.min(height - 1, sub.y1) / tileSize));
+    for (let ty = ty0; ty <= ty1; ty += 1) {
+      const row = ty * tilesX;
+      for (let tx = tx0; tx <= tx1; tx += 1) {
+        seen.add(row + tx);
+      }
+    }
+  }
+  const sortedKeys = [...seen].sort((a, b) => a - b);
+  const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (const key of sortedKeys) {
+    const ty = Math.floor(key / tilesX);
+    const tx = key - ty * tilesX;
+    const x = tx * tileSize;
+    const y = ty * tileSize;
+    rects.push({
+      x,
+      y,
+      width: Math.min(tileSize, width - x),
+      height: Math.min(tileSize, height - y),
+    });
+  }
+  return mergeContiguousTileRects(rects, maxMergedHeight);
+}
+
+/**
  * Encode only the `rect` sub-region of `coverage` (row-major, `width` wide) into a tightly
  * packed grayscale RGBA prefix of `rect.w * rect.h * 4` bytes. A supplied scratch buffer
  * may retain spare capacity. Rows/columns outside the rect are never visited, so the cost

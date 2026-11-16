@@ -43,7 +43,7 @@ function useHarness(schedulePaintFrameFlush?: (flush: () => void) => void): Retu
   const containerRef = useRef(document.createElement('div'));
   const ports: CanvasInteractionPorts = {
     state, containerRef, compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
-    document: editor.document, viewport: editor.viewport, activeTool: 'brush', activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
+    document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool, activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor, showRulers: false, showGuides: false, snapToGuides: false,
     openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor, beginInlineTextEdit: vi.fn(() => false), commitInlineTextEdit: vi.fn(), inlineTextEdit: null,
     showZoomReadout: vi.fn(), setViewport: editor.setViewport, zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide, deleteGuide: editor.deleteGuide,
@@ -57,7 +57,7 @@ function useHarness(schedulePaintFrameFlush?: (flush: () => void) => void): Retu
 describe('brush changed-since-flush uploads', () => {
   beforeEach(() => {
     useEditorStore.getState().setDocument(null);
-    useEditorStore.setState({ resourceBridge: null, viewport: { zoom: 1, panX: 0, panY: 0 }, foregroundColor: '#ffffff', toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 6, brushFlow: 100, brushOpacity: 100, brushSpacing: 100, brushSmoothing: 0, symmetryMode: 'both' } });
+    useEditorStore.setState({ activeTool: 'brush', resourceBridge: null, viewport: { zoom: 1, panX: 0, panY: 0 }, foregroundColor: '#ffffff', toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 6, brushFlow: 100, brushOpacity: 100, brushSpacing: 100, brushSmoothing: 0, symmetryMode: 'both' } });
   });
   afterEach(() => useEditorStore.getState().setResourceBridge(null));
 
@@ -311,5 +311,53 @@ describe('brush changed-since-flush uploads', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('erases a layer mask toward 0 regardless of foreground color and settles grid tiles without CPU rasterization', () => {
+    const applyGpuBrushDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
+    const captureDrawableTiles = vi.fn<NonNullable<LayerResourceBridge['captureDrawableTiles']>>((_layerId, _kind, sourceId, rects) =>
+      rects.map((r) => ({
+        version: 1 as const,
+        storage: 'rgba8' as const,
+        role: 'resource-mask' as const,
+        x: r.x,
+        y: r.y,
+        glY: 512 - (r.y + r.height),
+        width: r.width,
+        height: r.height,
+        data: new Uint8Array(r.width * r.height * 4).fill(sourceId === baseLayer.id ? 64 : 255),
+      })),
+    );
+    const bridge: LayerResourceBridge = {
+      ...bridgeRecorder(),
+      applyGpuBrushDabs,
+      captureDrawableTiles,
+      restoreDrawableTilesChecked: vi.fn(),
+    };
+    const rawDoc = createBlankDocument(512, 512, 'mask-erase');
+    const baseLayer = { ...rawDoc.layers[0]!, hasMask: true, maskEnabled: true };
+    const maskedDoc = { ...rawDoc, layers: [baseLayer] };
+    useEditorStore.setState({
+      activeTool: 'eraser',
+      foregroundColor: '#ffffff',
+      resourceBridge: bridge,
+      document: maskedDoc,
+      activeEditTarget: { kind: 'mask', layerId: baseLayer.id },
+      toolOptions: { ...useEditorStore.getState().toolOptions, symmetryMode: 'off', brushSize: 20, brushSpacing: 25, brushSmoothing: 0 },
+    });
+    const { result, unmount } = renderHook(useHarness);
+
+    act(() => {
+      result.current.onPointerDown(event('pointerdown', 48, 48));
+      result.current.endPointer(event('pointerup', 48, 48));
+    });
+
+    expect(applyGpuBrushDabs).toHaveBeenCalledTimes(1);
+    expect(applyGpuBrushDabs.mock.calls[0]?.[1]).toBe('mask');
+    expect(applyGpuBrushDabs.mock.calls[0]?.[9]).toEqual([0, 0, 0, 1]);
+    expect(captureDrawableTiles).toHaveBeenCalledTimes(2);
+    expect(captureDrawableTiles.mock.calls[0]?.[3]).toEqual([{ x: 0, y: 0, width: 256, height: 256 }]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    unmount();
   });
 });

@@ -153,6 +153,7 @@ async function observeMaskHistorySettlement(page: Page): Promise<void> {
     };
     const copyMask = bridge.copyMask;
     const applyCoverageRegion = bridge.applyCoverageRegion;
+    const applyGpuBrushDabs = bridge.applyGpuBrushDabs;
     bridge.captureDrawableTiles = (...args) => {
       observer.captureRects.push(args[3].map(rect => ({ ...rect })));
       return capture(...args);
@@ -169,6 +170,16 @@ async function observeMaskHistorySettlement(page: Page): Promise<void> {
       });
       return applyCoverageRegion(...args);
     };
+    if (applyGpuBrushDabs) {
+      bridge.applyGpuBrushDabs = (...args) => {
+        observer.coverageCalls.push({
+          kind: args[1],
+          nonZero: args[7].reduce((count, dab) => count + (dab.flow > 0 ? 1 : 0), 0),
+          rect: { ...args[6] },
+        });
+        return applyGpuBrushDabs(...args);
+      };
+    }
     const workspace = document.querySelector<HTMLElement>('#canvas-workspace');
     if (!workspace) throw new Error('Selected-mask pointer observer is unavailable.');
     const recordPointer = (event: PointerEvent) => {

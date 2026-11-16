@@ -84,6 +84,7 @@ import {
   allStrokeDabs,
   beginBrushStroke,
   clearPendingStrokeBounds,
+  combinedStrokeCoveredGridTileRects,
   combinedStrokeDirtyRect,
   combinedPendingStrokeDirtyRect,
   combinedStrokeTightTileRects,
@@ -1861,7 +1862,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const applyCoverage = useCallback(
     (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect) => {
       const fg = hexToRgba(foregroundColor);
-      const maskValue = lumaSrgb(fg);
+      const maskValue = erase ? 0 : lumaSrgb(fg);
       const color = target.kind === 'mask'
         ? [maskValue, maskValue, maskValue, 1] as const
         : rgbaToLinearTuple(fg);
@@ -1894,7 +1895,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       effect?: PaintCoverageEffect,
     ) => {
       const fg = hexToRgba(foregroundColor);
-      const maskValue = lumaSrgb(fg);
+      const maskValue = erase ? 0 : lumaSrgb(fg);
       const color = target.kind === 'mask'
         ? [maskValue, maskValue, maskValue, 1] as const
         : rgbaToLinearTuple(fg);
@@ -1962,7 +1963,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const restyle = mustRestyleFullStroke || previousFlush === undefined;
           const dabs = restyle ? allStrokeDabs(strokes) : consumePendingStrokeDabs(strokes);
           const fg = hexToRgba(foregroundColor);
-          const maskValue = lumaSrgb(fg);
+          const maskValue = erase ? 0 : lumaSrgb(fg);
           const color = target.kind === 'mask'
             ? [maskValue, maskValue, maskValue, 1] as const
             : rgbaToLinearTuple(fg);
@@ -2472,8 +2473,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // complete, retain exact 256px CPU tile pairs instead of two full GPU
       // drawable copies in history.
       if (dirtyRect) {
-        const fastLayerRects = target.kind === 'layer' ? combinedStrokeTightTileRects(allStrokes) : null;
-        const rects = fastLayerRects ?? (() => {
+        const fastRects = target.kind === 'layer'
+          ? combinedStrokeTightTileRects(allStrokes)
+          : combinedStrokeCoveredGridTileRects(allStrokes, target.width, target.height);
+        const rects = fastRects ?? (() => {
           const coverageSource = strokeCoverageSource(session.stroke);
           if (session.gpuStrokeKey) {
             // GPU dabs bleed past the CPU footprint; keep every cell they can reach, untightened.
@@ -5774,11 +5777,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (
       event.buttons === 0
       && compositorRef.current?.warmStrokeBackup
-      && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'dodgeBurn' || activeTool === 'sponge')
+      && (
+        activeTool === 'brush'
+        || activeTool === 'pencil'
+        || activeTool === 'eraser'
+        || activeTool === 'clone'
+        || activeTool === 'dodgeBurn'
+        || activeTool === 'sponge'
+        || activeTool === 'smudge'
+        || activeTool === 'blurSharpen'
+        || activeTool === 'heal'
+      )
     ) {
       const hoverTarget = getDrawableTarget();
-      if (hoverTarget?.kind === 'layer') {
-        compositorRef.current.warmStrokeBackup(hoverTarget.layer.id);
+      if (hoverTarget) {
+        compositorRef.current.warmStrokeBackup(hoverTarget.layer.id, hoverTarget.kind);
       }
     }
 
