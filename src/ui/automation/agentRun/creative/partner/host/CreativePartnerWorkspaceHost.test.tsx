@@ -51,6 +51,12 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
   GeneralImageTaskHost: ({ initialGoal, express, revealAddress }: { initialGoal: string; express?: boolean; revealAddress?: boolean }) => <div data-testid="engine-task" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)}>{initialGoal}</div>,
 }));
 
+// The sheet's own behaviour has its own tests; here only where the host mounts it matters.
+vi.mock('@/ui/automation/agentRun/creative/partner/AskSetSheet', () => ({
+  AskSetSheet: ({ look, onClose }: { look: { name: string }; onClose: () => void }) => <div role="dialog" aria-label="Apply to Other Photos" data-look={look.name}>
+    <button type="button" onClick={onClose}>Close sheet</button></div>,
+}));
+
 const seriesHost = vi.hoisted(() => ({ runtime: { dispose: vi.fn(), stop: vi.fn(), prepare: vi.fn() }, get: vi.fn(), peek: vi.fn(() => null) }));
 vi.mock('@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost', () => ({
   getCreativePartnerSeriesRuntimeV1: seriesHost.get,
@@ -1387,4 +1393,52 @@ it('focuses an automatically opened composer without starting photo pixel prepar
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(session.renderStarterThumbnails).toHaveBeenCalled();
   vi.useRealTimers();
+});
+
+it('keeps Apply to Other Photos open while its sheet moves Ask to another photo', async () => {
+  const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
+  const { createEmptyDocumentTab } = await import('@/lib/document/documentTabs');
+  const { ASK_SET_COPY } = await import('@/ui/automation/agentRun/creative/partner/askSetCopy');
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const graph = checked.currentDraft!.graph;
+  const wholePhoto = { ...checked, currentDraft: { ...checked.currentDraft!, graph: { ...graph, regions: [], protection: null,
+    operations: graph.operations.filter(operation => operation.scope.kind === 'whole-photo') } },
+    displayedFrame: { ...checked.displayedFrame!, attempt: { ...checked.displayedFrame!.attempt, origin: 'local' } } } as CreativeAssignmentViewV1;
+  expect(wholePhoto.currentDraft!.graph.operations.length).toBeGreaterThan(0);
+  let view = wholePhoto;
+  const listeners = new Set<() => void>();
+  const fixture = sessionFixture();
+  const reference = createBlankDocument(9, 5, 'Reference'), other = createBlankDocument(9, 5, 'Other');
+  actions.createCreativePartnerSession.mockImplementation(async () => useEditorStore.getState().document?.id !== reference.id ? fixture.session : { ...fixture.session,
+    client: { ...fixture.session.client, getView: () => view, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+    keep: vi.fn(async (review: { reviewId: string; branchId: string }) => {
+      useEditorStore.getState().addLayer({ name: 'Ask edit' });
+      view = { ...wholePhoto, viewRevision: wholePhoto.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
+        presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
+      for (const listener of [...listeners]) listener();
+      return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never };
+    }) });
+  const sheetActions = actions as typeof actions & { captureAskSetReference?: unknown };
+  sheetActions.captureAskSetReference = vi.fn(async () => ({ medianLuminance: .4, backdrop: null }));
+  useEditorStore.setState({ document: reference });
+  useDocumentTabsStore.setState({ activeTabId: reference.id, tabs: [reference, other].map(document => ({ ...createEmptyDocumentTab(document.id), kind: 'document', title: document.name,
+    session: { ...useEditorStore.getState().captureDocumentSession(), document } })) });
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    await act(async () => { fireEvent.click(keep); });
+    // Offered beside "Kept." and again in More Options; either opens the one sheet.
+    fireEvent.click((await screen.findAllByRole('button', { name: ASK_SET_COPY.action }))[0]!);
+    expect(await screen.findByRole('dialog', { name: ASK_SET_COPY.title })).toBeTruthy();
+    // Applying the look visits each chosen photo; the host for the visited photo is a different, keyed instance.
+    act(() => useEditorStore.setState({ document: other }));
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel, hidden: true });
+    expect(screen.getByRole('dialog', { name: ASK_SET_COPY.title })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: ASK_SET_COPY.title }).dataset.look).toBe(wholePhoto.brief!.originalText);
+    fireEvent.click(within(screen.getByRole('dialog', { name: ASK_SET_COPY.title })).getByRole('button', { name: 'Close sheet' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: ASK_SET_COPY.title })).toBeNull());
+  } finally {
+    delete sheetActions.captureAskSetReference;
+    useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+  }
 });

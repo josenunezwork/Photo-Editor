@@ -2,6 +2,7 @@ import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskDocumentWorkspace, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
+import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -178,12 +179,37 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
 }
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
-export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHostProps) {
-  const documentId = useEditorStore(state => state.document?.id ?? '');
-  return <AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId} {...props} documentWorkspace={binding} />}</AskDocumentWorkspace>;
+/**
+ * The kept look that Apply to Other Photos carries, and whether its sheet is open. Held above the per-photo host: the
+ * sheet switches photos to apply the look, and state inside a host keyed by the photo would be discarded on the first switch.
+ */
+interface AskSetLookBinding {
+  readonly look: KeptAskLook | null;
+  /** The document as the Keep left it; the offer beside "Kept." stands only while the photo is still that document. */
+  readonly receipt: Document | null;
+  readonly keep: (look: KeptAskLook | null, receipt: Document | null) => void;
+  readonly open: () => void;
 }
 
-function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace }: CreativePartnerWorkspaceHostProps & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding }>) {
+export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHostProps) {
+  const documentId = useEditorStore(state => state.document?.id ?? '');
+  const actions = useCanvasActions();
+  const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
+  const [setSheetOpen, setSetSheetOpen] = useState(false);
+  const askSetLook = useMemo<AskSetLookBinding>(() => ({
+    ...kept,
+    // A Keep that captured no look withdraws the offer beside "Kept." and leaves the last look in More Options.
+    keep: (look, receipt) => setKept(current => ({ look: look ?? current.look, receipt })),
+    open: () => setSetSheetOpen(true),
+  }), [kept]);
+  return <>
+    <AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId} {...props} documentWorkspace={binding} askSetLook={askSetLook} />}</AskDocumentWorkspace>
+    {setSheetOpen && kept.look && actions ? <Suspense fallback={null}><AskSetSheet look={kept.look} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
+  </>;
+}
+
+function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook }: CreativePartnerWorkspaceHostProps
+  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding }>) {
   const workspaceRef = useRef(documentWorkspace);
   workspaceRef.current = documentWorkspace;
   const conversation = documentWorkspace.conversation;
@@ -218,9 +244,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const returnToWorkspace = useAgentWorkspaceStore(state => state.returnToWorkspace);
   const peek = useAgentWorkspacePeek();
   const askIds = useId();
-  const [setLook, setSetLook] = useState<KeptAskLook | null>(null);
-  const [setLookReceipt, setSetLookReceipt] = useState<import('@/model/Document').Document | null>(null);
-  const [setSheetOpen, setSetSheetOpen] = useState(false);
+  const setLook = askSetLook.look;
   const [session, setSession] = useState<CreativePartnerCanvasSessionV1 | null>(null);
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
   const reviewedAreasObserver = useRef<(() => void) | null>(null);
@@ -937,7 +961,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       conversation.strength = null;
       conversation.generation++;
       setMessages(current => settleAskMessages(current, 'keep'));
-      setSetLookReceipt(null);
+      askSetLook.keep(null, null);
       const layerId = useEditorStore.getState().document?.activeLayerId;
       if (layerId) keptUndo.admit(historyBefore, layerId);
       const nativeEffects = live.readKeptLookEffects?.() ?? undefined;
@@ -947,7 +971,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           const statistics = await actionsRef.current?.captureAskSetReference?.(keptDocument);
           if (statistics && mounted.current && sessionRef.current === live && useEditorStore.getState().document === keptDocument) {
             const captured = keptAskLook(keptGraph, keptDocument, lookName, statistics, nativeEffects);
-            if (captured) { setSetLook(captured); setSetLookReceipt(keptDocument); }
+            if (captured) askSetLook.keep(captured, keptDocument);
           }
         } catch { /* A failed thumbnail never changes a completed Keep. */ }
       }
@@ -969,12 +993,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')
       && !event.target.hasAttribute('data-workspace-opening-focus')) setInteractedPhoto(currentDocumentId); }}
     onPointerOver={event => { if (event.target instanceof Element && event.target.closest('[data-ask-starter]')) setInteractedPhoto(currentDocumentId); }}
-    onClickCapture={event => {
-      // The sheet can open a different photo; capturing its checkbox click would reset the controlled input before Change.
-      if (event.target instanceof Element && event.target.closest('[data-ask-set-sheet]')) return;
-      setInteractedPhoto(currentDocumentId);
-    }}>
-    {setSheetOpen && setLook && actions ? <Suspense fallback={null}><AskSetSheet look={setLook} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
+    onClickCapture={() => { setInteractedPhoto(currentDocumentId); }}>
     {draftReplacement.state.review ? <AskDraftReplacementReview review={draftReplacement.state.review}
       onCancel={draftReplacement.cancel} onConfirm={draftReplacement.confirm} onRestoreFocus={draftReplacement.restoreFocus} /> : null}
     {!view ? <div className="grid gap-3 p-4">
@@ -1014,7 +1033,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         subjectBackgroundEligible={subjectBackgroundEligible}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen ? openEngine : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
-        onApplyToOtherPhotos={setLook && setLookReceipt === currentDocumentRevision ? () => setSetSheetOpen(true) : undefined}
+        onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
         keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => {
           if (!keptUndo.undo()) return;
@@ -1074,7 +1093,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             onUseWrittenIntentionAsDraft={useWrittenIntentionAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
             onOpenQuestions={openQuestions.observe}
             onReturnToConversation={() => navigateBody('conversation')} /></> : undefined, sourceActions: session ? <ProtectedAreaControls controls={session.protection} /> : undefined,
-        optionActions: <>{setLook ? <AskOptionAction onAction={() => setSetSheetOpen(true)}>{ASK_SET_COPY.action}</AskOptionAction> : <button type="button" className={ASK_CONTROL_CLASS} disabled>{ASK_SET_COPY.action}</button>}{!setLook ? <p className="text-[11px] text-secondary">{ASK_SET_COPY.unavailable}</p> : null}{session ? <ReviewedAreasLauncher
+        optionActions: <>{setLook ? <AskOptionAction onAction={askSetLook.open}>{ASK_SET_COPY.action}</AskOptionAction> : <button type="button" className={ASK_CONTROL_CLASS} disabled>{ASK_SET_COPY.action}</button>}{!setLook ? <p className="text-[11px] text-secondary">{ASK_SET_COPY.unavailable}</p> : null}{session ? <ReviewedAreasLauncher
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
           presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
           foreground={demonstrationForeground}
