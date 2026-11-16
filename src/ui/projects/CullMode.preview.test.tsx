@@ -320,4 +320,18 @@ describe('automatic linked-photo previews', () => {
   });
 
 
+  it('fits by default and loads native resolution only for Z, then resets fit on navigation', async () => {
+    const decode = vi.fn(async (_file: Blob, options: ImageBitmapOptions) => ({
+      width: options.resizeWidth ?? 6000, height: options.resizeHeight ?? 4000, close: vi.fn(),
+    }));
+    vi.stubGlobal('createImageBitmap', decode);
+    open([{ ...handleDocument('first'), width: 6000, height: 4000 }, handleDocument('second')]);
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
+    await waitFor(() => expect(decode.mock.calls.some(([, options]) => options.resizeWidth === undefined)).toBe(true));
+    expect(document.querySelector('[data-cull-load-preview]')).toBeNull();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+  });
 });

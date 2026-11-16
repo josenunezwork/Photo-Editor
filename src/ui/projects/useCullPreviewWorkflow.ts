@@ -144,9 +144,11 @@ export function useCullPreviewWorkflow(
     const owner: PreviewOwner = { request, document, index, fullResolution, attempt: 0, pending: false };
     ownerRef.current = owner;
     const key = previewKey(cache, document, fullResolution);
-    const pixels = key ? cache.get(key) : null;
+    const cached = key ? cache.get(key) : null;
+    const displayKey = cache.keyFor(document);
+    const pixels = cached ?? (fullResolution && displayKey ? cache.get(displayKey) : null);
     setState({ owner, retirement, pixels, loading: false, error: null, retryOffered: false });
-    if (!pixels) load(owner);
+    if (!cached) load(owner);
     return () => { if (ownerRef.current === owner) ownerRef.current = null; };
   }, [documentId, handle, index, load, placeholderReason, request, retirement, sourceKind, tileId, fullResolution]);
 
