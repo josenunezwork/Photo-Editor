@@ -111,6 +111,8 @@ describe('MAGIC1 L4: more ways to say it, from one table', () => {
       { kind: 'curves', blackPermille: 24, toePermille: -96, midPermille: -34, shoulderPermille: 28, whitePermille: -72 },
       { kind: 'temperature', temperaturePermille: -85, tintPermille: 0 },
       { kind: 'vibrance', vibrancePermille: 85, saturationPermille: -175 },
+      // Cinematic carries a vignette; with no measured subject it stays centred, so no placement fields.
+      { kind: 'vignette', vignettePermille: -280 },
       { kind: 'split-tone', splitTonePermille: 350 },
     ]],
     ['a little less moody', [

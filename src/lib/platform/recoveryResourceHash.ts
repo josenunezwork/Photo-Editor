@@ -111,7 +111,9 @@ export function computeRecoveryResourceHash(
   h2 = (h2 + h0) | 0;
   h3 = (h3 + h0) | 0;
 
-  return `${format}:${width.toString()}x${height.toString()}:${hex32(h0)}-${hex32(h1)}-${hex32(h2)}-${hex32(h3)}`;
+  // An identifier, not copy: the ASCII x is part of the stored key.
+  const size = [width.toString(), height.toString()].join('x');
+  return `${format}:${size}:${hex32(h0)}-${hex32(h1)}-${hex32(h2)}-${hex32(h3)}`;
 }
 
 /** Fast integrity check over compressed bytes before retaining a recovery snapshot. */

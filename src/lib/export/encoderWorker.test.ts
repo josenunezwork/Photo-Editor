@@ -62,3 +62,21 @@ describe('export encoding worker boundary', () => {
     expect(FakeWorker.instances[0]!.terminate).toHaveBeenCalled();
   });
 });
+
+describe('cancelable delivery', () => {
+  it('terminates only its own worker and refuses an already canceled request', async () => {
+    class HeldWorker extends FakeWorker { postMessage = vi.fn((_request: { id: number }, _transfer?: Transferable[]) => {}); }
+    vi.stubGlobal('Worker', HeldWorker);
+    const { encodeCancelableInWorker } = await import('./encoderWorker');
+    const controller = new AbortController();
+    const pixels = { width: 2, height: 2, data: new Uint8Array(16) };
+    const result = encodeCancelableInWorker(pixels, { format: 'jpeg' }, controller.signal, true);
+    const worker = FakeWorker.instances[0]!;
+    expect(worker.postMessage.mock.calls[0]![1]).toEqual([pixels.data.buffer]);
+    controller.abort();
+    await expect(result).rejects.toThrow('Export canceled.');
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    await expect(encodeCancelableInWorker(pixels, { format: 'jpeg' }, controller.signal)).rejects.toThrow('Export canceled.');
+    expect(FakeWorker.instances).toHaveLength(1);
+  });
+});

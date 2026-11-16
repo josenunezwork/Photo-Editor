@@ -25,6 +25,7 @@ import {
 } from '@/ui/canvas/hooks/useAgentCanvasGateway';
 import { TooltipProvider } from '@/ui/primitives';
 import { DocumentTabStrip } from './DocumentTabStrip';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 
@@ -165,6 +166,34 @@ describe('DocumentTabStrip', () => {
     fireEvent.change(search, { target: { value: 'photo (2)' } });
     expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(screen.getByRole('option').getAttribute('aria-label')).toContain('photo (2)');
+  });
+
+  it('shows composite thumbnails, provenance and pixel sizes in the strip and finder', async () => {
+    const preview = 'data:image/png;base64,preview';
+    const origin = { kind: 'recovered' as const, name: 'photo' };
+    renderStrip(makeActions({ documentTabs: [
+      { id: 'tab-a', title: 'photo', displayTitle: 'photo (3)', kind: 'document', dirty: true,
+        memoryBytes: 0, width: 6000, height: 4000, preview, origin },
+    ] }));
+    const tab = screen.getByRole('tab', { name: 'photo (3), unsaved changes' });
+    expect(tab.querySelector('img')?.getAttribute('src')).toBe(preview);
+    expect(tab.title).toContain(DOCUMENT_TAB_STRIP_COPY.origin(origin));
+    fireEvent.click(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }));
+    const row = await screen.findByRole('option');
+    expect(row.querySelector('img')?.getAttribute('src')).toBe(preview);
+    expect(row.textContent).toContain(dimensionText(6000, 4000));
+    expect(row.textContent).toContain(DOCUMENT_NAVIGATOR_COPY.editedState);
+  });
+
+  it('returns focus to the strip trigger after closing the lazy finder', async () => {
+    const user = userEvent.setup();
+    renderStrip(makeActions());
+    const trigger = screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open });
+    await user.click(trigger);
+    const search = await screen.findByRole('combobox');
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(search));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(trigger));
   });
 
   it('repaints through the real gateway when live tab authority changes without remounting', async () => {

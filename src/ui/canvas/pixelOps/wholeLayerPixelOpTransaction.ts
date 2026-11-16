@@ -9,7 +9,20 @@ export function wholeLayerPixelOpReadbackMatches(expected: ReadbackPixels, actua
     || actual.data.length !== expected.data.length) {
     return false;
   }
-  for (let index = 0; index < expected.data.length; index += 1) {
+  const byteLength = expected.data.byteLength;
+  if ((expected.data.byteOffset & 3) === 0 && (actual.data.byteOffset & 3) === 0 && byteLength >= 4) {
+    const wordCount = byteLength >>> 2;
+    const expectedWords = new Uint32Array(expected.data.buffer, expected.data.byteOffset, wordCount);
+    const actualWords = new Uint32Array(actual.data.buffer, actual.data.byteOffset, wordCount);
+    for (let index = 0; index < wordCount; index += 1) {
+      if (actualWords[index] !== expectedWords[index]) return false;
+    }
+    for (let index = wordCount << 2; index < byteLength; index += 1) {
+      if (actual.data[index] !== expected.data[index]) return false;
+    }
+    return true;
+  }
+  for (let index = 0; index < byteLength; index += 1) {
     if (actual.data[index] !== expected.data[index]) return false;
   }
   return true;
@@ -51,6 +64,17 @@ export interface WholeLayerPixelOpTransaction {
   copyLayer: (sourceId: string, targetId: string) => boolean;
   upload: () => void;
   readback: () => ReadbackPixels | null;
+  /**
+   * Optional exhaustive GPU-side upload + `linear_to_srgb` round-trip check.
+   * Avoids a full-document synchronous CPU `readPixels` + byte scan on large
+   * layers while preserving the exact single-turn synchronous publication fence.
+   */
+  uploadAndVerify?: () => boolean;
+  /**
+   * Optional exhaustive GPU-side bit-exact rollback verification against `backupId`.
+   * Falls back to `wholeLayerPixelOpReadbackMatches(original, readback())` when omitted.
+   */
+  verifyRollback?: () => boolean;
   restoreLayer: (sourceId: string, targetId: string) => boolean;
   disposeBackup: (backupId: string) => void;
   /** Synchronous history publication, returning its authoritative revision witness. */
@@ -90,9 +114,15 @@ export function commitWholeLayerPixelOpTransaction(
       throw new Error('Could not create a verified pre-operation backup.');
     }
     uploadAttempted = true;
-    transaction.upload();
-    if (!wholeLayerPixelOpReadbackMatches(transaction.expected, transaction.readback())) {
-      throw new Error('Whole-layer operation readback did not match the expected pixels.');
+    if (transaction.uploadAndVerify) {
+      if (!transaction.uploadAndVerify()) {
+        throw new Error('Whole-layer operation readback did not match the expected pixels.');
+      }
+    } else {
+      transaction.upload();
+      if (!wholeLayerPixelOpReadbackMatches(transaction.expected, transaction.readback())) {
+        throw new Error('Whole-layer operation readback did not match the expected pixels.');
+      }
     }
     finalAttempted = true;
     if (!transaction.copyLayer(transaction.layerId, transaction.finalId)) {
@@ -118,7 +148,9 @@ export function commitWholeLayerPixelOpTransaction(
     if (uploadAttempted) {
       try {
         rollbackConfirmed = transaction.restoreLayer(transaction.backupId, transaction.layerId)
-          && wholeLayerPixelOpReadbackMatches(transaction.original, transaction.readback());
+          && (transaction.verifyRollback
+            ? transaction.verifyRollback()
+            : wholeLayerPixelOpReadbackMatches(transaction.original, transaction.readback()));
       } catch {
         rollbackConfirmed = false;
       }

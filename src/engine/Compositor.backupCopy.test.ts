@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { Compositor } from './Compositor';
+import { GpuPaintEvaluator } from './gpuPaint';
 import {
   captureRawTextureTilePair,
   captureRawTextureTiles,
@@ -457,7 +458,6 @@ describe('coalesced multi-tile history readback', () => {
       releaseDocumentPagingResources: (documentId: string, resourceIds?: readonly string[], releaseAllTransient?: boolean) => void;
       recycledBackupTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
       recycledMaskBackupTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
-      cloneMergedSourceTexture: (Texture & { destroy: ReturnType<typeof vi.fn> }) | null;
       lazyLayerBackups: Map<string, unknown>;
     };
     compositor.gl = { blitFramebuffer: vi.fn() };
@@ -469,10 +469,15 @@ describe('coalesced multi-tile history readback', () => {
     compositor.coverageStrokeTexture = null;
     compositor.coverageStrokeLayerId = null;
     compositor.imageRegionTexture = null;
-    compositor.gpuCoverageTexture = null;
-    compositor.gpuCoverageScratchTexture = null;
-    compositor.cloneMergedSourceTexture = makeTex('clone-merged');
-    compositor.cloneMergedDocumentId = 'doc-1';
+    // The merged Clone source lives on the lazily loaded GPU dab evaluator.
+    const gpuPaint = Object.create(GpuPaintEvaluator.prototype) as GpuPaintEvaluator;
+    Object.assign(gpuPaint, {
+      gpuCoverageTexture: null,
+      gpuCoverageScratchTexture: null,
+      cloneMergedSourceTexture: makeTex('clone-merged'),
+      cloneMergedDocumentId: 'doc-1',
+    });
+    compositor.gpuPaint = gpuPaint;
     compositor.materializeLayerPreviewTexture = vi.fn();
     compositor.bumpLayerSourceRevision = vi.fn();
     compositor.invalidate = vi.fn();
@@ -576,19 +581,19 @@ describe('coalesced multi-tile history readback', () => {
     expect(compositor.beginLazyLayerBackup('photo', 'recycle-me')).toBe(true);
     compositor.disposeBackupResource('recycle-me');
     const recycled = compositor.recycledBackupTexture!;
-    const merged = compositor.cloneMergedSourceTexture!;
+    const merged = gpuPaint.stagedCloneMergedSource as Texture & { destroy: ReturnType<typeof vi.fn> };
     expect(recycled).not.toBeNull();
 
     // Inactive paging of another document keeps doc-1's recycled backup and merged clone source intact.
     compositor.releaseDocumentPagingResources('doc-2', ['other-layer'], false);
     expect(compositor.recycledBackupTexture).toBe(recycled);
-    expect(compositor.cloneMergedSourceTexture).toBe(merged);
+    expect(gpuPaint.stagedCloneMergedSource).toBe(merged);
 
     // Inactive paging of doc-1 frees both doc-1-owned staging textures.
     compositor.releaseDocumentPagingResources('doc-1', ['photo'], false);
     expect(recycled.destroy).toHaveBeenCalledTimes(1);
     expect(merged.destroy).toHaveBeenCalledTimes(1);
     expect(compositor.recycledBackupTexture).toBeNull();
-    expect(compositor.cloneMergedSourceTexture).toBeNull();
+    expect(gpuPaint.stagedCloneMergedSource).toBeNull();
   });
 });

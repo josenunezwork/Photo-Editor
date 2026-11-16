@@ -31,7 +31,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   saveAs: 'Save Project As…',
   close: 'Close',
   loadPending: 'Opening project save details…',
-  loadFailure: 'Project save details could not be loaded. Opening these details did not start a save. Close this notice and reopen the details when the app is available.',
+  loadFailure: 'Project save details could not be loaded. Opening these details did not start a save. Retry, or close this notice and reopen the details later.',
   failedRequest: 'The Save request ended without a confirmed result. Review the editor and file before saving again.',
   abbreviated: 'Long filenames and reasons are shortened for display. The native save uses the full filename.',
   revision: (revision: number): string => `Captured document revision ${revision.toString()}`,

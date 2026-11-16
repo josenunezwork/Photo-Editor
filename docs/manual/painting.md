@@ -485,23 +485,25 @@ The source follows the stroke at the offset you chose and stays available for th
 **Set source** in Tool Options arms the same source gesture for a pointer with no Alt key.
 
 Choose **Spot Healing** to automatically search surrounding texture for each dab at brush
-sizes up to 32 px. Choose **Healing Brush** for an explicit source; Alt-click or Set source switches
+sizes up to 96 px. Choose **Healing Brush** for an explicit source; Alt-click or Set source switches
 to this mode. Larger brushes require an explicit source. Every source footprint and its
 Poisson boundary must be opaque. The sample-source control chooses **Layer** or **Merged**;
 Merged still reads the active layer for the destination tone.
 
 Clone copies the source verbatim. Heal keeps the source's **texture** (its gradients) while blending
 its **tone** into the surrounding destination pixels through a harmonic correction membrane.
-The membrane is solved at up to 64 px and interpolated while source texture stays at full resolution.
+The membrane uses signed linear-light corrections while source texture stays at full resolution.
 Use similar surrounding tone; hard edges may need a different source or Clone.
 
 The Size control, guide pill, status chip and cursor all show the actual repair diameter, up to 192 px.
-The guide starts with `Finds its own source` up to 32 px and `Alt-click or Set source` above it.
-Hardness and Opacity apply to every dab; spacing is fixed for continuous overlap.
+The guide starts with `Finds its own source` up to 96 px and `Alt-click or Set source` above it.
+Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced; spacing is fixed for continuous overlap.
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
 tiles, including overlapping dabs. A cancelled stroke restores its tiles without writing History.
-The tool refuses a dab if its brush boundary, source search, or transformed layer cannot be represented safely.
+The tool refuses a dab if its brush boundary, source footprint, or transformed layer cannot be represented safely.
+
+In Ask, “remove the spot”, “remove this blemish” and “clean up the dust” arm Spot Healing. Click the spot to apply one repair; Ask returns with Undo beside the receipt.
 
 Because heal corrections are clamped in the ±127 range per channel, it is designed for repairing a
 blemish against similar surrounding tone. Sampling across a hard tonal boundary will not produce a

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { medianCut } from '@/lib/medianCut';
 import { floydSteinbergDither, type DitherImage } from './floydSteinberg';
 
 function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): DitherImage {
@@ -84,5 +85,62 @@ describe('floydSteinbergDither', () => {
     const a = floydSteinbergDither(build(), { colors: 8 });
     const b = floydSteinbergDither(build(), { colors: 8 });
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
+  });
+
+  it('matches brute-force full-image Float32 error diffusion bit-for-bit across large palettes', () => {
+    const img = makeImage(64, 48, (x, y) => [
+      (x * 13 + y * 7) % 256,
+      (x * 5 + y * 19 + 40) % 256,
+      ((x ^ y) * 11) % 256,
+      (x + y) % 17 === 0 ? 0 : 255,
+    ]);
+    for (const colors of [8, 32, 128, 256]) {
+      const palette = medianCut(img, { colors }).palette;
+      const n = img.width * img.height;
+      const fr = new Float32Array(n);
+      const fg = new Float32Array(n);
+      const fb = new Float32Array(n);
+      const ref = new Uint8ClampedArray(img.data);
+      for (let i = 0; i < n; i += 1) {
+        fr[i] = img.data[i * 4];
+        fg[i] = img.data[i * 4 + 1];
+        fb[i] = img.data[i * 4 + 2];
+      }
+      for (let y = 0; y < img.height; y += 1) {
+        for (let x = 0; x < img.width; x += 1) {
+          const i = y * img.width + x;
+          if (img.data[i * 4 + 3] === 0) continue;
+          let best = 0;
+          let bestD = Infinity;
+          for (let p = 0; p < palette.length; p += 1) {
+            const dr = palette[p][0] - fr[i];
+            const dg = palette[p][1] - fg[i];
+            const db = palette[p][2] - fb[i];
+            const d = dr * dr + dg * dg + db * db;
+            if (d < bestD) { bestD = d; best = p; }
+          }
+          const [pr, pg, pb] = palette[best];
+          ref[i * 4] = pr;
+          ref[i * 4 + 1] = pg;
+          ref[i * 4 + 2] = pb;
+          const er = fr[i] - pr;
+          const eg = fg[i] - pg;
+          const eb = fb[i] - pb;
+          const push = (idx: number, w: number) => {
+            fr[idx] += (er * w) / 16;
+            fg[idx] += (eg * w) / 16;
+            fb[idx] += (eb * w) / 16;
+          };
+          if (x + 1 < img.width) push(i + 1, 7);
+          if (y + 1 < img.height) {
+            if (x > 0) push(i + img.width - 1, 3);
+            push(i + img.width, 5);
+            if (x + 1 < img.width) push(i + img.width + 1, 1);
+          }
+        }
+      }
+      const actual = floydSteinbergDither(img, { colors });
+      expect(Array.from(actual.data)).toEqual(Array.from(ref));
+    }
   });
 });

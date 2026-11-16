@@ -103,7 +103,10 @@ function useAgentWorkspaceOpeningFocus(
       const target = agentWorkspacePreferredTarget(body, focusSelector);
       if (!target) return;
       stop();
-      target.focus({ preventScroll: true });
+      // Opening focus is navigation; Ask must not mistake it for a request to prepare photo pixels.
+      target.setAttribute('data-workspace-opening-focus', 'true');
+      try { target.focus({ preventScroll: true }); }
+      finally { target.removeAttribute('data-workspace-opening-focus'); }
     };
 
     // Async Ask session creation and nested Suspense reveal their focus target
@@ -191,7 +194,6 @@ export function AgentWorkspaceShell({
   sheetMode = 'review',
 }: AgentWorkspaceShellProps) {
   const focusRequest = useAgentWorkspaceStore((state) => state.focusRequest);
-  const automatic = useAgentWorkspaceStore((state) => state.automatic);
   const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);
   const bodyRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -317,7 +319,7 @@ export function AgentWorkspaceShell({
   useAgentWorkspaceOpeningFocus(
     bodyRef,
     rootRef,
-    active && !automatic && !editorPanelsVisible && !peekActive,
+    active && !editorPanelsVisible && !peekActive,
     focusRequest,
     modalActive ? AGENT_RUN_SHEET_FOCUS_SELECTOR : AGENT_RUN_FOCUS_SELECTOR,
   );

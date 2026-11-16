@@ -76,6 +76,21 @@ describe('editorStore.commitTextSplices', () => {
     expect(useEditorStore.getState().document?.layers[0]?.text?.content).toBe('New');
   });
 
+  it('publishes draft geometry, size and content as one exactly reversible command', () => {
+    const { document, layer } = installTextDocument();
+    expect(useEditorStore.getState().commitTextSplices(layer.id, {
+      documentId: document.id, expectedDocument: document, baseRevision: document.revision,
+      baseContent: 'Old', splices: [{ start: 0, end: 3, insert: 'Wrapped title' }], finalContent: 'Wrapped title',
+      layout: { boxWidth: 60, boxHeight: 30, fontSize: 18, overflow: 'clip' },
+    })).toBe('committed');
+    expect(useEditorStore.getState().document?.layers[0]?.text).toMatchObject({ content: 'Wrapped title', boxWidth: 60, boxHeight: 30, fontSize: 18, overflow: 'clip' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layers[0]?.text?.boxWidth).toBe(60);
+  });
+
   it('refuses stale content and a mismatched final string without touching history', () => {
     const { document, layer } = installTextDocument();
     const state = useEditorStore.getState();

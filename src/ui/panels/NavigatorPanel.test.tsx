@@ -482,4 +482,31 @@ describe('NavigatorPanel', () => {
       'error',
     ));
   });
+
+  it('holds the existing thumbnail across transient negative preview revisions and refreshes on commit', () => {
+    const { captureCompositeSample, document } = installDocument();
+    render(<NavigatorPanel />);
+    expect(captureCompositeSample).toHaveBeenCalledTimes(1);
+    captureCompositeSample.mockClear();
+
+    act(() => {
+      useEditorStore.setState({ document: { ...document, revision: -2 } });
+    });
+    act(() => {
+      useEditorStore.setState({ document: { ...document, revision: -3 } });
+    });
+    expect(captureCompositeSample).not.toHaveBeenCalled();
+
+    act(() => {
+      useEditorStore.setState({ document: { ...document, revision: document.revision + 1 } });
+    });
+    expect(captureCompositeSample).toHaveBeenCalledTimes(1);
+  });
+
+  it('still captures the initial thumbnail when mounted while a transient preview revision is active', () => {
+    const { captureCompositeSample, document } = installDocument();
+    useEditorStore.setState({ document: { ...document, revision: -5 } });
+    render(<NavigatorPanel />);
+    expect(captureCompositeSample).toHaveBeenCalledTimes(1);
+  });
 });

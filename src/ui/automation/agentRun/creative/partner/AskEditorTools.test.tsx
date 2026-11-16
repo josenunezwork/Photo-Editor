@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskEditorTools } from './AskEditorTools';
@@ -49,7 +50,9 @@ describe('Ask tool handoff', () => {
     expect(screen.getByRole('button', { name: tool.title })).toBeTruthy();
     expect(tool.run).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: tool.title }).compareDocumentPosition(screen.getByTestId('connection')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByTestId('connection').closest('[hidden]')).toBeNull();
+    // The engine entry stays mounted after the tool, but a tool offer is the whole answer: it is not
+    // shown beside it (`decideAskEnginePrompt`), and stays reachable from More Options.
+    expect(screen.getByTestId('connection').closest('[data-ask-engine-entry]')?.hasAttribute('hidden')).toBe(true);
     rendered.rerender(experience([tool], { view, onOpenEngine: vi.fn(), onSendToEngine: vi.fn(), messages: [{ id: 'request', role: 'user', text: 'remove the background' }] }));
     expect(screen.getByRole('button', { name: ASK_COPY.openInEngine })).toBeTruthy();
     rendered.rerender(experience([tool], { view, messages: [{ id: 'request', role: 'user', text: 'make this area warmer' }] }));
@@ -158,4 +161,44 @@ describe('Ask tool handoff', () => {
     expect(screen.getAllByRole('button', { name: 'Free Transform' })).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Crop' })).toBeTruthy();
   });
+});
+
+
+it('arms a submitted spot request once across command-list rerenders and returns to Ask after the stroke', async () => {
+  store().setDocument(createDocument({ name: 'Photo', width: 100, height: 100 }));
+  store().setActiveTool('move');
+  const tool = command({ id: 'tool:heal', title: 'Healing Brush', run: vi.fn(() => store().setActiveTool('heal')) });
+  const composerRef = createRef<HTMLTextAreaElement>();
+  const onSpotComplete = vi.fn();
+  const rendered = render(<><textarea ref={composerRef} aria-label="Ask" /><AskEditorTools commands={[tool]} getCommands={() => [tool]} composerRef={composerRef} alternative={false} onSpotComplete={onSpotComplete} spotRequestKey="submitted-spot" /></>);
+  expect(screen.getByText(ASK_COPY.clickSpot)).toBeTruthy();
+  expect(tool.run).toHaveBeenCalledOnce();
+  rendered.rerender(<><textarea ref={composerRef} aria-label="Ask" /><AskEditorTools commands={[tool]} getCommands={() => [tool]} composerRef={composerRef} alternative={false} onSpotComplete={onSpotComplete} spotRequestKey="submitted-spot" /></>);
+  await act(async () => {
+    const history = store().history;
+    useEditorStore.setState({ history: { ...history, undoStack: [{ label: 'Healing brush', do: () => {}, undo: () => {} }] } });
+    await Promise.resolve();
+  });
+  expect(store().activeTool).toBe('move');
+  expect(onSpotComplete).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Ask' }));
+  expect(tool.run).toHaveBeenCalledOnce();
+});
+
+
+it('answers a local spot request without the optional engine status', () => {
+  const tool = command({ id: 'tool:heal', title: 'Healing Brush' });
+  render(experience([tool], { messages: [{ id: 'spot-request', role: 'user', text: 'clean up the dust' }], slots: { engineStatus: <p data-testid="engine-status" /> } }));
+  expect(screen.getByRole('button', { name: tool.title })).toBeTruthy();
+  expect(screen.queryByTestId('engine-status')).toBeNull();
+});
+
+
+it('keeps a repaired spot on the local path after source refresh clears the unsupported clause', () => {
+  const tool = command({ id: 'tool:heal', title: 'Healing Brush' });
+  const onOpenEngine = vi.fn();
+  render(experience([tool], { view: creativeAssignmentViewFixtureV1({ brief: null }), messages: [{ id: 'spot-request', role: 'user', text: 'remove the spot' }], onOpenEngine, slots: { engineStatus: <p data-testid="engine-status" /> } }));
+  expect(screen.queryByTestId('engine-status')).toBeNull();
+  expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
+  expect(onOpenEngine).not.toHaveBeenCalled();
 });

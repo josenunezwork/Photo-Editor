@@ -1,6 +1,18 @@
 import type { Compositor } from '@/engine/Compositor';
-import { GeometryTextureAllocationError, boundedGeometryPeakBytes, disposeGeometryCheckpoint, geometryCheckpointControllers, type GeometryCheckpoint } from '@/engine/boundedDocumentGeometry';
-import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
+import {
+  BoundedDocumentGeometry,
+  GeometryTextureAllocationError,
+  boundedGeometryPeakBytes,
+  disposeGeometryCheckpoint,
+  estimateBoundedGeometrySteps,
+  geometryCheckpointControllers,
+  type GeometryCheckpoint,
+} from '@/engine/boundedDocumentGeometry';
+import {
+  inverseDocumentGeometryResourceWork,
+  planDocumentGeometryResources,
+  sliceDocumentGeometryResourceWork,
+} from '@/engine/documentGeometryResources';
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { estimateDocumentRetainedBytes, formatBytes } from '@/lib/document/documentTabs';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
@@ -9,6 +21,8 @@ import {
   geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditHistoryLabel, geometryEditProgressMessage,
   geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage, geometryEditMemoryMessage, geometryEditAllocationMessage, geometryEditRestoringMessage,
 } from './geometryEditCopy';
+
+export const GEOMETRY_PROGRESS_DELAY_MS = 400;
 
 export interface BoundedGeometryHost {
   readonly runtime: Compositor;
@@ -23,6 +37,21 @@ export interface BoundedGeometryHost {
 
 /** History owns a quarter of device RAM; geometry may use the other two quarters while Undo lives on disk. */
 export function geometryDeviceBudgetBytes(): number { return resolveDeviceHistoryMemoryBudgetBytes() * 3; }
+
+function resolveReplayAdapter(
+  host: BoundedGeometryHost,
+  initialRuntime: Compositor,
+  initialAdapter: BoundedDocumentGeometry,
+): { runtime: Compositor; adapter: BoundedDocumentGeometry } {
+  const runtime = host.currentRuntime();
+  if (!runtime || runtime.isContextLost()) throw new Error('Geometry history renderer is unavailable.');
+  if (runtime === initialRuntime) return { runtime, adapter: initialAdapter };
+  if (typeof runtime.createBoundedDocumentGeometry !== 'function') throw new Error('Geometry history renderer changed.');
+  return {
+    runtime,
+    adapter: runtime.createBoundedDocumentGeometry((gl, formats, resources) => new BoundedDocumentGeometry(gl, formats, resources)),
+  };
+}
 
 export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise<void> {
   const initial = useEditorStore.getState();
@@ -50,82 +79,222 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   }
   const after = materializeDocumentGeometryPlan(host.plan, before);
   if (!after) return;
+
+  const inverseWork = inverseDocumentGeometryResourceWork(work);
+  const needsCheckpoint = inverseWork === null && work.beforePlan.length > 0;
   const token = initial.acquireDocumentIsolation(before.id, { mode: 'strict' });
   const controller = new AbortController();
   const start = performance.now();
   let lastYield = start;
   let steps = 0;
-  const total = [...work.beforePlan, ...work.afterPlan, ...work.afterPlan].reduce((sum, entry) => sum
-    + Math.ceil(entry.width / 256) * Math.ceil(entry.height / 256) * (Number(entry.source) + Number(entry.mask)), 0);
+  const total = estimateBoundedGeometrySteps(work, needsCheckpoint);
   let beforeCheckpoint: GeometryCheckpoint | null = null;
-  let afterCheckpoint: GeometryCheckpoint | null = null;
   let mutated = false;
+  let completedLayers = 0;
   let published = false;
   let released = false;
+  let progressActive = true;
+
   const current = () => useEditorStore.getState().document === before && useEditorStore.getState().history === initial.history
     && useEditorStore.getState().resourceBridge === bridge && host.currentRuntime() === host.runtime && !host.runtime.isContextLost();
+  const publishProgress = () => {
+    if (!progressActive) return;
+    const label = geometryEditProgressMessage(host.plan.operation, Math.min(99, Math.round(steps / Math.max(1, total) * 100)));
+    host.busy(label, () => controller.abort());
+  };
+  const stopProgress = () => {
+    progressActive = false;
+    clearTimeout(progressTimer);
+  };
+  const progressTimer = setTimeout(() => {
+    if (progressActive && !controller.signal.aborted && current()) publishProgress();
+  }, GEOMETRY_PROGRESS_DELAY_MS);
+
   const step = async () => {
     controller.signal.throwIfAborted();
     if (!current()) throw new Error('Geometry source changed.');
-    steps++;
+    steps += 1;
     const now = performance.now();
-    if (now - start >= 300 && now - lastYield >= 32) {
-      const label = geometryEditProgressMessage(host.plan.operation, Math.min(99, Math.round(steps / Math.max(1, total) * 100)));
-      host.busy(label, () => controller.abort());
+    if (now - start >= GEOMETRY_PROGRESS_DELAY_MS && now - lastYield >= 32) {
+      publishProgress();
       await new Promise<void>(resolve => setTimeout(resolve, 0));
       lastYield = performance.now();
       controller.signal.throwIfAborted();
       if (!current()) throw new Error('Geometry source changed.');
     }
   };
+
   host.pauseRendering(true);
   try {
+    if (!needsCheckpoint) {
+      await adapter.transform(work, step, count => {
+        mutated = true;
+        completedLayers = count;
+      });
+      if (!adapter.matchesPlan(work.afterPlan) || !current()) throw new Error('Geometry result could not be verified.');
+      controller.signal.throwIfAborted();
+      stopProgress();
+
+      const verifyInitial = adapter.witness(work.afterPlan);
+      let verifyReplay = verifyInitial;
+      let replayRuntime = host.runtime;
+      let replayCompletedLayers = 0;
+
+      const replayInvertible = (forward: boolean) => {
+        const resolved = resolveReplayAdapter(host, host.runtime, adapter);
+        replayRuntime = resolved.runtime;
+        const stepWork = forward ? work : (inverseWork ?? work);
+        if (!resolved.adapter.matchesPlan(stepWork.beforePlan)) throw new Error('Geometry history predecessor changed.');
+        replayCompletedLayers = 0;
+        resolved.adapter.transformSync(stepWork, count => { replayCompletedLayers = count; });
+        resolved.runtime.finishBoundedDocumentGeometry(stepWork.afterPlan);
+        if (!resolved.adapter.matchesPlan(stepWork.afterPlan)) throw new Error('Geometry history restore is inexact.');
+        verifyReplay = resolved.adapter.witness(stepWork.afterPlan);
+      };
+
+      const compensateInvertible = (forward: boolean) => {
+        const resolved = resolveReplayAdapter(host, host.runtime, adapter);
+        if (resolved.runtime !== replayRuntime) throw new Error('Geometry recovery renderer changed.');
+        const revertWork = forward ? (inverseWork ?? work) : work;
+        if (replayCompletedLayers > 0) {
+          const partial = sliceDocumentGeometryResourceWork(revertWork, 0, replayCompletedLayers);
+          resolved.adapter.transformSync(partial);
+          resolved.runtime.finishBoundedDocumentGeometry(partial.afterPlan);
+        }
+        if (!resolved.adapter.matchesPlan(revertWork.afterPlan)) throw new Error('Geometry recovery is inexact.');
+      };
+
+      const verifyInvertible = () => {
+        if (host.currentRuntime() !== replayRuntime || !verifyReplay()) throw new Error('Published geometry resources changed.');
+      };
+
+      const witness = initial.commitCompletedDocumentResourceCommand(
+        geometryEditHistoryLabel(host.plan.operation),
+        before,
+        after,
+        () => replayInvertible(true),
+        () => replayInvertible(false),
+        undefined,
+        0,
+        {
+          isolationToken: token,
+          resourceReplayRecovery: {
+            compensateRedo: () => compensateInvertible(true),
+            compensateUndo: () => compensateInvertible(false),
+            verifyPublishedRedo: verifyInvertible,
+            verifyPublishedUndo: verifyInvertible,
+          },
+        },
+      );
+      const committed = useEditorStore.getState().document;
+      published = !!witness || committed !== before || useEditorStore.getState().history !== initial.history;
+      if (!witness || !committed || committed.revision !== before.revision + 1) throw new Error('Geometry publication failed.');
+      host.runtime.finishBoundedDocumentGeometry(work.afterPlan);
+      initial.releaseDocumentIsolation(token, () => useEditorStore.getState().document === committed && host.currentRuntime() === host.runtime && verifyInitial());
+      released = true;
+      host.toast(geometryEditSuccessMessage(host.plan.operation), 'success');
+      return;
+    }
+
     beforeCheckpoint = await adapter.capture(work.beforePlan, step);
     mutated = true;
-    await adapter.transform(work, step);
-    afterCheckpoint = await adapter.capture(work.afterPlan, step);
-    if (!await adapter.matchesAsync(afterCheckpoint) || !current()) throw new Error('Geometry result could not be verified.');
+    await adapter.transform(work, step, count => { completedLayers = count; });
+    if (!adapter.matchesPlan(work.afterPlan) || !current()) throw new Error('Geometry result could not be verified.');
     controller.signal.throwIfAborted();
+    stopProgress();
+
     const retainedBefore = beforeCheckpoint;
-    const retainedAfter = afterCheckpoint;
-    const baseSpill = geometryCheckpointControllers([retainedBefore, retainedAfter]);
+    const baseSpill = geometryCheckpointControllers([retainedBefore]);
     let replayRuntime = host.runtime;
     let replayAdapter = adapter;
-    const spill = { ...baseSpill, hydrate: async () => {
-      if (!await baseSpill.hydrate()) return false;
-      const runtime = host.currentRuntime();
-      if (!runtime || runtime.isContextLost()) return false;
-      try {
-        replayAdapter = await runtime.prepareBoundedDocumentGeometry();
-        replayRuntime = runtime;
-        return true;
-      } catch { return false; }
-    } };
+    const spill = {
+      ...baseSpill,
+      hydrate: async () => {
+        if (!await baseSpill.hydrate()) return false;
+        const runtime = host.currentRuntime();
+        if (!runtime || runtime.isContextLost()) {
+          await baseSpill.beginSpill();
+          return false;
+        }
+        try {
+          replayAdapter = await runtime.prepareBoundedDocumentGeometry();
+          replayRuntime = runtime;
+          return true;
+        } catch {
+          await baseSpill.beginSpill();
+          return false;
+        }
+      },
+    };
+
     const verifyInitial = adapter.witness(work.afterPlan);
     let verifyReplay = verifyInitial;
-    const restore = (predecessor: GeometryCheckpoint, target: GeometryCheckpoint) => {
-      if (host.currentRuntime() !== replayRuntime || !replayAdapter.matches(predecessor)) throw new Error('Geometry history predecessor changed.');
-      replayAdapter.restore(target);
-      replayRuntime.finishBoundedDocumentGeometry(target.map(layer => layer.entry));
-      if (!replayAdapter.matches(target)) throw new Error('Geometry history restore is inexact.');
-      verifyReplay = replayAdapter.witness(target.map(layer => layer.entry));
+    let undoCompletedLayers = 0;
+
+    const redoLossy = () => {
+      if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost() || !replayAdapter.matchesPlan(work.beforePlan)) {
+        throw new Error('Geometry history predecessor changed.');
+      }
+      replayAdapter.transformSync(work);
+      replayRuntime.finishBoundedDocumentGeometry(work.afterPlan);
+      if (!replayAdapter.matchesPlan(work.afterPlan)) throw new Error('Geometry history restore is inexact.');
+      verifyReplay = replayAdapter.witness(work.afterPlan);
     };
-    const compensate = (target: GeometryCheckpoint) => {
-      if (host.currentRuntime() !== replayRuntime) throw new Error('Geometry recovery renderer changed.');
-      replayAdapter.restore(target);
-      replayRuntime.finishBoundedDocumentGeometry(target.map(layer => layer.entry));
-      if (!replayAdapter.matches(target)) throw new Error('Geometry recovery is inexact.');
+
+    const undoLossy = () => {
+      if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost() || !replayAdapter.matchesPlan(work.afterPlan)) {
+        throw new Error('Geometry history predecessor changed.');
+      }
+      undoCompletedLayers = 0;
+      replayAdapter.restore(retainedBefore, count => { undoCompletedLayers = count; });
+      replayRuntime.finishBoundedDocumentGeometry(work.beforePlan);
+      if (!replayAdapter.matchesPlan(work.beforePlan)) throw new Error('Geometry history restore is inexact.');
+      verifyReplay = replayAdapter.witness(work.beforePlan);
     };
-    const verify = () => {
+
+    const compensateRedoLossy = () => {
+      if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost()) throw new Error('Geometry recovery renderer changed.');
+      replayAdapter.restore(retainedBefore);
+      replayRuntime.finishBoundedDocumentGeometry(work.beforePlan);
+      if (!replayAdapter.matchesPlan(work.beforePlan)) throw new Error('Geometry recovery is inexact.');
+    };
+
+    const compensateUndoLossy = () => {
+      if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost()) throw new Error('Geometry recovery renderer changed.');
+      if (undoCompletedLayers > 0) {
+        const partial = sliceDocumentGeometryResourceWork(work, 0, undoCompletedLayers);
+        replayAdapter.transformSync(partial);
+        replayRuntime.finishBoundedDocumentGeometry(partial.afterPlan);
+      }
+      if (!replayAdapter.matchesPlan(work.afterPlan)) throw new Error('Geometry recovery is inexact.');
+    };
+
+    const verifyLossy = () => {
       if (host.currentRuntime() !== replayRuntime || !verifyReplay()) throw new Error('Published geometry resources changed.');
       // Synchronous replay and its compensation finish before this microtask releases hydrated tiles.
       queueMicrotask(() => { void spill.beginSpill(); });
     };
-    const witness = initial.commitCompletedDocumentResourceCommand(geometryEditHistoryLabel(host.plan.operation), before, after,
-      () => restore(retainedBefore, retainedAfter), () => restore(retainedAfter, retainedBefore), undefined, 0,
-      { isolationToken: token, spillController: spill,
-        disposeRetainedSnapshots: () => { disposeGeometryCheckpoint(retainedBefore); disposeGeometryCheckpoint(retainedAfter); },
-        resourceReplayRecovery: { compensateRedo: () => compensate(retainedBefore), compensateUndo: () => compensate(retainedAfter), verifyPublishedRedo: verify, verifyPublishedUndo: verify } });
+
+    const witness = initial.commitCompletedDocumentResourceCommand(
+      geometryEditHistoryLabel(host.plan.operation),
+      before,
+      after,
+      redoLossy,
+      undoLossy,
+      undefined,
+      0,
+      {
+        isolationToken: token,
+        spillController: spill,
+        disposeRetainedSnapshots: () => { disposeGeometryCheckpoint(retainedBefore); },
+        resourceReplayRecovery: {
+          compensateRedo: compensateRedoLossy,
+          compensateUndo: compensateUndoLossy,
+          verifyPublishedRedo: verifyLossy,
+          verifyPublishedUndo: verifyLossy,
+        },
+      },
+    );
     const committed = useEditorStore.getState().document;
     published = !!witness || committed !== before || useEditorStore.getState().history !== initial.history;
     if (!witness || !committed || committed.revision !== before.revision + 1) throw new Error('Geometry publication failed.');
@@ -134,33 +303,43 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     released = true;
     host.toast(geometryEditSuccessMessage(host.plan.operation), 'success');
   } catch {
+    stopProgress();
     if (published || useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history) {
       initial.quarantineDocumentIsolation(token, 'restore-integrity-failed');
       host.toast(geometryEditRecoveryRequiredMessage(host.plan.operation), 'error');
       return;
     }
     try {
-      if (mutated && beforeCheckpoint) {
+      if (needsCheckpoint) {
+        if (mutated && beforeCheckpoint) {
+          host.busy(geometryEditRestoringMessage, null);
+          await adapter.restoreAsync(beforeCheckpoint);
+          if (!adapter.matchesPlan(work.beforePlan)) throw new Error('Geometry rollback is inexact.');
+          host.runtime.finishBoundedDocumentGeometry(work.beforePlan);
+        }
+      } else if (inverseWork && completedLayers > 0) {
         host.busy(geometryEditRestoringMessage, null);
-        await adapter.restoreAsync(beforeCheckpoint);
-        if (!await adapter.matchesAsync(beforeCheckpoint)) throw new Error('Geometry rollback is inexact.');
-        host.runtime.finishBoundedDocumentGeometry(work.beforePlan);
+        const partial = sliceDocumentGeometryResourceWork(inverseWork, 0, completedLayers);
+        adapter.transformSync(partial);
+        if (!adapter.matchesPlan(work.beforePlan)) throw new Error('Geometry rollback is inexact.');
+        host.runtime.finishBoundedDocumentGeometry(partial.afterPlan);
+      } else if (mutated && !adapter.matchesPlan(work.beforePlan)) {
+        throw new Error('Geometry rollback is inexact.');
       }
       initial.releaseDocumentIsolation(token, current);
       released = true;
       if (beforeCheckpoint) disposeGeometryCheckpoint(beforeCheckpoint);
-      if (afterCheckpoint) disposeGeometryCheckpoint(afterCheckpoint);
       host.toast(controller.signal.aborted ? geometryEditCancelledMessage(host.plan.operation) : geometryEditFailedMessage(host.plan.operation), controller.signal.aborted ? 'info' : 'error');
     } catch {
       initial.quarantineDocumentIsolation(token, 'restore-integrity-failed');
       host.toast(geometryEditRecoveryRequiredMessage(host.plan.operation), 'error');
     }
   } finally {
+    stopProgress();
     host.busy(null, null);
     host.pauseRendering(false);
     if (!released && !published) {
       if (beforeCheckpoint) disposeGeometryCheckpoint(beforeCheckpoint);
-      if (afterCheckpoint) disposeGeometryCheckpoint(afterCheckpoint);
     }
   }
 }

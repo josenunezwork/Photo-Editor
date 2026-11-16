@@ -1,0 +1,105 @@
+import { describe, expect, it, vi } from 'vitest';
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { AskDocumentConversations, askPhotoReuseRequest, replayAskPhotoRequests } from './askDocumentConversations';
+
+describe('Ask photo conversations', () => {
+  it('pages only words, restoring each photo’s conversation, composer and draft sequence independently', () => {
+    const store = new AskDocumentConversations();
+    const a = store.visit('a');
+    a.text = 'a little less'; a.pending = ['make it warmer']; a.sequence = [...a.pending];
+    a.messages = [{ id: 'a-1', role: 'user', text: a.pending[0]! }];
+    const b = store.visit('b');
+    expect(b).toMatchObject({ text: '', pending: [], messages: [] });
+    expect(store.previousSequence()).toEqual(['make it warmer']);
+    b.sequence = ['fix the lighting'];
+    expect(store.visit('a')).toBe(a);
+    expect(a.text).toBe('a little less');
+    expect(a.pending).toEqual(['make it warmer']);
+    expect(store.previousSequence()).toEqual(['fix the lighting']);
+    expect(Object.keys(a).sort()).toEqual(['candidate', 'generation', 'keptUndo', 'messages', 'pending', 'sequence', 'strength', 'text']);
+  });
+
+  it('forgets a closed photo even when recovery later restores its document id', () => {
+    const store = new AskDocumentConversations();
+    store.visit('a').pending = ['make it warmer'];
+    store.visit('b'); store.closeExcept(new Set(['b']));
+    expect(store.previousSequence()).toEqual([]);
+    expect(store.visit('a')).toMatchObject({ messages: [], pending: [], sequence: [] });
+    expect(new AskDocumentConversations().visit('b').pending).toEqual([]);
+  });
+
+  it('carries words written before opening the first photo into that photo only', () => {
+    const store = new AskDocumentConversations();
+    store.visit('').text = 'make it warmer';
+    expect(store.visit('a').text).toBe('make it warmer');
+    expect(store.visit('b').text).toBe('');
+  });
+
+  it.each(['same for the other photo', 'same for this one', 'do the same here', 'apply that to this one', 'same edit', 'same as before', 'copy the look from the last photo'])('recognizes “%s” before engine routing', words => {
+    expect(askPhotoReuseRequest(words)).toBe('previous');
+    expect(askPhotoReuseRequest(` ${words.toUpperCase()}! `)).toBe('previous');
+  });
+
+  it('distinguishes the explicit set request from an ordinary edit', () => {
+    expect(askPhotoReuseRequest('apply this to all open photos')).toBe('all');
+    expect(askPhotoReuseRequest('make it warmer')).toBeNull();
+    expect(askPhotoReuseRequest('do the same here and remove a person')).toBeNull();
+  });
+});
+
+it('recompiles a reused request sequence using the current photo’s own measurements', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const compiled: CreativeAssignmentGraphV1[] = [];
+  const dispatches: string[][] = [];
+  for (const brightness of [45, 145]) {
+    let graph: CreativeAssignmentGraphV1 = { ...checked.currentDraft!.graph, operations: [], regions: [], protection: null };
+    let view = { ...checked, brief: null, currentDraft: null, inputContext: null } as typeof checked;
+    const words: string[] = [];
+    const rgba = new Uint8Array(32 * 32 * 4);
+    for (let offset = 0; offset < rgba.length; offset += 4) { rgba.fill(brightness, offset, offset + 3); rgba[offset + 3] = 255; }
+    const photoStatistics = analysePhotoStatistics(rgba)!;
+    const dispatch = vi.fn<CreativePartnerCanvasSessionV1['client']['dispatch']>(input => {
+      if (input.type !== 'submit' && input.type !== 'steer') throw new Error('Only ordinary requests may replay.');
+      words.push(input.type);
+      if (words.length === 1) expect(input.context).toBeNull();
+      const result = interpretCreativeAssignmentLocallyV1({ attempt: { ...creativeAssignmentAttemptFixtureV1(), intentRevision: words.length }, brief: { ...creativeAssignmentBriefFixtureV1(), intentRevision: words.length, clauses: [] },
+        graph, currentDraft: null, scope: { kind: 'whole-photo' }, text: input.text, photoStatistics });
+      if (result.code !== 'interpreted') throw new Error(result.reason);
+      graph = result.graph;
+      view = { ...checked, currentDraft: { ...checked.currentDraft!, graph } };
+      return { code: 'accepted' };
+    });
+    const session = { client: { getView: () => view, dispatch, subscribe: () => () => {} } } as unknown as CreativePartnerCanvasSessionV1;
+    expect(await replayAskPhotoRequests(session, ['fix the lighting', 'make it warmer'], new AbortController().signal, () => true)).toBe(true);
+    compiled.push(graph); dispatches.push(words);
+  }
+  expect(dispatches).toEqual([['submit', 'steer'], ['submit', 'steer']]);
+  const exposure = (graph: CreativeAssignmentGraphV1) => graph.operations.find(op => op.kind === 'exposure');
+  expect(exposure(compiled[0]!)).toBeDefined();
+  expect(exposure(compiled[0]!)).not.toEqual(exposure(compiled[1]!));
+});
+
+it('cancels queued follow-ups when the photo switches, without publishing anything', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const abort = new AbortController();
+  const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  const unsubscribe = vi.fn();
+  const session = { client: { getView: () => ({ ...checked, execution: 'rendering' }), dispatch, subscribe: () => unsubscribe } } as unknown as CreativePartnerCanvasSessionV1;
+  const replay = replayAskPhotoRequests(session, ['make it warmer', 'more contrast'], abort.signal, () => true);
+  abort.abort();
+  expect(await replay).toBe(false);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it('restores the photo’s chosen strength after recompiling its request sequence', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  const session = { client: { getView: () => checked, dispatch, subscribe: () => () => {} } } as unknown as CreativePartnerCanvasSessionV1;
+  expect(await replayAskPhotoRequests(session, ['make it warmer'], new AbortController().signal, () => true, undefined, 75)).toBe(true);
+  expect(dispatch).toHaveBeenLastCalledWith({ type: 'set-strength', percent: 75, context: checked.inputContext });
+});

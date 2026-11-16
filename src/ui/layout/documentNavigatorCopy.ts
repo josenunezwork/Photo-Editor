@@ -14,8 +14,8 @@ export const DOCUMENT_NAVIGATOR_COPY = {
   clear: 'Clear document search',
   unsaved: 'Unsaved only',
   current: 'Current',
-  dirty: 'Unsaved changes',
-  saved: 'No unsaved changes',
+  editedState: 'Edited',
+  savedState: 'Saved',
   empty: 'No open documents match these filters.',
   noDocuments: 'No documents are open.',
   switching: 'Switching documents…',
@@ -28,6 +28,7 @@ export const DOCUMENT_NAVIGATOR_COPY = {
   inspected: (ordinal: number, title: string, current: boolean, dirty: boolean) =>
     'Inspecting document ' + ordinal.toString() + ': “' + title + '”' + (current ? ', current' : '') + (dirty ? ', unsaved changes' : '') + '.',
   resultCount: (shown: number, total: number) => countNoun(shown, 'document') + ' shown of ' + total.toString(),
-  rowName: (ordinal: number, title: string, current: boolean, dirty: boolean) =>
-    'Document ' + ordinal.toString() + ': ' + title + (current ? ', current' : '') + (dirty ? ', unsaved changes' : ''),
+  rowName: (ordinal: number, title: string, current: boolean, dirty: boolean, dimensions?: string) =>
+    'Document ' + ordinal.toString() + ': ' + title + (current ? ', current' : '') + (dirty ? ', unsaved changes' : ', saved')
+      + (dimensions ? ', ' + dimensions : ''),
 } as const;

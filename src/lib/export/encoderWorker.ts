@@ -38,8 +38,9 @@ export function encodeInWorker(pixels: PixelBuffer, options: EncodeOptions, tran
   return send({ pixels, options }, transfer ? [pixels.data.buffer as ArrayBuffer] : []);
 }
 
-export function encodeDeepInWorker(pixels: PixelBuffer16, options: DeepEncodeOptions): Promise<Blob> {
-  return send({ options: { format: 'tiff' }, deep: { pixels, options } });
+export function encodeDeepInWorker(pixels: PixelBuffer16, options: DeepEncodeOptions, signal?: AbortSignal): Promise<Blob> {
+  const request = { options: { format: 'tiff' as const }, deep: { pixels, options } };
+  return signal ? encodeCancelableRequest(request, signal) : send(request);
 }
 
 let sampleWorker: Worker | null = null;
@@ -121,6 +122,28 @@ export function encodePreviewInWorker(
     active.onerror = () => { stop(); reject(new Error('The preview could not be prepared.')); };
     const sample = 'visible' in input ? input : undefined;
     try { active.postMessage({ id: 1, options, ...(sample ? { sample } : { pixels: input as PixelBuffer, ...(onThumbnail ? { previewMaxEdge: Math.max(input.width, input.height) <= 2048 ? Math.max(input.width, input.height) : 960 } : {}) }) } satisfies EncoderRequest); }
+    catch (error) { stop(); reject(error); }
+  });
+}
+
+/** Delivery cancellation owns a worker, so Stop cannot terminate a different export. */
+export function encodeCancelableInWorker(pixels: PixelBuffer, options: EncodeOptions, signal: AbortSignal, transfer = false): Promise<Blob> {
+  return encodeCancelableRequest({ pixels, options }, signal, transfer ? [pixels.data.buffer as ArrayBuffer] : []);
+}
+
+function encodeCancelableRequest(request: Omit<EncoderRequest, 'id'>, signal: AbortSignal, transfers: Transferable[] = []): Promise<Blob> {
+  if (signal.aborted) return Promise.reject(new Error('Export canceled.'));
+  const active = new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
+  return new Promise((resolve, reject) => {
+    const stop = () => { active.terminate(); signal.removeEventListener('abort', abort); };
+    const abort = () => { stop(); reject(new Error('Export canceled.')); };
+    signal.addEventListener('abort', abort, { once: true });
+    active.onmessage = ({ data }: MessageEvent<EncoderResponse>) => {
+      stop();
+      if ('error' in data) reject(new Error(data.error)); else resolve(data.blob);
+    };
+    active.onerror = () => { stop(); reject(new Error('The image could not be encoded.')); };
+    try { active.postMessage({ ...request, id: 1 } satisfies EncoderRequest, transfers); }
     catch (error) { stop(); reject(error); }
   });
 }

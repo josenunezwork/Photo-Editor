@@ -30,8 +30,8 @@ export interface SpotHealSource {
 export const SPOT_HEAL_MAX_CANDIDATES = 128;
 export const SPOT_HEAL_MAX_RADIUS = 96;
 /** Automatic source search is deliberately narrower than manual repair. */
-/** A 32px brush has a 16px painted radius. Larger brushes need Alt-click. */
-export const SPOT_HEAL_AUTOMATIC_MAX_RADIUS = 16;
+/** A 96px brush stays inside the bounded regional readback budget. */
+export const SPOT_HEAL_AUTOMATIC_MAX_RADIUS = 48;
 export const SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS = 192;
 
 export interface SpotHealSearchPlan {
@@ -107,6 +107,8 @@ export function findSpotHealSource(
     if (!inBounds(candidateX, candidateY, image.width, image.height, sampleRadius) || !footprintIsOpaque(candidateX, candidateY)) return null;
     let sum = 0;
     let count = 0;
+    let targetEnergy = 0;
+    let sourceEnergy = 0;
     let sourceR = 0;
     let sourceG = 0;
     let sourceB = 0;
@@ -125,6 +127,13 @@ export function findSpotHealSource(
         sourceR += image.data[sourceIndex] ?? 0;
         sourceG += image.data[sourceIndex + 1] ?? 0;
         sourceB += image.data[sourceIndex + 2] ?? 0;
+        // Adjacent differences measure texture independently of the patch's tone.
+        for (let c = 0; c < 3; c += 1) {
+          const ti = targetIndex + c;
+          const si = sourceIndex + c;
+          targetEnergy += ((image.data[ti] ?? 0) - (image.data[ti + 4] ?? image.data[ti] ?? 0)) ** 2;
+          sourceEnergy += ((image.data[si] ?? 0) - (image.data[si + 4] ?? image.data[si] ?? 0)) ** 2;
+        }
         count += 1;
       }
     }
@@ -137,15 +146,23 @@ export function findSpotHealSource(
     // so a clean sky patch wins over one that would copy another blemish back.
     let contrast = 0;
     let interiorCount = 0;
+    let interiorEnergy = 0;
     for (let oy = -radius; oy <= radius; oy += scoreStride) for (let ox = -radius; ox <= radius; ox += scoreStride) {
       const index = ((candidateY + oy) * image.width + candidateX + ox) * 4;
       const dr = (image.data[index] ?? 0) - sourceR;
       const dg = (image.data[index + 1] ?? 0) - sourceG;
       const db = (image.data[index + 2] ?? 0) - sourceB;
       contrast += dr * dr + dg * dg + db * db;
+      for (let c = 0; c < 3; c++) interiorEnergy += ((image.data[index + c] ?? 0) - (image.data[index + c + 4] ?? 0)) ** 2;
       interiorCount += 1;
     }
-    return sum / count + contrast / interiorCount;
+    // Penalizing all interior contrast picks a blurred disc on skin and grass.
+    // Match boundary roughness instead, with a separate outlier cost for dust.
+    const roughness = (Math.sqrt(sourceEnergy / count) - Math.sqrt(targetEnergy / count)) ** 2;
+    const boundaryVariance = sourceEnergy / count;
+    const excessContrast = Math.max(0, contrast / interiorCount - boundaryVariance * 8 - 100);
+    const interiorRoughness = (Math.sqrt(interiorEnergy / interiorCount) - Math.sqrt(targetEnergy / count)) ** 2;
+    return sum / count + roughness * 4 + interiorRoughness * 2 + excessContrast;
   };
 
   // Stratified golden-angle points cover the *entire* admitted annulus within

@@ -40,7 +40,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
     painting: 'Painting',
     checking: 'Checking',
   }),
-  expectedFirstRun: 'usually about a minute',
+  expectedFirstRun: 'No timing history yet',
   expectedSeconds: (seconds: number) => `usually about ${String(seconds)}s`,
   expectedMinutes: (minutes: number) => minutes === 1 ? 'usually about a minute' : `usually about ${String(minutes)} minutes`,
   expectedMinutesSeconds: (minutes: number, seconds: number) => `usually about ${String(minutes)}m ${String(seconds)}s`,

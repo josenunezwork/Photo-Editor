@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { QUICK_EXPORT_PRESETS, saveLastExportPreset } from '@/lib/export/quickPresets';
+import type { CanvasActions, InteractiveExportRequest } from '@/ui/canvas/CanvasActionsContext';
+import { runQuickExport } from './quickExport';
+import { QUICK_EXPORT_COPY } from './quickExportCopy';
+
+const original = useEditorStore.getState();
+afterEach(() => { localStorage.clear(); vi.useRealTimers(); useEditorStore.setState(original, true); });
+const actionsFor = (exporter = vi.fn().mockResolvedValue({ status: 'download-requested', fileName: 'Photo.jpg' })) => ({
+  exportCompositeWithMetadata: exporter, showToast: vi.fn(),
+}) as unknown as CanvasActions;
+
+describe('Quick Export', () => {
+  it('opens settings when no successful export has been saved', async () => {
+    const actions = actionsFor(), open = vi.fn();
+    await runQuickExport(actions, open);
+    expect(open).toHaveBeenCalledOnce();
+    expect(actions.exportCompositeWithMetadata).not.toHaveBeenCalled();
+  });
+  it('repeats the saved format, size, name and privacy choice with no document edit', async () => {
+    const document = createBlankDocument(6000, 4000, 'Photo');
+    useEditorStore.getState().setDocument(document);
+    const before = useEditorStore.getState();
+    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS[1]!, fileName: 'Photo-shop.jpg', sourceName: 'Photo', metadataPolicy: 'strip-all' });
+    const actions = actionsFor(), open = vi.fn();
+    await runQuickExport(actions, open);
+    expect(open).not.toHaveBeenCalled();
+    expect(actions.exportCompositeWithMetadata).toHaveBeenCalledWith(expect.objectContaining({
+      format: 'jpeg', quality: .92, squareSize: 2000, scale: 1 / 3, background: 'white',
+      fileName: 'Photo-shop.jpg', metadataPolicy: 'strip-all', signal: expect.any(AbortSignal),
+    }));
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().document?.revision).toBe(before.document?.revision);
+  });
+  it('offers Cancel after 500 ms and forwards it to the running encoder', async () => {
+    vi.useFakeTimers();
+    useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Photo'));
+    saveLastExportPreset(QUICK_EXPORT_PRESETS[2]!);
+    let finish!: () => void;
+    const exporter = vi.fn((request: InteractiveExportRequest) => new Promise(resolve => {
+      finish = () => resolve({ status: 'not-requested', reason: 'Export canceled.' });
+      request.signal?.addEventListener('abort', finish);
+    }));
+    const actions = actionsFor(exporter);
+    const running = runQuickExport(actions, vi.fn());
+    await vi.advanceTimersByTimeAsync(499);
+    expect(actions.showToast).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    const call = vi.mocked(actions.showToast).mock.calls[0]!;
+    expect(call[0]).toBe(QUICK_EXPORT_COPY.preparing);
+    expect(call[2]?.label).toBe(QUICK_EXPORT_COPY.cancel);
+    call[2]!.run();
+    await running;
+    expect(exporter.mock.calls[0]![0].signal?.aborted).toBe(true);
+    expect(actions.showToast).toHaveBeenLastCalledWith(QUICK_EXPORT_COPY.canceled, 'error');
+  });
+});

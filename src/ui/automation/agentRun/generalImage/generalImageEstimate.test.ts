@@ -8,13 +8,14 @@ it('omits a made-up price and learns time and price only from completed worker u
   const worker = { provider: 'fixture', model: 'test', imageService: null };
   expect(engineEstimate(worker)).toEqual({ minutes: null, costMicros: null });
   expect(expectedEngineDurationLabel(worker)).toBe(RESULT_COPY.expectedFirstRun);
-  expect(COPY.estimate(null, null)).toBe('Image engine · about a minute');
+  expect(COPY.estimate(null, null)).toBe(COPY.connected);
   const view = { taskId: 'task', phase: 'ready' as const, startedAt: 1000, imageCostMicros: 0, modelReceipts: [{ taskId: 'task', intentEpoch: 0, policyId: 'a'.repeat(64), route: 'routine' as const, model: 'test', reservedMicros: 150000, usage: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 120000 } }] };
   recordEngineEstimate(worker, { ...view, phase: 'planning' }, 181000);
   expect(engineEstimate(worker).minutes).toBeNull();
   recordEngineEstimate(worker, view, 181000);
   expect(engineEstimate(worker)).toEqual({ minutes: 3, costMicros: 120000 });
   expect(expectedEngineDurationLabel(worker)).toBe('usually about 3 minutes');
+  expect(expectedEngineDurationLabel(null)).toBe(RESULT_COPY.expectedFirstRun);
   expect(COPY.estimate(3, 120000)).toBe('Image engine · about 3 minutes · about $0.12');
   recordEngineEstimate(worker, view, 999999);
   expect(engineEstimate(worker).minutes).toBe(3);
@@ -40,7 +41,7 @@ it('formats rolling on-photo expected duration labels from the shared estimate r
   expect(formatExpectedEngineDuration([28_000, 32_000])).toBe('usually about 30s');
   expect(formatExpectedEngineDuration([58_000, 64_000])).toBe('usually about a minute');
   expect(formatExpectedEngineDuration([118_000, 122_000])).toBe('usually about 2 minutes');
-  expect(formatExpectedEngineDuration([50, 9_999_999])).toBe('usually about a minute');
+  expect(formatExpectedEngineDuration([50, 9_999_999])).toBe(RESULT_COPY.expectedFirstRun);
 });
 it('maps live engine activity to plain on-photo step words', () => {
   expect(RESULT_COPY.photoStep).toEqual({

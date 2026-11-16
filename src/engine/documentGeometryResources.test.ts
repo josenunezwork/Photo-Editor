@@ -6,8 +6,11 @@ import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { RAW_TEXTURE_SNAPSHOT_ORIGIN, RAW_TEXTURE_SNAPSHOT_VERSION, type RawTextureSnapshot } from './gl/rawTextureSnapshot';
 import {
   estimateDocumentGeometryResourceByteAccounting,
+  inverseDocumentGeometryOperation,
+  inverseDocumentGeometryResourceWork,
   planDocumentGeometryResources,
   quantizeDocumentGeometryHalf,
+  sliceDocumentGeometryResourceWork,
   transformDocumentGeometryResourceBundle,
 } from './documentGeometryResources';
 
@@ -108,4 +111,94 @@ it('rotates native pixels 180 degrees without exchanging width and height', () =
   const after = transformDocumentGeometryResourceBundle(work, bundle(work, raw), 4096);
   expect(after.entries[0]!.source).toMatchObject({ width: 3, height: 2 });
   expect(Array.from(after.entries[0]!.source!.data)).toEqual([20, 21, 22, 23, 16, 17, 18, 19, 12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3].map(value => value / 32));
+});
+
+describe('invertible document geometry resource round-trips', () => {
+  it('marks only lossless pixel permutations invertible and slices layer ranges cleanly', () => {
+    expect(inverseDocumentGeometryOperation({ kind: 'flip-horizontal' })).toEqual({ kind: 'flip-horizontal' });
+    expect(inverseDocumentGeometryOperation({ kind: 'flip-vertical' })).toEqual({ kind: 'flip-vertical' });
+    expect(inverseDocumentGeometryOperation({ kind: 'rotate-90-cw' })).toEqual({ kind: 'rotate-90-ccw' });
+    expect(inverseDocumentGeometryOperation({ kind: 'rotate-90-ccw' })).toEqual({ kind: 'rotate-90-cw' });
+    expect(inverseDocumentGeometryOperation({ kind: 'rotate-180' })).toEqual({ kind: 'rotate-180' });
+    expect(inverseDocumentGeometryOperation({ kind: 'scale-image', width: 8, height: 8 })).toBeNull();
+    expect(inverseDocumentGeometryOperation({ kind: 'crop', x: 0, y: 0, width: 4, height: 4 })).toBeNull();
+    expect(inverseDocumentGeometryOperation({ kind: 'resize-canvas', width: 8, height: 8, anchor: 'center' })).toBeNull();
+
+    const doc = createDocument({
+      name: 'Multi',
+      width: 9,
+      height: 5,
+      layers: [
+        createRasterLayer({ id: 'a', name: 'A', width: 9, height: 5 }),
+        createRasterLayer({ id: 'b', name: 'B', width: 7, height: 3 }),
+      ],
+    });
+    const plan = planDocumentGeometry(doc, { kind: 'rotate-90-cw' });
+    if (plan.kind !== 'planned') throw new Error('Expected plan.');
+    const forward = planDocumentGeometryResources(plan);
+    const inverse = inverseDocumentGeometryResourceWork(forward);
+    expect(inverse).toEqual({
+      beforePlan: forward.afterPlan,
+      afterPlan: forward.beforePlan,
+      operation: { kind: 'rotate-90-ccw' },
+    });
+    expect(sliceDocumentGeometryResourceWork(inverse!, 0, 1)).toEqual({
+      beforePlan: [forward.afterPlan[0]!],
+      afterPlan: [forward.beforePlan[0]!],
+      operation: { kind: 'rotate-90-ccw' },
+    });
+  });
+
+  it.each([
+    [1, 1],
+    [3, 5],
+    [5, 3],
+    [7, 1],
+    [1, 9],
+    [13, 7],
+  ])('restores half-float HDR, signed zero, subnormals, hidden RGB, and masks bit-for-bit on %ix%i layers', (width, height) => {
+    const special = [0, -0, 2 ** -24, 65504, -0.5, 4.25, 0.375, 1];
+    const pixels = width * height;
+    const colorValues: number[] = [];
+    const maskValues: number[] = [];
+    for (let index = 0; index < pixels; index += 1) {
+      const hiddenAlpha = index % 3 === 0;
+      colorValues.push(
+        special[(index * 3) % special.length]!,
+        special[(index * 3 + 1) % special.length]!,
+        special[(index * 3 + 2) % special.length]!,
+        hiddenAlpha ? 0 : 0.625,
+      );
+      maskValues.push((index * 37) & 0xff, (index * 73) & 0xff, (index * 109) & 0xff, 255);
+    }
+    const layer = createRasterLayer({ id: 'odd', name: 'Odd', width, height });
+    layer.hasMask = true;
+    const doc = createDocument({ name: 'OddDoc', width: width + 4, height: height + 2, layers: [layer] });
+    const source = snapshot(width, height, colorValues, 'rgba16f-float32', 'resource-color');
+    const mask = snapshot(width, height, maskValues, 'rgba8', 'resource-mask');
+    const beforeBundle = {
+      entries: [{ layerId: 'odd', source, mask }],
+      byteLength: source.data.byteLength + mask.data.byteLength,
+    };
+
+    for (const kind of ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw', 'rotate-180'] as const) {
+      const plan = planDocumentGeometry(doc, { kind });
+      if (plan.kind !== 'planned') throw new Error(`Expected plan for ${kind}.`);
+      const forward = planDocumentGeometryResources(plan);
+      const inverse = inverseDocumentGeometryResourceWork(forward);
+      if (!inverse) throw new Error(`Expected inverse work for ${kind}.`);
+      const limit = 1024 * 1024;
+      const transformed = transformDocumentGeometryResourceBundle(forward, beforeBundle, limit);
+      const restored = transformDocumentGeometryResourceBundle(inverse, transformed, limit);
+      const restoredSource = restored.entries[0]!.source!;
+      const restoredMask = restored.entries[0]!.mask!;
+      expect(restoredSource.width).toBe(width);
+      expect(restoredSource.height).toBe(height);
+      expect(restoredSource.data.length).toBe(source.data.length);
+      for (let i = 0; i < source.data.length; i += 1) {
+        expect(Object.is(restoredSource.data[i], source.data[i])).toBe(true);
+      }
+      expect(Array.from(restoredMask.data)).toEqual(Array.from(mask.data));
+    }
+  });
 });

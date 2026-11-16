@@ -41,6 +41,32 @@ describe('minFilterSeparable', () => {
     expect(out[2 * w + 2]).toBe(10);
     expect(out[0]).toBe(200);
   });
+
+  it('matches direct 2D window minimum across wide and tall non-tile-multiple shapes', () => {
+    const w = 73;
+    const h = 29;
+    const src = new Float32Array(w * h);
+    for (let i = 0; i < src.length; i += 1) {
+      src[i] = ((i * 37 + 11) % 251) + (i % 7) * 0.25;
+    }
+    for (const r of [1, 5, 11]) {
+      const actual = minFilterSeparable(src, w, h, r);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          let expected = Infinity;
+          for (let dy = -r; dy <= r; dy += 1) {
+            const sy = Math.max(0, Math.min(h - 1, y + dy));
+            for (let dx = -r; dx <= r; dx += 1) {
+              const sx = Math.max(0, Math.min(w - 1, x + dx));
+              const v = src[sy * w + sx];
+              if (v < expected) expected = v;
+            }
+          }
+          expect(actual[y * w + x]).toBe(expected);
+        }
+      }
+    }
+  });
 });
 
 describe('boxBlurSeparable', () => {

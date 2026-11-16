@@ -72,5 +72,5 @@ export function selectImages(planned: PlannedImage[], selection: Selection): Pla
     && (!selection.shard || Number.parseInt(hash(item.listing.id).slice(0, 8), 16) % selection.shard.count === selection.shard.index - 1));
 }
 
-export const shouldResume = (resume: boolean, only: string[], listingId: string, fingerprint: string, previous: { fingerprint: string; complete: boolean } | undefined): boolean =>
-  resume && !only.includes(listingId) && previous?.complete === true && previous.fingerprint === fingerprint;
+export const shouldResume = (resume: boolean, only: string[], listingId: string, fingerprint: string, previous: { fingerprint: string; complete: boolean; status: string } | undefined): boolean =>
+  resume && !only.includes(listingId) && previous?.complete === true && ['prepared', 'held'].includes(previous.status) && previous.fingerprint === fingerprint;

@@ -1,3 +1,4 @@
+import { releaseAskDocumentForPaging } from '@/lib/shell/askDocumentPaging';
 import type { Compositor } from '@/engine/Compositor';
 import { estimateLayerEffectCacheBytes, estimateDocumentSessionBytes, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { Document } from '@/model/Document';
@@ -84,6 +85,8 @@ export async function spillDocumentHistory(history: HistoryState): Promise<void>
 /** Only the fenced document transition may page the still-published source. */
 export async function pageTransitionDocument(renderer: Compositor, document: Document, history: HistoryState, ownsTransition: () => boolean): Promise<void> {
   try {
+    if (!ownsTransition()) throw new Error('The document changed before preparing its local page.');
+    releaseAskDocumentForPaging(document.id);
     await spillDocumentHistory(history);
     const ids = [...new Set([...document.layers.filter(layer => layer.type === 'raster' || layer.hasMask).map(layer => layer.id), ...renderer.resources.residentLayerResourceIds(document.id)])];
     renderer.prepareForDocumentPaging?.(document.id, ids);

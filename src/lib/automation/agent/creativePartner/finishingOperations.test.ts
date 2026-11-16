@@ -147,7 +147,7 @@ describe('on-device finishing operations', () => {
     const result = draft(text);
     expect(result.graph.operations).toMatchObject([{ kind: 'vignette', vignettePermille: -350 }]);
     const { instanceId: _id, scope: _scope, ...value } = result.graph.operations[0]!;
-    expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'vignette', params: { amount: -.35, midpoint: .5, roundness: .5, feather: .4 } });
+    expect(mapCreativeAssignmentTreatmentV1(value, 'native')).toMatchObject({ type: 'vignette', params: { amount: -.35, midpoint: .5, roundness: .5, feather: .4, centerX: .5, centerY: .5, radiusX: 1, radiusY: 1 } });
     expect(parseCreativeAssignmentGraphV1(JSON.parse(JSON.stringify(result.graph)))).toEqual(result.graph);
     expect(describeCreativeAssignmentDraftReplyV1({ text, before: empty, after: result.graph })).toMatchObject({ kind: 'draft', parts: [{ quality: 'vignette', direction: 'less' }] });
     const model = interpretCreativeAssignmentForModelV1(input(text, empty, 'model'));

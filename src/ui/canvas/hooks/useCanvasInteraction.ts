@@ -60,7 +60,7 @@ import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
-import { activeLayerOf, startingTextFontSize, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
   combineSelectionsOwned,
@@ -105,7 +105,7 @@ import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
-import { healRegion } from '@/tools/paint/heal';
+import { blendHealChannel, healRegion } from '@/tools/paint/heal';
 import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
@@ -173,6 +173,7 @@ import {
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
+import { eraseCoverageForTarget } from '@/ui/canvas/overlay/overlayPainters';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 // The clone/heal source sentences are shared with the Tool Options control that
 // arms the gesture, so they live in that surface's copy module — a leaf with no
@@ -301,6 +302,17 @@ export const cloneSourceRefusalCopy = toolOptionsBarCopy.cloneSourceRefusal;
 const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(
   toolsInFamily('quick-mask-paused'),
 );
+
+/** Tools whose dabs the GPU evaluates once `Compositor.loadGpuPaint` has fetched the evaluator. */
+const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge']);
+
+/** Tools whose first stroke is pre-warmed on hover: the GPU dab tools plus the stroke tools that stage a backup. */
+const STROKE_BACKUP_WARM_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
+  ...GPU_DAB_TOOLS,
+  'smudge',
+  'blurSharpen',
+  'heal',
+]);
 
 /**
  * Every tool that writes a layer's pixels. A Smart Object refuses all of them, which is the entire
@@ -1474,6 +1486,7 @@ export interface CanvasInteractionPorts {
   readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   readonly setCursor: EditorState['setCursor'];
+  readonly beginInlineTextPlacement?: (rect: RectShape, bounded: boolean) => void;
   readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command) => boolean;
   readonly commitInlineTextEdit: () => InlineTextEditSettlement;
   readonly inlineTextEdit: InlineTextEditState | null;
@@ -1660,6 +1673,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     applySelection,
     backgroundColor,
     beginInlineTextEdit,
+    beginInlineTextPlacement,
     beginWandBusyOverlay,
     circleItRing,
     commitCompletedResourceCommand,
@@ -1791,6 +1805,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * an undo target.
    */
   const vectorNudgeRunRef = useRef<{ key: string; undoDocument: EditorDocument } | null>(null);
+  const layerNudgeRunRef = useRef<{ key: string; layerId: string; kind: 'layer' | 'mask'; undoDocument: EditorDocument } | null>(null);
   const wandPreviewPointerInsideRef = useRef(false);
   const wandToleranceScrubActiveRef = useRef(false);
   const wandPreviewCacheRef = useRef<CachedWandPreview | null>(null);
@@ -1935,8 +1950,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const applyCoverage = useCallback(
-    (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect) => {
-      const fg = hexToRgba(foregroundColor);
+    (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100, effect?: PaintCoverageEffect, colorHex = foregroundColor) => {
+      const fg = hexToRgba(colorHex);
       const maskValue = erase ? 0 : lumaSrgb(fg);
       const color = target.kind === 'mask'
         ? [maskValue, maskValue, maskValue, 1] as const
@@ -2656,6 +2671,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, straightPaintGesture, strokeRef, toolOptions],
   );
 
+  // GPU dab evaluation is fetched when a tool that uses it is first chosen, so it
+  // is ready before the first stroke; a stroke that still beats it paints on the CPU.
+  useEffect(() => {
+    if (GPU_DAB_TOOLS.has(activeTool)) void compositorRef.current?.loadGpuPaint?.();
+  }, [activeTool, compositorRef]);
+
   // One quiet refusal hint per quick-mask session: the flag re-arms whenever the
   // mode toggles, so re-entering quick mask explains itself again exactly once.
   const quickMaskToastShownRef = useRef(false);
@@ -2937,8 +2958,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         h: searchPad * 2 + 1,
       };
       const sourceSize = sampleMerged ? { w: currentDocument.width, h: currentDocument.height } : { w: target.width, h: target.height };
-      if (searchRect.x < 0 || searchRect.y < 0 || searchRect.x + searchRect.w > sourceSize.w || searchRect.y + searchRect.h > sourceSize.h
-        || searchRect.w * searchRect.h > SPOT_HEAL_MAX_REGION_PIXELS) {
+      const right = Math.min(sourceSize.w, searchRect.x + searchRect.w);
+      const bottom = Math.min(sourceSize.h, searchRect.y + searchRect.h);
+      searchRect.x = Math.max(0, searchRect.x);
+      searchRect.y = Math.max(0, searchRect.y);
+      searchRect.w = right - searchRect.x;
+      searchRect.h = bottom - searchRect.y;
+      if (searchRect.w <= 0 || searchRect.h <= 0 || searchRect.w * searchRect.h > SPOT_HEAL_MAX_REGION_PIXELS) {
         showToast('Healing spot is too close to an edge for its bounded source search.', 'info');
         return false;
       }
@@ -2991,7 +3017,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return false;
     }
     const coverage = new Float32Array(targetRect.w * targetRect.h);
-    const hard = Math.max(0, Math.min(1, toolOptions.brushHardness / 100));
+    const hard = Math.max(toolOptions.healAutomatic ? 0.8 : 0, Math.min(0.95, toolOptions.brushHardness / 100));
     for (let y = 0; y < targetRect.h; y += 1) for (let x = 0; x < targetRect.w; x += 1) {
       const dx = targetRect.x + x + 0.5 - targetCenter.x;
       const dy = targetRect.y + y + 0.5 - targetCenter.y;
@@ -3002,7 +3028,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const holes = new Uint8Array(coverage.length);
     for (let i = 0; i < holes.length; i += 1) holes[i] = coverage[i]! > 0 ? 1 : 0;
-    const healed = healRegion(source.data, original.data, holes, targetRect.w, targetRect.h, { cap: 64 });
+    const healed = healRegion(source.data, original.data, holes, targetRect.w, targetRect.h, { linearLight: true });
     const expectedData = new Uint8Array(original.data);
     let changed = false;
     for (let i = 0; i < coverage.length; i += 1) {
@@ -3010,7 +3036,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (weight <= 0) continue;
       for (let c = 0; c < 3; c += 1) {
         const before = original.data[i * 4 + c] ?? 0;
-        const value = Math.round(before + ((healed[i * 4 + c] ?? before) - before) * weight);
+        const value = blendHealChannel(before, healed[i * 4 + c] ?? before, weight);
         expectedData[i * 4 + c] = value;
         if (value !== before) changed = true;
       }
@@ -5313,28 +5339,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const beforeTextPlacement = useEditorStore.getState();
-      beforeTextPlacement.addTextLayer({
-        align: toolOptions.textAlign,
-        bold: toolOptions.textBold,
-        color: foregroundColor,
-        content: toolOptions.textContent,
-        fontFamily: toolOptions.textFontFamily,
-        fontSize: beforeTextPlacement.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : toolOptions.textFontSize,
-        italic: toolOptions.textItalic,
-        letterSpacing: toolOptions.textLetterSpacing,
-        lineHeight: toolOptions.textLineHeight,
-        position: docPoint,
-      });
-      const createdLayerId = useEditorStore.getState().document?.activeLayerId ?? null;
-      const createdDocument = useEditorStore.getState().document;
-      const createdLayer = findLayerById(createdDocument?.layers, createdLayerId) ?? null;
-      const creationCommand = useEditorStore.getState().history.undoStack.at(-1);
-      if (createdLayer?.text && createdLayerId !== beforeTextPlacement.document?.activeLayerId
-        && creationCommand && creationCommand !== beforeTextPlacement.history.undoStack.at(-1)) {
-        beginInlineTextEdit(createdLayer, creationCommand);
-      }
-      showToast('Text layer added · type on canvas, then commit', 'success');
+      setInteraction({ type: 'text-placement', pointerId: event.pointerId, start: docPoint, current: docPoint, rect: normalizedRect(docPoint, docPoint, false, false) });
+      event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
     }
@@ -5862,17 +5868,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (
       event.buttons === 0
       && compositorRef.current?.warmStrokeBackup
-      && (
-        activeTool === 'brush'
-        || activeTool === 'pencil'
-        || activeTool === 'eraser'
-        || activeTool === 'clone'
-        || activeTool === 'dodgeBurn'
-        || activeTool === 'sponge'
-        || activeTool === 'smudge'
-        || activeTool === 'blurSharpen'
-        || activeTool === 'heal'
-      )
+      && STROKE_BACKUP_WARM_TOOLS.has(activeTool)
     ) {
       const hoverTarget = getDrawableTarget();
       if (hoverTarget) {
@@ -6061,7 +6057,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (interaction?.type === 'shape' && interaction.pointerId === event.pointerId) {
+    if ((interaction?.type === 'shape' || interaction?.type === 'text-placement') && interaction.pointerId === event.pointerId) {
       setInteraction({
         ...interaction,
         current: docPoint,
@@ -6339,6 +6335,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         circleItRingRef.current?.onRingCleared();
         circleItRingRef.current?.onRingCancelled?.();
       }
+      setInteraction(null);
+    } else if (interaction?.type === 'text-placement' && interaction.pointerId === event.pointerId) {
+      const bounded = interaction.rect.w * viewport.zoom >= 4 && interaction.rect.h * viewport.zoom >= 4;
+      beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.start }, bounded);
       setInteraction(null);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
       commitQuadTransform(interaction);
@@ -6691,6 +6691,64 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.shiftKey && !interaction) {
+        const currentDocument = useEditorStore.getState().document;
+        const command = event.metaKey || event.ctrlKey;
+        const target = currentDocument ? getDrawableTarget() : null;
+
+        if (currentDocument && target && !target.layer.locked) {
+          const isClear = !event.altKey && !command && Boolean(currentDocument.selection?.bounds);
+          const isForegroundFill = event.altKey && !command;
+          const isBackgroundFill = command && !event.altKey;
+
+          if (isClear || isForegroundFill || isBackgroundFill) {
+            const coverage = eraseCoverageForTarget(target, currentDocument.selection);
+            const dirtyRect = coverageBytesDirtyRect(coverage, target.width, target.height);
+
+            if (dirtyRect) {
+              const label = isClear
+                ? 'Delete Selected Pixels'
+                : isForegroundFill
+                  ? 'Fill with Foreground Color'
+                  : 'Fill with Background Color';
+              const backupId = createId('keyfill-backup');
+              copyTarget(target, backupId);
+              applyCoverage(
+                target,
+                coverage,
+                isClear,
+                'normal',
+                1,
+                undefined,
+                isBackgroundFill ? backgroundColor : foregroundColor,
+              );
+              const plan = planTileHistory(target, backupId, regionTileRects(dirtyRect, target.width, target.height));
+
+              if (plan.status === 'no-op') {
+                useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+              } else if (plan.status === 'tiles') {
+                commitRegionTileCommand(label, target, plan.diff, { consumesFreshCanvas: !isClear && target.kind === 'layer' });
+                useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+              } else {
+                const finalId = createId('keyfill-final');
+                copyTarget(target, finalId);
+                commitCompletedResourceCommand(
+                  label,
+                  () => restoreTarget(target, finalId),
+                  () => restoreTarget(target, backupId),
+                  [finalId, backupId],
+                  fullLayerHistoryBytes(target.width, target.height),
+                  { consumesFreshCanvas: !isClear && target.kind === 'layer' },
+                );
+              }
+            }
+
+            event.preventDefault();
+            return;
+          }
+        }
+      }
+
       if (
         activeTool === 'directSelect'
         && interaction?.type !== 'vectorEdit'
@@ -6746,8 +6804,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined), dx, dy, useEditorStore.getState().activeEditTarget?.kind === 'mask' ? layer.id : undefined);
-        commitDocumentChange(layer.type === 'group' ? 'Nudge group' : 'Nudge layer', currentDocument, after);
+        const editKind = useEditorStore.getState().activeEditTarget?.kind === 'mask' ? 'mask' : 'layer';
+        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined), dx, dy, editKind === 'mask' ? layer.id : undefined);
+        const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;
+        let run = layerNudgeRunRef.current;
+
+        if (!run || run.key !== topKey || run.layerId !== layer.id || run.kind !== editKind) {
+          run = { key: createId('layer-nudge'), layerId: layer.id, kind: editKind, undoDocument: currentDocument };
+          layerNudgeRunRef.current = run;
+        }
+
+        commitDocumentChange(
+          layer.type === 'group' ? 'Nudge group' : 'Nudge layer',
+          currentDocument,
+          after,
+          { coalesceKey: run.key, undoDocument: run.undoDocument },
+        );
         event.preventDefault();
       }
     };
@@ -6766,7 +6838,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
+  }, [activeTool, applyCoverage, applySelection, backgroundColor, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCompletedResourceCommand, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRegionTileCommand, commitRotation, commitTransform, copyTarget, deleteGuide, foregroundColor, getDrawableTarget, interaction, layerPicker, moveGuide, planTileHistory, releaseMagneticSession, restoreDragStartDocument, restoreTarget, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {

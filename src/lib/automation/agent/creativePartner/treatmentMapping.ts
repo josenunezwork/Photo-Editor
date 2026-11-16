@@ -7,7 +7,16 @@ import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, parseCreativeAssignmentO
 
 /** Retained W1 release qualification; mapper availability alone never promotes a scope. */
 export const CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1 = Object.freeze(['exposure', 'temperature'] as const);
-export const CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 = Object.freeze([...CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1, 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights', 'color-range', 'split-tone'] as const);
+export const CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1 = Object.freeze([...CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1, 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights', 'color-range', 'split-tone'] as const);
+/** On-device regional treatments admit spatial and tone nodes; frame-centered vignette and global curves stay whole-photo. */
+export const CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 = Object.freeze([
+  ...CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1,
+  'brightness-contrast',
+  'vibrance',
+  'clarity',
+  'gaussian-blur',
+  'sharpen',
+] as const);
 export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
   Object.freeze(Object.keys(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1) as CreativeAssignmentOperationValueV1['kind'][]);
 
@@ -59,7 +68,7 @@ export function mapCreativeAssignmentTreatmentV1(
       params = { intensity: unit(admitted.grainPermille), size: 1, monochrome: true };
       break;
     case 'vignette':
-      params = { amount: unit(admitted.vignettePermille), midpoint: 0.5, roundness: 0.5, feather: 0.4 };
+      params = { amount: unit(admitted.vignettePermille), midpoint: admitted.centerXPermille === undefined ? .5 : .38, roundness: admitted.centerXPermille === undefined ? .5 : 1, feather: admitted.centerXPermille === undefined ? .4 : .55, centerX: unit(admitted.centerXPermille ?? 500), centerY: unit(admitted.centerYPermille ?? 500), radiusX: unit(admitted.radiusXPermille ?? 1000), radiusY: unit(admitted.radiusYPermille ?? 1000) };
       break;
     case 'exposure':
       params = { exposure: unit(admitted.exposureMilliEv), blackLevel: 0 };

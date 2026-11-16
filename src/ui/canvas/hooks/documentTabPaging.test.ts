@@ -1,3 +1,4 @@
+import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
@@ -5,7 +6,7 @@ import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes } from '@/lib/document/documentTabs';
 import { createHistoryState } from '@/state/history';
-import { acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
+import { captureDocumentTabPreview, acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument, pageTransitionDocument, residentTabBytes } from './documentTabPaging';
 
 function renderer() {
   const resident = new Set<string>();
@@ -252,4 +253,33 @@ it('materializes lazy backups before paging and releases staging textures only a
   useEditorStore.getState().setDocument(createBlankDocument(6000, 4000));
   await pageInactiveDocument(fake.renderer, document);
   expect(order).toEqual(['prepare', `page:${layerId}`, 'release-owned']);
+});
+
+it('reuses a bounded composite preview without a full-size readback', async () => {
+  const document = createBlankDocument(6000, 4000);
+  const captureCompositeSample = vi.fn(() => ({ width: 2, height: 1, data: new Uint8Array([20, 40, 60, 255, 80, 100, 120, 255]) }));
+  const renderer = { captureCompositeSample } as unknown as Compositor;
+  const preview = await captureDocumentTabPreview(renderer, document);
+  expect(preview).toMatch(/^data:image\/png;base64,/);
+  expect(captureCompositeSample).toHaveBeenCalledWith(document, 1024);
+  expect(await captureDocumentTabPreview(renderer, document)).toBe(preview);
+  expect(captureCompositeSample).toHaveBeenCalledOnce();
+});
+
+it('releases the outgoing Ask draft before the first source page and never releases another photo’s draft', async () => {
+  const fake = renderer();
+  const document = createBlankDocument(8, 8);
+  useEditorStore.getState().setDocument(document);
+  fake.resident.add(document.layers[0]!.id);
+  const releases: string[] = [];
+  const remove = observeAskDocumentPageOut(document.id, () => { releases.push('released'); });
+  const removeOther = observeAskDocumentPageOut('another-photo', () => { releases.push('wrong-photo'); });
+  fake.renderer.resources.pageLayerResource = vi.fn(async () => {
+    expect(releases).toEqual(['released']);
+    return true;
+  });
+  try {
+    await pageTransitionDocument(fake.renderer, document, createHistoryState(), () => true);
+    expect(releases).toEqual(['released']);
+  } finally { remove(); removeOther(); }
 });

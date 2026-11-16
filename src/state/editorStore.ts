@@ -115,6 +115,7 @@ import {
   autoEnhanceHistogramRefusalMessage,
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
+import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
@@ -269,6 +270,7 @@ export interface LayerBatchNamingRequest {
 }
 
 export interface TextSpliceCommitRequest {
+  readonly layout?: import('@/lib/text/textDraft').TextDraftLayout;
   /** Exact source object captured when the local text transaction began. */
   readonly expectedDocument: Document;
   readonly documentId: string;
@@ -1696,6 +1698,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   let activeHistoryTransaction: Command | null = null;
   let activeHistoryReplay: ActiveHistoryReplay | null = null;
   let activeCommandDocumentPublication: CommandDocumentPublicationAttempt | null = null;
+  let historyJumpDepth = 0;
   const historyTransactionSentinel: Command = { label: 'History transition', do: () => undefined, undo: () => undefined };
   let documentReplacementEpoch = 0;
   let activeDocumentTransition: {
@@ -4798,7 +4801,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           } finally {
             activeHistoryTransaction = null;
           }
+          if (historyJumpDepth === 0) {
+            if (historyJumpDepth === 0) {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
+        }
+          }
       }
     },
     redo: () => {
@@ -4968,7 +4975,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         } finally {
           activeHistoryTransaction = null;
         }
-        try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
+        if (historyJumpDepth === 0) {
+          try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
+        }
       }
     },
     jumpToHistory: (entryIndex) => {
@@ -4981,6 +4990,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // as ordinary Undo/Redo. Holding a stale local history while command
       // closures notify subscribers can otherwise double-apply an inverse or
       // overwrite a subscriber's follow-up command at the final set().
+      historyJumpDepth += 1;
+      try {
       while (get().history.undoStack.length > targetUndoLength) {
         const currentUndo = get().history.undoStack;
         const nextToUndo = currentUndo[currentUndo.length - 1];
@@ -5013,6 +5024,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         get().redo();
         if (get().history === before) {
           break;
+        }
+      }
+      } finally {
+        historyJumpDepth -= 1;
+        if (historyJumpDepth === 0) {
+          try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
         }
       }
     },
@@ -5886,6 +5903,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }));
 
       const command: Command = {
+        icon: 'adjustment',
         label: 'Add ' + label,
         do: () => {
           setDocumentFromCommand(after);
@@ -5931,6 +5949,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const nodes = instantiateOpPresetNodes(
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
+        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
       );
       if (nodes.length === 0) return;
 
@@ -6415,14 +6434,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               result.status = 'final-content-mismatch';
               return document;
             }
-            if (textContentEquivalent(replayed.text, layer.text)) {
+            const size = layerSourceSize(layer);
+            const finalText = request.layout ? normalizeTextUpdate(replayed.text, {
+              ...Object.prototype.hasOwnProperty.call(request.layout, 'boxWidth') ? { boxWidth: request.layout.boxWidth } : {},
+              ...Object.prototype.hasOwnProperty.call(request.layout, 'boxHeight') ? { boxHeight: request.layout.boxHeight } : {},
+              overflow: request.layout.overflow, fontSize: request.layout.fontSize,
+            }, size.w, size.h) : replayed.text;
+            if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
               return document;
             }
 
             result.status = 'committed';
             result.after = updateLayer(document, layerId, (current) => (
-              current.text && !current.locked ? { ...current, text: replayed.text } : current
+              current.text && !current.locked ? { ...current, text: finalText } : current
             ));
             return result.after;
           },

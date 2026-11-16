@@ -80,41 +80,75 @@ function boxBlurH(src: Float32Array, dst: Float32Array, w: number, h: number, r:
   }
 }
 
-/** Vertical running-sum box blur with clamp-to-edge borders. */
-function boxBlurV(src: Float32Array, dst: Float32Array, w: number, h: number, r: number): void {
+/**
+ * Vertical running-sum box blur with clamp-to-edge borders, streaming in
+ * row-major order over a per-column Float64 accumulator so large 24 MP images
+ * avoid column-strided cache misses while preserving exact Float64 sums.
+ */
+function boxBlurV(src: Float32Array, dst: Float32Array, w: number, h: number, r: number, colSums: Float64Array): void {
   const norm = 1 / (2 * r + 1);
-  for (let x = 0; x < w; x += 1) {
-    let sum = 0;
-    for (let t = -r; t <= r; t += 1) {
-      let yy = t;
-      if (yy < 0) yy = 0;
-      else if (yy >= h) yy = h - 1;
-      sum += src[yy * w + x];
+  colSums.fill(0);
+  for (let t = -r; t <= r; t += 1) {
+    let yy = t;
+    if (yy < 0) yy = 0;
+    else if (yy >= h) yy = h - 1;
+    const row = yy * w;
+    for (let x = 0; x < w; x += 1) {
+      colSums[x] += src[row + x];
     }
-    dst[x] = sum * norm;
-    for (let y = 1; y < h; y += 1) {
-      let add = y + r;
-      if (add >= h) add = h - 1;
-      let sub = y - r - 1;
-      if (sub < 0) sub = 0;
-      sum += src[add * w + x] - src[sub * w + x];
-      dst[y * w + x] = sum * norm;
+  }
+  for (let x = 0; x < w; x += 1) {
+    dst[x] = colSums[x] * norm;
+  }
+  for (let y = 1; y < h; y += 1) {
+    let add = y + r;
+    if (add >= h) add = h - 1;
+    let sub = y - r - 1;
+    if (sub < 0) sub = 0;
+    const addRow = add * w;
+    const subRow = sub * w;
+    const dstRow = y * w;
+    if (addRow === subRow) {
+      for (let x = 0; x < w; x += 1) {
+        dst[dstRow + x] = colSums[x] * norm;
+      }
+    } else {
+      for (let x = 0; x < w; x += 1) {
+        const s = colSums[x] + src[addRow + x] - src[subRow + x];
+        colSums[x] = s;
+        dst[dstRow + x] = s * norm;
+      }
     }
   }
 }
 
-/** Fast Gaussian blur via 3 successive box blurs. Returns a new array. */
-function approxGaussianBlur(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
+/** Fast Gaussian blur via 3 successive box blurs into caller-supplied `scratchA` (output) using `scratchB`. */
+function approxGaussianBlurInto(
+  src: Float32Array,
+  scratchA: Float32Array,
+  scratchB: Float32Array,
+  colSums: Float64Array,
+  w: number,
+  h: number,
+  sigma: number,
+): Float32Array {
   const boxes = boxesForGauss(sigma, 3);
-  const a = Float32Array.from(src);
-  const b = new Float32Array(w * h);
+  scratchA.set(src);
   for (const size of boxes) {
     const r = (size - 1) / 2;
     if (r < 1) continue;
-    boxBlurH(a, b, w, h, r); // a -> b
-    boxBlurV(b, a, w, h, r); // b -> a
+    boxBlurH(scratchA, scratchB, w, h, r);
+    boxBlurV(scratchB, scratchA, w, h, r, colSums);
   }
-  return a;
+  return scratchA;
+}
+
+/** Fast Gaussian blur via 3 successive box blurs. Returns a new array. */
+function approxGaussianBlur(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
+  const a = new Float32Array(w * h);
+  const b = new Float32Array(w * h);
+  const colSums = new Float64Array(w);
+  return approxGaussianBlurInto(src, a, b, colSums, w, h, sigma);
 }
 
 /**
@@ -143,11 +177,14 @@ const MIN_SURROUND_WEIGHT = 1e-4;
 function alphaWeightedSurround(
   premultiplied: Float32Array,
   blurredWeight: Float32Array,
+  scratchA: Float32Array,
+  scratchB: Float32Array,
+  colSums: Float64Array,
   w: number,
   h: number,
   sigma: number,
 ): Float32Array {
-  const blurred = approxGaussianBlur(premultiplied, w, h, sigma);
+  const blurred = approxGaussianBlurInto(premultiplied, scratchA, scratchB, colSums, w, h, sigma);
   for (let p = 0; p < blurred.length; p += 1) {
     blurred[p] /= Math.max(blurredWeight[p], MIN_SURROUND_WEIGHT);
   }
@@ -285,24 +322,28 @@ export function multiScaleRetinex(img: RetinexImage, options: RetinexOptions = {
   // pixel's own value rather than a neighbourhood estimate, so it needs no
   // alpha weighting — transparent pixels' results are discarded downstream.
   const msr: Float32Array[] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  const scratchA = new Float32Array(n);
+  const scratchB = new Float32Array(n);
+  const colSums = new Float64Array(width);
+  const logI = new Float32Array(n);
+  const premultiplied = weight ? new Float32Array(n) : null;
   const invN = 1 / scales.length;
   for (let c = 0; c < 3; c += 1) {
-    const logI = new Float32Array(n);
-    for (let p = 0; p < n; p += 1) logI[p] = Math.log(chan[c][p] + 1);
+    const channelData = chan[c];
+    const msrChannel = msr[c];
+    for (let p = 0; p < n; p += 1) logI[p] = Math.log(channelData[p] + 1);
 
-    let premultiplied: Float32Array | null = null;
-    if (weight) {
-      premultiplied = new Float32Array(n);
-      for (let p = 0; p < n; p += 1) premultiplied[p] = chan[c][p] * weight[p];
+    if (weight && premultiplied) {
+      for (let p = 0; p < n; p += 1) premultiplied[p] = channelData[p] * weight[p];
     }
 
     for (let s = 0; s < scales.length; s += 1) {
       const sigma = scales[s];
       const blur = premultiplied && blurredWeights
-        ? alphaWeightedSurround(premultiplied, blurredWeights[s], width, height, sigma)
-        : approxGaussianBlur(chan[c], width, height, sigma);
+        ? alphaWeightedSurround(premultiplied, blurredWeights[s], scratchA, scratchB, colSums, width, height, sigma)
+        : approxGaussianBlurInto(channelData, scratchA, scratchB, colSums, width, height, sigma);
       for (let p = 0; p < n; p += 1) {
-        msr[c][p] += (logI[p] - Math.log(blur[p] + 1)) * invN;
+        msrChannel[p] += (logI[p] - Math.log(blur[p] + 1)) * invN;
       }
     }
   }

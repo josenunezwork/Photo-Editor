@@ -110,6 +110,11 @@ export function expandLightBackgroundMask(mask: LightBackgroundMask, width: numb
   return out;
 }
 
+export function lookRequestsMood(text: string): boolean {
+  return !/\b(?:clean|catalogue|catalog|pure white|keep (?:the )?background white)\b/iu.test(text)
+    && /\b(?:cinematic|moody|moodier|noir|dramatic|vintage|film|golden hour|night look|vignette|darken the (?:edges|corners))\b/iu.test(text);
+}
+
 export function readWholeFrameLook(text: string): Readonly<{ text: string; includingBackground: boolean }> {
   const includingBackground = /\b(?:including (?:the )?background|(?:on|across) the (?:whole|entire) (?:photo|frame))\b/iu.test(text);
   return { includingBackground, text: includingBackground ? text.replace(/[,;]?\s*\b(?:including (?:the )?background|(?:on|across) the (?:whole|entire) (?:photo|frame))\b/giu, '').trim() : text };
@@ -117,6 +122,7 @@ export function readWholeFrameLook(text: string): Readonly<{ text: string; inclu
 
 /** Scope changes retain operation identity and values so steering never compounds the look. */
 export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>(input: T, region: CreativeAssignmentRegionV1, protect: boolean): T {
+  if (protect && input.brief.clauses.some(clause => lookRequestsMood(clause.wording))) return input;
   const scope = (value: CreativeAssignmentScopeV1): CreativeAssignmentScopeV1 => protect
     ? value.kind === 'whole-photo' ? { kind: 'region', regionId: region.regionId } : value
     : value.kind === 'region' && value.regionId === region.regionId ? { kind: 'whole-photo' } : value;

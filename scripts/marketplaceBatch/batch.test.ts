@@ -43,7 +43,7 @@ describe('marketplace batch over generated images (--sam none)', () => {
     const sheet = PNG.sync.read(await readFile(png.contactSheets[0]!));
     expect(sheet.width).toBeGreaterThan(0);
     expect(png.report.images.map(image => image.error)).toEqual([null, null, null]);
-    expect(png.report.images.map(image => (image.segmentation as { method?: string } | null)?.method)).toEqual(['plain-background', 'border-difference', 'alpha-input']);
+    expect(png.report.images.map(image => (image.segmentation as { method?: string } | null)?.method)).toEqual(['plain-background', 'source-retained', 'alpha-input']);
   });
 
   it('writes a report.json that lane A\'s validator accepts, with one preset hash for every output', async () => {
@@ -79,7 +79,9 @@ describe('marketplace batch over generated images (--sam none)', () => {
     // pixel in the JPEG run can only come from reading back the encoded file.
     const white = (run: BatchResult) => run.report.images.find(image => image.stem === 'a-white')!.outputs;
     for (const output of white(png)) expect(output.metrics.bgNon255Count).toBe(0);
-    for (const image of jpegRun.report.images) for (const output of image.outputs) expect(output.metrics.bgNon255Count).toBeGreaterThan(0);
+    const cutouts = jpegRun.report.images.filter(image => image.segmentation?.route !== 'source-retained');
+    expect(cutouts).toHaveLength(2);
+    for (const image of cutouts) for (const output of image.outputs) expect(output.metrics.bgNon255Count).toBeGreaterThan(0);
   });
 
   it('is byte-deterministic for the same input and options', async () => {
@@ -185,7 +187,7 @@ describe('marketplace batch subject evidence', () => {
     expect(image.segmentation).toMatchObject({ route: 'source-retained', status: 'uncertain', reason: expect.stringMatching(/source retained without cropping/) as unknown });
     const output = image.outputs[0]!;
     expect(output.verdict.overall).toBe('fail');
-    expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')).toMatchObject({ verdict: 'fail', limit: expect.stringMatching(/^segmentation uncertain: frame-or-background-subject/) as unknown });
+    expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')).toMatchObject({ verdict: 'fail', limit: expect.stringMatching(/^segmentation uncertain: nonuniform-background/) as unknown });
   }, 60_000);
 
   it('reports source evidence for confident mattes, and no frame contact for an alpha input', () => {

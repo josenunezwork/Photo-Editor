@@ -147,3 +147,12 @@ export function redoTextDraft(session: TextDraftSession): TextDraftSession {
     past: boundedPast(session.past, session.current),
   };
 }
+
+export type TextDraftLayout = Partial<Pick<TextContent, 'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize'>>;
+
+/** Retain layout edits locally so one Commit publishes content and geometry together. */
+export function updateTextDraftLayout(session: TextDraftSession, patch: TextDraftLayout): TextDraftSession {
+  if (session.composition) return session;
+  return { ...session, current: { ...session.current, currentText: { ...session.current.currentText, ...patch } },
+    future: [], past: boundedPast(session.past, session.current) };
+}

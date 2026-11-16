@@ -46,6 +46,18 @@ export interface WholeLayerFilterWorkerRunInput {
   readonly pixels: Uint8ClampedArray;
 }
 
+export interface WholeLayerMatchColorWorkerRunInput {
+  readonly identity: WholeLayerFilterJobIdentity;
+  readonly width: number;
+  readonly height: number;
+  /** Dedicated target copy. Its buffer is transferred and is detached when this returns. */
+  readonly pixels: Uint8ClampedArray;
+  readonly referenceWidth: number;
+  readonly referenceHeight: number;
+  /** Dedicated reference copy. Its buffer is transferred and is detached when this returns. */
+  readonly referencePixels: Uint8ClampedArray;
+}
+
 export type WholeLayerFilterWorkerOutcome =
   | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
   | { readonly kind: 'cancelled'; readonly reason: string }
@@ -144,10 +156,66 @@ export class WholeLayerFilterWorkerHost {
     input: WholeLayerFilterWorkerRunInput,
     signal?: AbortSignal,
   ): Promise<WholeLayerFilterWorkerOutcome> {
+    const buffer = input.pixels.buffer as ArrayBuffer;
+    return this.#admitAndPost(
+      input.identity,
+      input.width,
+      input.height,
+      {
+        kind: 'run',
+        identity: input.identity,
+        method: input.method,
+        params: input.params,
+        width: input.width,
+        height: input.height,
+        pixels: buffer,
+      },
+      [buffer],
+      signal,
+    );
+  }
+
+  /**
+   * Admits one whole-layer Match Color job on the same worker and generation
+   * lifecycle as {@link run}, transferring both target and reference buffers.
+   */
+  runMatchColor(
+    input: WholeLayerMatchColorWorkerRunInput,
+    signal?: AbortSignal,
+  ): Promise<WholeLayerFilterWorkerOutcome> {
+    const targetBuffer = input.pixels.buffer as ArrayBuffer;
+    const referenceBuffer = input.referencePixels.buffer as ArrayBuffer;
+    return this.#admitAndPost(
+      input.identity,
+      input.width,
+      input.height,
+      {
+        kind: 'match-color',
+        identity: input.identity,
+        width: input.width,
+        height: input.height,
+        pixels: targetBuffer,
+        referenceWidth: input.referenceWidth,
+        referenceHeight: input.referenceHeight,
+        referencePixels: referenceBuffer,
+      },
+      targetBuffer === referenceBuffer ? [targetBuffer] : [targetBuffer, referenceBuffer],
+      signal,
+    );
+  }
+
+  #admitAndPost(
+    identity: WholeLayerFilterJobIdentity,
+    width: number,
+    height: number,
+    payload: unknown,
+    transfer: Transferable[],
+    signal?: AbortSignal,
+  ): Promise<WholeLayerFilterWorkerOutcome> {
     if (this.#pending) {
       return Promise.resolve({ kind: 'failed', reason: 'Another whole-layer operation is already running.' });
     }
-    if (input.identity.generation !== this.#generation) {
+    if (identity.generation !== this.#generation) {
       return Promise.resolve({ kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' });
     }
     if (signal?.aborted) {
@@ -171,9 +239,9 @@ export class WholeLayerFilterWorkerHost {
       const onAbort = (): void => { this.cancel('The whole-layer operation was cancelled.'); };
 
       const pending: PendingJob = {
-        identity: input.identity,
-        width: input.width,
-        height: input.height,
+        identity,
+        width,
+        height,
         settled: false,
         settle: resolve,
         detach: () => {
@@ -190,17 +258,8 @@ export class WholeLayerFilterWorkerHost {
       worker.addEventListener('messageerror', onError);
       signal?.addEventListener('abort', onAbort, { once: true });
 
-      const buffer = input.pixels.buffer as ArrayBuffer;
       try {
-        worker.postMessage({
-          kind: 'run',
-          identity: input.identity,
-          method: input.method,
-          params: input.params,
-          width: input.width,
-          height: input.height,
-          pixels: buffer,
-        }, [buffer]);
+        worker.postMessage(payload, transfer);
       } catch {
         this.#failPending('Could not apply the whole-layer operation.');
       }

@@ -15,6 +15,10 @@ export interface PixelBuffer {
 export interface EncodeOptions {
   format: ExportFormat;
   resize?: ExportResize;
+  /** Fit the scaled image inside a square, preserving all content on the chosen matte. */
+  squareSize?: number;
+  /** Internal nested streams use their enclosing container’s profile. */
+  omitColorProfile?: boolean;
   preset?: ExportPreset;
   metadataPolicy?: ExportMetadataPolicy;
   /** Explicit authoring metadata. Empty fields emit no metadata container. */
@@ -116,6 +120,10 @@ export function canonicalExportFileName(name: string, format: ExportFormat): str
   return `${withoutExtension}.${exportExtension(format)}`;
 }
 
+export function exportFileNameDraft(documentName: string, format: ExportFormat): string {
+  return canonicalExportFileName(documentName.trim() || 'Untitled', format);
+}
+
 function bytesStartWith(bytes: Uint8Array, expected: readonly number[]): boolean {
   return expected.every((value, index) => bytes[index] === value);
 }
@@ -157,7 +165,7 @@ export async function isAvifExportSupported(): Promise<boolean> {
 }
 
 /** Owned readback buffers may transfer; borrowed pixels remain available to their caller. */
-export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions, transferOwnedPixels = false): Promise<Blob> {
+export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions, transferOwnedPixels = false, signal?: AbortSignal): Promise<Blob> {
   const width = pixels.width;
   const height = pixels.height;
   const data = pixels.data;
@@ -171,6 +179,8 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   const capturedOptions: EncodeOptions = {
     format: options.format,
     resize: options.resize,
+    squareSize: options.squareSize,
+    omitColorProfile: options.omitColorProfile,
     preset: options.preset,
     metadataPolicy: options.metadataPolicy,
     metadata: options.metadata,
@@ -181,8 +191,9 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     resolution: options.resolution,
   };
   if (typeof Worker !== 'undefined' && typeof window !== 'undefined') {
-    const { encodeInWorker } = await import('./encoderWorker');
-    return encodeInWorker({ width, height, data }, capturedOptions, transferOwnedPixels);
+    const { encodeInWorker, encodeCancelableInWorker } = await import('./encoderWorker');
+    return signal ? encodeCancelableInWorker({ width, height, data }, capturedOptions, signal, transferOwnedPixels)
+      : encodeInWorker({ width, height, data }, capturedOptions, transferOwnedPixels);
   }
   const encoding = await import('./encoding');
   return encoding.encodePixelsToBlob({ width, height, data }, capturedOptions);
@@ -199,6 +210,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
 export async function encodeDeepPixelsToBlob(
   pixels: PixelBuffer16,
   options: DeepEncodeOptions = {},
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const width = pixels.width;
   const height = pixels.height;
@@ -218,7 +230,7 @@ export async function encodeDeepPixelsToBlob(
   };
   if (typeof Worker !== 'undefined' && typeof window !== 'undefined') {
     const { encodeDeepInWorker } = await import('./encoderWorker');
-    return encodeDeepInWorker({ width, height, data }, capturedOptions);
+    return encodeDeepInWorker({ width, height, data }, capturedOptions, signal);
   }
   const encoding = await import('./encoding');
   return encoding.encodeDeepPixelsToBlob(

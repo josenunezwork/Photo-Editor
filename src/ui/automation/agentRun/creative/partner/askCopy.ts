@@ -14,6 +14,7 @@ const formatEngineSnippet = (request: string): string => {
 };
 
 export const ASK_COPY = Object.freeze({
+  requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
   discarded: 'Discarded',
   engineDisconnected: 'Connect the optional image engine to try this change.',
   enginePromptForRequest: (request: string) => {
@@ -29,6 +30,8 @@ export const ASK_COPY = Object.freeze({
       : 'Try this with the image engine…';
   },
   connectEngine: 'Connect Image Engine…',
+  clickSpot: 'Click the spot',
+  spotRepaired: 'Spot repaired',
   editorTools: 'That’s a tool in the editor.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
@@ -76,7 +79,8 @@ export const ASK_COPY = Object.freeze({
   withdraw: 'Remove',
   draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
-  kept: 'Kept', keptReceipt: 'Kept.', undoKeep: 'Undo',
+  export: 'Export…', exportUnavailable: 'Export could not open. Try File → Export for Web.',
+  kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
   keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',

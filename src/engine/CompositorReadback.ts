@@ -90,6 +90,52 @@ void main() {
 }
 `;
 
+// Exhaustive GPU texel-by-texel round-trip verification for checked layer and
+// mask installs. Each output fragment inspects an 8x8 block of source texels
+// so commits never stall on a document-sized synchronous CPU readPixels + scan.
+export const rgba8MatchFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uInstalled;
+uniform sampler2D uUpload;
+uniform vec2 uSize;
+uniform int uMaskAlpha8;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  ivec2 size = ivec2(uSize);
+  ivec2 base = ivec2(gl_FragCoord.xy) * 8;
+  float ok = 1.0;
+  for (int dy = 0; dy < 8; dy += 1) {
+    int y = base.y + dy;
+    if (y >= size.y) continue;
+    int installedY = size.y - 1 - y;
+    for (int dx = 0; dx < 8; dx += 1) {
+      int x = base.x + dx;
+      if (x >= size.x) continue;
+      if (uMaskAlpha8 == 1) {
+        float exp255 = floor(texelFetch(uUpload, ivec2(x, y), 0).r * 255.0 + 0.5);
+        vec4 act255 = floor(texelFetch(uInstalled, ivec2(x, installedY), 0) * 255.0 + 0.5);
+        vec4 diff = abs(act255 - vec4(exp255, exp255, exp255, 255.0));
+        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
+          ok = 0.0;
+        }
+      } else {
+        vec4 expected = texelFetch(uUpload, ivec2(x, y), 0);
+        vec4 actualLin = texelFetch(uInstalled, ivec2(x, installedY), 0);
+        vec4 actualSrgb = vec4(linear_to_srgb(clamp(actualLin.rgb, 0.0, 1.0)), clamp(actualLin.a, 0.0, 1.0));
+        vec4 exp255 = floor(expected * 255.0 + 0.5);
+        vec4 diff = abs(actualSrgb * 255.0 - exp255);
+        if (max(max(diff.r, diff.g), max(diff.b, diff.a)) >= 0.49) {
+          ok = 0.0;
+        }
+      }
+    }
+  }
+  outColor = vec4(ok, ok, ok, 1.0);
+}
+`;
+
 export const matchReduceFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -173,6 +219,7 @@ export class CompositorReadback {
   private readonly pixelSampleProgram: Program;
   private readonly regionSampleProgram: Program;
   private uploadVerifier: import('./TextureUploadVerifier').TextureUploadVerifier | null = null;
+  private rgba8MatchProgram: Program | null = null;
   private nativeBitExactMatchProgram: Program | null = null;
   private matchReduceProgram: Program | null = null;
   private regionReadbackTarget: Framebuffer | null = null;
@@ -221,6 +268,8 @@ export class CompositorReadback {
     this.regionSampleProgram.destroy();
     this.uploadVerifier?.dispose();
     this.uploadVerifier = null;
+    this.rgba8MatchProgram?.destroy();
+    this.rgba8MatchProgram = null;
     this.nativeBitExactMatchProgram?.destroy();
     this.nativeBitExactMatchProgram = null;
     this.matchReduceProgram?.destroy();
@@ -389,6 +438,112 @@ export class CompositorReadback {
       withGlState: operation => this.withGlState(operation),
     });
     return this.uploadVerifier.verify(installed, upload, width, height, maskAlpha8, signal);
+  }
+
+  /**
+   * Synchronous sibling of {@link verifyTextureMatchesUploadRgba8Async} for atomic
+   * publication fences that must not yield. Reduces every 8x8 block of texels on
+   * the GPU down to at most 64x64 RGBA8 (<= 16 KB; 384 B on 24 MP) before one
+   * tiny `readPixels`, avoiding a 96+ MB full-document readback + CPU byte scan.
+   */
+  verifyInstalledMatchesUploadRgba8Sync(
+    installed: Texture,
+    upload: Texture,
+    width: number,
+    height: number,
+    maskAlpha8 = false,
+  ): boolean {
+    const gl = this.gl;
+    if (this.disposed
+      || gl.isContextLost()
+      || width <= 0
+      || height <= 0
+      || installed.width !== width
+      || installed.height !== height
+      || upload.width !== width
+      || upload.height !== height) {
+      return false;
+    }
+    try {
+      return this.withGlState(() => {
+        if (gl.getError() !== gl.NO_ERROR) return false;
+        gl.disable(gl.SCISSOR_TEST);
+        gl.activeTexture(gl.TEXTURE1);
+        const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+        const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+        const prevPackAlign = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+        const prevPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
+        const prevPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
+        const prevPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+        const targets: Framebuffer[] = [];
+        try {
+          this.rgba8MatchProgram ??= new Program(gl, fullscreenVertexShader, rgba8MatchFragmentShader);
+          let curW = Math.max(1, Math.ceil(width / 8));
+          let curH = Math.max(1, Math.ceil(height / 8));
+          let current = Framebuffer.create(gl, {
+            width: curW, height: curH, internalFormat: gl.RGBA8, format: gl.RGBA,
+            type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
+          });
+          targets.push(current);
+          current.bind();
+          this.rgba8MatchProgram.use();
+          installed.bind(0);
+          upload.bind(1);
+          this.rgba8MatchProgram.setUniform('uInstalled', { kind: 'sampler2D', value: 0 });
+          this.rgba8MatchProgram.setUniform('uUpload', { kind: 'sampler2D', value: 1 });
+          this.rgba8MatchProgram.setUniform('uSize', [width, height]);
+          this.rgba8MatchProgram.setUniform('uMaskAlpha8', { kind: 'int', value: maskAlpha8 ? 1 : 0 });
+          this.quad.drawFullscreen(this.rgba8MatchProgram);
+
+          while (curW > 64 || curH > 64) {
+            this.matchReduceProgram ??= new Program(gl, fullscreenVertexShader, matchReduceFragmentShader);
+            const nextW = Math.max(1, Math.ceil(curW / 8));
+            const nextH = Math.max(1, Math.ceil(curH / 8));
+            const next = Framebuffer.create(gl, {
+              width: nextW, height: nextH, internalFormat: gl.RGBA8, format: gl.RGBA,
+              type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
+            });
+            targets.push(next);
+            next.bind();
+            this.matchReduceProgram.use();
+            current.texture.bind(0);
+            this.matchReduceProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+            this.matchReduceProgram.setUniform('uSize', [curW, curH]);
+            this.quad.drawFullscreen(this.matchReduceProgram);
+            current = next;
+            curW = nextW;
+            curH = nextH;
+          }
+
+          const reduced = new Uint8Array(curW * curH * 4);
+          current.bind();
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+          gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+          gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
+          gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
+          gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
+          gl.readPixels(0, 0, curW, curH, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
+          if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+            return false;
+          }
+          for (let i = 0; i < reduced.length; i += 4) {
+            if (reduced[i] !== 255) return false;
+          }
+          return true;
+        } finally {
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+          gl.pixelStorei(gl.PACK_ALIGNMENT, prevPackAlign);
+          gl.pixelStorei(gl.PACK_ROW_LENGTH, prevPackRowLength);
+          gl.pixelStorei(gl.PACK_SKIP_ROWS, prevPackSkipRows);
+          gl.pixelStorei(gl.PACK_SKIP_PIXELS, prevPackSkipPixels);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, prevTex1);
+          for (const t of targets) t.destroy();
+        }
+      });
+    } catch {
+      return false;
+    }
   }
 
   /**

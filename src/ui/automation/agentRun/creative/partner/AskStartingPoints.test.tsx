@@ -8,7 +8,7 @@ import { AskStartingPoints, askStarterAvailableInArea, askSubjectStartersEligibl
 import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from './askCopy';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
+import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, creativeAssignmentLookV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 
 afterEach(cleanup);
 const button = (starter: AskStarter) => <button key={starter.id} type="button">{starter.label}</button>;
@@ -29,7 +29,12 @@ describe('Ask starting point groups', () => {
     const mounted = render(<AskStartingPoints area engineStarters={ASK_ENGINE_STARTERS} renderStarter={button} />);
     expect(screen.getByText(ASK_COPY.areaStarters)).toBeTruthy();
     for (const starter of [...ASK_STARTERS, ...ASK_MORE_MOODS]) {
-      const expected = !!starter.property && CREATIVE_ASSIGNMENT_STEPS_V1[starter.property].steps.every(([kind]) =>
+      const kinds = starter.property
+        ? CREATIVE_ASSIGNMENT_STEPS_V1[starter.property].steps.map(([kind]) => kind)
+        : starter.look
+          ? creativeAssignmentLookV1(starter.look)?.operations?.map(operation => operation.kind)
+          : null;
+      const expected = !!kinds?.length && kinds.every(kind =>
         (CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 as readonly string[]).includes(kind));
       expect(askStarterAvailableInArea(starter), starter.id).toBe(expected);
       expect(screen.queryByRole('button', { name: starter.label, hidden: true }) !== null, starter.id).toBe(expected);

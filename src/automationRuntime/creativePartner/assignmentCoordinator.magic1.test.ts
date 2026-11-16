@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
@@ -98,7 +99,7 @@ describe('MAGIC1 L1: follow-ups through the coordinator', () => {
     expect(f.view().reply?.text).toBe('Warmer, +64 %');
     await f.say('undo that');
     expect(f.warmth()).toBe(400);
-    expect(f.view().reply?.text).toBe('Took back “more”');
+    expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.undone('the extra warming'));
     await f.say('go back');
     expect(f.warmth()).toBe(480);
     await f.say('undo that');

@@ -85,7 +85,7 @@ import {
   EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL,
   EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
 } from './exportPreviewCopy';
-import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
+import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
 import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
@@ -336,7 +336,7 @@ afterEach(() => {
 });
 
 describe('ExportDialog', () => {
-  it('shows the encoded native region and approximate size before the full encode replaces them', async () => {
+  it('shows the encoded native region and approximate size without encoding the full photograph', async () => {
     const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:region'), revokeObjectURL: vi.fn() });
     class PreviewWorker {
@@ -363,16 +363,34 @@ describe('ExportDialog', () => {
       expect(screen.getByText(EXPORT_FLOW_COPY.regionEstimate)).toBeTruthy();
       expect(screen.getByText('≈ ' + formatExportBytes(800_000))).toBeTruthy();
       expect(actions.snapshotComposite).not.toHaveBeenCalled();
-      await waitFor(() => expect(finishRead).toBeTypeOf('function'));
-      await act(async () => finishRead({ width: 6000, height: 4000, data: new Uint8Array(4) }));
-      await waitFor(() => expect(screen.queryByText(EXPORT_FLOW_COPY.regionEstimate)).toBeNull());
-      expect(screen.getByText(formatExportBytes(2000))).toBeTruthy();
+      expect(finishRead).toBeUndefined();
+      expect(vi.mocked(actions.readExportPreviewPixels).mock.calls.every(([request]) => request.rect || request.rects)).toBe(true);
       expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
       expect(region.style.width).toBe('640px');
     } finally {
       cleanup(); vi.unstubAllGlobals();
       Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
     }
+  });
+
+  it('fills Web and Shop fields and saves edits to the chosen local preset', async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderExportDialog({ documentWidth: 6000, documentHeight: 4000 });
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    expect((screen.getByRole('combobox', { name: 'Export format' }) as HTMLSelectElement).value).toBe('jpeg');
+    expect((screen.getByRole('spinbutton', { name: 'Scale %' }) as HTMLInputElement).checkValidity()).toBe(true);
+    expect(screen.getByRole('slider', { name: 'Export quality' }).getAttribute('aria-valuenow')).toBe('82');
+    expect((screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata }) as HTMLSelectElement).value).toBe('strip-location');
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
+    const square = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square });
+    fireEvent.change(square, { target: { value: '1800' } });
+    await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
+    expect(screen.getByText(EXPORT_FLOW_COPY.presetSaved)).toBeTruthy();
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
+    expect((screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square }) as HTMLInputElement).value).toBe('1800');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(vi.mocked(onSubmit).mock.calls[0]![0].targets[0]).toMatchObject({ format: 'jpeg', squareSize: 1800, width: 1800, height: 1800, background: 'white' });
   });
 
   it('labels a pending capture as loading and offers retry only after a terminal failure', async () => {
@@ -580,7 +598,7 @@ describe('ExportDialog', () => {
         background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: 0.82,
         scope: 'document', sourceExpectation: expect.objectContaining({
           document: expect.any(WeakRef), replacementEpoch: useEditorStore.getState().documentReplacementEpoch, retired: false,
-        }), targets: [{ fileName: 'campaign.png', height: 400, scale: 0.5, suffix: '', width: 600, background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: undefined }],
+        }), targets: [{ fileName: 'campaign.png', height: 400, scale: 0.5, suffix: '', width: 600, background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, metadataPolicy: 'strip-location', quality: undefined }],
       },
       submitControls(),
     ));
@@ -602,7 +620,7 @@ describe('ExportDialog', () => {
         background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: 0.82,
         scope: 'document', sourceExpectation: expect.objectContaining({
           document: expect.any(WeakRef), replacementEpoch: useEditorStore.getState().documentReplacementEpoch, retired: false,
-        }), targets: [{ fileName: 'campaign-final.png', height: 800, scale: 1, suffix: '', width: 1_200, background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: undefined }],
+        }), targets: [{ fileName: 'campaign-final.png', height: 800, scale: 1, suffix: '', width: 1_200, background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, metadataPolicy: 'strip-location', quality: undefined }],
       },
       submitControls(),
     ));
@@ -662,7 +680,7 @@ describe('ExportDialog', () => {
         background: 'transparent', bitDepth: 16, format: 'tiff', metadata: undefined, quality: 0.82,
         scope: 'document', sourceExpectation: expect.objectContaining({
           document: expect.any(WeakRef), replacementEpoch: useEditorStore.getState().documentReplacementEpoch, retired: false,
-        }), targets: [{ fileName: 'campaign.tif', height: 800, scale: 1, suffix: '', width: 1_200, background: 'transparent', bitDepth: 16, format: 'tiff', metadata: undefined, quality: undefined }],
+        }), targets: [{ fileName: 'campaign.tif', height: 800, scale: 1, suffix: '', width: 1_200, background: 'transparent', bitDepth: 16, format: 'tiff', metadata: undefined, metadataPolicy: 'strip-location', quality: undefined }],
       },
       submitControls(),
     ));
@@ -771,7 +789,7 @@ describe('ExportDialog', () => {
         background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: 0.82,
         scope: 'selection', sourceExpectation: expect.objectContaining({
           document: expect.any(WeakRef), replacementEpoch: useEditorStore.getState().documentReplacementEpoch, retired: false,
-        }), targets: [{ fileName: 'campaign.png', height: 800, scale: 1, suffix: '', width: 1_200, background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: undefined }],
+        }), targets: [{ fileName: 'campaign.png', height: 800, scale: 1, suffix: '', width: 1_200, background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, metadataPolicy: 'strip-location', quality: undefined }],
       },
       submitControls(),
     ));
@@ -806,13 +824,10 @@ describe('ExportDialog', () => {
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     const encoding = await screen.findByRole('button', { name: exportActionLabel(EXPORT_BATCH_ENCODING_LABEL, EXPORT_WORKSPACE_COPY.exportPending) }) as HTMLButtonElement;
-    // Refused mid-encode, so its name carries the reason; the visible word is still Cancel.
-    const cancel = screen.getByRole('button', {
-      name: 'Cancel — ' + EXPORT_BATCH_SINGLE_FILE_REFUSAL,
-    }) as HTMLButtonElement;
+    const cancel = screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }) as HTMLButtonElement;
     const close = screen.getByRole('button', { name: 'Close Export for Web' }) as HTMLButtonElement;
     expect(encoding.disabled).toBe(true);
-    expect(cancel.disabled).toBe(true);
+    expect(cancel.disabled).toBe(false);
     expect(close.disabled).toBe(true);
 
     fireEvent.submit(encoding.closest('form')!);
@@ -980,7 +995,7 @@ describe('ExportDialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
-  it('offers no Stop for a single file, whose encode has no honest boundary to stop at', async () => {
+  it('stops a single file before any download is requested', async () => {
     const user = userEvent.setup();
     let resolveSubmit: (() => void) | undefined;
     const pendingSubmit = new Promise<void>((resolve) => {
@@ -996,15 +1011,9 @@ describe('ExportDialog', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
 
     await screen.findByRole('button', { name: exportActionLabel(EXPORT_BATCH_ENCODING_LABEL, EXPORT_WORKSPACE_COPY.exportPending) });
-    expect(screen.queryByRole('button', { name: EXPORT_BATCH_STOP_LABEL })).toBeNull();
-    // The name carries the refusal, which is the whole point: the tooltip that used to hold
-    // this sentence sat on a disabled button Radix can never open it from. Asserting the
-    // fuller name is strictly stronger than asserting the bare word it replaced.
-    const refusedCancel = screen.getByRole('button', {
-      name: 'Cancel — ' + EXPORT_BATCH_SINGLE_FILE_REFUSAL,
-    }) as HTMLButtonElement;
-    expect(refusedCancel.disabled).toBe(true);
-    expect(refusedCancel.textContent).toBe('Cancel');
+    const stop = screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL });
+    await user.click(stop);
+    expect(onSubmit.mock.calls[0]![1].signal.aborted).toBe(true);
 
     await act(async () => {
       resolveSubmit?.();

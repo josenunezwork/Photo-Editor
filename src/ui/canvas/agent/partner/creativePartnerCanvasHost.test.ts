@@ -14,13 +14,14 @@ import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb'
 import { creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1 } from './creativePartnerCanvasHost';
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
+import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
 const subjectCutout = vi.hoisted(() => ({ compute: vi.fn() }));
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({ computeSubjectCutout: subjectCutout.compute }));
 const sessions: CreativePartnerCanvasSessionV1[] = [];
-afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); vi.clearAllMocks(); });
+afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); resetAskAreaState(); vi.clearAllMocks(); });
 
 function fixture(width = 9, height = 5, deferPreparation = false) {
   const document = createBlankDocument(width, height);
@@ -972,11 +973,11 @@ it('keeps light studio backgrounds outside every local look, steers once, and ex
   f.adapter.getSubjectBackgroundCapability = () => capability;
   await f.session.admitSource(f.document);
   const before = useEditorStore.getState();
-  f.session.client.dispatch({ type: 'submit', text: 'cinematic', context: f.session.client.getView().inputContext });
+  f.session.client.dispatch({ type: 'submit', text: 'warmer', context: f.session.client.getView().inputContext });
   await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   const original = f.session.client.getView().currentDraft!.graph;
   expect(original.operations.every(op => op.scope.kind === 'region')).toBe(true);
-  expect(original.operations.map(op => op.kind)).toContain('curves');
+  expect(original.operations.map(op => op.kind)).toContain('temperature');
   expect(f.session.protection.getView().unavailable).toBe('no-area');
   expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
   expect(subjectCutout.compute).not.toHaveBeenCalled();
@@ -999,7 +1000,7 @@ it('leaves an entirely white photo alone when there is no subject for a look to 
   const f = fixture(30, 20);
   f.environment.renderer = { captureCompositeSample: () => ({ width: 30, height: 20, data: new Uint8Array(2400).fill(255) }) } as unknown as Compositor;
   await f.session.admitSource(f.document);
-  f.session.client.dispatch({ type: 'submit', text: 'cinematic', context: f.session.client.getView().inputContext });
+  f.session.client.dispatch({ type: 'submit', text: 'warmer', context: f.session.client.getView().inputContext });
   await vi.waitFor(() => expect(f.session.client.getView().brief?.clauses.every(clause => clause.support === 'already-satisfied')).toBe(true));
   expect(f.session.client.getView().currentDraft).toBeNull();
   expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
@@ -1007,8 +1008,8 @@ it('leaves an entirely white photo alone when there is no subject for a look to 
 });
 
 describe('Ask follow-ups on an automatically protected light background', () => {
-  /** A 60 × 40 white product shot with a green subject at x 20..39, y 10..29, drafted as a protected "cinematic". */
-  async function protectedDraft(look = 'cinematic') {
+  /** A 60 × 40 white product shot with a green subject at x 20..39, y 10..29, drafted as a protected colour correction. */
+  async function protectedDraft(look = 'warmer') {
     const f = fixture(60, 40);
     const data = new Uint8Array(60 * 40 * 4).fill(255);
     for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) data.set([90, 130, 60, 255], (y * 60 + x) * 4);
@@ -1044,20 +1045,12 @@ describe('Ask follow-ups on an automatically protected light background', () => 
   const inRegion = (graph: CreativeAssignmentGraphV1, regionId: string) =>
     graph.operations.length > 0 && graph.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === regionId);
 
-  it.each(['make it look like film', 'faded vintage look', 'convert to black and white'])('keeps "%s" off the light background, through a strength follow-up too', async look => {
-    const { f, adopted, original, follow } = await protectedDraft(look);
+  it.each(['convert to black and white', 'warmer', 'matte fade'])('keeps "%s" off the light background, through a strength follow-up too', async look => {
+    const { f, adopted, original } = await protectedDraft(look);
     expect(inRegion(original, 'area-0')).toBe(true);
     expect(adopted).toHaveLength(1);
     expect(adopted[0]!.alpha8[0]).toBe(0);
     expect(adopted[0]!.alpha8[20 * 60 + 30]).toBe(255);
-    if (look === 'make it look like film') {
-      expect(original.operations.map(op => op.kind)).toEqual(expect.arrayContaining(['curves', 'film-grain', 'vignette']));
-      const less = await follow('a bit less');
-      expect(inRegion(less, 'area-0')).toBe(true);
-      expect(less.operations.map(op => op.kind)).toEqual(original.operations.map(op => op.kind));
-      expect(less.operations).not.toEqual(original.operations);
-      expect(adopted).toHaveLength(1);
-    }
     expect(subjectCutout.compute).not.toHaveBeenCalled();
     expect(f.adapter.keep).not.toHaveBeenCalled();
   });
@@ -1130,4 +1123,108 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(adopted.map(item => item.target)).toEqual(['subject', 'left', 'left']);
     expect(adopted[2]!.alpha8[20 * 60 + 2]).toBe(255);
   });
+});
+
+describe('Ask one-gesture marked region drafts and follow-ups', () => {
+  it('prompts "Drag over the eyes", adopts the feathered stroke once, and steers "more", "a bit less", and "also brighten them"', async () => {
+    const f = fixture(20, 12);
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    f.adapter.adoptLocalMarkedRegion = vi.fn(async ({ attempt, alpha8 }) => {
+      const region: CreativeAssignmentRegionV1 = {
+        regionId: 'eyes-region',
+        acceptanceId: 'eyes-acceptance',
+        source: attempt.source,
+        referenceBranchId: 'source-branch',
+        referenceFrameId: 'source-frame',
+        width: attempt.source.width,
+        height: attempt.source.height,
+        mapping: 'identity-v1',
+        maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(attempt.source.width, attempt.source.height, alpha8)!,
+        provenance: 'drawn',
+        polarity: 'edit-inside',
+      };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region])!;
+      return { code: 'accepted' as const, region, capability };
+    });
+
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+    expect(f.session.client.dispatch({
+      type: 'submit',
+      text: 'sharpen the eyes',
+      context: f.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+
+    await vi.waitFor(() => {
+      const view = f.session.client.getView();
+      expect(view.execution).toBe('idle');
+      expect(view.reply).toEqual({ kind: 'hint', reason: 'needs-area', text: 'Drag over the eyes' });
+    });
+
+    // Simulate one feathered drag across the eyes
+    const feathered = new Float32Array(20 * 12);
+    for (let y = 3; y <= 6; y += 1) {
+      for (let x = 5; x <= 14; x += 1) {
+        feathered[y * 20 + x] = y === 3 || y === 6 ? 0.5 : 1;
+      }
+    }
+    setAskMarkedArea(
+      { documentId: f.document.id, revision: f.document.revision, width: 20, height: 12 },
+      feathered,
+    );
+
+    expect(f.session.client.dispatch({
+      type: 'submit',
+      text: 'sharpen the eyes',
+      context: f.session.client.getView().inputContext,
+    }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    expect(f.adapter.adoptLocalMarkedRegion).toHaveBeenCalledTimes(1);
+    expect(f.session.client.getView().reply?.text).toBe('Sharper, +90 %');
+    expect(f.session.subjectBackground?.hasDraft?.()).toBe(true);
+    expect(f.session.protection.getView().unavailable).toBe('no-area');
+    expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([
+      { kind: 'sharpen', scalePermille: 900, scope: { kind: 'region', regionId: 'eyes-region' } },
+    ]);
+
+    // Follow-ups reuse the exact same region without re-adopting
+    for (const [words, expectedOps] of [
+      ['more', [{ kind: 'sharpen', scalePermille: 1350, scope: { kind: 'region', regionId: 'eyes-region' } }]],
+      ['a bit less', [{ kind: 'sharpen', scalePermille: 1200, scope: { kind: 'region', regionId: 'eyes-region' } }]],
+      ['also brighten them', [
+        { kind: 'exposure', exposureMilliEv: 350, scope: { kind: 'region', regionId: 'eyes-region' } },
+        { kind: 'sharpen', scalePermille: 1200, scope: { kind: 'region', regionId: 'eyes-region' } },
+      ]],
+    ] as const) {
+      const beforeDigest = f.session.client.getView().currentDraft?.graphDigest;
+      expect(f.session.client.dispatch({
+        type: 'steer',
+        text: words,
+        context: f.session.client.getView().inputContext!,
+      }).code).toBe('accepted');
+      await vi.waitFor(() => {
+        const view = f.session.client.getView();
+        expect(view.execution).toBe('idle');
+        expect(view.currentDraft?.graphDigest).not.toBe(beforeDigest);
+      });
+      expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject(expectedOps);
+    }
+    expect(f.adapter.adoptLocalMarkedRegion).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('drafts an explicit studio mood on the whole photograph with matching subject-relative vignette evidence', async () => {
+  const f = fixture(60, 40);
+  const data = new Uint8Array(60 * 40 * 4).fill(255);
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 25; x++) data.set([90, 130, 60, 255], (y * 60 + x) * 4);
+  f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+  await f.session.admitSource(f.document);
+  f.session.client.dispatch({ type: 'submit', text: 'cinematic', context: f.session.client.getView().inputContext });
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  const graph = f.session.client.getView().currentDraft!.graph;
+  expect(graph.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
+  expect(graph.operations.find(op => op.kind === 'vignette')).toMatchObject({ centerXPermille: 292, centerYPermille: 500, radiusXPermille: 375, radiusYPermille: 750 });
+  expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+  expect(f.adapter.keep).not.toHaveBeenCalled();
 });

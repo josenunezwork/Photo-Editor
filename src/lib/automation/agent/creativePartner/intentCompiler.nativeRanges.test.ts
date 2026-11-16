@@ -129,7 +129,7 @@ describe('ADR 0099: black and white on the device', () => {
     const result = run('black and white film');
     expect(field(result.graph, 'vibrance', 'saturationPermille')).toBe(-1000);
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'black and white film', before: EMPTY, after: result.graph })?.text)
-      .toBe('Black and white. For grain and a vignette too, use “B&W Film” in Looks');
+      .toBe('Black and white. For grain and a vignette too, choose B&W Film in Looks.');
     expect(field(run('B&W Film').graph, 'vibrance', 'saturationPermille')).toBe(-1000);
     // "Film" with anything else is still a look Ask cannot draft, not a recipe with a word left over.
     expect(run('Give it a vintage film look').brief.clauses.map(clause => clause.support)).toEqual(['unsupported']);

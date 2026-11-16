@@ -64,7 +64,7 @@ export type MatrixToolId = (typeof NATIVE_RASTER_MATRIX_TOOLS)[number];
 export type MaskMatrixToolId = (typeof MASK_MATRIX_TOOLS)[number];
 
 export interface MatrixPairFailure<Tool extends string = MatrixToolId> {
-  readonly pair: `${Tool} -> ${Tool}`;
+  readonly pair: `${Tool} → ${Tool}`;
   readonly stage: string;
   readonly detail: string;
 }
@@ -910,7 +910,7 @@ export function executeOrderedToolPairMatrix(
   try {
     for (const toolA of toolIds) {
       for (const toolB of toolIds) {
-        const pairLabel = `${toolA} -> ${toolB}` as const;
+        const pairLabel = `${toolA} → ${toolB}` as const;
         backend.resetLayerPixels(layer.id, basePixels);
         const needsSelection = selectionTools.has(toolA) || selectionTools.has(toolB);
         const selection = needsSelection
@@ -1175,7 +1175,7 @@ export function executeOrderedMaskToolPairMatrix(
   try {
     for (const toolA of toolIds) {
       for (const toolB of toolIds) {
-        const pairLabel = `${toolA} -> ${toolB}` as const;
+        const pairLabel = `${toolA} → ${toolB}` as const;
         resetMask();
         const pairDoc = {
           ...createBlankDocument(width, height, `mask:${pairLabel}`),

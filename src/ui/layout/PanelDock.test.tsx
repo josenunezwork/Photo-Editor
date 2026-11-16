@@ -108,6 +108,21 @@ describe('Pro dock content reveal', () => {
     expect(layers.parentElement?.className).toContain('min-h-[216px]');
   });
 
+  it('temporarily folds History for Color and lets its header reclaim the space', () => {
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
+      layers: false, properties: false, history: false, color: false,
+      scopes: true, navigator: true, channels: true, project: true,
+    } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    expect(screen.queryByRole('region', { name: 'History' })).toBeNull();
+    expect(useEditorStore.getState().collapsedPanels.history).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /^Expand History panel/ }));
+    expect(screen.getByRole('region', { name: 'History' }).hidden).toBe(false);
+    expect(useEditorStore.getState().collapsedPanels.color).toBe(true);
+    expect(useEditorStore.getState().collapsedPanels.history).toBe(false);
+  });
+
   it('starts Inspector at its first section when the selected layer changes', () => {
     dockFixture.secondary = true;
     localStorage.removeItem('gimpshop:proPanelDockSplit');

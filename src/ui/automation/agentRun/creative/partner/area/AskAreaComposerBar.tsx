@@ -2,6 +2,7 @@ import { Brush, MousePointerClick, X } from 'lucide-react';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
+  cancelAskAreaPendingRequest,
   clearAskMarkedArea,
   toggleAskAreaToolMode,
   useActiveAskArea,
@@ -80,11 +81,13 @@ export function AskAreaComposerBar({
 
   const toolHint = area.finding
     ? ASK_AREA_COPY.findingObject
-    : area.toolMode === 'point'
-      ? ASK_AREA_COPY.pointHint
-      : area.toolMode === 'brush'
-        ? ASK_AREA_COPY.brushHint
-        : null;
+    : area.pendingRequest !== null && area.toolMode !== 'idle'
+      ? ASK_AREA_COPY.pendingDragHint(area.pendingRequest.prompt)
+      : area.toolMode === 'point'
+        ? ASK_AREA_COPY.pointHint
+        : area.toolMode === 'brush'
+          ? ASK_AREA_COPY.brushHint
+          : null;
 
   if (!includeTools && !area.hasArea && toolHint === null) {
     return null;
@@ -118,9 +121,21 @@ export function AskAreaComposerBar({
         </div>
       ) : null}
       {toolHint ? (
-        <p role="status" data-ask-area-hint="true" className="text-[11px] leading-4 text-secondary">
-          {toolHint}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="status" data-ask-area-hint="true" className="text-[11px] leading-4 text-secondary">
+            {toolHint}
+          </p>
+          {area.pendingRequest !== null && area.toolMode !== 'idle' ? (
+            <button
+              type="button"
+              data-ask-area-cancel="true"
+              className="focus-ring ask-focus-ring inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:bg-hover hover:text-primary"
+              onClick={() => cancelAskAreaPendingRequest()}
+            >
+              {ASK_AREA_COPY.cancelPendingDrag}
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

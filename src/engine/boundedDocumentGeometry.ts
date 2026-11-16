@@ -7,11 +7,15 @@ import { Texture } from './gl/texture';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { captureRawTextureSnapshot, restoreRawTextureSnapshot } from './gl/rawTextureSnapshot';
-import { captureRawTextureTiles, restoreRawTextureTiles, rawTextureTilesEqual, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
-import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill } from './boundedGeometryCheckpoint';
+import { rawTileGlY, rawTextureTilesEqual, restoreRawTextureTiles, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
+import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill, packFloat32ToHalfWords } from './boundedGeometryCheckpoint';
 
 export const GEOMETRY_TILE_SIZE = 256;
 export const GEOMETRY_SCRATCH_BYTES = GEOMETRY_TILE_SIZE ** 2 * 16 * 8;
+const GEOMETRY_CHECKPOINT_STRIP_BYTES = 32 * 1024 * 1024;
+const GEOMETRY_TRANSFORM_STRIP_ROWS = 2048;
+const MAX_IN_FLIGHT_CHECKPOINT_WRITES = 3;
+
 export interface GeometryCheckpointLayer {
   readonly entry: AgentDocumentGeometryResourcePlanEntry;
   readonly source: BoundedGeometryCheckpoint | null;
@@ -20,15 +24,24 @@ export interface GeometryCheckpointLayer {
 export type GeometryCheckpoint = readonly GeometryCheckpointLayer[];
 
 export function geometryCheckpointControllers(checkpoints: readonly GeometryCheckpoint[]) {
-  return geometryCheckpointSpill(checkpoints.flatMap(checkpoint => checkpoint.flatMap(layer => [layer.source, layer.mask].filter((value): value is BoundedGeometryCheckpoint => value !== null))));
+  return geometryCheckpointSpill(
+    checkpoints.flatMap(checkpoint =>
+      checkpoint.flatMap(layer => [layer.source, layer.mask].filter((value): value is BoundedGeometryCheckpoint => value !== null)),
+    ),
+  );
 }
+
 export function disposeGeometryCheckpoint(checkpoint: GeometryCheckpoint): void {
-  for (const layer of checkpoint) { layer.source?.dispose(); layer.mask?.dispose(); }
+  for (const layer of checkpoint) {
+    layer.source?.dispose();
+    layer.mask?.dispose();
+  }
 }
 
 /** Worst live GPU footprint when each verified layer replaces its predecessor before the next allocation. */
 export function boundedGeometryPeakBytes(work: DocumentGeometryResourceWork, precision: 'float16' | 'uint8'): number {
-  const bytes = (entry: AgentDocumentGeometryResourcePlanEntry) => entry.width * entry.height * (Number(entry.source) * (precision === 'float16' ? 8 : 4) + Number(entry.mask) * 4);
+  const bytes = (entry: AgentDocumentGeometryResourcePlanEntry) =>
+    entry.width * entry.height * (Number(entry.source) * (precision === 'float16' ? 8 : 4) + Number(entry.mask) * 4);
   let resident = work.beforePlan.reduce((sum, entry) => sum + bytes(entry), 0);
   let peak = resident;
   work.afterPlan.forEach((entry, index) => {
@@ -37,6 +50,41 @@ export function boundedGeometryPeakBytes(work: DocumentGeometryResourceWork, pre
   });
   if (!Number.isSafeInteger(peak) || peak < 0) throw new Error('Unsafe geometry allocation.');
   return peak + GEOMETRY_SCRATCH_BYTES;
+}
+
+function captureStripHeight(width: number, height: number, packedBytesPerPixel: number): number {
+  return Math.max(1, Math.min(height, Math.floor(GEOMETRY_CHECKPOINT_STRIP_BYTES / Math.max(1, width * packedBytesPerPixel))));
+}
+
+function captureSubStripHeight(width: number, stripHeight: number): number {
+  return Math.max(1, Math.min(stripHeight, Math.floor(GEOMETRY_SCRATCH_BYTES / Math.max(1, width * 16))));
+}
+
+export function estimateBoundedGeometrySteps(work: DocumentGeometryResourceWork, captureBefore: boolean): number {
+  let steps = 0;
+  if (captureBefore) {
+    for (const entry of work.beforePlan) {
+      if (entry.source) {
+        const subRows = captureSubStripHeight(entry.width, captureStripHeight(entry.width, entry.height, 8));
+        steps += Math.ceil(entry.height / subRows);
+      }
+      if (entry.mask) {
+        const stripRows = captureStripHeight(entry.width, entry.height, 4);
+        steps += Math.ceil(entry.height / stripRows);
+      }
+    }
+  }
+  for (let index = 0; index < work.afterPlan.length; index += 1) {
+    const before = work.beforePlan[index]!;
+    const after = work.afterPlan[index]!;
+    const components = Number(after.source) + Number(after.mask);
+    if (work.operation.kind === 'scale-image' && before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
+      steps += components;
+    } else {
+      steps += components * Math.ceil(after.height / GEOMETRY_TRANSFORM_STRIP_ROWS);
+    }
+  }
+  return Math.max(1, steps);
 }
 
 const VERTEX = `#version 300 es
@@ -75,6 +123,110 @@ void main() {
   }
 }`;
 
+interface CachedGeometryPass {
+  readonly program: Program;
+  readonly quad: FullscreenQuad;
+  readonly framebuffer: WebGLFramebuffer;
+}
+
+const cachedPasses = new WeakMap<WebGL2RenderingContext, CachedGeometryPass>();
+
+function acquireGeometryPass(gl: WebGL2RenderingContext): { pass: CachedGeometryPass; ephemeral: boolean } {
+  const maybeGl = gl as Partial<WebGL2RenderingContext>;
+  const canCache = typeof maybeGl.isProgram === 'function' && typeof maybeGl.isFramebuffer === 'function';
+  if (canCache) {
+    const existing = cachedPasses.get(gl);
+    if (existing && !gl.isContextLost() && gl.isProgram(existing.program.handle) && gl.isFramebuffer(existing.framebuffer)) {
+      return { pass: existing, ephemeral: false };
+    }
+    if (existing) {
+      cachedPasses.delete(gl);
+      try {
+        gl.deleteFramebuffer(existing.framebuffer);
+        existing.program.destroy();
+        existing.quad.destroy();
+      } catch {
+        // Ignore teardown errors on a replaced or lost context.
+      }
+    }
+  }
+  const program = new Program(gl, VERTEX, FRAGMENT, 'bounded-document-geometry');
+  let quad: FullscreenQuad | null = null;
+  try {
+    quad = new FullscreenQuad(gl);
+    const framebuffer = gl.createFramebuffer();
+    if (!framebuffer) throw new Error('Geometry framebuffer is unavailable.');
+    const pass: CachedGeometryPass = { program, quad, framebuffer };
+    if (canCache) {
+      cachedPasses.set(gl, pass);
+      return { pass, ephemeral: false };
+    }
+    return { pass, ephemeral: true };
+  } catch (error) {
+    quad?.destroy();
+    program.destroy();
+    throw error;
+  }
+}
+
+function operationShaderParams(
+  operation: DocumentGeometryResourceWork['operation'],
+  before: AgentDocumentGeometryResourcePlanEntry,
+  after: AgentDocumentGeometryResourcePlanEntry,
+): { kind: number; nearest: number; offset: readonly [number, number] } {
+  const kind = operation.kind === 'scale-image' ? 0
+    : operation.kind === 'flip-horizontal' ? 1
+    : operation.kind === 'flip-vertical' ? 2
+    : operation.kind === 'rotate-90-cw' ? 3
+    : operation.kind === 'rotate-90-ccw' ? 4
+    : operation.kind === 'rotate-180' ? 6 : 5;
+  let offset: readonly [number, number] = [0, 0];
+  if (operation.kind === 'crop') offset = [-operation.x, -operation.y];
+  if (operation.kind === 'resize-canvas') {
+    const factors = {
+      'top-left': [0, 0], top: [.5, 0], 'top-right': [1, 0],
+      left: [0, .5], center: [.5, .5], right: [1, .5],
+      'bottom-left': [0, 1], bottom: [.5, 1], 'bottom-right': [1, 1],
+    } as const;
+    const factor = factors[operation.anchor];
+    offset = [Math.round((after.width - before.width) * factor[0]), Math.round((after.height - before.height) * factor[1])];
+  }
+  return {
+    kind,
+    nearest: operation.kind === 'scale-image' && operation.sampling === 'nearest' ? 1 : 0,
+    offset,
+  };
+}
+
+function withDrawState<T>(gl: WebGL2RenderingContext, run: () => T): T {
+  const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const previousDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
+  const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
+  const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);
+  const blendEnabled = gl.isEnabled(gl.BLEND);
+  const ditherEnabled = gl.isEnabled(gl.DITHER);
+  const previousActive = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
+  gl.activeTexture(gl.TEXTURE0);
+  const previousTexture0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+  const previousProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
+  try {
+    return run();
+  } finally {
+    gl.useProgram(previousProgram);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, previousTexture0);
+    gl.activeTexture(previousActive);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousDraw);
+    gl.viewport(viewport[0]!, viewport[1]!, viewport[2]!, viewport[3]!);
+    gl.scissor(scissor[0]!, scissor[1]!, scissor[2]!, scissor[3]!);
+    if (scissorEnabled) gl.enable(gl.SCISSOR_TEST); else gl.disable(gl.SCISSOR_TEST);
+    if (blendEnabled) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
+    if (ditherEnabled) gl.enable(gl.DITHER); else gl.disable(gl.DITHER);
+  }
+}
+
 export class GeometryTextureAllocationError extends Error {
   constructor(readonly width: number, readonly height: number) { super('The GPU cannot allocate this full-precision texture.'); }
 }
@@ -87,10 +239,19 @@ export class BoundedDocumentGeometry {
     if (!texture || texture.width !== entry.width || texture.height !== entry.height) throw new Error('Geometry resource shape changed.');
     return texture;
   }
+
   private create(entry: AgentDocumentGeometryResourcePlanEntry, mask: boolean): Texture {
-    return new Texture(this.gl, { width: entry.width, height: entry.height, internalFormat: mask ? this.gl.RGBA8 : this.formats.internalFormat,
-      format: this.gl.RGBA, type: mask ? this.gl.UNSIGNED_BYTE : this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE });
+    return new Texture(this.gl, {
+      width: entry.width,
+      height: entry.height,
+      internalFormat: mask ? this.gl.RGBA8 : this.formats.internalFormat,
+      format: this.gl.RGBA,
+      type: mask ? this.gl.UNSIGNED_BYTE : this.formats.type,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
   }
+
   /** MAX_TEXTURE_SIZE does not expose ANGLE's separate per-allocation byte ceiling. */
   validateTargets(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): void {
     const checked = new Set<string>();
@@ -107,16 +268,19 @@ export class BoundedDocumentGeometry {
     }
   }
 
-  private *rects(entry: AgentDocumentGeometryResourcePlanEntry) {
-    for (let y = 0; y < entry.height; y += GEOMETRY_TILE_SIZE) for (let x = 0; x < entry.width; x += GEOMETRY_TILE_SIZE) {
-      yield { x, y, width: Math.min(GEOMETRY_TILE_SIZE, entry.width - x), height: Math.min(GEOMETRY_TILE_SIZE, entry.height - y) };
+  matchesPlan(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): boolean {
+    if (this.gl.isContextLost()) return false;
+    for (const entry of plan) {
+      for (const mask of [false, true]) {
+        if (!(mask ? entry.mask : entry.source)) continue;
+        try {
+          this.texture(entry, mask);
+        } catch {
+          return false;
+        }
+      }
     }
-  }
-  private captureTile(texture: Texture, mask: boolean, rect: { x: number; y: number; width: number; height: number }) {
-    return compactGeometryTile(captureRawTextureTiles(this.gl, texture, mask ? 'resource-mask' : 'resource-color', [rect], { preferHalfFloat: true })[0]!);
-  }
-  private matchesTile(texture: Texture, mask: boolean, tile: RawTextureTileSnapshot): boolean {
-    return rawTextureTilesEqual([tile], [this.captureTile(texture, mask, tile)]);
+    return true;
   }
 
   witness(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): () => boolean {
@@ -131,8 +295,63 @@ export class BoundedDocumentGeometry {
     });
   }
 
+  private readStripRect(
+    framebuffer: WebGLFramebuffer,
+    texture: Texture,
+    mask: boolean,
+    rect: { x: number; y: number; width: number; height: number },
+    floatScratch: Float32Array | null,
+    supportsDirectHalfRead: boolean,
+  ): RawTextureTileSnapshot {
+    const gl = this.gl;
+    const role = mask ? 'resource-mask' : 'resource-color';
+    const isHalfTarget = !mask && texture.internalFormat === gl.RGBA16F;
+    const glY = rawTileGlY(texture.height, rect.y, rect.height);
+    const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+    try {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+      if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error('Geometry readback source is incomplete.');
+      }
+      gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+      if (!isHalfTarget) {
+        const data = new Uint8Array(rect.width * rect.height * 4);
+        gl.readPixels(rect.x, glY, rect.width, rect.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('Geometry GPU readback failed.');
+        return { role, storage: 'rgba8', x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data };
+      }
+      const data = new Uint16Array(rect.width * rect.height * 4);
+      if (supportsDirectHalfRead) {
+        gl.readPixels(rect.x, glY, rect.width, rect.height, gl.RGBA, gl.HALF_FLOAT, data);
+      } else {
+        const subRows = captureSubStripHeight(rect.width, rect.height);
+        const scratch = floatScratch && floatScratch.length >= rect.width * subRows * 4
+          ? floatScratch
+          : new Float32Array(rect.width * subRows * 4);
+        for (let localGlRow = 0; localGlRow < rect.height; localGlRow += subRows) {
+          const rows = Math.min(subRows, rect.height - localGlRow);
+          const count = rect.width * rows * 4;
+          const view = scratch.subarray(0, count);
+          gl.readPixels(rect.x, glY + localGlRow, rect.width, rows, gl.RGBA, gl.FLOAT, view);
+          packFloat32ToHalfWords(view, data, localGlRow * rect.width * 4);
+        }
+      }
+      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('Geometry GPU readback failed.');
+      return { role, storage: 'rgba16f-half', x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data };
+    } finally {
+      gl.pixelStorei(gl.PACK_ALIGNMENT, previousPack);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead);
+    }
+  }
+
   async capture(plan: readonly AgentDocumentGeometryResourcePlanEntry[], step: () => Promise<void>): Promise<GeometryCheckpoint> {
+    const gl = this.gl;
+    const framebuffer = gl.createFramebuffer();
+    if (!framebuffer) throw new Error('Geometry readback framebuffer is unavailable.');
     const layers: GeometryCheckpointLayer[] = [];
+    let floatScratch: Float32Array | null = null;
     try {
       for (const entry of plan) {
         const source = entry.source ? new BoundedGeometryCheckpoint() : null;
@@ -141,25 +360,195 @@ export class BoundedDocumentGeometry {
         for (const kind of ['source', 'mask'] as const) {
           const checkpoint = kind === 'source' ? source : mask;
           if (!checkpoint) continue;
-          const texture = this.texture(entry, kind === 'mask');
-          for (const rect of this.rects(entry)) {
-            await step();
-            await checkpoint.append(this.captureTile(texture, kind === 'mask', rect));
+          const isMask = kind === 'mask';
+          const texture = this.texture(entry, isMask);
+          const isHalfTarget = !isMask && texture.internalFormat === gl.RGBA16F;
+          const stripRows = captureStripHeight(entry.width, entry.height, isHalfTarget ? 8 : 4);
+          let supportsDirectHalfRead = false;
+          if (isHalfTarget) {
+            const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+            try {
+              gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+              gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+              if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+                throw new Error('Geometry readback source is incomplete.');
+              }
+              const readFormatKey = (gl as Partial<WebGL2RenderingContext>).IMPLEMENTATION_COLOR_READ_FORMAT;
+              const readTypeKey = (gl as Partial<WebGL2RenderingContext>).IMPLEMENTATION_COLOR_READ_TYPE;
+              if (readFormatKey !== undefined && readTypeKey !== undefined) {
+                supportsDirectHalfRead = gl.getParameter(readFormatKey) === gl.RGBA && gl.getParameter(readTypeKey) === gl.HALF_FLOAT;
+              }
+            } finally {
+              gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead);
+            }
           }
+
+          const inFlight: Array<Promise<void>> = [];
+          for (let y = 0; y < entry.height; y += stripRows) {
+            const height = Math.min(stripRows, entry.height - y);
+            const glY = rawTileGlY(entry.height, y, height);
+            let snapshot: RawTextureTileSnapshot;
+            if (!isHalfTarget || supportsDirectHalfRead) {
+              await step();
+              snapshot = this.readStripRect(framebuffer, texture, isMask, { x: 0, y, width: entry.width, height }, null, supportsDirectHalfRead);
+            } else {
+              const subRows = captureSubStripHeight(entry.width, height);
+              const neededFloats = entry.width * subRows * 4;
+              if (!floatScratch || floatScratch.length < neededFloats) {
+                floatScratch = new Float32Array(neededFloats);
+              }
+              const data = new Uint16Array(entry.width * height * 4);
+              for (let localGlRow = 0; localGlRow < height; localGlRow += subRows) {
+                await step();
+                const rows = Math.min(subRows, height - localGlRow);
+                const view = floatScratch.subarray(0, entry.width * rows * 4);
+                const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+                const previousPack = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+                try {
+                  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+                  gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+                  gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+                  gl.readPixels(0, glY + localGlRow, entry.width, rows, gl.RGBA, gl.FLOAT, view);
+                  if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('Geometry GPU readback failed.');
+                } finally {
+                  gl.pixelStorei(gl.PACK_ALIGNMENT, previousPack);
+                  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead);
+                }
+                packFloat32ToHalfWords(view, data, localGlRow * entry.width * 4);
+              }
+              snapshot = { role: 'resource-color', storage: 'rgba16f-half', x: 0, y, width: entry.width, height, glY, data };
+            }
+
+            if (inFlight.length >= MAX_IN_FLIGHT_CHECKPOINT_WRITES) {
+              await inFlight.shift()!;
+            }
+            inFlight.push(checkpoint.append(snapshot));
+          }
+          await Promise.all(inFlight);
+          await checkpoint.flush();
         }
       }
       return layers;
-    } catch (error) { disposeGeometryCheckpoint(layers); throw error; }
+    } catch (error) {
+      disposeGeometryCheckpoint(layers);
+      throw error;
+    } finally {
+      gl.deleteFramebuffer(framebuffer);
+    }
   }
 
-  async transform(work: DocumentGeometryResourceWork, step: () => Promise<void>): Promise<void> {
+  private resampleSmallComponentCpu(
+    before: AgentDocumentGeometryResourcePlanEntry,
+    after: AgentDocumentGeometryResourcePlanEntry,
+    operation: DocumentGeometryResourceWork['operation'],
+    input: Texture,
+    output: Texture,
+    isMask: boolean,
+  ): void {
+    const raw = captureRawTextureSnapshot(this.gl, input, isMask ? 'resource-mask' : 'resource-color');
+    const single = {
+      beforePlan: [{ ...before, source: !isMask, mask: isMask }],
+      afterPlan: [{ ...after, source: !isMask, mask: isMask }],
+      operation,
+    };
+    const transformed = transformDocumentGeometryResourceBundle(
+      single,
+      { entries: [{ layerId: before.layerId, source: isMask ? null : raw, mask: isMask ? raw : null }], byteLength: raw.data.byteLength },
+      64 * 1024 * 1024,
+    );
+    restoreRawTextureSnapshot(this.gl, output, (isMask ? transformed.entries[0]!.mask : transformed.entries[0]!.source)!, isMask ? 'resource-mask' : 'resource-color');
+  }
+
+  private drawStripIntoOutput(
+    pass: CachedGeometryPass,
+    input: Texture,
+    output: Texture,
+    before: AgentDocumentGeometryResourcePlanEntry,
+    after: AgentDocumentGeometryResourcePlanEntry,
+    operation: DocumentGeometryResourceWork['operation'],
+    y: number,
+    height: number,
+  ): void {
     const gl = this.gl;
-    const program = new Program(gl, VERTEX, FRAGMENT, 'bounded-document-geometry');
-    const quad = new FullscreenQuad(gl);
-    const framebuffer = gl.createFramebuffer();
-    if (!framebuffer) { program.destroy(); quad.destroy(); throw new Error('Geometry framebuffer is unavailable.'); }
+    const { program, quad, framebuffer } = pass;
+    const params = operationShaderParams(operation, before, after);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, output.handle, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Geometry target is incomplete.');
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DITHER);
+    gl.viewport(0, 0, after.width, after.height);
+    if (y === 0 && height === after.height) {
+      gl.disable(gl.SCISSOR_TEST);
+    } else {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, after.height - y - height, after.width, height);
+    }
+    program.use();
+    input.bind(0);
+    program.setUniform('u_source', { kind: 'sampler2D', value: 0 });
+    program.setUniform('u_before', [before.width, before.height]);
+    program.setUniform('u_after', [after.width, after.height]);
+    program.setUniform('u_offset', params.offset);
+    program.setUniform('u_kind', { kind: 'int', value: params.kind });
+    program.setUniform('u_nearest', { kind: 'int', value: params.nearest });
+    quad.drawFullscreen(program);
+    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('Geometry GPU draw failed.');
+  }
+
+  /** Synchronous whole-layer GPU transform used by History Undo/Redo of invertible and deterministic geometry. */
+  transformSync(work: DocumentGeometryResourceWork, onLayerReplaced?: (completedCount: number) => void): void {
+    if (work.beforePlan.length === 0) return;
+    const gl = this.gl;
+    const { pass, ephemeral } = acquireGeometryPass(gl);
     try {
-      for (let index = 0; index < work.beforePlan.length; index++) {
+      withDrawState(gl, () => {
+        for (let index = 0; index < work.beforePlan.length; index += 1) {
+          const before = work.beforePlan[index]!;
+          const after = work.afterPlan[index]!;
+          let source: Texture | null = null;
+          let mask: Texture | null = null;
+          try {
+            for (const isMask of [false, true]) {
+              if (!(isMask ? before.mask : before.source)) continue;
+              const input = this.texture(before, isMask);
+              const output = this.create(after, isMask);
+              if (isMask) mask = output; else source = output;
+              if (work.operation.kind === 'scale-image' && before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
+                this.resampleSmallComponentCpu(before, after, work.operation, input, output, isMask);
+              } else {
+                this.drawStripIntoOutput(pass, input, output, before, after, work.operation, 0, after.height);
+              }
+            }
+            this.resources.replaceDocumentGeometryLayer(after, source, mask);
+            source = null;
+            mask = null;
+            onLayerReplaced?.(index + 1);
+          } finally {
+            source?.destroy();
+            mask?.destroy();
+          }
+        }
+      });
+    } finally {
+      if (ephemeral) {
+        gl.deleteFramebuffer(pass.framebuffer);
+        pass.program.destroy();
+        pass.quad.destroy();
+      }
+    }
+  }
+
+  async transform(
+    work: DocumentGeometryResourceWork,
+    step: () => Promise<void>,
+    onLayerReplaced?: (completedCount: number) => void,
+  ): Promise<void> {
+    if (work.beforePlan.length === 0) return;
+    const gl = this.gl;
+    const { pass, ephemeral } = acquireGeometryPass(gl);
+    try {
+      for (let index = 0; index < work.beforePlan.length; index += 1) {
         const before = work.beforePlan[index]!;
         const after = work.afterPlan[index]!;
         let source: Texture | null = null;
@@ -170,114 +559,140 @@ export class BoundedDocumentGeometry {
             const input = this.texture(before, isMask);
             const output = this.create(after, isMask);
             if (isMask) mask = output; else source = output;
-            // Preserve the established double-precision resampler byte-for-byte on small documents.
-            if (before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
-              const raw = captureRawTextureSnapshot(gl, input, isMask ? 'resource-mask' : 'resource-color');
-              const single = { beforePlan: [{ ...before, source: !isMask, mask: isMask }], afterPlan: [{ ...after, source: !isMask, mask: isMask }], operation: work.operation };
-              const transformed = transformDocumentGeometryResourceBundle(single, { entries: [{ layerId: before.layerId, source: isMask ? null : raw, mask: isMask ? raw : null }], byteLength: raw.data.byteLength }, 64 * 1024 * 1024);
-              restoreRawTextureSnapshot(gl, output, (isMask ? transformed.entries[0]!.mask : transformed.entries[0]!.source)!, isMask ? 'resource-mask' : 'resource-color');
+            // Preserve the established double-precision resampler byte-for-byte on small layers.
+            if (work.operation.kind === 'scale-image' && before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
+              await step();
+              this.resampleSmallComponentCpu(before, after, work.operation, input, output, isMask);
               continue;
             }
-            const operation = work.operation;
-            const kind = operation.kind === 'scale-image' ? 0 : operation.kind === 'flip-horizontal' ? 1 : operation.kind === 'flip-vertical' ? 2 : operation.kind === 'rotate-90-cw' ? 3 : operation.kind === 'rotate-90-ccw' ? 4 : operation.kind === 'rotate-180' ? 6 : 5;
-            let offset: readonly [number, number] = [0, 0];
-            if (operation.kind === 'crop') offset = [-operation.x, -operation.y];
-            if (operation.kind === 'resize-canvas') {
-              const factors = { 'top-left': [0, 0], top: [.5, 0], 'top-right': [1, 0], left: [0, .5], center: [.5, .5], right: [1, .5], 'bottom-left': [0, 1], bottom: [.5, 1], 'bottom-right': [1, 1] } as const;
-              const factor = factors[operation.anchor];
-              offset = [Math.round((after.width - before.width) * factor[0]), Math.round((after.height - before.height) * factor[1])];
-            }
-            for (const rect of this.rects(after)) {
+            for (let y = 0; y < after.height; y += GEOMETRY_TRANSFORM_STRIP_ROWS) {
               await step();
-              // Restore framebuffer state before yielding: the compositor shares this context.
-              const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-              const previousDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-              const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-              const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
-              const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);
-              const blendEnabled = gl.isEnabled(gl.BLEND);
-              const ditherEnabled = gl.isEnabled(gl.DITHER);
-              try {
-                gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, output.handle, 0);
-                if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Geometry target is incomplete.');
-                gl.disable(gl.BLEND); gl.disable(gl.DITHER); gl.enable(gl.SCISSOR_TEST);
-                gl.viewport(0, 0, after.width, after.height);
-                gl.scissor(rect.x, after.height - rect.y - rect.height, rect.width, rect.height);
-                program.use(); input.bind(0);
-                program.setUniform('u_source', { kind: 'sampler2D', value: 0 });
-                program.setUniform('u_before', [before.width, before.height]);
-                program.setUniform('u_after', [after.width, after.height]);
-                program.setUniform('u_offset', offset);
-                program.setUniform('u_kind', { kind: 'int', value: kind });
-                program.setUniform('u_nearest', { kind: 'int', value: operation.kind === 'scale-image' && operation.sampling === 'nearest' ? 1 : 0 });
-                quad.drawFullscreen(program);
-                if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('Geometry GPU draw failed.');
-              } finally {
-                gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousDraw);
-                gl.viewport(viewport[0]!, viewport[1]!, viewport[2]!, viewport[3]!);
-                gl.scissor(scissor[0]!, scissor[1]!, scissor[2]!, scissor[3]!);
-                if (!scissorEnabled) gl.disable(gl.SCISSOR_TEST);
-                if (blendEnabled) gl.enable(gl.BLEND);
-                if (ditherEnabled) gl.enable(gl.DITHER);
-              }
+              const height = Math.min(GEOMETRY_TRANSFORM_STRIP_ROWS, after.height - y);
+              // Restore framebuffer and texture state before yielding: the compositor shares this context.
+              withDrawState(gl, () => {
+                this.drawStripIntoOutput(pass, input, output, before, after, work.operation, y, height);
+              });
             }
           }
           this.resources.replaceDocumentGeometryLayer(after, source, mask);
-          source = null; mask = null;
-        } finally { source?.destroy(); mask?.destroy(); }
+          source = null;
+          mask = null;
+          onLayerReplaced?.(index + 1);
+        } finally {
+          source?.destroy();
+          mask?.destroy();
+        }
       }
-    } finally { gl.deleteFramebuffer(framebuffer); program.destroy(); quad.destroy(); }
+    } finally {
+      if (ephemeral) {
+        gl.deleteFramebuffer(pass.framebuffer);
+        pass.program.destroy();
+        pass.quad.destroy();
+      }
+    }
   }
 
   async restoreAsync(checkpoint: GeometryCheckpoint): Promise<void> {
     for (const layer of checkpoint) await this.restoreLayer(layer);
   }
-  restore(checkpoint: GeometryCheckpoint): void {
-    for (const layer of checkpoint) this.restoreLayerSync(layer);
+
+  restore(checkpoint: GeometryCheckpoint, onLayerReplaced?: (completedCount: number) => void): void {
+    for (let index = 0; index < checkpoint.length; index += 1) {
+      this.restoreLayerSync(checkpoint[index]!);
+      onLayerReplaced?.(index + 1);
+    }
   }
+
   private restoreLayerSync(layer: GeometryCheckpointLayer): void {
     const source = layer.source ? this.create(layer.entry, false) : null;
     const mask = layer.mask ? this.create(layer.entry, true) : null;
     try {
-      layer.source?.forEach(tile => this.writeChecked(source!, false, tile));
-      layer.mask?.forEach(tile => this.writeChecked(mask!, true, tile));
+      if (layer.source) {
+        const tiles: RawTextureTileSnapshot[] = [];
+        layer.source.forEach(tile => tiles.push(tile));
+        restoreRawTextureTiles(this.gl, source!, 'resource-color', tiles);
+      }
+      if (layer.mask) {
+        const tiles: RawTextureTileSnapshot[] = [];
+        layer.mask.forEach(tile => tiles.push(tile));
+        restoreRawTextureTiles(this.gl, mask!, 'resource-mask', tiles);
+      }
+      if (this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) {
+        throw new Error('Geometry Undo texture upload failed.');
+      }
       this.resources.replaceDocumentGeometryLayer(layer.entry, source, mask);
-    } catch (error) { source?.destroy(); mask?.destroy(); throw error; }
+    } catch (error) {
+      source?.destroy();
+      mask?.destroy();
+      throw error;
+    }
   }
+
   private async restoreLayer(layer: GeometryCheckpointLayer): Promise<void> {
     const source = layer.source ? this.create(layer.entry, false) : null;
     const mask = layer.mask ? this.create(layer.entry, true) : null;
     try {
-      if (layer.source) await layer.source.forEachAsync(tile => this.writeChecked(source!, false, tile));
-      if (layer.mask) await layer.mask.forEachAsync(tile => this.writeChecked(mask!, true, tile));
+      if (layer.source) {
+        await layer.source.forEachAsync(tile => restoreRawTextureTiles(this.gl, source!, 'resource-color', [tile]));
+      }
+      if (layer.mask) {
+        await layer.mask.forEachAsync(tile => restoreRawTextureTiles(this.gl, mask!, 'resource-mask', [tile]));
+      }
+      if (this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) {
+        throw new Error('Geometry rollback texture upload failed.');
+      }
       this.resources.replaceDocumentGeometryLayer(layer.entry, source, mask);
-    } catch (error) { source?.destroy(); mask?.destroy(); throw error; }
+    } catch (error) {
+      source?.destroy();
+      mask?.destroy();
+      throw error;
+    }
   }
-  private writeChecked(texture: Texture, mask: boolean, tile: RawTextureTileSnapshot): void {
-    restoreRawTextureTiles(this.gl, texture, mask ? 'resource-mask' : 'resource-color', [tile]);
-    if (!this.matchesTile(texture, mask, tile)) throw new Error('Geometry Undo tile did not restore exactly.');
+
+  private matchesTile(framebuffer: WebGLFramebuffer, texture: Texture, mask: boolean, tile: RawTextureTileSnapshot): boolean {
+    const captured = compactGeometryTile(
+      this.readStripRect(framebuffer, texture, mask, { x: tile.x, y: tile.y, width: tile.width, height: tile.height }, null, false),
+    );
+    return rawTextureTilesEqual([tile], [captured]);
   }
+
   matches(checkpoint: GeometryCheckpoint): boolean {
-    for (const layer of checkpoint) for (const kind of ['source', 'mask'] as const) {
-      const retained = layer[kind];
-      if (!retained) continue;
-      const texture = this.texture(layer.entry, kind === 'mask');
-      let equal = true;
-      retained.forEach(tile => { if (!this.matchesTile(texture, kind === 'mask', tile)) equal = false; });
-      if (!equal) return false;
+    const framebuffer = this.gl.createFramebuffer();
+    if (!framebuffer) return false;
+    try {
+      for (const layer of checkpoint) for (const kind of ['source', 'mask'] as const) {
+        const retained = layer[kind];
+        if (!retained) continue;
+        const texture = this.texture(layer.entry, kind === 'mask');
+        let equal = true;
+        retained.forEach(tile => {
+          if (equal && !this.matchesTile(framebuffer, texture, kind === 'mask', tile)) equal = false;
+        });
+        if (!equal) return false;
+      }
+      return true;
+    } finally {
+      this.gl.deleteFramebuffer(framebuffer);
     }
-    return true;
   }
+
   async matchesAsync(checkpoint: GeometryCheckpoint): Promise<boolean> {
-    for (const layer of checkpoint) for (const kind of ['source', 'mask'] as const) {
-      const retained = layer[kind];
-      if (!retained) continue;
-      const texture = this.texture(layer.entry, kind === 'mask');
-      let equal = true;
-      await retained.forEachAsync(tile => { if (!this.matchesTile(texture, kind === 'mask', tile)) equal = false; });
-      if (!equal) return false;
+    const framebuffer = this.gl.createFramebuffer();
+    if (!framebuffer) return false;
+    try {
+      for (const layer of checkpoint) for (const kind of ['source', 'mask'] as const) {
+        const retained = layer[kind];
+        if (!retained) continue;
+        const texture = this.texture(layer.entry, kind === 'mask');
+        let equal = true;
+        await retained.forEachAsync(tile => {
+          if (equal && !this.matchesTile(framebuffer, texture, kind === 'mask', tile)) equal = false;
+        });
+        if (!equal) return false;
+      }
+      return true;
+    } finally {
+      this.gl.deleteFramebuffer(framebuffer);
     }
-    return true;
   }
 }

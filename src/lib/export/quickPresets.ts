@@ -1,0 +1,81 @@
+import { isRecord } from '@/lib/guards';
+import { normalizeExportMetadata, type ExportMetadata } from './metadata';
+import type { ExportFormat } from './encode';
+import type { ExportMetadataPolicy } from './exportFlowSettings';
+import type { ExportBackground } from './summary';
+
+export type QuickExportSize = { kind: 'full' } | { kind: 'long-edge' | 'square'; pixels: number };
+export interface QuickExportPreset {
+  id: string;
+  name: string;
+  format: ExportFormat;
+  quality: number;
+  background: ExportBackground;
+  metadataPolicy: ExportMetadataPolicy;
+  size: QuickExportSize;
+  metadata?: ExportMetadata;
+  scope?: 'document' | 'selection' | 'active-layer';
+  scopedScale?: number;
+  bitDepth?: 8 | 16;
+  fileName?: string;
+  sourceName?: string;
+  maxBytes?: number;
+}
+export const QUICK_EXPORT_PRESETS: readonly QuickExportPreset[] = [
+  { id: 'web', name: 'Web (JPEG, 2048 px long edge, quality 82)', format: 'jpeg', quality: .82, background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 2048 } },
+  { id: 'shop', name: 'Shop square (2000×2000, white fill)', format: 'jpeg', quality: .92, background: 'white', metadataPolicy: 'strip-location', size: { kind: 'square', pixels: 2000 } },
+  { id: 'jpeg', name: 'Full size JPEG', format: 'jpeg', quality: .92, background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } },
+  { id: 'png', name: 'PNG with transparency', format: 'png', quality: 1, background: 'transparent', metadataPolicy: 'strip-location', size: { kind: 'full' } },
+  { id: 'webp', name: 'WebP', format: 'webp', quality: .82, background: 'transparent', metadataPolicy: 'strip-location', size: { kind: 'full' } },
+];
+const PRESETS_KEY = 'gimpshop:export-quick-presets:v1';
+const LAST_KEY = 'gimpshop:export-last-used:v1';
+
+function parsePreset(value: unknown): QuickExportPreset | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id || value.id.length > 80
+    || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 160
+    || !['jpeg', 'png', 'webp', 'avif', 'tiff', 'bmp', 'pdf'].includes(String(value.format))
+    || typeof value.quality !== 'number' || !Number.isFinite(value.quality) || value.quality < .01 || value.quality > 1
+    || !['white', 'black', 'transparent'].includes(String(value.background))
+    || !['keep', 'strip-location', 'strip-all'].includes(String(value.metadataPolicy)) || !isRecord(value.size)) return null;
+  const size = value.size;
+  if (size.kind !== 'full' && ((size.kind !== 'long-edge' && size.kind !== 'square')
+    || typeof size.pixels !== 'number' || !Number.isSafeInteger(size.pixels) || size.pixels < 1 || size.pixels > 32768)) return null;
+  if (value.scope !== undefined && !['document', 'selection', 'active-layer'].includes(String(value.scope))) return null;
+  if (value.scopedScale !== undefined && (typeof value.scopedScale !== 'number' || !Number.isFinite(value.scopedScale) || value.scopedScale <= 0 || value.scopedScale > 8)) return null;
+  if (value.bitDepth !== undefined && value.bitDepth !== 8 && value.bitDepth !== 16) return null;
+  if (value.fileName !== undefined && (typeof value.fileName !== 'string' || value.fileName.length > 512)) return null;
+  if (value.sourceName !== undefined && (typeof value.sourceName !== 'string' || value.sourceName.length > 512)) return null;
+  if (value.maxBytes !== undefined && (typeof value.maxBytes !== 'number' || !Number.isSafeInteger(value.maxBytes) || value.maxBytes < 1)) return null;
+  let metadata: ExportMetadata | undefined;
+  try { metadata = value.metadata === undefined ? undefined : normalizeExportMetadata(value.metadata as ExportMetadata) ?? undefined; }
+  catch { return null; }
+  return { ...(value.fileName ? { fileName: value.fileName as string } : {}),
+    ...(value.sourceName ? { sourceName: value.sourceName as string } : {}),
+    ...(value.maxBytes !== undefined ? { maxBytes: value.maxBytes as number } : {}), ...(metadata ? { metadata } : {}),
+    ...(value.scope ? { scope: value.scope as QuickExportPreset['scope'] } : {}),
+    ...(value.scopedScale !== undefined ? { scopedScale: value.scopedScale as number } : {}),
+    ...(value.bitDepth ? { bitDepth: value.bitDepth as 8 | 16 } : {}), id: value.id, name: value.name, format: value.format as ExportFormat, quality: value.quality,
+    background: value.background as ExportBackground, metadataPolicy: value.metadataPolicy as ExportMetadataPolicy,
+    size: size.kind === 'full' ? { kind: 'full' } : { kind: size.kind as 'long-edge' | 'square', pixels: size.pixels as number } };
+}
+function read(key: string): unknown {
+  try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; }
+}
+function write(key: string, value: unknown): boolean {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+}
+export function loadQuickExportPresets(): QuickExportPreset[] {
+  const stored = read(PRESETS_KEY);
+  const overrides = Array.isArray(stored) ? stored.map(parsePreset).filter((value): value is QuickExportPreset => value !== null) : [];
+  return QUICK_EXPORT_PRESETS.map(preset => overrides.find(value => value.id === preset.id) ?? { ...preset, size: { ...preset.size } });
+}
+export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
+  if (!parsePreset(preset) || !QUICK_EXPORT_PRESETS.some(value => value.id === preset.id)) return false;
+  return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === preset.id ? preset : value));
+}
+export function loadLastExportPreset(): QuickExportPreset | null { return parsePreset(read(LAST_KEY)); }
+export function saveLastExportPreset(preset: QuickExportPreset): boolean { return parsePreset(preset) !== null && write(LAST_KEY, preset); }
+export function quickExportScale(preset: QuickExportPreset, width: number, height: number): number {
+  return preset.size.kind === 'full' ? 1 : preset.size.pixels / Math.max(width, height);
+}

@@ -132,4 +132,30 @@ describe('the whole-layer filter worker entry', () => {
     expect(posted[0].transfer).toEqual([]);
     vi.doUnmock('./wholeLayerFilterRegistry');
   });
+
+  it('runs a match-color request and transfers the graded target buffer', () => {
+    const target = new Uint8ClampedArray([100, 100, 100, 255, 110, 110, 110, 255]);
+    const reference = new Uint8ClampedArray([200, 120, 60, 255, 220, 140, 80, 255]);
+    deliver({
+      kind: 'match-color',
+      identity: identity({ requestId: 7 }),
+      width: 2,
+      height: 1,
+      pixels: target.buffer,
+      referenceWidth: 2,
+      referenceHeight: 1,
+      referencePixels: reference.buffer,
+    });
+
+    expect(posted).toHaveLength(1);
+    const [reply] = posted;
+    expect(reply.message.kind).toBe('ok');
+    expect(reply.message.identity).toEqual(identity({ requestId: 7 }));
+    expect(reply.message.width).toBe(2);
+    expect(reply.message.height).toBe(1);
+    expect(reply.transfer).toEqual([reply.message.pixels]);
+    const out = new Uint8ClampedArray(reply.message.pixels as ArrayBuffer);
+    expect(out[0]).toBeGreaterThan(out[2]);
+    expect(out[3]).toBe(255);
+  });
 });

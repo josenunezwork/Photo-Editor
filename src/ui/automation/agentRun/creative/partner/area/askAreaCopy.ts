@@ -13,5 +13,7 @@ export const ASK_AREA_COPY = Object.freeze({
   canvasWashLabel: 'Marked area wash',
   pointHint: 'Click an object or background on the photo · Esc to cancel',
   brushHint: 'Drag across the photo to brush an area · Esc to cancel',
+  pendingDragHint: (prompt: string) => `${prompt} · Esc to cancel`,
+  cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
 });

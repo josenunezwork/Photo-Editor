@@ -1,6 +1,7 @@
 import {
   instantiateOpPresetNodes,
   opPresetInstanceKey,
+  type LookPhotoAdaptation,
   type OpPreset,
 } from '@/engine/ops/presets';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
@@ -52,6 +53,7 @@ export function createLookPresetPreview(
   layerId: string,
   preset: OpPreset,
   renderRevision: number,
+  adaptation?: LookPhotoAdaptation | null,
 ): LookPresetPreview | null {
   if (!isTransientRenderRevision(renderRevision) || !previewTarget(document, layerId)) {
     return null;
@@ -60,6 +62,7 @@ export function createLookPresetPreview(
   const nodes = instantiateOpPresetNodes(
     preset,
     opPresetInstanceKey(document.id, document.revision, layerId, preset.id),
+    adaptation,
   );
 
   if (nodes.length === 0) {
