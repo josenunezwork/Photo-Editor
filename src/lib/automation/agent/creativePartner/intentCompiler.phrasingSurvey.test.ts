@@ -142,6 +142,8 @@ type OperationKind = CreativeAssignmentOperationValueV1['kind'];
 
 export type ExpectedOutcome =
   | Readonly<{ kind: 'draft'; op: OperationKind; repairedTo?: string }>
+  | Readonly<{ kind: 'draft-in-area'; op: OperationKind }>
+  | Readonly<{ kind: 'needs-area'; commandTitle?: string }>
   | Readonly<{ kind: 'draft-scope'; target: DraftScopeTargetV1 }>
   | Readonly<{ kind: 'steer'; followUp: CreativeAssignmentFollowUpKindV1 }>
   | Readonly<{ kind: 'tool'; commandTitle: string }>
@@ -149,7 +151,8 @@ export type ExpectedOutcome =
 
 /**
  * Canonical everyday phrasing table for Ask. Add new everyday phrasings here alongside their
- * expected outcome (`draft` of an operation, `draft-scope` relocation, `steer`, `tool`, or `engine`).
+ * expected outcome (`draft` of an operation, `draft-in-area` inside an accepted region, `needs-area` for a part Ask
+ * cannot locate (the "Drag over …" prompt), `draft-scope` relocation, `steer`, `tool`, or `engine`).
  */
 export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedOutcome]> = [
   // ── Steering phrasings (adjust or undo the last change, never refused for conversation length) ──
@@ -301,7 +304,7 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   ['autumn tones', { kind: 'draft', op: 'temperature' }],
   ['pastel', { kind: 'draft', op: 'brightness-contrast' }],
   ['high key', { kind: 'draft', op: 'exposure' }],
-  ['low key', { kind: 'draft', op: 'exposure' }],
+  ['low key', { kind: 'draft', op: 'curves' }],
   ['make it moody', { kind: 'draft', op: 'curves' }],
   ['vintage', { kind: 'draft', op: 'temperature' }],
   ['make it look like film', { kind: 'draft', op: 'film-grain' }],
@@ -319,16 +322,47 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   ['only the left side', { kind: 'draft-scope', target: 'left' }],
   ['only the top half', { kind: 'draft-scope', target: 'top' }],
 
+  // ── Whole-photo crop, straighten and noise drafts (on-device, previewed before Keep) ──
+  ['crop to square', { kind: 'draft', op: 'crop' }],
+  ['now crop to square please', { kind: 'draft', op: 'crop' }],
+  ['crop for instagram', { kind: 'draft', op: 'crop' }],
+  ['crop it for instagram', { kind: 'draft', op: 'crop' }],
+  ['crop 4:5', { kind: 'draft', op: 'crop' }],
+  ['crop to 3:2', { kind: 'draft', op: 'crop' }],
+  ['crop tighter', { kind: 'draft', op: 'crop' }],
+  ['a bit tighter', { kind: 'draft', op: 'crop' }],
+  ['straighten it by 2 degrees', { kind: 'draft', op: 'straighten' }],
+  ['rotate by 3 degrees', { kind: 'draft', op: 'straighten' }],
+  ['reduce noise', { kind: 'draft', op: 'denoise' }],
+  ['remove the noise', { kind: 'draft', op: 'denoise' }],
+  ['less grain', { kind: 'draft', op: 'denoise' }],
+  ['make it less grainy', { kind: 'draft', op: 'denoise' }],
+  ['it is too noisy', { kind: 'draft', op: 'denoise' }],
+  ['can you reduce the noise please', { kind: 'draft', op: 'denoise' }],
+  ['denoise it', { kind: 'draft', op: 'denoise' }],
+
+  // ── Regional drafts inside an accepted area, and parts Ask cannot locate ──
+  ['sharpen it', { kind: 'draft-in-area', op: 'sharpen' }],
+  ['sharpen this', { kind: 'draft-in-area', op: 'sharpen' }],
+  ['blur this a little', { kind: 'draft-in-area', op: 'gaussian-blur' }],
+  ['add more clarity', { kind: 'draft-in-area', op: 'clarity' }],
+  ['a bit more contrast', { kind: 'draft-in-area', op: 'brightness-contrast' }],
+  ['boost vibrance', { kind: 'draft-in-area', op: 'vibrance' }],
+  ['make it a bit brighter', { kind: 'draft-in-area', op: 'exposure' }],
+  ['sharpen the eyes', { kind: 'needs-area', commandTitle: 'Blur / Sharpen Brush' }],
+  ['brighten her face', { kind: 'needs-area' }],
+  ['make the shirt warmer', { kind: 'needs-area' }],
+
   // ── Editor tool requests ──
   ['crop', { kind: 'tool', commandTitle: 'Crop' }],
-  ['crop to square', { kind: 'tool', commandTitle: 'Crop: Square (1:1)' }],
-  ['now crop to square please', { kind: 'tool', commandTitle: 'Crop: Square (1:1)' }],
+  // The survey's 9×5 fixture is already 16:9, so the compiler has nothing to draft and the preset offer stands.
   ['crop 16:9', { kind: 'tool', commandTitle: 'Crop: 16:9' }],
-  ['crop for instagram', { kind: 'tool', commandTitle: 'Crop: Square (1:1)' }],
   ['rotate', { kind: 'tool', commandTitle: 'Rotate 90° CW' }],
   ['rotate left', { kind: 'tool', commandTitle: 'Rotate 90° CCW' }],
   ['rotate right', { kind: 'tool', commandTitle: 'Rotate 90° CW' }],
+  // With no confident on-device tilt estimate, straightening falls back to the editor's tools.
   ['straighten', { kind: 'tool', commandTitle: 'Free Transform' }],
+  ['level the horizon', { kind: 'tool', commandTitle: 'Free Transform' }],
   ['flip it', { kind: 'tool', commandTitle: 'Flip Horizontal' }],
   ['flip vertical', { kind: 'tool', commandTitle: 'Flip Vertical' }],
   ['resize for instagram', { kind: 'tool', commandTitle: 'Prepare Image Sizes' }],
@@ -338,7 +372,9 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   ['add text', { kind: 'tool', commandTitle: 'Add Text Layer' }],
   ['add a border', { kind: 'tool', commandTitle: 'Canvas Size' }],
   ['make it smaller', { kind: 'tool', commandTitle: 'Image Size' }],
-  ['reduce noise', { kind: 'tool', commandTitle: 'Denoise (Non-Local Means)' }],
+  ['remove the spot', { kind: 'tool', commandTitle: 'Healing Brush' }],
+  ['can you remove this blemish please', { kind: 'tool', commandTitle: 'Healing Brush' }],
+  ['now clean up the dust', { kind: 'tool', commandTitle: 'Healing Brush' }],
   ['remove the background', { kind: 'tool', commandTitle: 'Subject' }],
   ['select the subject', { kind: 'tool', commandTitle: 'Subject' }],
 
@@ -442,6 +478,29 @@ describe('everyday phrasing survey (150+ phrasings → draft / steer / tool / en
         subjectBackgroundCapability: SUBJECT_BG_CAPABILITY,
       });
       expect(relocated).toMatchObject({ code: 'interpreted' });
+      return;
+    }
+
+    if (expected.kind === 'draft-in-area') {
+      const area = { ...creativeAssignmentRegionFixtureV1(), regionId: 'region-area', acceptanceId: 'accept-area' };
+      const interpreted = interpretCreativeAssignmentLocallyV1({
+        ...makeStageRequest(phrase, { ...EMPTY_GRAPH, regions: [area] }),
+        scope: { kind: 'region', regionId: area.regionId },
+      });
+      expect(interpreted.code).toBe('interpreted');
+      if (interpreted.code !== 'interpreted') return;
+      expect(interpreted.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+      expect(interpreted.graph.operations.filter(op => op.scope.kind === 'region').map(op => op.kind)).toContain(expected.op);
+      return;
+    }
+
+    if (expected.kind === 'needs-area') {
+      const interpreted = interpretCreativeAssignmentLocallyV1(makeStageRequest(phrase));
+      expect(interpreted.code).toBe('interpreted');
+      if (interpreted.code !== 'interpreted') return;
+      expect(interpreted.graph.operations).toHaveLength(0);
+      expect(interpreted.brief.clauses.some(clause => clause.support === 'needs-target')).toBe(true);
+      expect(askEditorCommands(EDITOR_COMMANDS, phrase)[0]?.title).toBe(expected.commandTitle);
       return;
     }
 

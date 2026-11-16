@@ -830,7 +830,7 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
         'make this better',
         'improve it',
         'make it look good',
-        'make it look professional',
+        // "make it look professional" is a measured wish (namedProblems), not the automatic correction.
       ]) {
         const fixed = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: skyLandscapeStats });
         expect(fixed.code, phrase).toBe('interpreted');

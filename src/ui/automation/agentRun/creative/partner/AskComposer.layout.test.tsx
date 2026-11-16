@@ -18,7 +18,7 @@ it('anchors conversation content at the bottom only after a request and preserve
   expect(scroll.className).toContain('min-h-0');
   expect(scroll.firstElementChild?.className).toBe('contents');
   mounted.rerender(<AskExperience {...props} messages={[{ id: 'request-1', role: 'user', text: 'warmer' }]} />);
-  expect(scroll.firstElementChild?.className).toBe('mt-auto shrink-0');
+  expect(scroll.firstElementChild?.className).toBe('mt-auto min-w-0 shrink-0');
   expect(screen.getByRole('textbox')).toBe(field);
   mounted.rerender(<AskExperience {...props} />);
   expect(scroll.firstElementChild?.className).toBe('contents');
