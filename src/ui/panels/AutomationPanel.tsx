@@ -1,3 +1,4 @@
+import { isProjectManagementPanelCommand } from '@/lib/automation/recipe/projectManagement';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
 import { Bot, CheckCircle2, Clipboard, Download, FileJson, Files, FileText, Play, Radio, Save, Trash2, Upload, WandSparkles } from 'lucide-react';
@@ -1241,6 +1242,17 @@ export function AutomationPanel() {
       return;
     }
 
+    if (isProjectManagementPanelCommand(command)) {
+      try {
+        const module = await import('@/ui/automation/shared/automationProjectManagement');
+        const result = command.command === 'run-project-selection'
+          ? await module.automationProjectSelection(command.request as import('@/lib/automation/recipe/projectManagement').ProjectManagementRequests['run-project-selection'], submitProjectBatch)
+          : await module.automationProjectManagement(command.command, command.request, actions);
+        setAgentCommandResult(agentCommandResultText(result));
+      } catch (error) { setAgentCommandErrors([errorMessage(error, 'Library project command failed.')]); }
+      return;
+    }
+
     // Durable Library project group. These run the same shared operations the
     // window API and DOM-event transports use, so the manifest's three-transport
     // declaration for them is real rather than aspirational. They need no open
@@ -1481,7 +1493,8 @@ export function AutomationPanel() {
       }
 
       if (command.command === 'create-and-run-recipe-json' || command.command === 'create-and-run-recipe-json-variants') {
-        const recipeParse = parseAutomationRecipeJson(command.json);
+        if (!('json' in command)) throw new Error('This command has no recipe payload.');
+      const recipeParse = parseAutomationRecipeJson(command.json);
 
         if (!recipeParse.recipe) {
           setAgentCommandErrors(recipeParse.errors);

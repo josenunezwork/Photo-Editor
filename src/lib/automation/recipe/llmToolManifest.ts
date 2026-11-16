@@ -1,3 +1,4 @@
+import { PROJECT_MANAGEMENT_SCHEMAS, PROJECT_MANAGEMENT_DESCRIPTIONS } from './projectManagement';
 /**
  * The LLM tool manifest and the API tool definitions derived from it.
  */
@@ -191,6 +192,8 @@ export const AUTOMATION_LLM_TOOL_MANIFEST = {
         },
       },
     },
+    ...Object.entries(PROJECT_MANAGEMENT_SCHEMAS).map(([command, inputSchema]) => ({ name: 'gimpshop.' + command.replaceAll('-', '_'), description: PROJECT_MANAGEMENT_DESCRIPTIONS[command as keyof typeof PROJECT_MANAGEMENT_SCHEMAS], inputSchema })),
+
   ],
   designerLoopTaskPacks: AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
   builtInRecipeIds: BUILT_IN_AUTOMATION_RECIPES.map((recipe) => recipe.id),

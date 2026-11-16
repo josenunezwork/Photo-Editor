@@ -158,6 +158,8 @@ export interface InteractiveExportRequest extends ExportRequest {
  * `documentId` remains available for legacy callers that only need an ID check.
  */
 export interface LibrarySnapshotCaptureRequest {
+  /** Create-only ownership lets a refused publication discard only its own fresh snapshot. */
+  ownedFresh?: boolean;
   documentId?: string;
   expectedDocument?: Document;
   expectedRevision?: number;
@@ -328,7 +330,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   openLibrarySnapshotInTab: (
     tileDocumentId: string,
     title: string,
-    options?: { preserveHubOnOpen?: boolean },
+    options?: { preserveHubOnOpen?: boolean; executionGateAlreadyOwned?: boolean },
   ) => Promise<OpenLibrarySnapshotResult>;
   // ── CR9 § 3A — exact editable transient lease ──────────────────────────────
   /**

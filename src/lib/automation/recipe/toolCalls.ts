@@ -1,3 +1,4 @@
+import { PROJECT_MANAGEMENT_SCHEMAS, isProjectManagementCommand } from './projectManagement';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '@/lib/automation/project/aiTreatmentPlan';
@@ -37,6 +38,7 @@ export interface AutomationToolCallAdapterResult {
  * contract validation until they gain a browser transport.
  */
 export const AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES = [
+  ...Object.keys(PROJECT_MANAGEMENT_SCHEMAS).map(command => 'gimpshop.' + command.replaceAll('-', '_')),
   'gimpshop.get_status',
   'gimpshop.list_editor_commands',
   'gimpshop.preview_editor_command',
@@ -183,6 +185,7 @@ const PROVIDER_RECIPE_EXECUTION_TOOL_NAMES = new Set<string>([
   'gimpshop.apply_recipe_with_variables',
   'gimpshop.apply_recipe_variant_queue',
   'gimpshop.run_project_batch',
+  'gimpshop.run_project_selection',
 ]);
 
 function providerRecipePayloadSafetyErrors(payload: unknown): string[] {
@@ -371,6 +374,9 @@ function agentCommandFromToolCall(call: AutomationToolCall): { agentCommand: Rec
       errors: [],
     };
   }
+
+  const projectCommand = toolName.replace(/^gimpshop\./, '').replaceAll('_', '-');
+  if (isProjectManagementCommand(projectCommand)) return { agentCommand: { command: projectCommand, payload: args }, errors: [] };
 
   if (toolName === 'gimpshop.run_project_batch') {
     return {
