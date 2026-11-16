@@ -56,3 +56,14 @@ it.each([
 ] satisfies readonly (readonly [CreativeAssignmentOperationValueV1, CreativeAssignmentOperationValueV1, string])[])('describes the graph instead of quoting a follow-up token: %s', (before, after, expected) => {
   expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: graph(before), after: graph(after), undone: true, targetForRegion: () => 'subject' })?.text).toBe(expected);
 });
+
+it.each([true, false])('summarizes a group of undone adjustments without a slider inventory (extra: %s)', extra => {
+  const state = (value: number): CreativeAssignmentGraphV1 => ({ ...EMPTY, operations: [
+    { kind: 'exposure', exposureMilliEv: value, instanceId: 'light', scope: { kind: 'whole-photo' } },
+    { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: value, instanceId: 'contrast', scope: { kind: 'whole-photo' } },
+    { kind: 'temperature', temperaturePermille: value, tintPermille: 0, instanceId: 'warmth', scope: { kind: 'whole-photo' } },
+    { kind: 'vibrance', vibrancePermille: value, saturationPermille: 0, instanceId: 'colour', scope: { kind: 'whole-photo' } },
+  ] });
+  expect(describeCreativeAssignmentDraftReplyV1({ text: 'more', before: state(200), after: state(extra ? 100 : 0), undone: true })?.text)
+    .toBe(extra ? 'Undid the extra adjustments.' : 'Undid the last set of adjustments.');
+});

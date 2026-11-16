@@ -183,7 +183,7 @@ describe('MAGIC1 L2 item 2: a request Ask cannot do never costs the draft', () =
     const f = fixture();
     await f.say('warmer and make it look like a painting');
     expect(f.warmth()).toBe(480);
-    expect(f.view().reply).toEqual({ kind: 'draft', text: 'Warmer, +48 %. I couldn’t do “make it look like a painting” here yet.',
+    expect(f.view().reply).toEqual({ kind: 'draft', text: `Warmer, +48 %. ${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skipped(['make it look like a painting'])}`,
       parts: [{ quality: 'warmth', direction: 'more' }], skipped: ['make it look like a painting'] });
     // CP0's partial draft stays a reviewable result: Keep Supported Changes is allowed.
     expect(f.view().decision?.kind).toBe('partial');

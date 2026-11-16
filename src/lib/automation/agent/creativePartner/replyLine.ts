@@ -161,7 +161,9 @@ function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): str
     const extra = change.to !== 0 && Math.sign(change.from) === Math.sign(change.to) && Math.abs(change.from) > Math.abs(change.to);
     return `${extra ? 'extra ' : ''}${action}`;
   });
-  return actions.length > 0 ? `the ${joinWords([...new Set(actions)], 'and')}` : 'the last draft change';
+  const unique = [...new Set(actions)];
+  if (unique.length > 3) return unique.every(action => action.startsWith('extra ')) ? 'the extra adjustments' : 'the last set of adjustments';
+  return unique.length > 0 ? `the ${joinWords(unique, 'and')}` : 'the last draft change';
 }
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
 /** Rough amount in the slider's own terms: per-cent of its range, EV, or pixels. */

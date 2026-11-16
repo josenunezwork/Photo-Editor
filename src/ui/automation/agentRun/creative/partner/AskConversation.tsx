@@ -32,9 +32,9 @@ function askWithdrawableClause(clause: CreativeAssignmentClauseV1): boolean {
 export function AskReply({ line, kind = 'reply', detail = null, action = null }: Readonly<{ line: string | null; kind?: 'reply' | 'hint' | 'kept' | 'undone';
   /** After Keep: what the kept change did, in Ask's own description (CP1 §11's meaningful change summary). */
   detail?: string | null; action?: ReactNode }>) {
-  return line || action ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
+  return line || action ? <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1">
     {line ? <p data-ask-reply="true" data-ask-reply-kind={kind} data-ask-kept-receipt={kind === 'kept' ? 'true' : undefined}
-      className="min-w-0 text-[13px] leading-5 text-primary">{line}</p> : null}
+      className="min-w-0 max-w-full break-words text-[13px] leading-5 text-primary">{line}</p> : null}
     {detail ? <p data-ask-kept-summary="true" className="min-w-0 break-words text-[12px] leading-5 text-secondary">{detail}</p> : null}
     {action}
   </div> : null;
@@ -78,18 +78,18 @@ export function AskConversation({ view, messages = [], onWithdrawClause, latestR
   let latestRequestId: string | null = null;
   for (const message of messages) if (message.role === 'user') latestRequestId = message.id;
   let requestOrdinal = 0;
-  return <div className="grid gap-3 text-[12px] leading-5 text-primary">
+  return <div className="grid min-w-0 grid-cols-1 gap-3 text-[12px] leading-5 text-primary">
     {/* Before a first request this renders nothing: the first screen is the box, and the primer
         (including that nothing changes until Keep) lives in Ask's More Options disclosure.
         MAGIC1 A1: a conversation — the person's words, then Ask's one line. The request's number stays the item's name
         for assistive technology and Latest Request; reusing it and the interpretation live in More Options. */}
-    {messages.length ? <ol className="grid gap-2">{messages.map(message => {
+    {messages.length ? <ol className="grid min-w-0 grid-cols-1 gap-2">{messages.map(message => {
       const ordinal = message.role === 'user' ? message.requestOrdinal ?? ++requestOrdinal : null;
       if (ordinal !== null) requestOrdinal = ordinal;
       return <li key={message.id} tabIndex={ordinal !== null ? -1 : undefined}
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
-      className={message.id === latestRequestId ? 'focus-ring ml-6 rounded border border-border bg-input p-3' : 'focus-ring px-1 text-secondary'}>
+      className={message.id === latestRequestId ? 'focus-ring min-w-0 ml-6 rounded border border-border bg-input p-3' : 'focus-ring min-w-0 px-1 text-secondary'}>
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
       <p title={message.text} className={message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}>{message.text}</p>
       {message.discarded ? <p className="truncate text-[11px] text-muted">{ASK_COPY.discarded}</p>
