@@ -495,7 +495,7 @@ export function AskExperience(props: AskExperienceProps) {
   const toolOnlyReply = !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
   // Source admission can fail before a conversation exists; the visible status owns that refusal.
   const replyLine = subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
-    : !replySettled ? null : unservedReply ?? (currentFailure && hasTools ? currentFailure : null)
+    : !replySettled ? null : unservedReply ?? (currentFailure && hasTools && !noStraightenLineHint ? currentFailure : null)
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null

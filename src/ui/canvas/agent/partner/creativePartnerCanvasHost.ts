@@ -23,6 +23,7 @@ import {
   cropRectFromOperationV1,
   findWholePhotoCropV1,
   isStraightenRequestV1,
+  readCropIntentV1,
   subjectBoundsFromAlphaMaskV1,
   type CreativeAssignmentStraightenProposalV1,
   type CreativeAssignmentSubjectBoundsV1,
@@ -773,7 +774,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
         }
         let subjectBounds: CreativeAssignmentSubjectBoundsV1 | null = null;
-        if (request.attempt.origin === 'local') {
+        // Subject placement only matters to a crop or a crop draft's follow-up; other requests skip the mask scan.
+        if (request.attempt.origin === 'local' && (readCropIntentV1(wholeFrame.text) !== null || findWholePhotoCropV1(request.graph) !== null)) {
           const cachedCutout = subjectBackground?.peekWorking() ?? null;
           if (cachedCutout) {
             subjectBounds = subjectBoundsFromAlphaMaskV1(

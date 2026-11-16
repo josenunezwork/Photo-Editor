@@ -329,7 +329,7 @@ export function applyCropIntentV1(
     const aspect = aw / ah;
     const minEdge = Math.min(source.width, source.height, 16);
     let w = Math.max(minEdge, Math.min(cur.w - 1, Math.round(cur.w * factor)));
-    let h = Math.max(minEdge, Math.min(cur.h - 1, Math.round(w / aspect)));
+    const h = Math.max(minEdge, Math.min(cur.h - 1, Math.round(w / aspect)));
     if (w >= cur.w && h >= cur.h) {
       return { operation: currentCrop ?? cropOperationFromRectV1(source, cur, aw, ah), support: 'executable' };
     }
@@ -387,7 +387,7 @@ export function applyCropIntentV1(
 
   if (cur.w < maxW - 1 || cur.h < maxH - 1) {
     let w = Math.min(maxW, Math.max(cur.w + 1, Math.round(cur.w * factor)));
-    let h = Math.min(maxH, Math.max(cur.h + 1, Math.round(w / aspect)));
+    const h = Math.min(maxH, Math.max(cur.h + 1, Math.round(w / aspect)));
     w = Math.min(maxW, Math.round(h * aspect));
     const x = Math.max(0, Math.min(source.width - w, Math.round(cur.x + cur.w / 2 - w / 2)));
     const y = Math.max(0, Math.min(source.height - h, Math.round(cur.y + cur.h / 2 - h / 2)));
