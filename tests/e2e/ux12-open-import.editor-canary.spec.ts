@@ -41,7 +41,9 @@ test('UX12 drop/import outcomes preserve the active document and report each ref
   await dropFiles(page, [{ bytes: png, name: 'new tab.png', type: 'image/png' }, { bytes: [1, 2, 3], name: 'notes.txt', type: 'text/plain' }]);
   await expect(page.getByRole('tablist', { name: 'Open document tabs' }).getByRole('tab')).toHaveCount(2);
   await expect(page.getByText(unsupportedDropMessage(1), { exact: true })).toHaveCount(1);
-  expect(await editorState(page)).toMatchObject({ history: before.history, layerCount: 1, name: 'new tab' });
+  // The new tab is published first; the source then pages to local storage and
+  // the dropped photo decodes before it becomes the active document.
+  await expect.poll(() => editorState(page)).toMatchObject({ history: before.history, layerCount: 1, name: 'new tab' });
   await dropFiles(page, [{ bytes: [1, 2, 3], name: 'unsupported.txt', type: 'text/plain' }]);
   await expect(page.getByText(UNSUPPORTED_OPEN_FILE_MESSAGE, { exact: true })).toHaveCount(1);
   const beforeRefusal = await editorState(page);
@@ -50,7 +52,8 @@ test('UX12 drop/import outcomes preserve the active document and report each ref
   expect(await editorState(page)).toEqual(beforeRefusal);
   await expect(page.getByRole('tablist', { name: 'Open document tabs' }).getByRole('tab')).toHaveCount(2);
   await page.getByRole('tab', { name: 'Active source, unsaved changes', exact: true }).click();
-  expect(await editorState(page)).toEqual(before);
+  // Switching back reloads the source's paged pixels before it publishes.
+  await expect.poll(() => editorState(page)).toEqual(before);
 
   browserErrors.assertClean();
 });

@@ -83,6 +83,8 @@ test('Creative Studio approves locally then creates one unsaved editable tab wit
 
   const sourceTab = page.getByRole('tab', { name: new RegExp(`^${before.document?.name ?? 'Layered Sample'}`) });
   await sourceTab.click();
+  // Switching back reloads the source's paged pixels before it publishes.
+  await expect.poll(() => getStatus(page), { timeout: 30_000 }).toEqual(before);
   await settleRender(page);
   expect(await getStatus(page)).toEqual(before);
   browserErrors.assertClean();

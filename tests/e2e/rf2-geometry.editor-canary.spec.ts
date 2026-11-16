@@ -222,7 +222,10 @@ async function installFractionalSelectionAndMask(page: Page): Promise<void> {
 
 async function chooseImageMenu(page: Page, item: string): Promise<void> {
   await page.getByRole('button', { exact: true, name: 'Image' }).click();
-  const entry = page.getByRole('menuitem', { exact: true, name: item });
+  // A leaf's accessible name carries its shortcut chord after the label
+  // ('Image Size… Cmd+Alt+I'); match the whole label plus at most that chord.
+  const label = item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const entry = page.getByRole('menu', { name: 'Image' }).getByRole('menuitem', { name: new RegExp(`^${label}(?: \\S+)?$`) });
   await expect(entry).toBeEnabled();
   await entry.click();
   await settleRender(page);
