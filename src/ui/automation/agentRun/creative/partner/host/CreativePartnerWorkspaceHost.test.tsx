@@ -18,7 +18,7 @@ import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
-import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askRequestLabel, askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { beginAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
@@ -979,11 +979,33 @@ describe('Ask production workspace host', () => {
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Add a hat' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-    expect(admitSource).not.toHaveBeenCalled();
+    // The answer is shown while admission is still pending (this admission never settles).
     expect(dispatch).not.toHaveBeenCalled();
     expect(composer.value).toBe('');
     await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Add a hat')).length).toBeGreaterThan(0));
     expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('enters an instantly answered unsupported request into the coordinator once the photo is admitted', async () => {
+    // CP1 §5: the coordinator's brief is the clause ledger. An instant answer that never reached it
+    // left the next request starting from an empty brief, so the unmet clause was forgotten.
+    const { dispatch, admitSource } = sessionFixture();
+    let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
+    admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    useEditorStore.setState({ document: createBlankDocument(4000, 3000, 'Portrait') });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: 'Add a hat' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    await waitFor(() => expect(screen.getAllByText(ASK_COPY.enginePromptForRequest('Add a hat')).length).toBeGreaterThan(0));
+    expect(dispatch).not.toHaveBeenCalled();
+    await act(async () => { finish({ code: 'admitted' }); });
+    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'Add a hat' }));
+    expect(admitSource).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('listitem', { name: askRequestLabel(1) })).toHaveLength(1);
+    expect(screen.queryByRole('listitem', { name: askRequestLabel(2) })).toBeNull();
   });
 
   it('shows a screen-resolution preview immediately for a cold global request and clears it on refused admission', async () => {

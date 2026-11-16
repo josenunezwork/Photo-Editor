@@ -585,8 +585,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     refusal: CreativeAssignmentRefusalV1 | null;
     reply: CreativeAssignmentReplyV1 | null;
   }> | null>(null);
+  // Held through admission until the coordinator publishes its own brief for the same words, so the
+  // answer does not blink out between the source binding and that dispatch.
   const activeInstantUnserved = view !== null
-    && !view.source
+    && (!view.source || initialRequest.status === 'pending')
     && view.brief === null
     && currentDocumentRevision !== null
     && instantUnserved?.document === currentDocumentRevision
@@ -810,8 +812,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           })
         : { kind: 'admit-first' as const };
       if (fast.kind === 'instant-unserved' && requestedDocument) {
-        const generation = initialRequest.captureDraftGeneration();
-        retireInitialRequest();
+        const pending = initialRequest.begin(live, input.text);
+        if (!pending) return { code: 'refused' as const, reason: 'busy' as const };
         setFailure(null);
         setInstantUnserved({
           document: requestedDocument,
@@ -820,8 +822,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           refusal: fast.refusal,
           reply: fast.reply,
         });
-        recordSubmission(input, generation);
-        live.prepareSource?.();
+        recordSubmission(input, pending.draftGeneration);
+        // The instant answer is presentation only. The coordinator's brief is the clause ledger: an
+        // unmet clause stays listed until the person withdraws it (CP1 §5), so the request still
+        // enters the coordinator once the photo is admitted. Without this dispatch the next request
+        // starts from an empty brief and the unmet clause is silently forgotten.
+        void admitSource(pending.text).then(admitted => {
+          if (!initialRequest.settle(pending, sessionRef.current, admitted && useEditorStore.getState().document === requestedDocument)) return;
+          const result = live.client.dispatch({ type: 'submit', text: pending.text, context: live.client.getView().inputContext });
+          if (result.code === 'refused') setFailure(ASK_REFUSAL_COPY[result.reason]);
+        });
         return { code: 'accepted' as const };
       }
       const request = initialRequest.begin(live, input.text);
