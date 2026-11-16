@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Copy } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
+import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import {
   buildLumaWaveform,
@@ -62,6 +63,7 @@ export function ScopesPanel() {
   } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasOwnerRef = useRef({ documentId, bridge });
+  const renderedSampleOwnerRef = useRef<{ documentId: string; bridge: LayerResourceBridge; mode: ScopeMode } | null>(null);
   const sampleMeta = sample?.documentId === documentId && sample.bridge === bridge && sample.mode === mode
     ? sample.meta
     : null;
@@ -71,6 +73,7 @@ export function ScopesPanel() {
     if (previousOwner.documentId === documentId && previousOwner.bridge === bridge) return;
 
     canvasOwnerRef.current = { documentId, bridge };
+    renderedSampleOwnerRef.current = null;
     setSample(null);
     const canvas = canvasRef.current;
     canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
@@ -86,7 +89,21 @@ export function ScopesPanel() {
     const context = canvas.getContext('2d');
 
     if (!context || !bridge || !documentId) {
+      renderedSampleOwnerRef.current = null;
       setSample(null);
+      return undefined;
+    }
+
+    // Hold the last committed scope image across transient negative preview revisions
+    // unless this document/mode has not yet captured its initial readout.
+    const existing = renderedSampleOwnerRef.current;
+    if (
+      revision !== null
+      && isTransientRenderRevision(revision)
+      && existing?.documentId === documentId
+      && existing.bridge === bridge
+      && existing.mode === mode
+    ) {
       return undefined;
     }
 
@@ -95,7 +112,7 @@ export function ScopesPanel() {
       const current = useEditorStore.getState();
       return current.document?.id === documentId && current.resourceBridge === bridge;
     };
-    // Coalesce bursts of revision bumps (slider drags) into one readback per frame.
+    // Coalesce bursts of revision bumps into one readback per frame.
     const frame = window.requestAnimationFrame(() => {
       if (cancelled || !ownerIsCurrent()) {
         return;
@@ -105,6 +122,7 @@ export function ScopesPanel() {
       if (cancelled || !ownerIsCurrent()) return;
 
       if (!sample || sample.width === 0 || sample.height === 0) {
+        renderedSampleOwnerRef.current = null;
         setSample(null);
         context.clearRect(0, 0, canvas.width, canvas.height);
         return;
@@ -120,6 +138,7 @@ export function ScopesPanel() {
       const imageData = context.createImageData(image.width, image.height);
       imageData.data.set(image.data);
       context.putImageData(imageData, 0, 0);
+      renderedSampleOwnerRef.current = { documentId, bridge, mode };
       setSample({
         documentId,
         bridge,

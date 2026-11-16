@@ -45,3 +45,27 @@ describe('Curves input source', () => {
     expect(h.raster).not.toHaveBeenCalled(); expect(h.composite).not.toHaveBeenCalled();
   });
 });
+
+describe('Compositor.captureMatchingDraftPreviewSample', () => {
+  it('reuses an uncropped warm draft preview only when the source document matches and covers maxEdge', () => {
+    const draftPixels = { width: 256, height: 170, data: new Uint8Array(256 * 170 * 4) };
+    const childCapture = vi.fn(() => draftPixels);
+    const doc = createDocument({ name: 'Photo', width: 6000, height: 4000 });
+    const draftDoc = createDocument({ name: 'Draft', width: 900, height: 600 });
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      askDraftSourceDocument: doc,
+      askDraftDocument: draftDoc,
+      askDraftRenderer: { captureCompositeSample: childCapture },
+      askDraftWindow: { cropped: false, x: 0, y: 0, width: 900, height: 600 },
+    }) as unknown as Compositor;
+
+    expect(compositor.captureMatchingDraftPreviewSample(doc, 256)).toBe(draftPixels);
+    expect(childCapture).toHaveBeenCalledWith(draftDoc, 256);
+
+    // Different document object or cropped window returns null so callers fall back cleanly.
+    expect(compositor.captureMatchingDraftPreviewSample({ ...doc }, 256)).toBeNull();
+    expect(compositor.captureMatchingDraftPreviewSample(doc, 1200)).toBeNull();
+    (compositor as unknown as { askDraftWindow: { cropped: boolean } }).askDraftWindow = { cropped: true };
+    expect(compositor.captureMatchingDraftPreviewSample(doc, 256)).toBeNull();
+  });
+});

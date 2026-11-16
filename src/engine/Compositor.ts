@@ -1269,6 +1269,25 @@ export class Compositor {
     this.askDraftSourceDocument = null;
   }
 
+  /**
+   * Reuses an already-rendered full-frame draft composite when a UI panel requests
+   * a small composite sample (<= draft edge) on the initial preview frame before
+   * the full-resolution settle timer runs.
+   */
+  captureMatchingDraftPreviewSample(document: Document, maxEdge = 256): ReadbackPixels | null {
+    const draft = this.askDraftDocument;
+    const child = this.askDraftRenderer;
+    if (!draft || !child || this.askDraftSourceDocument !== document || this.askDraftWindow?.cropped) {
+      return null;
+    }
+    const draftEdge = Math.max(draft.width, draft.height);
+    const fullEdge = Math.max(document.width, document.height);
+    if (draftEdge < Math.min(maxEdge, fullEdge)) {
+      return null;
+    }
+    return child.captureCompositeSample(draft, maxEdge);
+  }
+
   captureDraftPreviewSample(maxEdge: number, rect?: Readonly<{ x: number; y: number; width: number; height: number }>): ReadbackPixels {
     const document = this.askDraftDocument, child = this.askDraftRenderer, window = this.askDraftWindow;
     if (!document || !child) throw new Error('No draft is displayed.');

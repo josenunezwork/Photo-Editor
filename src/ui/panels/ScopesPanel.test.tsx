@@ -293,6 +293,41 @@ describe('ScopesPanel', () => {
     expect(replacementCapture).toHaveBeenCalledOnce();
     expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
   });
+
+  it('holds the rendered scope across transient negative preview revisions and refreshes once on commit', () => {
+    const capture = installSampleBridge();
+    render(<ScopesPanel />);
+    expect(capture).toHaveBeenCalledTimes(1);
+    capture.mockClear();
+    putImageData.mockClear();
+
+    const doc = useEditorStore.getState().document!;
+    act(() => {
+      useEditorStore.setState({ document: { ...doc, revision: -2 } });
+    });
+    act(() => {
+      useEditorStore.setState({ document: { ...doc, revision: -3 } });
+    });
+    expect(capture).not.toHaveBeenCalled();
+    expect(putImageData).not.toHaveBeenCalled();
+
+    act(() => {
+      useEditorStore.setState({ document: { ...doc, revision: doc.revision + 1 } });
+    });
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(putImageData).toHaveBeenCalledTimes(1);
+  });
+
+  it('still captures the initial scope when mounted while a transient preview revision is active', () => {
+    const capture = vi.fn(() => sample);
+    const doc = createBlankDocument(4, 2, 'Scopes');
+    useEditorStore.setState({
+      document: { ...doc, revision: -3 },
+      resourceBridge: { captureCompositeSample: capture } as unknown as LayerResourceBridge,
+    });
+    render(<ScopesPanel />);
+    expect(capture).toHaveBeenCalledTimes(1);
+  });
 });
 
 // UX9 recorded the panel ToggleGroup sites as not-done: they stayed at the

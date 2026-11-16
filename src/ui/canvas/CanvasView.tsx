@@ -3416,7 +3416,8 @@ export function CanvasView() {
             ? readPixelOnlyDocumentOutput(
               'editor-composite-readback',
               currentDocument,
-              (target) => compositor.captureCompositeSample(target, maxEdge),
+              (target) => compositor.captureMatchingDraftPreviewSample(target, maxEdge)
+                ?? compositor.captureCompositeSample(target, maxEdge),
             )
             : null;
         },
@@ -8999,6 +9000,7 @@ export function CanvasView() {
 
   const selectSubject = useSubjectSelectionCommand(compositorRef, guideWorkflowEditIsActive, message => showToast(message, 'info'), () => { dirtyRef.current = true; },
     () => !!latestRef.current.document && !tabTransitionRef.current && !dirtyRef.current && !renderHaltedRef.current && !guideWorkflowEditIsActive()
+      && deferHeavyWorkRef.current.size === 0 && !wholeLayerWorkerHostRef.current?.busy && contentAwareScaleOperationRef.current === null
       && canvasInteractionState.panRef.current === null && pinchRef.current === null
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
     beginWandBusyOverlay);
