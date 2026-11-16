@@ -53,6 +53,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
+import { inlineTextDraftBounds } from './inlineTextDraftBounds';
 import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
@@ -9942,12 +9943,12 @@ export function CanvasView() {
         y: viewport.panY + inlineTextOrigin.y * viewport.zoom,
       }
     : null;
-  const inlineTextScreenBounds = inlineTextLayer?.text && inlineTextEdit
+  const inlineTextLiveBounds = useMemo(() => inlineTextEdit
+    ? inlineTextDraftBounds(inlineTextEdit.currentText, inlineTextEdit.bounds)
+    : null, [inlineTextEdit]);
+  const inlineTextScreenBounds = inlineTextLayer?.text && inlineTextLiveBounds
     ? (() => {
-        const x = inlineTextLayer.text.boxWidth ? inlineTextLayer.text.x : inlineTextEdit.bounds.x;
-        const y = inlineTextLayer.text.boxWidth ? inlineTextLayer.text.y : inlineTextEdit.bounds.y;
-        const w = inlineTextLayer.text.boxWidth ?? inlineTextEdit.bounds.w;
-        const h = inlineTextLayer.text.boxHeight ?? inlineTextEdit.bounds.h;
+        const { x, y, w, h } = inlineTextLiveBounds;
         const points = [
           { x, y }, { x: x + w, y }, { x, y: y + h }, { x: x + w, y: y + h },
         ].map((point) => sourceToDocumentPoint(inlineTextLayer, point));
