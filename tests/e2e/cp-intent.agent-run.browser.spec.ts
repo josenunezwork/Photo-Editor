@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ASK_ANNOUNCEMENT_COPY, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
@@ -133,10 +134,16 @@ test('CP18 public intent: an ambiguous phrase, an unsupported request and a shor
   await expect(askRemaining(host)).toHaveCount(0);
 
   // 3. A bare short reply weakens nothing: "less" alone carries no property, so
-  //    it may not quietly reduce the warmth this session already discussed.
+  //    it may not quietly reduce the warmth this session already discussed. A
+  //    steering phrase with no draft to steer is answered, not kept as an unmet
+  //    clause; the clauses already listed stay as they were.
   await submitAskWords(host, 'less');
-  await expect(clauses).toHaveCount(3);
-  await expect(clauses.nth(2)).toContainText(ASK_SUPPORT_COPY.unsupported);
+  // The answer to this submission is the signal it was processed; only then is the count meaningful.
+  await expect(host.locator('[data-ask-reply]')).toHaveText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.noLastChange);
+  await expect(clauses).toHaveCount(2);
+  await expect(clauses.filter({ hasText: /^less/u })).toHaveCount(0);
+  await expect(clauses.first()).toContainText('Make it warmer or cooler');
+  await expect(clauses.nth(1)).toContainText('Give it a vintage film look');
   await expect(askRemaining(host)).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   expect(await readCcDocument(page)).toEqual(original);
