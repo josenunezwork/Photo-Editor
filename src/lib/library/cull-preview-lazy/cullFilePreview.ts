@@ -2,36 +2,58 @@ import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 
+import { withCullDecodeSlot } from './cullDecodeQueue';
+
 export type CullFilePreview = PixelBuffer & {
   readonly previewKind: 'raster' | 'saved-composite';
 };
+
+type DisplaySize = { width: number; height: number; maxEdge: number };
 
 /**
  * Reads only an existing saved composite through the native import contracts.
  * Parser admission remains mandatory even though their layer outputs are unused;
  * no missing composite is synthesized. See bulkIngest.readHandleMeta.
  */
-export async function loadCullFilePreview(file: File): Promise<CullFilePreview | null> {
+export async function loadCullFilePreview(file: File, display?: DisplaySize, signal?: AbortSignal): Promise<CullFilePreview | null> {
+  return withCullDecodeSlot(signal, () => decodeCullFilePreview(file, display, signal));
+}
+
+async function decodeCullFilePreview(file: File, display?: DisplaySize, signal?: AbortSignal): Promise<CullFilePreview | null> {
+  signal?.throwIfAborted();
   if (isGimpshopProjectFile(file)) {
     const bytes = await gimpshopComposite(file);
+    signal?.throwIfAborted();
     if (!bytes) return null;
     const { decodePngToPixels } = await import('@/lib/library/syncArchive');
+    signal?.throwIfAborted();
     return { ...await decodePngToPixels(bytes), previewKind: 'saved-composite' };
   }
   if (isOpenRasterFile(file)) {
     const bytes = await openRasterComposite(file);
+    signal?.throwIfAborted();
     if (!bytes) return null;
     const { decodeInterchangePngToPixels } = await import('@/lib/library/syncArchive');
+    signal?.throwIfAborted();
     return { ...await decodeInterchangePngToPixels(bytes), previewKind: 'saved-composite' };
   }
   const name = file.name.toLowerCase();
   if (name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === 'image/vnd.adobe.photoshop') {
     const { parsePhotoshopFile } = await loadPhotoshop();
+    signal?.throwIfAborted();
     const pixels = (await parsePhotoshopFile(file)).compositeAsset;
+    signal?.throwIfAborted();
     return pixels ? { width: pixels.width, height: pixels.height, data: pixels.data, previewKind: 'saved-composite' } : null;
   }
-  const bitmap = await createImageBitmap(file);
+  signal?.throwIfAborted();
+  const scale = display ? Math.min(1, display.maxEdge / Math.max(display.width, display.height)) : 1;
+  const bitmap = await createImageBitmap(file, display ? {
+    resizeWidth: Math.max(1, Math.round(display.width * scale)),
+    resizeHeight: Math.max(1, Math.round(display.height * scale)),
+    resizeQuality: 'high',
+  } : {});
   try {
+    signal?.throwIfAborted();
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;

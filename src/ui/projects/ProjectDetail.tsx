@@ -1658,7 +1658,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       {selection.inspecting ? <ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
         selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working}
         triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /> : null}
-      <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} />
+      <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop}
+        detailsElsewhere={selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
+          && selection.result.outcomes.every(outcome => outcome.status === 'download-requested')} />
       <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} progress={selection.progress}
         busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onRetry={() => { if (selection.result?.operation.kind !== 'export' || actions) selection.retry(selectedExport); }}

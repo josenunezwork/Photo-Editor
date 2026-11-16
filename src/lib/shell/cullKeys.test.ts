@@ -77,3 +77,9 @@ describe('cullActionAdvances', () => {
     }
   });
 });
+
+it('maps Z to deliberate zoom without advancing', () => {
+  expect(cullKeyAction('z')).toEqual({ type: 'zoom' });
+  expect(cullKeyAction('Z')).toEqual({ type: 'zoom' });
+  expect(cullActionAdvances({ type: 'zoom' })).toBe(false);
+});

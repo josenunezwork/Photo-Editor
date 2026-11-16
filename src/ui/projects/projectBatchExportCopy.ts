@@ -4,6 +4,8 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   tooltip: 'Export all documents',
   label: (projectName: string) => 'Export all documents in ' + projectName,
   status: 'Project Export',
+  requestedPhotos: (count: number) => `${countNoun(count, 'photo')} sent to Downloads`,
+  details: 'Export details',
   selected: 'Selected',
   all: 'All Documents',
   running: 'Stop Export',

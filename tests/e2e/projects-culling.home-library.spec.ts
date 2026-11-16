@@ -191,7 +191,9 @@ test('rates and flags documents by real click, filters to picks, exports them, a
   expect(download.suggestedFilename()).toBe('bravo.png');
   expect(await download.failure()).toBeNull();
   const exportStatus = page.getByRole('region', { exact: true, name: PROJECT_BATCH_EXPORT_COPY.status });
-  await expect(exportStatus.getByRole('button', { exact: true, name: PROJECT_BATCH_EXPORT_COPY.completed })).toBeVisible();
+  await expect(exportStatus).toContainText(PROJECT_BATCH_EXPORT_COPY.requestedPhotos(1));
+  await expect(exportStatus.locator('details')).not.toHaveAttribute('open');
+  await exportStatus.locator('summary').click();
   await expect(exportStatus).toContainText(PROJECT_BATCH_EXPORT_COPY.scope(project.name, PROJECT_PHOTO_QUERY_COPY.exportPicks, 1));
   await expect(exportStatus).toContainText(PROJECT_BATCH_EXPORT_COPY.result(1, 0, 0));
   await expect.poll(() => downloadedNames).toEqual(['bravo.png']);
