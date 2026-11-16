@@ -90,15 +90,15 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
   }
 
   // Before a first request the scope and photo name stay in the accessibility tree only: the photo is on the canvas.
-  const identityLine = simplifiedEmpty ? 'sr-only' : 'text-[11px] text-secondary';
+  const identityLine = simplifiedEmpty ? 'sr-only' : 'truncate text-[11px] leading-4 text-secondary';
   return <header data-ask-header="true" className={`grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       {/* Task identity, scope and the photo this assignment is bound to are one block beside the escapes. */}
-      <div className="min-w-0"><h2 id={titleId} className="text-[13px] font-semibold text-primary">{ASK_COPY.title}</h2>
+      <div className="min-h-[52px] min-w-0 flex-1"><h2 id={titleId} className="text-[13px] font-semibold leading-5 text-primary">{ASK_COPY.title}</h2>
         <p className={identityLine}>{scopeLabel}</p>
         {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
             1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
-        {sourceLabel ? <p className={simplifiedEmpty ? identityLine : `break-words ${identityLine} ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
+        {sourceLabel ? <p className={simplifiedEmpty ? identityLine : `min-w-0 ${identityLine} ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {view.scope.kind === 'region' ? <button type="button" className={ASK_CONTROL_CLASS}
