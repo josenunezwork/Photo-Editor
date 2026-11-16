@@ -6,7 +6,7 @@ import { ENGINE_CONNECTION_COPY as COPY } from './generalImageConnectionCopy';
 export function GeneralImageConnectionStatus({ working, onConnected, active = true }: Readonly<{ working: boolean; onConnected: () => void; active?: boolean }>) {
   const state = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const [connecting, setConnecting] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyOutcome, setCopyOutcome] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (!active) return;
     void generalImageConnection.discover();
@@ -24,7 +24,8 @@ export function GeneralImageConnectionStatus({ working, onConnected, active = tr
       void generalImageConnection.connect().then(() => { if (generalImageConnection.get().phase === 'connected') onConnected(); }).finally(() => setConnecting(false));
     }}>{COPY.connect}</button> : null}
     {phase === 'absent' ? <button type="button" aria-label={COPY.copy} className="focus-ring flex w-fit items-center gap-2 rounded border border-border bg-input px-2 py-1 font-mono text-primary" onClick={() => {
-      void navigator.clipboard.writeText(COPY.command).then(() => setCopied(true), () => setCopied(false));
-    }}><code>{COPY.command}</code>{copied ? <span className="font-sans text-secondary">{COPY.copied}</span> : null}</button> : null}
+      void navigator.clipboard.writeText(COPY.command).then(() => setCopyOutcome('copied'), () => setCopyOutcome('failed'));
+    }}><code>{COPY.command}</code>{copyOutcome === 'copied' ? <span className="font-sans text-secondary">{COPY.copied}</span> : null}</button> : null}
+    {copyOutcome === 'failed' && phase === 'absent' ? <p role="status">{COPY.copyFailed}</p> : null}
   </div>;
 }

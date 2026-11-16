@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { PixelBuffer } from '@/lib/export/encode';
-import type { Selection } from '@/model/Selection';
+import { combineSelectionsOwned, type Selection } from '@/model/Selection';
+import { attachCombinedSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
@@ -14,6 +15,10 @@ import {
 
 /** Live-preview debounce; a full-document by-colour scan is CPU work. */
 const COLOR_RANGE_PREVIEW_DEBOUNCE_MS = 150;
+
+function colorRangeMaskKey(settings: ColorRangeSettings): string {
+  return `${settings.color}:${settings.criterion}:${settings.threshold}:${settings.feather}:${settings.antialias ? 1 : 0}`;
+}
 
 /**
  * Store-owned Select ▸ Color Range lifecycle. MenuBar mounts this component
@@ -32,9 +37,27 @@ export function ColorRangeDialogHost() {
   const setPreviewBounds = useColorRangeDialogStore((state) => state.setPreviewBounds);
   const updateSettings = useColorRangeDialogStore((state) => state.updateSettings);
   const [submitError, setSubmitError] = useState<{ message: string; session: number } | null>(null);
-  // One composite readback per dialog session; parameter tweaks reuse it.
+  // One composite readback per dialog session when running on the sync fallback.
   const pixelsRef = useRef<PixelBuffer | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const latestPreviewRef = useRef<{
+    document: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>;
+    maskKey: string;
+    selection: Selection;
+    session: number;
+  } | null>(null);
+  const submitAbortRef = useRef<AbortController | null>(null);
   const hostActiveRef = useRef(false);
+
+  const cancelPendingPreview = useCallback(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+  }, []);
 
   const computeSelection = useCallback((nextSettings: ColorRangeSettings): Selection | null => {
     if (!useEditorStore.getState().document) {
@@ -53,16 +76,26 @@ export function ColorRangeDialogHost() {
 
   useEffect(() => {
     pixelsRef.current = null;
-  }, [open, session]);
+    latestPreviewRef.current = null;
+    cancelPendingPreview();
+    submitAbortRef.current?.abort();
+    submitAbortRef.current = null;
+  }, [cancelPendingPreview, open, session]);
 
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     if (!nextOpen) {
+      cancelPendingPreview();
+      latestPreviewRef.current = null;
+      submitAbortRef.current?.abort();
+      submitAbortRef.current = null;
       setSubmitError(null);
     }
     setOpen(nextOpen);
-  }, [setOpen]);
+  }, [cancelPendingPreview, setOpen]);
 
   const handleSettingsChange = useCallback((patch: Partial<ColorRangeSettings>) => {
+    submitAbortRef.current?.abort();
+    submitAbortRef.current = null;
     setSubmitError(null);
     updateSettings(patch);
   }, [updateSettings]);
@@ -71,18 +104,69 @@ export function ColorRangeDialogHost() {
   // exactly once, when the operator submits.
   useEffect(() => {
     if (!open) {
+      cancelPendingPreview();
+      latestPreviewRef.current = null;
       actions?.previewSelectionOverlay(null);
       return;
     }
 
-    const timer = window.setTimeout(() => {
-      const selection = computeSelection(settings);
-      actions?.previewSelectionOverlay(selection);
-      setPreviewBounds(selection?.bounds ?? null);
-    }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
+    const computeAsync = actions?.computeColorRangeSelectionAsync;
+    if (!computeAsync) {
+      const timer = window.setTimeout(() => {
+        const selection = computeSelection(settings);
+        actions?.previewSelectionOverlay(selection);
+        setPreviewBounds(selection?.bounds ?? null);
+      }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
 
-    return () => window.clearTimeout(timer);
-  }, [actions, computeSelection, open, session, setPreviewBounds, settings]);
+      return () => window.clearTimeout(timer);
+    }
+
+    cancelPendingPreview();
+    const controller = new AbortController();
+    previewAbortRef.current = controller;
+    const maskKey = colorRangeMaskKey(settings);
+    const timer = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      if (controller.signal.aborted || submitAbortRef.current !== null) {
+        return;
+      }
+      const expectedDocument = useEditorStore.getState().document;
+      if (!expectedDocument) {
+        return;
+      }
+      void computeAsync(settings, controller.signal).then((selection) => {
+        if (controller.signal.aborted || submitAbortRef.current !== null) {
+          return;
+        }
+        const liveStore = useColorRangeDialogStore.getState();
+        if (!liveStore.open || liveStore.session !== session || useEditorStore.getState().document !== expectedDocument) {
+          return;
+        }
+        if (selection) {
+          latestPreviewRef.current = {
+            document: expectedDocument,
+            maskKey,
+            selection,
+            session,
+          };
+        }
+        actions.previewSelectionOverlay(selection);
+        setPreviewBounds(selection?.bounds ?? null);
+      });
+    }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
+    previewTimerRef.current = timer;
+
+    return () => {
+      if (previewTimerRef.current === timer) {
+        window.clearTimeout(timer);
+        previewTimerRef.current = null;
+      }
+      if (previewAbortRef.current === controller) {
+        previewAbortRef.current = null;
+      }
+      controller.abort();
+    };
+  }, [actions, cancelPendingPreview, computeSelection, open, session, setPreviewBounds, settings]);
 
   useEffect(() => {
     // Development StrictMode probes effects with setup → cleanup → setup.
@@ -92,6 +176,10 @@ export function ColorRangeDialogHost() {
     return () => {
       hostActiveRef.current = false;
       pixelsRef.current = null;
+      latestPreviewRef.current = null;
+      cancelPendingPreview();
+      submitAbortRef.current?.abort();
+      submitAbortRef.current = null;
       const sessionAtUnmount = useColorRangeDialogStore.getState().session;
       queueMicrotask(() => {
         const store = useColorRangeDialogStore.getState();
@@ -101,21 +189,83 @@ export function ColorRangeDialogHost() {
         }
       });
     };
-  }, []);
+  }, [cancelPendingPreview]);
+
+  const commitResolvedSelection = useCallback((
+    expectedDocument: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>,
+    selection: Selection,
+  ) => {
+    const combined = combineSelectionsOwned(
+      expectedDocument.selection,
+      selection,
+      settings.mode,
+      expectedDocument.width,
+      expectedDocument.height,
+    );
+    attachCombinedSelectionBlockSummary(expectedDocument.selection, selection, combined, settings.mode);
+    useEditorStore.getState().setSelectionDirect(combined, 'Color range select');
+    closeDialog();
+  }, [closeDialog, settings.mode]);
 
   const submit = useCallback(() => {
     setSubmitError(null);
-    const selection = computeSelection(settings);
+    cancelPendingPreview();
+    const computeAsync = actions?.computeColorRangeSelectionAsync;
 
-    if (selection) {
-      useEditorStore.getState().applySelection(selection, settings.mode, 'Color range select');
-      closeDialog();
+    if (!computeAsync) {
+      const selection = computeSelection(settings);
+
+      if (selection) {
+        useEditorStore.getState().applySelection(selection, settings.mode, 'Color range select');
+        closeDialog();
+        return;
+      }
+
+      setSubmitError({ message: COLOR_RANGE_SAMPLE_ERROR, session });
+      actions?.showToast(COLOR_RANGE_SAMPLE_ERROR, 'error');
       return;
     }
 
-    setSubmitError({ message: COLOR_RANGE_SAMPLE_ERROR, session });
-    actions?.showToast(COLOR_RANGE_SAMPLE_ERROR, 'error');
-  }, [actions, closeDialog, computeSelection, session, settings]);
+    const expectedDocument = useEditorStore.getState().document;
+    if (!expectedDocument) {
+      setSubmitError({ message: COLOR_RANGE_SAMPLE_ERROR, session });
+      actions?.showToast(COLOR_RANGE_SAMPLE_ERROR, 'error');
+      return;
+    }
+
+    const cachedPreview = latestPreviewRef.current;
+    if (
+      cachedPreview
+      && cachedPreview.document === expectedDocument
+      && cachedPreview.session === session
+      && cachedPreview.maskKey === colorRangeMaskKey(settings)
+    ) {
+      latestPreviewRef.current = null;
+      commitResolvedSelection(expectedDocument, cachedPreview.selection);
+      return;
+    }
+
+    submitAbortRef.current?.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
+
+    void computeAsync(settings, controller.signal).then((selection) => {
+      if (controller.signal.aborted || submitAbortRef.current !== controller) {
+        return;
+      }
+      submitAbortRef.current = null;
+      const store = useEditorStore.getState();
+      if (!selection || store.document !== expectedDocument) {
+        if (!selection) {
+          setSubmitError({ message: COLOR_RANGE_SAMPLE_ERROR, session });
+          actions.showToast(COLOR_RANGE_SAMPLE_ERROR, 'error');
+        }
+        return;
+      }
+
+      commitResolvedSelection(expectedDocument, selection);
+    });
+  }, [actions, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, session, settings]);
 
   return (
     <ColorRangeDialog

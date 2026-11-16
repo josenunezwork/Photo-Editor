@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { useEditorStore } from '@/state/editorStore';
 import { askStarterAvailableInArea } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
-import { ASK_MORE_MOODS, ASK_STARTERS, type AskStarter } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskStarterThumbnailsView } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askStarterModelKey } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
@@ -12,6 +12,7 @@ export interface UseAskStarterThumbnailsInput {
   readonly active: boolean;
   readonly startersVisible: boolean;
   readonly area: boolean;
+  readonly subjectBackgroundEligible?: boolean;
   readonly measuredEnhance: CreativeAssignmentGraphV1 | null;
   readonly session: CreativePartnerCanvasSessionV1 | null;
 }
@@ -31,6 +32,7 @@ export function useAskStarterThumbnails({
   active,
   startersVisible,
   area,
+  subjectBackgroundEligible = false,
   measuredEnhance,
   session,
 }: UseAskStarterThumbnailsInput): Readonly<{
@@ -73,6 +75,10 @@ export function useAskStarterThumbnails({
     if (!moreMoodsOpen) return visible;
     return [...visible, ...ASK_MORE_MOODS.filter(available)];
   }, [area, enhanceInArea, moreMoodsOpen]);
+  const subjectStarters = useMemo(
+    () => (!area && subjectBackgroundEligible ? ASK_SUBJECT_STARTERS : []),
+    [area, subjectBackgroundEligible],
+  );
 
   useEffect(() => {
     if (!active || !startersVisible || !documentId || !modelKey || !session?.renderStarterThumbnails) {
@@ -104,8 +110,11 @@ export function useAskStarterThumbnails({
           return !(starter.text in cached.looks);
         })
       : wantedStarters;
+    const subjectStartersToRender = sameContent
+      ? subjectStarters.filter(starter => !(starter.text in cached.looks))
+      : subjectStarters;
 
-    if (startersToRender.length === 0) {
+    if (startersToRender.length === 0 && subjectStartersToRender.length === 0) {
       return undefined;
     }
 
@@ -149,6 +158,7 @@ export function useAskStarterThumbnails({
 
       void session.renderStarterThumbnails?.({
         starters: wantedStarters,
+        ...(subjectStarters.length > 0 ? { subjectStarters } : {}),
         dpr,
         signal: abort.signal,
         onPlain: plainUrl => {
@@ -193,6 +203,7 @@ export function useAskStarterThumbnails({
     replacementEpoch,
     session,
     wantedStarters,
+    subjectStarters,
     enhanceSignature,
   ]);
 

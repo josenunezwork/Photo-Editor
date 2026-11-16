@@ -1,22 +1,23 @@
 // Pyramid planning for large-sigma Gaussian blur.
 //
-// The separable FIR Gaussian (gaussianFragmentShader / gaussianHalf in executor.ts)
-// stays faithful to GEGL's `ceil(sigma * 6.5)` kernel only while the kernel fits under
-// the shader's tap cap (half <= 160, i.e. sigma up to ~49). To support arbitrarily large
-// sigma without truncating the kernel, we wrap the FIR path in a classic image pyramid:
-// downsample by powers of two until the residual sigma' = sigma / 2^k drops to a size the
-// FIR path handles exactly, run the FIR Gaussian there, then upsample back with bilinear
-// passes. The residual Gaussian at the reduced resolution smooths away any pyramid
-// blockiness, and the bilinear upsample keeps the result smooth.
+// Direct separable FIR Gaussian (GIMP_ALGORITHMS.md §4.1, `ceil(sigma * 6.5)` taps) runs at full
+// resolution while sigma <= GAUSSIAN_DIRECT_SIGMA_MAX (half <= 25, <= 51 taps per axis). Above
+// that threshold, each reduced axis steps through a 1-texel border-padded [1, 3, 3, 1]/8 binomial
+// downsample and matching Chaikin [3, 1]/4 bilinear upsample. Each pyramid step contributes 1.5
+// parent-grid px^2 of variance (0.75 from downsample + 0.75 from upsample), summing across L
+// steps to `0.5 * (4^L - 1)` full-resolution px^2; subtracting that variance from `sigma^2` keeps
+// the composite impulse response within 1/255 of the exact full-resolution Gaussian everywhere,
+// including clamped borders and alpha cutouts, while export still runs the exact FIR path.
 //
-// These are pure functions (no GL) so the level-selection / dimension math is unit-testable
-// on the CPU. Each axis is planned independently so an anisotropic blur (e.g. huge X, zero Y)
-// only reduces the axis that needs it and never introduces cross-axis blur.
+// Pure CPU functions keep level selection, border-padded dimensions, and variance compensation
+// directly unit-testable. Axes are planned independently so anisotropic blurs never blur or
+// shrink an unblurred axis.
 
-// Largest sigma the direct separable FIR path handles with a full (untruncated) kernel.
-// Chosen to equal the historical UI cap so that sigma <= 40 keeps taking the exact same
-// direct code path (bit-stable) and only sigma > 40 engages the pyramid.
-export const GAUSSIAN_DIRECT_SIGMA_MAX = 40;
+// Largest sigma handled directly at full resolution; larger radii step into the padded pyramid.
+export const GAUSSIAN_DIRECT_SIGMA_MAX = 8;
+
+// Smallest axis extent that shrinks strictly under `paddedHalfExtent(n) = ceil((n + 1) / 2) + 2`.
+export const GAUSSIAN_MIN_REDUCE_EXTENT = 7;
 
 export interface PyramidLevelDims {
   readonly width: number;
@@ -30,20 +31,46 @@ export interface GaussianPyramidPlan {
   readonly levelsX: number;
   /** Downsample steps applied to the Y axis (halvings of height). */
   readonly levelsY: number;
-  /** Residual std-dev the FIR pass runs at, in reduced-resolution pixels. <= GAUSSIAN_DIRECT_SIGMA_MAX. */
+  /** Variance-compensated residual std-dev at the coarsest level, in reduced-grid pixels. */
   readonly residualSigmaX: number;
   readonly residualSigmaY: number;
   /**
    * Dimensions at each pyramid step: dims[0] is full resolution, dims[levels] is the smallest
-   * (where the residual FIR Gaussian runs). Length is levels + 1. Consecutive entries differ by
-   * a factor of two on whichever axis is still being reduced at that step.
+   * (where the residual FIR Gaussian runs). Length is levels + 1. Reduced axes include a 1-texel
+   * clamped border pad on each side so CLAMP_TO_EDGE matches the full-resolution abyss.
    */
   readonly dims: readonly PyramidLevelDims[];
 }
 
+/** Child extent for one border-padded binomial halving step. */
+export function paddedPyramidHalfExtent(extent: number): number {
+  return Math.ceil((extent + 1) / 2) + 2;
+}
+
+function maxAxisReductions(extent: number): number {
+  let cur = Math.max(1, Math.floor(extent));
+  let steps = 0;
+
+  while (cur >= GAUSSIAN_MIN_REDUCE_EXTENT) {
+    cur = paddedPyramidHalfExtent(cur);
+    steps += 1;
+  }
+
+  return steps;
+}
+
+function compensatedResidualSigma(sigma: number, axisLevels: number): number {
+  if (axisLevels <= 0) {
+    return sigma;
+  }
+
+  const pyramidVariance = 0.5 * (4 ** axisLevels - 1);
+  return Math.sqrt(Math.max(0, sigma * sigma - pyramidVariance)) / 2 ** axisLevels;
+}
+
 /**
  * Number of power-of-two downsample steps for a single axis: the smallest k >= 0 such that
- * sigma / 2^k <= GAUSSIAN_DIRECT_SIGMA_MAX, capped so the reduced extent never drops below 1px.
+ * sigma / 2^k <= GAUSSIAN_DIRECT_SIGMA_MAX, capped so every step strictly shrinks the padded axis.
  * Returns 0 for sigma <= GAUSSIAN_DIRECT_SIGMA_MAX (direct FIR path, unchanged behavior).
  */
 export function gaussianAxisLevels(sigma: number, extent: number): number {
@@ -54,8 +81,7 @@ export function gaussianAxisLevels(sigma: number, extent: number): number {
   }
 
   const bySigma = Math.ceil(Math.log2(s / GAUSSIAN_DIRECT_SIGMA_MAX));
-  // extent may be 1 (log2(1) = 0) for a degenerate axis; never produce a zero-size level.
-  const byExtent = Math.floor(Math.log2(Math.max(1, extent)));
+  const byExtent = maxAxisReductions(extent);
   return Math.max(0, Math.min(bySigma, byExtent));
 }
 
@@ -86,10 +112,10 @@ export function gaussianPyramidPlan(
 
   for (let level = 0; level < levels; level += 1) {
     if (level < levelsX) {
-      w = Math.max(1, Math.floor(w / 2));
+      w = paddedPyramidHalfExtent(w);
     }
     if (level < levelsY) {
-      h = Math.max(1, Math.floor(h / 2));
+      h = paddedPyramidHalfExtent(h);
     }
     dims.push({ width: w, height: h });
   }
@@ -98,8 +124,8 @@ export function gaussianPyramidPlan(
     levels,
     levelsX,
     levelsY,
-    residualSigmaX: sx / 2 ** levelsX,
-    residualSigmaY: sy / 2 ** levelsY,
+    residualSigmaX: compensatedResidualSigma(sx, levelsX),
+    residualSigmaY: compensatedResidualSigma(sy, levelsY),
     dims,
   };
 }

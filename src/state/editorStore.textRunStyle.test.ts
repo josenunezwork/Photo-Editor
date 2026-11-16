@@ -9,6 +9,7 @@ import { useEditorStore, type LayerResourceBridge, type TextRunStyleCommitReques
 // Isolate native model/checked-install ownership; actual text raster fidelity needs the browser renderer suite.
 vi.mock('@/lib/text/text', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/text/text')>(),
+  measureTextInkBounds: vi.fn((text: TextContent) => ({ left: text.x, top: text.y, right: text.x + 20, bottom: text.y + 8 })),
   renderTextToPixels: vi.fn((_text: TextContent, width: number, height: number) => new Uint8Array(width * height * 4)),
 }));
 

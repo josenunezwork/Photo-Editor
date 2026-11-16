@@ -24,27 +24,16 @@ export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts)
   updateCursor: (point: LocalPoint) => void;
 }> {
   // `getLocalPoint` runs on every pointermove (often several times per event
-  // once cursor publication and tool handlers are counted), and each call used
-  // to force a layout read. The container's origin is cached instead, with
-  // three independent invalidations so it can never be meaningfully stale:
-  //  - a ResizeObserver on the container itself (panel dock, zen mode, window
-  //    chrome — every layout change that moves the canvas resizes its host),
-  //  - window `resize` and capture-phase `scroll` (an ancestor scrolling moves
-  //    the container without resizing it),
-  //  - a one-frame expiry, so the cache is a per-frame coalescer and nothing
-  //    more; anything the first two miss self-corrects on the next frame.
+  // once cursor publication and tool handlers are counted). Cache the
+  // container's origin across frames and invalidate it on ResizeObserver
+  // changes (container or parent), window `resize`, and capture-phase `scroll`
+  // so continuous gestures do not force a synchronous layout read per frame.
   const containerOriginRef = useRef<{ left: number; top: number } | null>(null);
   const observedContainerRef = useRef<HTMLElement | null>(null);
   const containerObserverRef = useRef<ResizeObserver | null>(null);
-  const originExpiryFrameRef = useRef<number | null>(null);
 
   const invalidateContainerOrigin = useCallback(() => {
     containerOriginRef.current = null;
-
-    if (originExpiryFrameRef.current !== null) {
-      cancelAnimationFrame(originExpiryFrameRef.current);
-      originExpiryFrameRef.current = null;
-    }
   }, []);
 
   useEffect(() => {
@@ -71,10 +60,14 @@ export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts)
 
     if (observedContainerRef.current !== container) {
       containerObserverRef.current?.disconnect();
-      containerObserverRef.current = typeof ResizeObserver === 'function'
+      const observer = typeof ResizeObserver === 'function'
         ? new ResizeObserver(invalidateContainerOrigin)
         : null;
-      containerObserverRef.current?.observe(container);
+      observer?.observe(container);
+      if (container.parentElement) {
+        observer?.observe(container.parentElement);
+      }
+      containerObserverRef.current = observer;
       observedContainerRef.current = container;
       invalidateContainerOrigin();
     }
@@ -87,11 +80,9 @@ export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts)
 
     const rect = container.getBoundingClientRect();
     const origin = { left: rect.left, top: rect.top };
-    containerOriginRef.current = origin;
-    originExpiryFrameRef.current = requestAnimationFrame(() => {
-      originExpiryFrameRef.current = null;
-      containerOriginRef.current = null;
-    });
+    if (rect.width > 0 || rect.height > 0) {
+      containerOriginRef.current = origin;
+    }
 
     return origin;
   }, [invalidateContainerOrigin, ports]);

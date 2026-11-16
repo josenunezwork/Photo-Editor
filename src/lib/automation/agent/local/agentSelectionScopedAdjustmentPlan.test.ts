@@ -6,6 +6,7 @@ import {
   buildSelectionScopedAdjustmentPlanV1,
   captureReviewedSelectionAlpha8V1,
   isMintedSelectionScopedAdjustmentPlanV1,
+  reviewedSelectionAlpha8DigestAsyncV1,
   reviewedSelectionAlpha8DigestV1,
   reviewedSelectionCoverageBpsV1,
   SELECTION_SCOPED_ADJUSTMENT_HISTORY_COST_V1,
@@ -134,6 +135,26 @@ describe('reviewedSelectionAlpha8DigestV1', () => {
     expect(reviewedSelectionAlpha8DigestV1(10, 10, new Uint8Array(99))).toBeNull();
     expect(reviewedSelectionAlpha8DigestV1(0, 10, new Uint8Array(0))).toBeNull();
     expect(reviewedSelectionAlpha8DigestV1(10, 10, [] as unknown as Uint8Array)).toBeNull();
+  });
+
+  it('produces the exact same digest asynchronously across yielded multi-megabyte inputs and honors cancellation', async () => {
+    const width = 2048;
+    const height = 2200;
+    const large = new Uint8Array(width * height);
+    for (let i = 0; i < large.length; i += 997) large[i] = (i * 37) & 0xff;
+    large[large.length - 1] = 173;
+    const syncDigest = reviewedSelectionAlpha8DigestV1(width, height, large);
+    expect(syncDigest).not.toBeNull();
+    await expect(reviewedSelectionAlpha8DigestAsyncV1(width, height, large)).resolves.toBe(syncDigest);
+
+    const perturbed = large.slice();
+    perturbed[width * 1500 + 13] ^= 1;
+    await expect(reviewedSelectionAlpha8DigestAsyncV1(width, height, perturbed)).resolves.not.toBe(syncDigest);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(reviewedSelectionAlpha8DigestAsyncV1(width, height, large, aborted.signal)).resolves.toBeNull();
+    await expect(reviewedSelectionAlpha8DigestAsyncV1(10, 10, new Uint8Array(99))).resolves.toBeNull();
   });
 });
 

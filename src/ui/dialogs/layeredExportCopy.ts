@@ -3,6 +3,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYERED_EXPORT_DIALOG_COPY = {
   title: 'Layered Export',
+  warningDetails: 'Details',
+  layerIdentifier: 'Layer ID',
+  warningPath: 'Source path',
   description: 'Prepare a file from the current document, review its format changes, then choose whether to download it.',
   fileName: 'File name',
   prepare: 'Prepare Export',

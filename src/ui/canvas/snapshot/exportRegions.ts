@@ -65,7 +65,17 @@ export function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: Expor
   return { width: region.w, height: region.h, data };
 }
 
+function withExactExport<T>(compositor: Compositor, fn: () => T): T {
+  return typeof compositor.withExactSpatialOps === 'function'
+    ? compositor.withExactSpatialOps(fn)
+    : fn();
+}
+
 export function scopedExportPixels(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels {
+  return withExactExport(compositor, () => scopedExportPixelsInner(compositor, document, scope));
+}
+
+function scopedExportPixelsInner(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels {
   if (scope === 'document') {
     return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb(target));
   }
@@ -146,6 +156,10 @@ function isolatedActiveLayerDocument(document: EditorDocument): { isolated: Edit
  * the u16 alpha; active-layer isolation reuses the same isolated document.
  */
 export function scopedExportPixels16(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels16 {
+  return withExactExport(compositor, () => scopedExportPixels16Inner(compositor, document, scope));
+}
+
+function scopedExportPixels16Inner(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels16 {
   if (scope === 'document') {
     return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb16(target));
   }
@@ -261,4 +275,24 @@ function cropReadbackPixels16(pixels: ReadbackPixels16, rect: RectShape): Readba
   }
 
   return { width: bounds.w, height: bounds.h, data };
+}
+
+/** Reads bounded strips between animation frames so full-size exports leave input responsive. */
+export async function scopedExportPixelsAsync(
+  compositor: Compositor, document: EditorDocument, scope: ExportScope, isCurrent: () => boolean,
+): Promise<ReadbackPixels> {
+  if (scope !== 'document' || typeof compositor.readCompositeRegionPixelsSrgbAsync !== 'function') {
+    return scopedExportPixels(compositor, document, scope);
+  }
+  const data = new Uint8Array(document.width * document.height * 4);
+  const rows = Math.max(1, Math.floor(262_144 / document.width));
+  for (let y = 0; y < document.height; y += rows) {
+    if (!isCurrent()) throw new Error('The photo changed. Open Export again to use the current photo.');
+    const strip = await readPixelOnlyDocumentOutput('export', document, (target) =>
+      compositor.readCompositeRegionPixelsSrgbAsync(target, { x: 0, y, w: document.width, h: Math.min(rows, document.height - y) }));
+    if (!strip || !isCurrent()) throw new Error('The photo changed while preparing the export. Try again.');
+    data.set(strip.data, y * document.width * 4);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  return { width: document.width, height: document.height, data };
 }

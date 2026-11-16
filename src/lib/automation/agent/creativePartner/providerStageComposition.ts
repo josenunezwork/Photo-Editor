@@ -7,7 +7,7 @@ import { requestCreativePartnerProviderV1, type CreativePartnerProviderTransport
 import { prepareCreativePartnerProviderRequestV1, type CreativePartnerPreparedRequestV1 } from './providerRequest';
 import { canonicalCreativePartnerProviderV1 } from './providerValidation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1, CREATIVE_ASSIGNMENT_REFUSALS_V1 } from './assignmentValidation';
 import { creativeAssignmentSubmittedClauseIdsV1 } from './intentCompiler';
 import type { CreativePartnerContextDispatchV1, CreativePartnerProviderCaptureV1, CreativePartnerProviderFailureV1, CreativePartnerProviderImageV1, CreativePartnerProviderRequestV1, CreativePartnerProviderV1, CreativePartnerSharingScopeV1 } from './providerTypes';
 
@@ -104,13 +104,7 @@ const sharingSelection = (request: CreativeAssignmentStageRequestV1): CreativePa
 });
 const workKey = (attempt: CreativeAssignmentAttemptV1): string => { const { attemptId: _attemptId, ...work } = attempt; return canonicalCreativePartnerProviderV1(work); };
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => Object.freeze({ code: 'refused', reason });
-const ASSIGNMENT_REFUSALS: ReadonlySet<string> = new Set<CreativeAssignmentRefusalV1>([
-  'invalid-input', 'unsupported', 'needs-source', 'needs-target', 'needs-clarification',
-  'stale-source', 'stale-attempt', 'stale-frame', 'stale-region', 'stale-context',
-  'ownership-changed', 'proof-unavailable', 'capacity', 'clause-budget', 'cancelled', 'busy',
-  'permission-required', 'allowance-exhausted', 'provider-unavailable',
-  'recovery-required', 'publication-refused',
-]);
+const ASSIGNMENT_REFUSALS: ReadonlySet<string> = new Set<string>(CREATIVE_ASSIGNMENT_REFUSALS_V1);
 /**
  * A stage reports the reason it actually has. Wire-only codes map onto the assignment vocabulary;
  * an assignment reason a capture or coverage check already produced is kept verbatim, so a refused

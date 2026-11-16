@@ -5,6 +5,8 @@
  * control that names the work it stops.
  */
 
+export const wandSelectionBusyLabel = 'Selecting region';
+
 /** What the overlay says while a named piece of work is in flight. */
 export function busyWorkAnnouncement(label: string): string {
   return label + '…';

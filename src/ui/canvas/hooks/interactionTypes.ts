@@ -1,3 +1,8 @@
+import type { Command } from '@/state/history';
+import type { LayerResourceBridge } from '@/state/editorStore';
+import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import type { HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -47,6 +52,20 @@ export interface StrokeSession {
   mirrorStrokes: BrushStroke[];
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+}
+
+export interface HealSession {
+  pointerId: number;
+  layerId: string;
+  document: EditorDocument;
+  target: DrawableTarget;
+  bridge: LayerResourceBridge;
+  spacing: HealStrokeSpacing;
+  tiles: HealStrokeTiles;
+  origin: LocalPoint;
+  source: LocalPoint | null;
+  options: ToolOptionsState;
+  cancel: () => void;
 }
 
 export interface CloneSession {
@@ -140,6 +159,7 @@ export interface LayerPickerState {
 }
 
 export interface InlineTextEditState {
+  creationCommand?: Command;
   bounds: SelectionBounds;
   baseContent: string;
   baseRevision: number;
@@ -169,6 +189,10 @@ export interface RectDragSession {
 
 interface RectInteraction {
   type: 'marquee' | 'crop';
+  angle?: number;
+  constrain?: boolean;
+  drawHorizon?: boolean;
+  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
@@ -236,7 +260,7 @@ interface GradientInteraction {
 
 /**
  * One Shape-tool drag. Geometry is document-space (a fresh vector layer is
- * document-sized with an identity transform, the `addTextLayer` precedent), so
+ * document-sized with an identity transform), so
  * `rect` is both the on-screen preview and the committed shape box.
  */
 export interface ShapeInteraction {

@@ -1,6 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
-import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { assessCutout, chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { refineSubjectCutout, subjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 export interface SubjectCutoutSource {
@@ -62,7 +62,33 @@ export async function computeSubjectCutout(
   signal.throwIfAborted();
   const chosen = chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, alpha);
   if (!chosen && unavailable) throw new Error('subject-cutout-unavailable');
-  return chosen?.method === 'portrait'
-    ? chooseMarketplaceCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba }, refineSubjectCutout(pixels, chosen.alpha))
-    : chosen;
+  if (chosen?.method === 'portrait') {
+    const { cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, removeEnclosedBackground } = await import('@/lib/marketplace/cutoutDetails');
+    const source = { width: pixels.width, height: pixels.height, data: pixels.rgba };
+    const refined = refineSubjectCutout(pixels, chosen.alpha);
+    let detailed = preserveAttachedCutoutParts(source, refined);
+    const statistics = cutoutBorderStatistics(source);
+    if (statistics) {
+      const normalized = new Float32Array(detailed.length);
+      for (let i = 0; i < detailed.length; i += 1) normalized[i] = detailed[i]! / 255;
+      if (removeEnclosedBackground(source, normalized, statistics)) {
+        detailed = new Uint8Array(detailed.length);
+        for (let i = 0; i < detailed.length; i += 1) detailed[i] = Math.round(normalized[i]! * 255);
+      }
+    }
+    if (!assessCutout(detailed, pixels.width, pixels.height).valid) {
+      return assessCutout(refined, pixels.width, pixels.height).valid
+        ? { alpha: refined, method: 'portrait' } : chooseMarketplaceCutout(source, null);
+    }
+    const details = cutoutDetailMask(pixels.width, pixels.height, refined, detailed);
+    if (!details) return { alpha: detailed, method: 'portrait' };
+    const grid = subjectCutoutGrid(pixels.width, pixels.height), seedAlpha = new Uint8Array(grid.width * grid.height);
+    for (let y = 0; y < grid.height; y += 1) for (let x = 0; x < grid.width; x += 1) {
+      const px = Math.min(pixels.width - 1, Math.floor((x + 0.5) * pixels.width / grid.width));
+      const py = Math.min(pixels.height - 1, Math.floor((y + 0.5) * pixels.height / grid.height));
+      seedAlpha[y * grid.width + x] = refined[py * pixels.width + px]!;
+    }
+    return { alpha: detailed, method: 'portrait', seedAlpha, details };
+  }
+  return chosen;
 }

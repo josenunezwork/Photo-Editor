@@ -88,6 +88,26 @@ describe('Creative Partner private history resource leases', () => {
     r.release(h); expect(a.owner.disposeRetainedData).toHaveBeenCalledTimes(1);
   });
 
+  it('transitions asynchronously through prepareAsync and compensates prior resources on failure', async () => {
+    const recovery = vi.fn(); const r = createCreativePartnerNativeResourceRegistryV1(recovery);
+    const a = resource(); const b = resource(); const c = resource(); c.faults.prepare = true;
+    b.owner.prepareAsync = vi.fn(async () => { await Promise.resolve(); return b.owner.prepare(); });
+    c.owner.prepareAsync = vi.fn(async () => { await Promise.resolve(); return c.owner.prepare(); });
+    const ha = r.register(a.owner, a.absent)!; const hb = r.register(b.owner, b.absent)!; const hc = r.register(c.owner, c.absent)!;
+    const first = r.transition([], [ha])!; expect(first.prepare()).toBe(true);
+
+    const okTransition = r.transition([ha], [hb])!;
+    expect(await okTransition.prepareAsync!()).toBe(true);
+    expect(a.installed()).toBe(false); expect(b.installed()).toBe(true);
+    expect(okTransition.verifyInstalled()).toBe(true);
+
+    const failedTransition = r.transition([hb], [hc])!;
+    expect(await failedTransition.prepareAsync!()).toBe(false);
+    expect(b.installed()).toBe(true); expect(c.installed()).toBe(false);
+    expect(failedTransition.rollbackUnpublished()).toBe(true);
+    expect(recovery).not.toHaveBeenCalled();
+  });
+
 });
 
 
@@ -96,8 +116,8 @@ function maskHarness(reference?: RawTextureSnapshot) {
   const alpha8 = Uint8Array.from({ length: 45 }, (_, i) => [0, 255, 32, 170, 0, 85, 255][i % 7]!);
   const region = { ...fixture, maskDigest: reviewedSelectionAlpha8DigestV1(9, 5, alpha8)! };
   const layer = (reference ? createRasterLayer : createAdjustmentLayer)({ id: 'mask-only', name: 'Area', width: 9, height: 5, effects: [] }); layer.hasMask = true;
-  let present = false; let generation = 0; let uploaded: Float32Array | null = null;
-  let current = true; const faults = { create: false, corrupt: false, disposal: false, restore: false };
+  let present = false; let generation = 0; let uploaded: Float32Array | null = null; let asyncAlpha8: Uint8Array | null = null;
+  let current = true; const faults = { create: false, corrupt: false, disposal: false, restore: false, asyncReject: false };
   const restored: RawTextureSnapshot[] = [];
   const witnesses = new WeakMap<object, number>(); const recovery = vi.fn();
   const renderer = { layerResourceAbsent: () => !present, deepColorReadbackSupported: () => false,
@@ -108,12 +128,20 @@ function maskHarness(reference?: RawTextureSnapshot) {
   const bridge = {
     createMask: vi.fn(() => { present = true; generation++; if (faults.create) throw new Error('partial-create'); }),
     uploadMask: vi.fn((_id: string, _width: number, _height: number, data: Float32Array) => { uploaded = data.slice(); generation++; }),
+    installLayerMaskCheckedAsync: vi.fn(async (_layer: unknown, width: number, height: number, bytes: Uint8Array, options?: { signal?: AbortSignal }) => {
+      await Promise.resolve();
+      if (faults.create) { present = true; generation++; throw new Error('async-partial-create'); }
+      if (faults.asyncReject || faults.corrupt || options?.signal?.aborted) { present = false; return false; }
+      present = true; generation++; asyncAlpha8 = bytes.slice();
+      uploaded = Float32Array.from({ length: width * height }, (_, i) => bytes[(height - 1 - Math.floor(i / width)) * width + (i % width)]! / 255);
+      return true;
+    }),
     readMaskPixels: () => ({ width: 9, height: 5, data: Uint8Array.from({ length: 180 }, (_, i) => i % 4 === 3 ? 255 : faults.corrupt ? 0 : Math.round(uploaded![(4 - Math.floor(i / 36)) * 9 + Math.floor(i / 4) % 9]! * 255)) }),
-    disposeLayer: vi.fn(() => { if (faults.disposal) throw new Error('disposal'); present = false; uploaded = null; generation++; }),
+    disposeLayer: vi.fn(() => { if (faults.disposal) throw new Error('disposal'); present = false; uploaded = null; asyncAlpha8 = null; generation++; }),
   } as unknown as LayerResourceBridge;
   const input = { layer, mask: { region, alpha8 }, renderer, bridge, sourceIsCurrent: () => current, bridgeIsCurrent: () => current, onRecovery: recovery };
   const owner = (reference ? createCreativePartnerFrozenReferenceResourceOwnerV1({ ...input, reference }) : createCreativePartnerAdjustmentMaskResourceOwnerV1(input))!;
-  return { owner, alpha8, bridge, faults, recovery, restored, present: () => present, changeSource: () => { current = false; }, uploaded: () => uploaded?.slice() };
+  return { owner, alpha8, bridge, faults, recovery, restored, present: () => present, changeSource: () => { current = false; }, uploaded: () => uploaded?.slice(), asyncUploaded: () => asyncAlpha8?.slice() };
 }
 describe('Creative Partner mask-only native adjustment owner', () => {
   it('copies exact canonical masks, owns the dummy source, and restores both through native history', () => {
@@ -135,6 +163,36 @@ describe('Creative Partner mask-only native adjustment owner', () => {
     const h = maskHarness(); h.faults.create = true; h.faults.disposal = true;
     expect(h.owner.prepare()).toBe(false); expect(h.owner.isBlocked()).toBe(true); expect(h.recovery).toHaveBeenCalled();
     const changed = maskHarness(); changed.changeSource(); expect(changed.owner.prepare()).toBe(false); expect(changed.bridge.createMask).not.toHaveBeenCalled();
+  });
+
+  it('installs canonical mask bytes through prepareAsync, preserves Undo/Redo, and fails closed on GPU mismatch or cancellation', async () => {
+    const h = maskHarness();
+    const original = h.alpha8.slice();
+    h.alpha8.fill(0);
+    expect(await h.owner.prepareAsync!()).toBe(true);
+    expect(h.asyncUploaded()).toEqual(original);
+    expect(h.owner.verifyInstalled()).toBe(true);
+    h.owner.undo();
+    expect(h.present()).toBe(false);
+    h.owner.redo();
+    expect(h.owner.verifyInstalled()).toBe(true);
+    expect(h.recovery).not.toHaveBeenCalled();
+
+    const mismatch = maskHarness();
+    mismatch.faults.asyncReject = true;
+    expect(await mismatch.owner.prepareAsync!()).toBe(false);
+    expect(mismatch.present()).toBe(false);
+    expect(mismatch.owner.isBlocked()).toBe(false);
+    expect(mismatch.recovery).not.toHaveBeenCalled();
+
+    const cancelled = maskHarness();
+    const controller = new AbortController();
+    const pending = cancelled.owner.prepareAsync!(controller.signal);
+    controller.abort();
+    expect(await pending).toBe(false);
+    expect(cancelled.present()).toBe(false);
+    expect(cancelled.owner.isBlocked()).toBe(false);
+    expect(cancelled.recovery).not.toHaveBeenCalled();
   });
 });
 

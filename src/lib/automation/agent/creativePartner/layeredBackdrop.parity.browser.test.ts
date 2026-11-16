@@ -15,6 +15,7 @@ const CASES: readonly { label: string; operation: CreativeAssignmentOperationVal
   { label: 'vignette', operation: { kind: 'vignette', vignettePermille: -350 } },
   { label: 'temperature', operation: { kind: 'temperature', temperaturePermille: 480, tintPermille: 0 } },
   { label: 'exposure', operation: { kind: 'exposure', exposureMilliEv: 500 } },
+  { label: 'curves', operation: { kind: 'curves', blackPermille: 24, toePermille: -84, midPermille: -18, shoulderPermille: 24, whitePermille: -68 } },
   { label: 'contrast', operation: { kind: 'brightness-contrast', brightnessPermille: 100, contrastPermille: 100 } },
   { label: 'vibrance', operation: { kind: 'vibrance', vibrancePermille: 300, saturationPermille: 100 } },
   { label: 'clarity', operation: { kind: 'clarity', amountPermille: 300, radiusPixels: 3 } },

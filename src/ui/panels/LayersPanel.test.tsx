@@ -1,3 +1,4 @@
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
 
@@ -24,6 +25,7 @@ import { LayersPanel } from './LayersPanel';
 import { LAYER_FIND_TOOLS_COPY as FIND_COPY, LAYER_FIND_TOOLS_THRESHOLD } from './layerFindTools';
 import { LAYER_SELECTION_WORKSPACE_COPY as SELECTION_COPY } from './layerSelectionWorkspaceCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
+import { LAYER_MOVE_COPY } from './layerMoveCopy';
 import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY as ALIGNMENT_COPY } from './layerAlignmentWorkflowCopy';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as STYLE_SELECTION_COPY } from './layerStyleSelectionWorkflowCopy';
@@ -424,7 +426,7 @@ describe('LayersPanel document and row presentation', () => {
     renderPanel();
 
     expect(screen.getByText('No document')).toBeTruthy();
-    expect(screen.getByText('Open or create a document to build a layer stack.')).toBeTruthy();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.layersPhotoBody)).toBeTruthy();
     // With no document the find tools wait behind Find Layers, which carries the search's refusal.
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open or create a document to search layers' }).getAttribute('aria-disabled')).toBe('true');
@@ -629,6 +631,32 @@ describe('LayersPanel document and row presentation', () => {
     // renders the same string and the region stays silent the second time.
     expect(announced()).toBe('2 selected layers hidden.');
     expect(announcedRaw()).not.toBe(firstPress);
+  });
+
+  it('keeps an actual layer row in a bounded panel instead of shrinking its list to zero', () => {
+    installStandardDocument();
+    renderPanel();
+    const viewport = document.querySelector('[data-layer-list-scroll]')!;
+    expect(viewport.parentElement?.className).toContain('min-h-[53px]');
+    expect(document.querySelector('[data-layer-search-query]')?.className).toContain('h-full');
+  });
+
+  it('disables moves at sibling stack boundaries and explains each refusal on focus', async () => {
+    const base = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 32, height: 32 });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 32, height: 32 });
+    installDocument(createDocument({ id: 'boundaries', name: 'Boundaries', width: 32, height: 32,
+      layers: [base, top], activeLayerId: base.id }));
+    renderPanel();
+    const down = screen.getByRole('button', { name: 'Move layer Bottom down' });
+    expect(down.getAttribute('aria-disabled')).toBe('true');
+    expect(down.tabIndex).toBe(0);
+    fireEvent.focus(down);
+    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent', LAYER_MOVE_COPY.atBottom);
+    fireEvent.blur(down);
+    act(() => useEditorStore.getState().setActiveLayer(top.id));
+    const up = screen.getByRole('button', { name: 'Move layer Top up' });
+    expect(up.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Move layer Top down' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('refuses the arrange buttons under a filter, with the same sentence the drag path uses', async () => {
@@ -1243,7 +1271,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     renderPanel();
 
     expect(screen.getByText('No layers yet')).toBeTruthy();
-    expect(screen.getByText('Add a raster layer or group to start building the stack.')).toBeTruthy();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.layersEmptyBody)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Add layer' }));
     expect(useEditorStore.getState().document?.layers).toHaveLength(1);
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('1');

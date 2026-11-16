@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PNG } from 'pngjs';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, askWithdrawLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { REGION_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/regions/regionCopy';
 import { drawCcRegion, expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
@@ -587,7 +587,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     expect(layout.width).toBeGreaterThanOrEqual(359);
     expect(Math.min(...layout.chipHeights)).toBeGreaterThanOrEqual(24);
     await expect(host.getByText(ASK_COPY.firstScreen, { exact: true })).toBeVisible();
-    await expect(host.getByRole('group', { name: ASK_COPY.subjectBackground })).toBeVisible();
+    await expect(host.getByRole('group', { name: ASK_COPY.subjectBackground })).toHaveCount(0);
     await expect(host.getByRole('group', { name: ASK_COPY.withEngine })).toHaveCount(0);
     expect(layout.composerBottom).toBeLessThan(viewport.height);
     await chips.first().focus();
@@ -759,6 +759,7 @@ async function installPortraitMaskFixture(page: Page) {
       import { chooseMarketplaceCutout } from '/src/lib/marketplace/plainBackgroundCutout.ts';
       export async function computeSubjectCutout(pixels, signal, onInference = () => {}) {
         signal.throwIfAborted();
+        globalThis.__askPortraitCutoutInferences = (globalThis.__askPortraitCutoutInferences ?? 0) + 1;
         onInference();
         if (pixels.width !== 1600 || pixels.height !== 1067) throw new Error('Unexpected portrait dimensions');
         const fixture = createSubjectPortrait(pixels.width, pixels.height);
@@ -851,13 +852,32 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     await openFreshEditor(page);
     const source = await importAskPortrait(page);
     const host = await openPublicAsk(page);
+    await expect(host.getByRole('group', { name: ASK_COPY.subjectBackground })).toHaveCount(0);
     const original = await subjectCanvasArtifact(page, testInfo, 'background-original');
     if (viewport.width === 1440) await portraitScreenshots(page, testInfo, 'portrait-original');
+    const subjectLabels = new Set(ASK_SUBJECT_STARTERS.map(starter => starter.label));
+    await expect.poll(async () => {
+      const labels = await host.locator('[data-ask-starter-tiles="recommended"] button:visible').allInnerTexts();
+      return labels.filter(label => subjectLabels.has(label.trim())).length;
+    }, { timeout: 30_000 }).toBe(1);
+    const recommendedLabels = (await host.locator('[data-ask-starter-tiles="recommended"] button:visible').allInnerTexts()).map(label => label.trim());
+    if (!recommendedLabels.includes(ASK_SUBJECT_STARTERS[0]!.label)) {
+      await host.locator('[data-ask-starters] details summary').click();
+    }
+    const blurTile = host.locator('[data-ask-starter-tiles] button').filter({ hasText: ASK_SUBJECT_STARTERS[0]!.label }).first();
+    await expect(blurTile).toBeVisible({ timeout: 30_000 });
+    await expect(blurTile.locator('[data-ask-starter-thumb="ready"]')).toBeVisible();
+    await expect(blurTile.locator('[data-ask-starter-split="true"]')).toBeVisible();
+    await blurTile.scrollIntoViewIfNeeded();
+    const inferencesBeforeClick = await page.evaluate(() => (globalThis as { __askPortraitCutoutInferences?: number }).__askPortraitCutoutInferences ?? 0);
     const started = Date.now();
-    await host.locator('[data-ask-composer="true"]').fill('blur the background');
-    await host.locator('form button[type="submit"]').click();
+    await blurTile.click();
     await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled({ timeout: 90_000 });
     const firstDraftMilliseconds = Date.now() - started;
+    if (process.env.ASK_PORTRAIT_REAL_MODEL !== '1') {
+      expect(inferencesBeforeClick).toBe(1);
+      expect(await page.evaluate(() => (globalThis as { __askPortraitCutoutInferences?: number }).__askPortraitCutoutInferences ?? 0)).toBe(1);
+    }
     expect(await readPortraitDocument(page)).toEqual(source);
     const first = await subjectCanvasArtifact(page, testInfo, 'background-draft');
     expect(first.hash).not.toBe(original.hash);

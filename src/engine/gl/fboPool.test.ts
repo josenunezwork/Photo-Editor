@@ -96,4 +96,26 @@ describe('FboPool ownership', () => {
     expect(mocks.created[0]?.destroy).toHaveBeenCalledTimes(1);
     expect(mocks.created[1]?.destroy).toHaveBeenCalledTimes(1);
   });
+
+  it('releases every idle framebuffer at once and leaves leases and later reuse intact', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+    const idleA = pool.acquire(8, 8), idleB = pool.acquire(4, 4), leased = pool.acquire(8, 8);
+    pool.release(idleA);
+    pool.release(idleB);
+
+    pool.releaseIdle();
+
+    expect(mocks.created[0]?.destroy).toHaveBeenCalledTimes(1);
+    expect(mocks.created[1]?.destroy).toHaveBeenCalledTimes(1);
+    expect(mocks.created[2]?.destroy).not.toHaveBeenCalled();
+    expect(pool.allocationStats()).toMatchObject({ acquired: 1, idle: 0, idleBytes: 0 });
+    // A destroyed framebuffer is never handed out again.
+    expect(pool.acquire(8, 8)).not.toBe(idleA);
+    pool.release(leased);
+    expect(pool.acquire(8, 8)).toBe(leased);
+    pool.dispose();
+    expect(mocks.created[0]?.destroy).toHaveBeenCalledTimes(1);
+    expect(mocks.created[1]?.destroy).toHaveBeenCalledTimes(1);
+  });
 });

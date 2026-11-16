@@ -780,4 +780,45 @@ describe('fuzzy selection coverage normalization', () => {
     // reinstates the per-computation mask copy this module exists to avoid.
     expect(source).not.toContain('createSelectionFromMask(');
   });
+
+  it('publishes an async cold-hover preview and never makes a transient null sticky at the same point', async () => {
+    let nextFrameId = 1;
+    const frames = new Map<number, () => void>();
+    const published: Array<string | null> = [];
+    let attempt = 0;
+
+    const scheduler = createWandPreviewScheduler({
+      cancelFrame: (id) => {
+        frames.delete(id);
+      },
+      compute: async () => {
+        attempt += 1;
+        await Promise.resolve();
+        return attempt === 1 ? null : 'warm-preview';
+      },
+      publish: (result) => {
+        published.push(result);
+      },
+      requestFrame: (cb) => {
+        const id = nextFrameId++;
+        frames.set(id, cb);
+        return id;
+      },
+    });
+
+    const req = { dedupePoint: { x: 100, y: 80 }, key: 'doc:1', point: { x: 100, y: 80 } };
+    scheduler.request(req);
+    frames.get(1)?.();
+    frames.delete(1);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(published).toEqual([null]);
+
+    // Retrying the exact same stationary point after a transient null must not be dropped by lastStarted deduplication.
+    scheduler.request(req);
+    expect(frames.size).toBe(1);
+    frames.get(2)?.();
+    frames.delete(2);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(published).toEqual([null, 'warm-preview']);
+  });
 });

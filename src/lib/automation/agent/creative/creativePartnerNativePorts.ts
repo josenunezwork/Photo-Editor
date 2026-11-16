@@ -17,6 +17,7 @@ export interface CreativePartnerNativeEnvironmentV1 {
 export interface CreativePartnerResourceOwnerV1 {
   readonly retainedMemoryBytes: number;
   prepare(): boolean;
+  prepareAsync?(signal?: AbortSignal): Promise<boolean>;
   verifyInstalled(): boolean;
   rollbackUnpublished(): boolean;
   undo(): void;

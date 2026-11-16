@@ -33,7 +33,6 @@
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import type { PixelBuffer } from '@/lib/export/encode';
-import { openImageFile } from '@/lib/image/open';
 import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
@@ -305,7 +304,7 @@ async function readHandleMeta(file: File, kind: IngestKind): Promise<HandleMeta>
   switch (kind) {
     case 'raster': {
       // Decode straight to the thumbnail edge — the handle keeps the full pixels.
-      const opened = await openImageFile(file, { maxTextureSize: THUMBNAIL_MAX_EDGE });
+      const opened = await (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: THUMBNAIL_MAX_EDGE });
       return {
         title,
         width: opened.originalWidth,
@@ -376,7 +375,7 @@ async function readSnapshot(file: File, kind: IngestKind): Promise<SnapshotDecod
 }
 
 async function readRasterSnapshot(file: File, title: string): Promise<SnapshotDecode> {
-  const opened = await openImageFile(file);
+  const opened = await (await import('@/lib/image/open')).openImageFile(file);
   const composite = opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height);
   const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height });
   const document = createDocument({ name: title, width: opened.width, height: opened.height, layers: [layer], activeLayerId: layer.id });

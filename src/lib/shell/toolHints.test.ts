@@ -78,18 +78,10 @@ describe('toolHintText', () => {
     expect(toolHintText('heal', { ...rasterContext, editingMask: true })).toBe('Select an unlocked raster layer to heal.');
   });
 
-  // Heal's begin handler returns `{ kind: 'handled' }` after one bounded spot,
-  // so there is no session and no drag. The hint promised a drag anyway.
-  it('describes the Healing Brush as the single click it actually applies', () => {
+  it('describes continuous healing and automatic Spot Heal', () => {
     expect(toolHintText('heal', rasterContext)).toBe(HEAL_TOOL_HINT);
-    expect(toolHintText('heal', rasterContext)).not.toContain('drag');
-  });
-
-  // docs/manual/painting.md publishes this exact sentence as "the tool hint".
-  // Pinned byte-for-byte, curly apostrophe included, so the shipped hint and the
-  // manual cannot drift apart.
-  it('quotes the manual’s heal sentence verbatim', () => {
-    expect(HEAL_TOOL_HINT).toBe('Click once to repair one bounded spot; Alt-click or Set source pins that spot’s source manually.');
+    expect(HEAL_TOOL_HINT).toContain('Drag');
+    expect(HEAL_TOOL_HINT).toContain('Spot Heal');
   });
 
   it('guides effect brushes to raster-layer pixels', () => {

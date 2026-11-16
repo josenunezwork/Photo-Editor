@@ -17,6 +17,7 @@ import {
   layerToDocumentPoint,
   nearestLayerGroup,
   sourceSelectionToDocument,
+  sourceSelectionToDocumentOwned,
   sourceToDocumentPoint,
   sourceToLayerPoint,
   tryDocumentToLayerPoint,
@@ -349,5 +350,74 @@ describe('layer ancestry helpers', () => {
 
     nested.visible = false;
     expect(layerHasVisibleAncestry(document, layer)).toBe(false);
+  });
+});
+
+describe('integer-translated and identity selection mapping fast paths', () => {
+  it('returns the owned selection directly without copying on identity source-to-document geometry', () => {
+    const layer = createRasterLayer({
+      name: 'Identity',
+      width: 7,
+      height: 5,
+      sourceSize: { w: 7, h: 5 },
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+    });
+    const owned = createSelectionFromMask(7, 5, new Float32Array(35).map((_, i) => (i % 3 === 0 ? 0.75 : 0)));
+    expect(sourceSelectionToDocumentOwned(owned, layer, { width: 7, height: 5 })).toBe(owned);
+
+    const cloned = sourceSelectionToDocument(owned, layer, { width: 7, height: 5 });
+    expect(cloned).not.toBe(owned);
+    expect(cloned.data).not.toBe(owned.data);
+    expect(Array.from(cloned.data)).toEqual(Array.from(owned.data));
+    expect(cloned.bounds).toEqual(owned.bounds);
+  });
+
+  it('matches bilinear resampling across positive, negative, and partially clipped integer offsets', () => {
+    const maskData = new Float32Array(9 * 7);
+    for (let y = 1; y < 6; y += 1) {
+      for (let x = 2; x < 8; x += 1) {
+        maskData[y * 9 + x] = ((x + y * 3) % 5) / 4;
+      }
+    }
+    const local = createSelectionFromMask(9, 7, maskData);
+
+    for (const offset of [{ x: 0, y: 0 }, { x: 3, y: 2 }, { x: -4, y: -3 }, { x: 8, y: 6 }]) {
+      const intLayer = createRasterLayer({
+        name: 'Int',
+        width: 9,
+        height: 7,
+        sourceSize: { w: 9, h: 7 },
+        offset,
+        rotation: 0,
+      });
+      // Compare against a tiny-angle equivalent via quad corners of the exact translated box
+      const ox = offset.x;
+      const oy = offset.y;
+      const quadEquiv = {
+        ...intLayer,
+        quad: {
+          corners: [
+            { x: ox, y: oy },
+            { x: ox + 9, y: oy },
+            { x: ox + 9, y: oy + 7 },
+            { x: ox, y: oy + 7 },
+          ] as const,
+        },
+      };
+      const viaFast = sourceSelectionToDocument(local, intLayer, { width: 13, height: 11 });
+      const viaQuad = sourceSelectionToDocument(local, quadEquiv, { width: 13, height: 11 });
+      expect(viaFast.bounds).toEqual(viaQuad.bounds);
+      viaFast.data.forEach((v, idx) => {
+        expect(v).toBeCloseTo(viaQuad.data[idx] ?? 0, 5);
+      });
+
+      const docBackFast = documentSelectionToSource(viaFast, intLayer);
+      const docBackQuad = documentSelectionToSource(viaFast, quadEquiv);
+      expect(docBackFast.bounds).toEqual(docBackQuad.bounds);
+      docBackFast.data.forEach((v, idx) => {
+        expect(v).toBeCloseTo(docBackQuad.data[idx] ?? 0, 5);
+      });
+    }
   });
 });

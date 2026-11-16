@@ -884,7 +884,7 @@ describe('CR4 — the row-annotation slot', () => {
   });
 });
 
-describe('HistoryPanel snapshot toast copy', () => {
+describe('HistoryPanel bookmark toast copy', () => {
   /**
    * AGENTS.md binds curly quotes for every quoted name, and the same file's
    * recipe toast already shipped the correct form — these four were the last
@@ -893,7 +893,7 @@ describe('HistoryPanel snapshot toast copy', () => {
    * same section: a test that quotes the string cannot catch a punctuation
    * change, because the change lands in both places at once.
    */
-  it('quotes a snapshot name the way the rest of the product does', () => {
+  it('quotes a bookmark name the way the rest of the product does', () => {
     for (const sentence of [
       historySnapshotCreatedToast('Sky tone'),
       historySnapshotRenamedToast('Sky tone'),
@@ -906,15 +906,15 @@ describe('HistoryPanel snapshot toast copy', () => {
     }
   });
 
-  it('creates a snapshot through the panel and toasts with that exact helper', async () => {
+  it('creates a bookmark through the panel and toasts with that exact helper', async () => {
     const user = userEvent.setup();
     const showToast = vi.fn();
     const actions = {
-      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,snapshot' })),
+      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,bookmark' })),
       previewHistorySnapshot: vi.fn(),
       showToast,
     } as unknown as CanvasActions;
-    const document = createBlankDocument(8, 8, 'Snapshot copy');
+    const document = createBlankDocument(8, 8, 'Bookmark copy');
     useEditorStore.getState().setDocument(document);
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
 
@@ -927,63 +927,63 @@ describe('HistoryPanel snapshot toast copy', () => {
     );
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    const nameField = screen.getByLabelText('History snapshot name');
+    const nameField = screen.getByLabelText('History bookmark name');
     await user.clear(nameField);
     await user.type(nameField, 'Sky tone');
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
 
     // The render site must reach the helper, not a second copy of the sentence.
     expect(showToast).toHaveBeenCalledWith(historySnapshotCreatedToast('Sky tone'), 'success');
   });
 });
 
-describe('HistoryPanel snapshot and action continuity', () => {
-  it('confirms a return only after native History reaches the snapshot state', async () => {
+describe('HistoryPanel bookmark and action continuity', () => {
+  it('confirms a return only after native History reaches the bookmark state', async () => {
     const user = userEvent.setup();
     const showToast = vi.fn();
     const actions = {
-      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,snapshot' })),
+      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,bookmark' })),
       previewHistorySnapshot: vi.fn(),
       showToast,
     } as unknown as CanvasActions;
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot confirmed return'));
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark confirmed return'));
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
     render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><TooltipProvider><HistoryPanel /></TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    await user.clear(screen.getByLabelText('History snapshot name'));
-    await user.type(screen.getByLabelText('History snapshot name'), 'Paint pass');
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.clear(screen.getByLabelText('History bookmark name'));
+    await user.type(screen.getByLabelText('History bookmark name'), 'Paint pass');
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
     act(() => useEditorStore.getState().commitCompletedResourceCommand('Later edit', () => undefined, () => undefined));
 
-    await user.click(screen.getByRole('button', { name: 'Jump to snapshot: Paint pass, State 2 · Paint stroke' }));
+    await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Paint pass, State 2 · Paint stroke' }));
 
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(showToast).toHaveBeenCalledWith(historySnapshotJumpedToast('Paint pass'), 'success');
   });
 
-  it('does not report success when native History returns without moving to the snapshot', async () => {
+  it('does not report success when native History returns without moving to the bookmark', async () => {
     const user = userEvent.setup();
     const showToast = vi.fn();
     const actions = {
-      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,snapshot' })),
+      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,bookmark' })),
       previewHistorySnapshot: vi.fn(),
       showToast,
     } as unknown as CanvasActions;
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot unchanged return'));
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark unchanged return'));
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
     render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><TooltipProvider><HistoryPanel /></TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    await user.clear(screen.getByLabelText('History snapshot name'));
-    await user.type(screen.getByLabelText('History snapshot name'), 'Paint pass');
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.clear(screen.getByLabelText('History bookmark name'));
+    await user.type(screen.getByLabelText('History bookmark name'), 'Paint pass');
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
     act(() => useEditorStore.getState().undo());
     const nativeJump = useEditorStore.getState().jumpToHistory;
     const jumpToHistory = vi.fn();
     useEditorStore.setState({ jumpToHistory });
 
-    await user.click(screen.getByRole('button', { name: 'Jump to snapshot: Paint pass, State 2 · Paint stroke' }));
+    await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Paint pass, State 2 · Paint stroke' }));
 
     expect(jumpToHistory).toHaveBeenCalledOnce();
     expect(showToast).not.toHaveBeenCalledWith(historySnapshotJumpedToast('Paint pass'), 'success');
@@ -992,12 +992,12 @@ describe('HistoryPanel snapshot and action continuity', () => {
 
   it('keeps a create draft when its reviewed History changes, then preserves the selected retained state on refresh', async () => {
     const user = userEvent.setup();
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot source drift'));
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark source drift'));
     useEditorStore.getState().commitCompletedResourceCommand('First edit', () => undefined, () => undefined);
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    const nameField = screen.getByLabelText('History snapshot name') as HTMLInputElement;
+    const nameField = screen.getByLabelText('History bookmark name') as HTMLInputElement;
     await user.clear(nameField);
     await user.type(nameField, 'Kept name');
     act(() => {
@@ -1006,58 +1006,58 @@ describe('HistoryPanel snapshot and action continuity', () => {
 
     expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe(HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE);
     expect(nameField.value).toBe('Kept name');
-    expect((screen.getByRole('button', { name: 'Create Snapshot' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Create Bookmark' }) as HTMLButtonElement).disabled).toBe(true);
 
     await user.click(screen.getByRole('button', { name: HISTORY_SNAPSHOT_REFRESH_LABEL }));
     expect(nameField.value).toBe('Kept name');
     expect(screen.getByText('Reviewed state: State 2 · First edit')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
 
-    expect(screen.getByRole('button', { name: 'Jump to snapshot: Kept name, State 2 · First edit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Jump to bookmark: Kept name, State 2 · First edit' })).toBeTruthy();
   });
 
   it('retires a pending create review when its document departs and does not reuse its name', async () => {
     const user = userEvent.setup();
-    const original = createBlankDocument(8, 8, 'Snapshot departure');
+    const original = createBlankDocument(8, 8, 'Bookmark departure');
     useEditorStore.getState().setDocument(original);
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    const nameField = screen.getByLabelText('History snapshot name') as HTMLInputElement;
+    const nameField = screen.getByLabelText('History bookmark name') as HTMLInputElement;
     await user.clear(nameField);
     await user.type(nameField, 'Departed name');
     act(() => useEditorStore.getState().setDocument(null));
 
-    expect(screen.queryByRole('dialog', { name: 'Create History Snapshot' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Create History Bookmark' })).toBeNull();
     expect(useEditorStore.getState().document).toBeNull();
 
     act(() => useEditorStore.getState().setDocument(original));
-    expect(screen.queryByRole('dialog', { name: 'Create History Snapshot' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Create History Bookmark' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Departed name/ })).toBeNull();
   });
 
-  it('reports a snapshot return as unconfirmed when native History does not reach its anchor', async () => {
+  it('reports a bookmark return as unconfirmed when native History does not reach its anchor', async () => {
     const user = userEvent.setup();
     const showToast = vi.fn();
     const actions = {
-      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,snapshot' })),
+      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,bookmark' })),
       previewHistorySnapshot: vi.fn(),
       showToast,
     } as unknown as CanvasActions;
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot jump outcome'));
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark jump outcome'));
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
     render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><TooltipProvider><HistoryPanel /></TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    await user.clear(screen.getByLabelText('History snapshot name'));
-    await user.type(screen.getByLabelText('History snapshot name'), 'Current edit');
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.clear(screen.getByLabelText('History bookmark name'));
+    await user.type(screen.getByLabelText('History bookmark name'), 'Current edit');
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
     act(() => useEditorStore.getState().undo());
 
     const nativeJump = useEditorStore.getState().jumpToHistory;
     const jumpToHistory = vi.fn(() => { throw new Error('native jump failed'); });
     useEditorStore.setState({ jumpToHistory });
-    await user.click(screen.getByRole('button', { name: 'Jump to snapshot: Current edit, State 2 · Paint stroke' }));
+    await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Current edit, State 2 · Paint stroke' }));
 
     expect(jumpToHistory).toHaveBeenCalledOnce();
     expect(showToast).not.toHaveBeenCalledWith(expect.stringMatching(/Jumped to history snapshot/), 'success');
@@ -1096,36 +1096,36 @@ describe('HistoryPanel snapshot and action continuity', () => {
     });
   });
 
-  it('moves focus to the nearest remaining snapshot after deleting the focused row', async () => {
+  it('moves focus to the nearest remaining bookmark after deleting the focused row', async () => {
     const user = userEvent.setup();
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot deletion focus'));
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark deletion focus'));
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
 
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    await user.clear(screen.getByLabelText('History snapshot name'));
-    await user.type(screen.getByLabelText('History snapshot name'), 'First snapshot');
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.clear(screen.getByLabelText('History bookmark name'));
+    await user.type(screen.getByLabelText('History bookmark name'), 'First bookmark');
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    await user.clear(screen.getByLabelText('History snapshot name'));
-    await user.type(screen.getByLabelText('History snapshot name'), 'Second snapshot');
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.clear(screen.getByLabelText('History bookmark name'));
+    await user.type(screen.getByLabelText('History bookmark name'), 'Second bookmark');
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
 
-    const deleteSecond = screen.getByRole('button', { name: 'Delete snapshot Second snapshot' });
+    const deleteSecond = screen.getByRole('button', { name: 'Delete bookmark Second bookmark' });
     deleteSecond.focus();
     await user.click(deleteSecond);
 
     await waitFor(() => {
       expect(globalThis.document.activeElement).toBe(screen.getByRole('button', {
-        name: 'Current snapshot: First snapshot, State 2 · Paint stroke',
+        name: 'Current bookmark: First bookmark, State 2 · Paint stroke',
       }));
     });
   });
 
-  it('keeps a rename draft until submit, then explains a snapshot lost to a new history branch', async () => {
+  it('keeps a rename draft until submit, then explains a bookmark lost to a new history branch', async () => {
     const user = userEvent.setup();
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot branch'));
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark branch'));
     useEditorStore.getState().commitCompletedResourceCommand('Original edit', () => undefined, () => undefined);
     render(<>
       <section id="canvas-workspace" tabIndex={-1} />
@@ -1133,11 +1133,11 @@ describe('HistoryPanel snapshot and action continuity', () => {
     </>);
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    await user.clear(screen.getByLabelText('History snapshot name'));
-    await user.type(screen.getByLabelText('History snapshot name'), 'Original snapshot');
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
-    await user.click(screen.getByRole('button', { name: 'Rename snapshot Original snapshot' }));
-    const nameField = screen.getByLabelText('History snapshot name') as HTMLInputElement;
+    await user.clear(screen.getByLabelText('History bookmark name'));
+    await user.type(screen.getByLabelText('History bookmark name'), 'Original bookmark');
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
+    await user.click(screen.getByRole('button', { name: 'Rename bookmark Original bookmark' }));
+    const nameField = screen.getByLabelText('History bookmark name') as HTMLInputElement;
     await user.clear(nameField);
     await user.type(nameField, 'Draft rename');
 
@@ -1148,7 +1148,7 @@ describe('HistoryPanel snapshot and action continuity', () => {
     expect(nameField.value).toBe('Draft rename');
     await user.click(screen.getByRole('button', { name: 'Save Name' }));
 
-    expect(screen.queryByRole('dialog', { name: 'Rename History Snapshot' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Rename History Bookmark' })).toBeNull();
     expect(screen.getByText(HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE)).not.toBeNull();
     await waitFor(() => expect(globalThis.document.activeElement).toBe(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL)));
   });
@@ -1163,8 +1163,8 @@ describe('HistoryPanel snapshot and action continuity', () => {
     </>);
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
-    await user.click(screen.getByRole('button', { name: /Rename snapshot/ }));
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
+    await user.click(screen.getByRole('button', { name: /Rename bookmark/ }));
     act(() => {
       useEditorStore.getState().undo();
       useEditorStore.getState().commitCompletedResourceCommand('Different edit', () => undefined, () => undefined);
@@ -1185,7 +1185,7 @@ describe('HistoryPanel snapshot and action continuity', () => {
     expect(globalThis.document.activeElement).toBe(copy);
   });
 
-  it('retains snapshot changes through a panel remount and says when storage is unavailable', async () => {
+  it('retains bookmark changes through a panel remount and says when storage is unavailable', async () => {
     const user = userEvent.setup();
     const document = createBlankDocument(8, 8, 'Runtime-only remount ' + Date.now().toString());
     const getItem = vi.spyOn(globalThis.localStorage, 'getItem').mockImplementation(() => {
@@ -1199,16 +1199,16 @@ describe('HistoryPanel snapshot and action continuity', () => {
 
     const view = render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    await user.clear(screen.getByLabelText('History snapshot name'));
-    await user.type(screen.getByLabelText('History snapshot name'), 'Runtime snapshot');
-    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+    await user.clear(screen.getByLabelText('History bookmark name'));
+    await user.type(screen.getByLabelText('History bookmark name'), 'Runtime bookmark');
+    await user.click(screen.getByRole('button', { name: 'Create Bookmark' }));
 
     expect(screen.getByText(HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE)).toBeTruthy();
     view.rerender(<CanvasActionsProvider><TooltipProvider><div /></TooltipProvider></CanvasActionsProvider>);
     view.rerender(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
     expect(screen.getByRole('button', {
-      name: 'Current snapshot: Runtime snapshot, State 2 · Paint stroke',
+      name: 'Current bookmark: Runtime bookmark, State 2 · Paint stroke',
     })).toBeTruthy();
     expect(screen.getByText(HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE)).toBeTruthy();
     getItem.mockRestore();
@@ -1316,18 +1316,18 @@ describe('HistoryPanel accessible names', () => {
   });
 });
 
-describe('Snapshots read in one sentence and one line', () => {
+describe('History Bookmarks read in one sentence and one line', () => {
   it('shows the one-sentence explainer and a one-line empty state beside New', () => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot calm'));
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark calm'));
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
-    const section = screen.getByRole('region', { name: 'Snapshots' });
+    const section = screen.getByRole('region', { name: 'History Bookmarks' });
     expect(within(section).getByText(HISTORY_SNAPSHOT_EXPLAINER)).toBeTruthy();
     expect(within(section).getByText(HISTORY_SNAPSHOT_EMPTY_BODY)).toBeTruthy();
     expect(within(section).getByRole('button', { name: HISTORY_SNAPSHOT_CREATE_LABEL })).toBeTruthy();
   });
 
-  it('keeps every fact of the snapshot explanation in one sentence', () => {
+  it('keeps every fact of the bookmark explanation in one sentence', () => {
     // One sentence: a single terminal period and no sentence joiner.
     expect(HISTORY_SNAPSHOT_EXPLAINER.match(/[.;!?]/g)).toEqual(['.']);
     expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/retained Undo or Redo state/);

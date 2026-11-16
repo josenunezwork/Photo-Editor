@@ -1,7 +1,7 @@
 import { embeddedSourceBytes } from '@/model/EmbeddedSource';
 import type { Document } from '@/model/Document';
 import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
-import { embeddedColorProfileRetainedBytes } from '@/lib/image/colorProfile';
+import { embeddedColorProfileRetainedBytes } from '@/lib/image/documentColorSettings';
 import { layerSourceSize } from '@/model/Layer';
 import { selectionRetainedBytes } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';

@@ -1,3 +1,4 @@
+import type { StrokeCoverageReader } from '@/engine/gl/rawTextureTileSnapshot';
 import { clamp01, createSelectionFromMask, type Selection } from '@/model/Selection';
 
 import type { BrushSample, BrushStroke, PaintToolKind, StrokeDirtyRect } from './brush';
@@ -73,13 +74,14 @@ export function composeQuickMaskSelection(
   base: Selection | null,
   docWidth: number,
   docHeight: number,
-  coverage: Float32Array,
+  coverage: Float32Array | StrokeCoverageReader,
   gray: number,
   kind: PaintToolKind,
   opacity: number,
   dirtyRect: StrokeDirtyRect | null,
 ): Selection | null {
-  if (coverage.length !== docWidth * docHeight) {
+  const coverageSize = coverage instanceof Float32Array ? coverage.length : coverage.width * coverage.height;
+  if (coverageSize !== docWidth * docHeight) {
     throw new Error('Quick mask coverage size does not match the document dimensions.');
   }
 
@@ -96,12 +98,23 @@ export function composeQuickMaskSelection(
   const x1 = Math.min(docWidth, rect.x + rect.w);
   const y1 = Math.min(docHeight, rect.y + rect.h);
 
-  for (let y = y0; y < y1; y += 1) {
-    const row = y * docWidth;
+  if (coverage instanceof Float32Array) {
+    for (let y = y0; y < y1; y += 1) {
+      const row = y * docWidth;
 
-    for (let x = x0; x < x1; x += 1) {
-      const index = row + x;
-      result[index] = composeQuickMaskValue(result[index] ?? 0, coverage[index] ?? 0, gray, kind, opacityFraction);
+      for (let x = x0; x < x1; x += 1) {
+        const index = row + x;
+        result[index] = composeQuickMaskValue(result[index] ?? 0, coverage[index] ?? 0, gray, kind, opacityFraction);
+      }
+    }
+  } else {
+    for (let y = y0; y < y1; y += 1) {
+      const row = y * docWidth;
+
+      for (let x = x0; x < x1; x += 1) {
+        const index = row + x;
+        result[index] = composeQuickMaskValue(result[index] ?? 0, coverage.coverageAt(x, y), gray, kind, opacityFraction);
+      }
     }
   }
 

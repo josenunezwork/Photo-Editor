@@ -91,7 +91,13 @@ export const AUTOMATION_RECIPE_SCHEMA = {
                 properties: {
                   background: { type: 'string', enum: ['transparent', 'white', 'black'] },
                   fileSuffix: { type: 'string', minLength: 1 },
-                  format: { type: 'string', enum: ['png', 'jpeg', 'webp'] },
+                  format: { type: 'string', enum: ['png', 'jpeg', 'webp', 'avif', 'tiff', 'bmp', 'pdf'] },
+                  preset: { type: 'string', enum: ['web', 'full-quality'] },
+                  metadataPolicy: { type: 'string', enum: ['keep', 'strip-location', 'strip-all'] },
+                  resize: { oneOf: [
+                    { type: 'object', required: ['mode', 'value'], additionalProperties: false, properties: { mode: { enum: ['long-edge', 'percent'] }, value: { type: 'number', exclusiveMinimum: 0 } } },
+                    { type: 'object', required: ['mode', 'width', 'height'], additionalProperties: false, properties: { mode: { const: 'pixels' }, width: { type: 'integer', minimum: 1 }, height: { type: 'integer', minimum: 1 } } },
+                  ] },
                   quality: { type: 'number', exclusiveMinimum: 0, maximum: 1 },
                   scale: { type: 'number', exclusiveMinimum: 0 },
                 },

@@ -44,7 +44,7 @@ export interface ExportEstimateEligibility {
 }
 
 export const EXPORT_WORKSPACE_PRESETS_STORAGE_KEY = 'gimpshop:export-workspace-presets';
-export const EXPORT_ESTIMATE_MAX_PIXELS = 16_000_000;
+export const EXPORT_ESTIMATE_MAX_PIXELS = 64_000_000;
 export const MAX_EXPORT_QUEUE_ITEMS = 8;
 export const MIN_EXPORT_SCALE = 0.01;
 export const MAX_EXPORT_SCALE = 8;
@@ -216,17 +216,11 @@ export function exportEstimateEligibility(
     return { eligible: false, reason: validationError };
   }
 
-  const dimensions = exportTargetDimensions(sourceWidth, sourceHeight, scale);
-  const sourcePixels = (sourceWidth ?? 0) * (sourceHeight ?? 0);
-  const targetPixels = (dimensions.width ?? 0) * (dimensions.height ?? 0);
-
-  if (sourcePixels > EXPORT_ESTIMATE_MAX_PIXELS || targetPixels > EXPORT_ESTIMATE_MAX_PIXELS) {
-    return {
-      eligible: false,
-      reason: 'Measured size is skipped above 16 megapixels to keep the editor responsive.',
-    };
+  const target = exportTargetDimensions(sourceWidth, sourceHeight, scale);
+  if ((sourceWidth ?? 0) * (sourceHeight ?? 0) > EXPORT_ESTIMATE_MAX_PIXELS
+    || (target.width ?? 0) * (target.height ?? 0) > EXPORT_ESTIMATE_MAX_PIXELS) {
+    return { eligible: false, reason: 'Full-file preview is unavailable above 64 megapixels. Export is still available.' };
   }
-
   return {
     eligible: true,
     reason: 'Measured from a full-resolution compositor snapshot using the selected encoder settings.',

@@ -26,6 +26,41 @@ The legacy reviewed Agent Run and Autopilot workspace is retired under [ADR 0101
 
 ## Shipped And Local-First
 
+### Crop And Straighten
+
+**Status:** shipped; automatic angle detection is a proposal with scene-dependent accuracy.
+
+**What works:** Crop retains its aspect presets and adds session custom ratios and orientation.
+The preview dims the outside, shows thirds and integer pixel dimensions, and supports arrow nudges,
+Enter, Escape and double-click. Straighten previews through layer geometry; Apply publishes the
+rotation and crop as one undoable command without baking raster sources. Empty corners are
+constrained by default. Auto searches a bounded local sample for horizontal or vertical lines;
+the person reviews its angle before applying. No image or words leave the device.
+
+**Boundary:** Auto searches ±15° and can mistake terrain or perspective edges for level axes;
+the slider and horizon-line gesture remain available. Straightening is unavailable with group
+or adjustment masks. The document model retains source pixels but has no stored crop node or
+pre-crop frame: Undo restores the earlier frame; reopening Crop starts from the current canvas.
+See [ADR 0134](adr/0134-crop-straighten-geometry.md),
+[geometry tests](../src/tools/cropGeometry.test.ts) and the
+[crop browser spec](../tests/e2e/cropfeel.editor-canary.spec.ts).
+
+### Raster Export Preview
+
+**Status:** shipped, with explicit preview limits
+
+**What works:** File ▸ Export for Web opens one dialog for PNG, JPEG, WebP, supported AVIF, TIFF, BMP and PDF.
+Worker encoding keeps the form responsive. Up to 64 MP source and output, a full encoded file supplies its exact
+size and a scrollable 100% preview. Large document previews first show an explicitly approximate size from a
+small region. Long-edge, percent and proportional width/height controls share an alpha-aware linear-light
+resampler; For Web and Full Quality presets and per-format last-used settings stay local. Recipe export steps
+also accept resize, preset and metadata-policy options. See [ADR 0138](adr/0138-responsive-raster-export.md).
+
+**Boundary:** TIFF, PDF and 16-bit TIFF use labelled source previews; 16-bit TIFF does not claim an encoded size.
+Above 64 MP the preview remains bounded while export remains available. Output is sRGB; source profiles and
+location/camera metadata are never copied. Keep and Strip location retain only explicitly authored copyright
+fields. Strip all omits those fields. A browser download request does not prove where a file was saved.
+
 ### Smart Objects
 
 **Status:** shipped

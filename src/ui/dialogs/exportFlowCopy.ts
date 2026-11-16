@@ -1,0 +1,15 @@
+export const EXPORT_FLOW_COPY = {
+  actualPixels: '100% — actual pixels',
+  fit: 'Fit preview',
+  regionEstimate: 'Estimate from a small region. Preparing the exact file size…',
+  web: 'For Web',
+  full: 'Full Quality',
+  metadata: 'Metadata',
+  keep: 'Keep authorship',
+  stripLocation: 'Strip location',
+  stripAll: 'Strip all',
+  privacy: 'Source location, camera details and timestamps are never copied. Only the authorship fields below can be kept.',
+  color: 'Colour: sRGB for screens and the web. The original colour profile is not copied.',
+  resampler: 'Resize keeps the proportions and uses high-quality smoothing.',
+  longEdge: 'Long edge',
+};

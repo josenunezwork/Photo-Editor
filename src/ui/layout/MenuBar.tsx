@@ -37,7 +37,7 @@ import {
   TOOL_SHORTCUTS,
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
-import { commandPaletteLauncherMeta, commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { commandPaletteLauncherMeta, commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   contextualActionBarVisibilityMeta,
   runContextualActionBarSuggestion,
@@ -3123,7 +3123,6 @@ export function MenuBar() {
             commandId: 'editor.select.subject',
             label: 'Subject',
             sideEffect: 'reversible-edit',
-            opensDialog: true,
             disabled: !hasDocument,
             disabledReason: 'Open or create a document before selecting a subject',
             onSelect: () => actions?.openLocalSegmentationSelection('subject'),
@@ -3132,7 +3131,6 @@ export function MenuBar() {
             commandId: 'editor.select.background',
             label: 'Background',
             sideEffect: 'reversible-edit',
-            opensDialog: true,
             disabled: !hasDocument,
             disabledReason: 'Open or create a document before selecting a background',
             onSelect: () => actions?.openLocalSegmentationSelection('background'),
@@ -3551,6 +3549,7 @@ export function MenuBar() {
           ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
           id: automation?.id ?? item.commandId ?? `human:${menu.label}:${title}`,
           title,
+          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : {}),
           group: menu.label,
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
@@ -3568,6 +3567,7 @@ export function MenuBar() {
     for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
       paletteCommands.push({
         id: `tool:${toolId}`,
+        actionKey: `tool:${toolId}`,
         title: commandPaletteToolTitle(toolId, TOOL_LABELS[toolId]),
         group: 'Tools',
         shortcut: TOOL_SHORTCUTS[toolId],
@@ -3637,6 +3637,7 @@ export function MenuBar() {
           : { ...command, ...availability };
       })
     : paletteCommands), [hasDocument, hubOpen, paletteCommands]);
+  const searchPaletteCommands = useMemo(() => uniquePaletteActions(hubScopedPaletteCommands), [hubScopedPaletteCommands]);
   // Annotation placement and visibility deliberately stay out of the
   // agent-facing catalog. They remain in this palette list for the operator.
   const agentSafePaletteCommands = useMemo(
@@ -3819,7 +3820,7 @@ export function MenuBar() {
       {commandPaletteOpen ? (
           <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening command palette…</p>}>
             <CommandPalette
-              commands={hubScopedPaletteCommands}
+              commands={searchPaletteCommands}
               contextualSuggestions={contextualSuggestions}
               experienceMode={experienceMode}
               hasDocument={hasDocument}
