@@ -1,0 +1,205 @@
+import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackground';
+import {
+  autoCorrectionKind,
+  type PhotoStatistics,
+} from '@/lib/automation/agent/creativePartner/photoStatistics';
+import {
+  interpretCreativeAssignmentLocallyV1,
+  isCreativeAssignmentInspectionQuestionV1,
+  type CreativeAssignmentConversationV1,
+} from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import {
+  describeAlreadySatisfiedReplyV1,
+  describeCreativeAssignmentFallbackHintV1,
+  describeCreativeAssignmentHintV1,
+  describeCreativeAssignmentInspectionV1,
+} from '@/lib/automation/agent/creativePartner/replyLine';
+import type {
+  CreativeAssignmentBriefV1,
+  CreativeAssignmentGraphV1,
+  CreativeAssignmentRefusalV1,
+  CreativeAssignmentSourceV1,
+} from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentReplyV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type { Document } from '@/model/Document';
+
+const UNREAD_FAST_PATH_DIGEST = '0'.repeat(64);
+
+export type InitialLocalSubmissionFastPathV1 =
+  | {
+      readonly kind: 'instant-global-preview';
+      readonly graph: CreativeAssignmentGraphV1;
+    }
+  | {
+      readonly kind: 'instant-unserved';
+      readonly brief: CreativeAssignmentBriefV1;
+      readonly refusal: CreativeAssignmentRefusalV1 | null;
+      readonly reply: CreativeAssignmentReplyV1 | null;
+    }
+  | {
+      readonly kind: 'subject-background';
+    }
+  | {
+      readonly kind: 'admit-first';
+    };
+
+function singleOpaqueRasterCandidate(document: Document | null): document is Document {
+  if (!document) return false;
+  if (!Number.isSafeInteger(document.width) || !Number.isSafeInteger(document.height)) return false;
+  if (document.width < 1 || document.height < 1) return false;
+  if (document.selection !== null || document.layers.length !== 1) return false;
+  const base = document.layers[0];
+  if (!base || base.type !== 'raster' || base.locked || !base.visible) return false;
+  if (base.opacity !== 1 || base.blendMode !== 'normal' || base.hasMask) return false;
+  return true;
+}
+
+/**
+ * Classifies a first local Ask submission before native photo preparation finishes:
+ * - whole-photo adjustments render immediately at screen resolution while native admission runs;
+ * - requests the on-device planner cannot serve reply immediately without waiting on pixel readback;
+ * - subject/background requests start cutout preparation in parallel with source admission.
+ */
+export function inspectInitialLocalSubmissionV1(input: Readonly<{
+  text: string;
+  document: Document | null;
+  photoStatistics: PhotoStatistics | null;
+  assignmentId?: string;
+}>): InitialLocalSubmissionFastPathV1 {
+  const words = input.text.trim();
+  if (!words || !singleOpaqueRasterCandidate(input.document)) {
+    return { kind: 'admit-first' };
+  }
+  const { document, photoStatistics } = input;
+  if (readSubjectBackgroundRequest(words, 'local', { width: document.width, height: document.height }) !== null) {
+    return { kind: 'subject-background' };
+  }
+
+  const assignmentId = input.assignmentId && /^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$/.test(input.assignmentId)
+    ? input.assignmentId
+    : 'ask-initial-fast-path';
+  const source: CreativeAssignmentSourceV1 = {
+    documentId: document.id,
+    revision: document.revision,
+    replacementEpoch: 0,
+    historyEpoch: 0,
+    resourceGeneration: 1,
+    rendererGeneration: 1,
+    width: document.width,
+    height: document.height,
+    sourceDigest: UNREAD_FAST_PATH_DIGEST,
+    sourceDigestAlgorithm: 'sha256-native-source-v1',
+    sourceTier: 'S0',
+  };
+  const emptyGraph: CreativeAssignmentGraphV1 = {
+    version: 'creative-assignment-graph-v1',
+    sourceDigest: UNREAD_FAST_PATH_DIGEST,
+    operations: [],
+    regions: [],
+    protection: null,
+  };
+  const baseBrief: CreativeAssignmentBriefV1 = {
+    version: 'creative-assignment-v1',
+    assignmentId,
+    originalText: words,
+    intentRevision: 1,
+    involvement: 'collaborate',
+    context: null,
+    clauses: [],
+  };
+
+  if (isCreativeAssignmentInspectionQuestionV1(words)) {
+    return {
+      kind: 'instant-unserved',
+      brief: baseBrief,
+      refusal: null,
+      reply: describeCreativeAssignmentInspectionV1(null, emptyGraph),
+    };
+  }
+
+  const wholeFrame = readWholeFrameLook(words);
+  if (wholeFrame.includingBackground && !wholeFrame.text) {
+    return { kind: 'admit-first' };
+  }
+
+  const emptyConversation: CreativeAssignmentConversationV1 = {
+    lastChange: null,
+    lastStep: null,
+    firstStep: null,
+    baselineGraph: emptyGraph,
+    triedDirections: [],
+  };
+
+  let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1>;
+  try {
+    interpreted = interpretCreativeAssignmentLocallyV1({
+      attempt: {
+        sessionId: assignmentId,
+        assignmentId,
+        intentRevision: 1,
+        workEpoch: 1,
+        attemptId: `${assignmentId}:1`,
+        source,
+        parentBranchId: null,
+        origin: 'local',
+      },
+      brief: baseBrief,
+      graph: emptyGraph,
+      currentDraft: null,
+      scope: { kind: 'whole-photo' },
+      text: wholeFrame.text,
+      conversation: emptyConversation,
+      photoStatistics,
+    });
+  } catch {
+    return { kind: 'admit-first' };
+  }
+
+  if (!interpreted || interpreted.code !== 'interpreted' || interpreted.brief.clauses.length === 0) {
+    return { kind: 'admit-first' };
+  }
+
+  const clauses = interpreted.brief.clauses;
+  if (
+    photoStatistics === null
+    && (autoCorrectionKind(wholeFrame.text) !== null || clauses.some(clause => autoCorrectionKind(clause.wording) !== null))
+  ) {
+    return { kind: 'admit-first' };
+  }
+
+  if (
+    interpreted.graph.operations.length > 0
+    && interpreted.graph.regions.length === 0
+    && clauses.every(clause => clause.support === 'executable')
+  ) {
+    return { kind: 'instant-global-preview', graph: interpreted.graph };
+  }
+
+  if (interpreted.graph.operations.length === 0 && clauses.every(clause => clause.support !== 'executable')) {
+    if (clauses.every(clause => clause.support === 'already-satisfied' && describeAlreadySatisfiedReplyV1(clause.wording) !== null)) {
+      const reply = describeAlreadySatisfiedReplyV1(words) ?? describeAlreadySatisfiedReplyV1(clauses[0]!.wording);
+      return { kind: 'instant-unserved', brief: interpreted.brief, refusal: null, reply };
+    }
+    const unmet = clauses.find(clause => clause.support === 'needs-clarification' || clause.support === 'needs-target');
+    const refusal: CreativeAssignmentRefusalV1 = unmet
+      ? (unmet.support as 'needs-clarification' | 'needs-target')
+      : 'unsupported';
+    const reply = describeCreativeAssignmentHintV1({
+      conversation: emptyConversation,
+      unserved: clauses.map(clause => ({
+        wording: clause.wording,
+        support: clause.support,
+        operation: clause.operation,
+      })),
+    }) ?? describeCreativeAssignmentFallbackHintV1(clauses);
+    return {
+      kind: 'instant-unserved',
+      brief: interpreted.brief,
+      refusal,
+      reply,
+    };
+  }
+
+  return { kind: 'admit-first' };
+}
