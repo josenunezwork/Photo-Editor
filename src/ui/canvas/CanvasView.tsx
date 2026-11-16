@@ -100,7 +100,12 @@ import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSele
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
-import { autosaveProtectionMeta, autosaveProtectionSnapshot, subscribeAutosaveProtection } from '@/lib/platform/autosaveStatus';
+import {
+  AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
+  autosaveProtectionMeta,
+  autosaveProtectionSnapshot,
+  subscribeAutosaveProtection,
+} from '@/lib/platform/autosaveStatus';
 import {
   effectComparisonSliderValueText,
   effectComparisonSplitFromKey,
@@ -1881,6 +1886,7 @@ export function CanvasView() {
         {
           ...options,
           disposeRetainedSnapshots: parts.dispose,
+          spillController: parts.spill,
         },
       );
       const committed = useEditorStore.getState().document;
@@ -5092,6 +5098,7 @@ export function CanvasView() {
     the code is all the de-duplication a one-shot consumer needs.
   */
   const autosaveProtection = useSyncExternalStore(subscribeAutosaveProtection, autosaveProtectionSnapshot, autosaveProtectionSnapshot);
+  const autosaveSaveProjectActionRef = useRef<() => void>(() => undefined);
   const autosaveProtectionToastedRef = useRef<string | null>(null);
   useEffect(() => {
     if (autosaveProtection.code === 'protected') {
@@ -5106,7 +5113,12 @@ export function CanvasView() {
     }
 
     autosaveProtectionToastedRef.current = autosaveProtection.code;
-    showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error');
+    showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error', {
+      label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
+      run: () => {
+        autosaveSaveProjectActionRef.current();
+      },
+    });
   }, [autosaveProtection, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
@@ -5426,6 +5438,9 @@ export function CanvasView() {
     nativeSave: saveProject,
     readDestination: readProjectSaveDestination,
   });
+  autosaveSaveProjectActionRef.current = () => {
+    void projectSaveFeedback.save();
+  };
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
@@ -5491,6 +5506,8 @@ export function CanvasView() {
       {
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readLayerPixelRevision: (layer) => compositor.getLayerPixelRevisionToken(layer.id),
+        readMaskPixelRevision: (layer) => compositor.getMaskPixelRevisionToken(layer.id),
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');

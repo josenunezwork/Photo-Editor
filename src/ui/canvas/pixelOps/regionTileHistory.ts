@@ -19,6 +19,8 @@
  * compositor's checked `captureDrawableTiles` seam.
  */
 
+import { deflateSync, inflateSync } from 'fflate';
+
 import {
   RASTER_HISTORY_TILE_SIZE,
   pruneIdenticalRawTextureTilePairs,
@@ -26,6 +28,15 @@ import {
   tileRectsForDirtyRect,
   type RawTextureTileSnapshot,
 } from '@/engine/gl/rawTextureTileSnapshot';
+import type { CommandSpillController } from '@/state/history';
+
+import {
+  createRegionTileSpillId,
+  deleteRegionTileSpillRecord,
+  isRegionTileSpillAvailable,
+  readRegionTileSpillRecord,
+  writeRegionTileSpillRecord,
+} from './regionTileSpillStore';
 
 /** An axis-aligned sub-rectangle in drawable (top-left origin) pixel space. */
 export interface PixelRegionRect {
@@ -124,18 +135,24 @@ export function tileRectsArea(rects: readonly TileCaptureRect[]): number {
 }
 
 /**
- * A tile pair is retained on the CPU as two float32 RGBA readbacks — 32 B/px —
- * while the full-layer fallback pins two RGBA16F textures at 16 B/px total. The
- * tile path therefore only *reduces* the retained estimate while the covered
- * tile area stays under half the drawable; beyond that the full-layer pair is
- * both smaller and a single copy, so keep it.
+ * Layer tiles retain two RGBA float32 readbacks (32 B/px) on the CPU while the
+ * full-layer fallback pins two RGBA16F textures at 16 B/px total, so a layer
+ * tile diff is cheaper below half the drawable area. Mask tiles are 1-channel
+ * 8-bit compressed payloads (at most 2 B/px even before compression) against
+ * the same 16 B/px RGBA16F backup pair, so mask tile diffs are always cheaper.
  */
-export function regionTilesAreCheaper(rects: readonly TileCaptureRect[], width: number, height: number): boolean {
+export function regionTilesAreCheaper(
+  rects: readonly TileCaptureRect[],
+  width: number,
+  height: number,
+  kind: CompatibleRegionTileTarget['kind'] = 'layer',
+): boolean {
   if (rects.length === 0) {
     return false;
   }
 
-  return tileRectsArea(rects) * 32 < fullLayerHistoryBytes(width, height);
+  const bytesPerPixel = kind === 'mask' ? 2 : 32;
+  return tileRectsArea(rects) * bytesPerPixel < fullLayerHistoryBytes(width, height);
 }
 
 /** Extracts the `rect` sub-region of a full-drawable RGBA8 buffer, tightly packed. */
@@ -175,17 +192,314 @@ export interface CompatibleRegionTileDiffCommandParts {
   dispose: () => void;
   memoryBytes: number;
   redo: () => void;
+  spill: CommandSpillController;
   undo: () => void;
 }
 
+type RetainedTileEntry =
+  | { readonly kind: 'raw'; readonly tile: RawTextureTileSnapshot }
+  | {
+      readonly kind: 'compressed-mask';
+      readonly role: RawTextureTileSnapshot['role'];
+      readonly storage: 'rgba8';
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+      readonly glY: number;
+      readonly encoding: 'mask8-deflate' | 'mask8-raw' | 'rgba8-deflate' | 'rgba8-raw';
+      readonly payload: Uint8Array;
+    };
+
+function packRetainedTile(tile: RawTextureTileSnapshot): RetainedTileEntry {
+  if (
+    tile.role !== 'resource-mask'
+    || tile.storage !== 'rgba8'
+    || !(tile.data instanceof Uint8Array)
+    || tile.data.length !== tile.width * tile.height * 4
+  ) {
+    return { kind: 'raw', tile: { ...tile } };
+  }
+
+  const src = tile.data;
+  const pixelCount = tile.width * tile.height;
+  let canonicalMask = true;
+
+  for (let index = 0; index < src.length; index += 4) {
+    const red = src[index]!;
+    if (src[index + 1] !== red || src[index + 2] !== red || src[index + 3] !== 255) {
+      canonicalMask = false;
+      break;
+    }
+  }
+
+  if (canonicalMask) {
+    const gray = new Uint8Array(pixelCount);
+    for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+      gray[pixel] = src[pixel * 4]!;
+    }
+    const deflated = deflateSync(gray, { level: 1 });
+    const useDeflated = deflated.byteLength < gray.byteLength;
+    return {
+      kind: 'compressed-mask',
+      role: tile.role,
+      storage: 'rgba8',
+      x: tile.x,
+      y: tile.y,
+      width: tile.width,
+      height: tile.height,
+      glY: tile.glY,
+      encoding: useDeflated ? 'mask8-deflate' : 'mask8-raw',
+      payload: useDeflated ? deflated.slice() : gray,
+    };
+  }
+
+  const deflated = deflateSync(src, { level: 1 });
+  const useDeflated = deflated.byteLength < src.byteLength;
+  return {
+    kind: 'compressed-mask',
+    role: tile.role,
+    storage: 'rgba8',
+    x: tile.x,
+    y: tile.y,
+    width: tile.width,
+    height: tile.height,
+    glY: tile.glY,
+    encoding: useDeflated ? 'rgba8-deflate' : 'rgba8-raw',
+    payload: useDeflated ? deflated.slice() : src.slice(),
+  };
+}
+
+function unpackRetainedTile(entry: RetainedTileEntry): RawTextureTileSnapshot {
+  if (entry.kind === 'raw') {
+    return entry.tile;
+  }
+
+  if (entry.encoding === 'mask8-deflate' || entry.encoding === 'mask8-raw') {
+    const gray = entry.encoding === 'mask8-deflate' ? inflateSync(entry.payload) : entry.payload;
+    const pixelCount = entry.width * entry.height;
+    const data = new Uint8Array(pixelCount * 4);
+
+    for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+      const value = gray[pixel]!;
+      const offset = pixel * 4;
+      data[offset] = value;
+      data[offset + 1] = value;
+      data[offset + 2] = value;
+      data[offset + 3] = 255;
+    }
+
+    return {
+      role: entry.role,
+      storage: entry.storage,
+      x: entry.x,
+      y: entry.y,
+      width: entry.width,
+      height: entry.height,
+      glY: entry.glY,
+      data,
+    };
+  }
+
+  const data = entry.encoding === 'rgba8-deflate' ? inflateSync(entry.payload) : entry.payload.slice();
+  return {
+    role: entry.role,
+    storage: entry.storage,
+    x: entry.x,
+    y: entry.y,
+    width: entry.width,
+    height: entry.height,
+    glY: entry.glY,
+    data,
+  };
+}
+
+function retainedTileEntriesByteLength(entries: readonly RetainedTileEntry[]): number {
+  return entries.reduce(
+    (total, entry) => total + (entry.kind === 'raw' ? entry.tile.data.byteLength : entry.payload.byteLength),
+    0,
+  );
+}
+
+const SPILL_ROLES: readonly RawTextureTileSnapshot['role'][] = [
+  'resource-color',
+  'resource-mask',
+  'selection-mask',
+];
+const SPILL_STORAGES: readonly RawTextureTileSnapshot['storage'][] = [
+  'rgba16f-float32',
+  'rgba8',
+  'r16f-half',
+  'r8',
+  // Layer stroke tiles are read back as half floats; appended so stored codes stay stable.
+  'rgba16f-half',
+];
+
+function serializeRetainedTilePair(
+  before: readonly RetainedTileEntry[],
+  after: readonly RetainedTileEntry[],
+): Uint8Array {
+  const allEntries = [...before, ...after];
+  const prepared = allEntries.map((entry) => {
+    if (entry.kind === 'raw') {
+      const rawView = new Uint8Array(
+        entry.tile.data.buffer,
+        entry.tile.data.byteOffset,
+        entry.tile.data.byteLength,
+      );
+      const compressed = deflateSync(rawView, { level: 1 });
+      const useCompressed = compressed.byteLength < rawView.byteLength;
+      return {
+        kindCode: 0,
+        roleCode: Math.max(0, SPILL_ROLES.indexOf(entry.tile.role)),
+        storageCode: Math.max(0, SPILL_STORAGES.indexOf(entry.tile.storage)),
+        encodingCode: useCompressed ? 1 : 0,
+        x: entry.tile.x,
+        y: entry.tile.y,
+        width: entry.tile.width,
+        height: entry.tile.height,
+        glY: entry.tile.glY,
+        payload: useCompressed ? compressed : rawView,
+      };
+    }
+
+    const encodingCode = entry.encoding === 'mask8-deflate'
+      ? 2
+      : entry.encoding === 'mask8-raw'
+        ? 3
+        : entry.encoding === 'rgba8-deflate'
+          ? 4
+          : 5;
+    return {
+      kindCode: 1,
+      roleCode: Math.max(0, SPILL_ROLES.indexOf(entry.role)),
+      storageCode: Math.max(0, SPILL_STORAGES.indexOf(entry.storage)),
+      encodingCode,
+      x: entry.x,
+      y: entry.y,
+      width: entry.width,
+      height: entry.height,
+      glY: entry.glY,
+      payload: entry.payload,
+    };
+  });
+
+  const totalBytes = 12 + prepared.reduce((sum, item) => sum + 28 + item.payload.byteLength, 0);
+  const buffer = new ArrayBuffer(totalBytes);
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  bytes[0] = 0x47;
+  bytes[1] = 0x55;
+  bytes[2] = 0x53;
+  bytes[3] = 0x31;
+  view.setUint32(4, before.length, true);
+  view.setUint32(8, after.length, true);
+
+  let offset = 12;
+  for (const item of prepared) {
+    bytes[offset] = item.kindCode;
+    bytes[offset + 1] = item.roleCode;
+    bytes[offset + 2] = item.storageCode;
+    bytes[offset + 3] = item.encodingCode;
+    view.setInt32(offset + 4, item.x, true);
+    view.setInt32(offset + 8, item.y, true);
+    view.setUint32(offset + 12, item.width, true);
+    view.setUint32(offset + 16, item.height, true);
+    view.setInt32(offset + 20, item.glY, true);
+    view.setUint32(offset + 24, item.payload.byteLength, true);
+    bytes.set(item.payload, offset + 28);
+    offset += 28 + item.payload.byteLength;
+  }
+
+  return bytes;
+}
+
+function deserializeRetainedTilePair(
+  blob: Uint8Array,
+): { before: RetainedTileEntry[]; after: RetainedTileEntry[] } | null {
+  if (blob.byteLength < 12 || blob[0] !== 0x47 || blob[1] !== 0x55 || blob[2] !== 0x53 || blob[3] !== 0x31) {
+    return null;
+  }
+
+  const view = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
+  const beforeCount = view.getUint32(4, true);
+  const afterCount = view.getUint32(8, true);
+  const totalCount = beforeCount + afterCount;
+  const decoded: RetainedTileEntry[] = [];
+  let offset = 12;
+
+  for (let index = 0; index < totalCount; index += 1) {
+    if (offset + 28 > blob.byteLength) {
+      return null;
+    }
+    const kindCode = blob[offset]!;
+    const role = SPILL_ROLES[blob[offset + 1]!] ?? 'resource-color';
+    const storage = SPILL_STORAGES[blob[offset + 2]!] ?? 'rgba8';
+    const encodingCode = blob[offset + 3]!;
+    const x = view.getInt32(offset + 4, true);
+    const y = view.getInt32(offset + 8, true);
+    const width = view.getUint32(offset + 12, true);
+    const height = view.getUint32(offset + 16, true);
+    const glY = view.getInt32(offset + 20, true);
+    const payloadLength = view.getUint32(offset + 24, true);
+    offset += 28;
+    if (offset + payloadLength > blob.byteLength) {
+      return null;
+    }
+    const payloadSlice = blob.subarray(offset, offset + payloadLength);
+    offset += payloadLength;
+
+    if (kindCode === 0) {
+      const rawBytes = encodingCode === 1 ? inflateSync(payloadSlice) : payloadSlice.slice();
+      const aligned = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
+      const data = storage === 'rgba16f-float32'
+        ? new Float32Array(aligned)
+        : storage === 'r16f-half' || storage === 'rgba16f-half'
+          ? new Uint16Array(aligned)
+          : new Uint8Array(aligned);
+      decoded.push({
+        kind: 'raw',
+        tile: { role, storage, x, y, width, height, glY, data },
+      });
+    } else {
+      const encoding = encodingCode === 2
+        ? 'mask8-deflate'
+        : encodingCode === 3
+          ? 'mask8-raw'
+          : encodingCode === 4
+            ? 'rgba8-deflate'
+            : 'rgba8-raw';
+      decoded.push({
+        kind: 'compressed-mask',
+        role,
+        storage: 'rgba8',
+        x,
+        y,
+        width,
+        height,
+        glY,
+        encoding,
+        payload: payloadSlice.slice(),
+      });
+    }
+  }
+
+  return {
+    before: decoded.slice(0, beforeCount),
+    after: decoded.slice(beforeCount),
+  };
+}
+
 /**
- * Owns replay and retirement for a tile pair already admitted by the planner.
+ * Owns replay, on-device tile spilling, and retirement for a tile pair already
+ * admitted by the planner.
  *
  * The caller keeps every policy decision: capture, compatibility, fallback,
  * store publication and selection accounting. Array containers and snapshot
  * descriptors are copied at admission while their typed-array buffers transfer
- * by retention contract. A live restore port is resolved for every replay, so
- * renderer replacement is honored and a failed replay remains retryable.
+ * by retention contract (or compress down to 1-channel 8-bit mask payloads). A
+ * live restore port is resolved for every replay, so renderer replacement is
+ * honored and a failed replay remains retryable.
  */
 export function createCompatibleRegionTileDiffCommandParts(
   target: CompatibleRegionTileTarget,
@@ -193,24 +507,37 @@ export function createCompatibleRegionTileDiffCommandParts(
   resolveRestorePorts: () => CompatibleRegionTileRestorePorts | null | undefined,
 ): CompatibleRegionTileDiffCommandParts {
   const retainedTarget = { layerId: target.layerId, kind: target.kind } as const;
-  let owner: {
-    before: RawTextureTileSnapshot[];
-    after: RawTextureTileSnapshot[];
+  let disposed = false;
+  let resident: {
+    before: RetainedTileEntry[];
+    after: RetainedTileEntry[];
   } | null = {
-    before: diff.before.map((tile) => ({ ...tile })),
-    after: diff.after.map((tile) => ({ ...tile })),
+    before: diff.before.map(packRetainedTile),
+    after: diff.after.map(packRetainedTile),
   };
-  const memoryBytes = rawTextureTilesByteLength(owner.before) + rawTextureTilesByteLength(owner.after);
+  const memoryBytes = retainedTileEntriesByteLength(resident.before) + retainedTileEntriesByteLength(resident.after);
+  let logicalSpilled = false;
+  let persistedOnDisk = false;
+  let spillId: string | null = null;
+  let spillPromise: Promise<boolean> | null = null;
+  let hydratePromise: Promise<boolean> | null = null;
+  let spillEpoch = 0;
 
   const restoreChecked = (direction: 'redo' | 'undo') => {
-    const retained = owner;
-
     // Retirement must fail before touching the live renderer. A missing or
     // failed renderer leaves ownership intact so the same History action can
     // be retried after the bridge recovers.
-    if (!retained) {
+    if (disposed) {
       throw new Error('Retained raster tile history has been disposed.');
     }
+
+    const retained = resident;
+    if (!retained) {
+      throw new Error('Retained raster tile history is spilled and must be hydrated before replay.');
+    }
+
+    spillEpoch += 1;
+    logicalSpilled = false;
 
     const ports = resolveRestorePorts();
 
@@ -218,19 +545,139 @@ export function createCompatibleRegionTileDiffCommandParts(
       throw new Error('Checked raster tile restore is unavailable.');
     }
 
+    const beforeTiles = retained.before.map(unpackRetainedTile);
+    const afterTiles = retained.after.map(unpackRetainedTile);
+
     if (direction === 'redo') {
-      ports.restoreDrawableTilesChecked(retainedTarget.layerId, retainedTarget.kind, retained.after, retained.before);
+      ports.restoreDrawableTilesChecked(retainedTarget.layerId, retainedTarget.kind, afterTiles, beforeTiles);
     } else {
-      ports.restoreDrawableTilesChecked(retainedTarget.layerId, retainedTarget.kind, retained.before, retained.after);
+      ports.restoreDrawableTilesChecked(retainedTarget.layerId, retainedTarget.kind, beforeTiles, afterTiles);
     }
+  };
+
+  const spill: CommandSpillController = {
+    canSpill: () => !disposed && !logicalSpilled && resident !== null && memoryBytes > 0 && isRegionTileSpillAvailable(),
+    residentMemoryBytes: () => (disposed || logicalSpilled || resident === null ? 0 : memoryBytes),
+    needsHydration: () => !disposed && resident === null && persistedOnDisk,
+    beginSpill: () => {
+      if (disposed) {
+        return Promise.resolve(false);
+      }
+      if (persistedOnDisk) {
+        logicalSpilled = true;
+        resident = null;
+        return Promise.resolve(true);
+      }
+      if (!resident) {
+        return Promise.resolve(false);
+      }
+      if (spillPromise) {
+        return spillPromise;
+      }
+      if (!isRegionTileSpillAvailable()) {
+        return Promise.resolve(false);
+      }
+
+      logicalSpilled = true;
+      const epoch = ++spillEpoch;
+      const snapshot = resident;
+      const id = spillId ?? (spillId = createRegionTileSpillId());
+      let encoded: Uint8Array;
+      try {
+        encoded = serializeRetainedTilePair(snapshot.before, snapshot.after);
+      } catch {
+        logicalSpilled = false;
+        return Promise.resolve(false);
+      }
+
+      spillPromise = writeRegionTileSpillRecord(id, encoded).then(
+        (backend) => {
+          spillPromise = null;
+          if (disposed) {
+            void deleteRegionTileSpillRecord(id);
+            return false;
+          }
+          if (backend === 'unavailable') {
+            if (spillEpoch === epoch) {
+              logicalSpilled = false;
+            }
+            return false;
+          }
+          persistedOnDisk = true;
+          if (spillEpoch === epoch) {
+            resident = null;
+          }
+          return true;
+        },
+        () => {
+          spillPromise = null;
+          if (!disposed && spillEpoch === epoch) {
+            logicalSpilled = false;
+          }
+          return false;
+        },
+      );
+      return spillPromise;
+    },
+    hydrate: () => {
+      if (disposed) {
+        return Promise.resolve(false);
+      }
+      spillEpoch += 1;
+      if (resident !== null) {
+        logicalSpilled = false;
+        return Promise.resolve(true);
+      }
+      if (!persistedOnDisk || !spillId) {
+        return Promise.resolve(false);
+      }
+      if (hydratePromise) {
+        return hydratePromise;
+      }
+
+      const id = spillId;
+      hydratePromise = readRegionTileSpillRecord(id).then(
+        (bytes) => {
+          hydratePromise = null;
+          if (disposed || !bytes) {
+            return false;
+          }
+          const decoded = deserializeRetainedTilePair(bytes);
+          if (!decoded) {
+            return false;
+          }
+          resident = decoded;
+          logicalSpilled = false;
+          return true;
+        },
+        () => {
+          hydratePromise = null;
+          return false;
+        },
+      );
+      return hydratePromise;
+    },
   };
 
   return {
     redo: () => restoreChecked('redo'),
     undo: () => restoreChecked('undo'),
     memoryBytes,
+    spill,
     dispose: () => {
-      owner = null;
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      spillEpoch += 1;
+      resident = null;
+      logicalSpilled = false;
+      if (spillId) {
+        const id = spillId;
+        spillId = null;
+        persistedOnDisk = false;
+        void deleteRegionTileSpillRecord(id);
+      }
     },
   };
 }
@@ -270,6 +717,7 @@ export function planRegionTileHistory(
   width: number,
   height: number,
   tileSize = RASTER_HISTORY_TILE_SIZE,
+  kind: CompatibleRegionTileTarget['kind'] = 'layer',
 ): RegionTileHistoryPlan {
   if (!rect) {
     return { status: 'unavailable' };
@@ -278,7 +726,15 @@ export function planRegionTileHistory(
   const clamped = clampRegionRect(rect, width, height);
 
   return clamped
-    ? planRegionTileHistoryFromRects(ports, beforeSourceId, afterSourceId, regionTileRects(clamped, width, height, tileSize), width, height)
+    ? planRegionTileHistoryFromRects(
+      ports,
+      beforeSourceId,
+      afterSourceId,
+      regionTileRects(clamped, width, height, tileSize),
+      width,
+      height,
+      kind,
+    )
     : { status: 'unavailable' };
 }
 
@@ -294,8 +750,9 @@ export function planRegionTileHistoryFromRects(
   rects: readonly TileCaptureRect[],
   width: number,
   height: number,
+  kind: CompatibleRegionTileTarget['kind'] = 'layer',
 ): RegionTileHistoryPlan {
-  if (!ports || rects.length === 0 || !regionTilesAreCheaper(rects, width, height)) {
+  if (!ports || rects.length === 0 || !regionTilesAreCheaper(rects, width, height, kind)) {
     return { status: 'unavailable' };
   }
 
@@ -313,10 +770,8 @@ export function planRegionTileHistoryFromRects(
     }
 
     // A "before" snapshot read from a backup resource and an "after" snapshot
-    // read from the live drawable can disagree on storage — a mask is RGBA8
-    // while its backup is allocated at the RGBA16F working precision. A restore
-    // then rejects the retained tiles as incompatible with their target, so the
-    // pair must never be published: fall back to the full-drawable snapshot.
+    // read from the live drawable must agree on storage and role before any
+    // tile diff can be published.
     if (before.some((tile, index) => tile.storage !== after[index]?.storage || tile.role !== after[index]?.role)) {
       return { status: 'unavailable' };
     }
@@ -327,12 +782,17 @@ export function planRegionTileHistoryFromRects(
       return { status: 'no-op' };
     }
 
+    const packedBytes = pruned.before.some((tile) => tile.role === 'resource-mask' && tile.storage === 'rgba8')
+      ? retainedTileEntriesByteLength(pruned.before.map(packRetainedTile))
+        + retainedTileEntriesByteLength(pruned.after.map(packRetainedTile))
+      : rawTextureTilesByteLength(pruned.before) + rawTextureTilesByteLength(pruned.after);
+
     return {
       status: 'tiles',
       diff: {
         before: pruned.before,
         after: pruned.after,
-        bytes: rawTextureTilesByteLength(pruned.before) + rawTextureTilesByteLength(pruned.after),
+        bytes: packedBytes,
       },
     };
   } catch {

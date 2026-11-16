@@ -1710,6 +1710,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         rects,
         target.width,
         target.height,
+        target.kind,
       );
     },
     [],
@@ -1737,6 +1738,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         {
           ...options,
           disposeRetainedSnapshots: parts.dispose,
+          spillController: parts.spill,
         },
       );
       const committed = useEditorStore.getState().document;

@@ -147,4 +147,57 @@ describe('compatible region tile command parts', () => {
     expect(parts.undo).toThrow('Retained raster tile history has been disposed.');
     expect(resolveRestorePorts).not.toHaveBeenCalled();
   });
+
+  it('compresses 8-bit resource-mask tiles to 1-channel payloads and restores exact RGBA8 snapshots', () => {
+    const width = 64;
+    const height = 64;
+    const beforeBytes = new Uint8Array(width * height * 4);
+    const afterBytes = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      const afterVal = i < 1024 ? (i % 256) : 255;
+      beforeBytes[i * 4] = 255;
+      beforeBytes[i * 4 + 1] = 255;
+      beforeBytes[i * 4 + 2] = 255;
+      beforeBytes[i * 4 + 3] = 255;
+      afterBytes[i * 4] = afterVal;
+      afterBytes[i * 4 + 1] = afterVal;
+      afterBytes[i * 4 + 2] = afterVal;
+      afterBytes[i * 4 + 3] = 255;
+    }
+
+    const beforeTile: RawTextureTileSnapshot = {
+      role: 'resource-mask',
+      storage: 'rgba8',
+      x: 0,
+      y: 0,
+      width,
+      height,
+      glY: 0,
+      data: beforeBytes,
+    };
+    const afterTile: RawTextureTileSnapshot = {
+      role: 'resource-mask',
+      storage: 'rgba8',
+      x: 0,
+      y: 0,
+      width,
+      height,
+      glY: 0,
+      data: afterBytes,
+    };
+
+    const restoreDrawableTilesChecked = vi.fn();
+    const parts = createCompatibleRegionTileDiffCommandParts(
+      { layerId: 'mask-1', kind: 'mask' },
+      { before: [beforeTile], after: [afterTile], bytes: 0 },
+      () => ({ restoreDrawableTilesChecked }),
+    );
+
+    expect(parts.memoryBytes).toBeLessThan(width * height);
+    parts.undo();
+    parts.redo();
+
+    expect(restoreDrawableTilesChecked).toHaveBeenNthCalledWith(1, 'mask-1', 'mask', [beforeTile], [afterTile]);
+    expect(restoreDrawableTilesChecked).toHaveBeenNthCalledWith(2, 'mask-1', 'mask', [afterTile], [beforeTile]);
+  });
 });
