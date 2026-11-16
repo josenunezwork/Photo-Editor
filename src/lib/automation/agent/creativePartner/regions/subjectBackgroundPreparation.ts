@@ -3,7 +3,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
 import { regionMaskIsAdmittedV1, regionGridIsAdmittedV1, regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import type { SubjectBackgroundTarget } from './subjectBackgroundRequest';
-import { extractProductContactShadowAlpha8V1, tightenReplacementEdgeSpillV1, upsampleAlpha8BilinearV1 } from './backgroundReplacement';
+import { extractGroundedContactShadowAlpha8, tightenSubjectEdgeSpill, upsampleAlpha8Bilinear } from '@/lib/selection/subjectBackgroundFill';
 import { upsampleFaceConfidenceGridAlpha8V1, type FaceConfidenceGridV1 } from './faceRegionMask';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
@@ -443,16 +443,16 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const workingPixels = preview ? preview.data : ports.capture(expected);
       const validPixels = workingPixels && workingPixels.length === work.width * work.height * 4 ? workingPixels : null;
       const tightenedWorking = validPixels
-        ? tightenReplacementEdgeSpillV1(work.width, work.height, validPixels, work.alpha)
+        ? tightenSubjectEdgeSpill(work.width, work.height, validPixels, work.alpha)
         : work.alpha;
       const shadowWorking = validPixels
-        ? extractProductContactShadowAlpha8V1(work.width, work.height, validPixels, work.alpha, { hasFace: faceGrid !== null })
+        ? extractGroundedContactShadowAlpha8(work.width, work.height, validPixels, work.alpha, { hasFace: faceGrid !== null })
         : null;
 
       let subjectFull = await preparation.forKeep('subject', 'local', signal);
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
 
-      const tightenedFull = upsampleAlpha8BilinearV1(tightenedWorking, work.width, work.height, expected.width, expected.height);
+      const tightenedFull = upsampleAlpha8Bilinear(tightenedWorking, work.width, work.height, expected.width, expected.height);
       if (!subjectFull) {
         subjectFull = tightenedFull;
       } else {
@@ -462,7 +462,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         }
       }
       if (shadowWorking) {
-        const shadowFull = upsampleAlpha8BilinearV1(shadowWorking, work.width, work.height, expected.width, expected.height);
+        const shadowFull = upsampleAlpha8Bilinear(shadowWorking, work.width, work.height, expected.width, expected.height);
         for (let i = 0; i < subjectFull.length; i += 1) {
           if (shadowFull[i]! > subjectFull[i]!) subjectFull[i] = shadowFull[i]!;
         }
