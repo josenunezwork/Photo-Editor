@@ -10,6 +10,8 @@ const backups = new Map<string, Float32Array>();
 const pixels = new Map<string, number[]>();
 const pixelBackups = new Map<string, number[]>();
 const bridge = {
+  createLayer: vi.fn<LayerResourceBridge['createLayer']>(),
+  disposeLayer: vi.fn<LayerResourceBridge['disposeLayer']>(),
   createMask: vi.fn<LayerResourceBridge['createMask']>((layer, fill) => masks.set(layer.id, new Float32Array(2).fill(fill))),
   uploadMask: vi.fn<LayerResourceBridge['uploadMask']>((id, _w, _h, data) => masks.set(id, data.slice())),
   deleteMask: vi.fn<LayerResourceBridge['deleteMask']>(id => masks.delete(id)),
@@ -47,6 +49,15 @@ describe('layer mask history', () => {
     expect(state().activeEditTarget).toEqual({ kind: 'mask', layerId: 'a' });
     state().undo(); expect(state().document).toBe(before); expect(masks.has('a')).toBe(false);
     state().redo(); expect(masks.get('a')).toEqual(created);
+  });
+
+  it('moves the paint target to a newly active layer and restores the mask target on Undo', () => {
+    state().addLayerMask('white');
+    state().addLayer({ name: 'Destination' });
+    const destination = state().document!.activeLayerId;
+    expect(state().activeEditTarget).toEqual({ kind: 'layer', layerId: destination });
+    state().undo();
+    expect(state().activeEditTarget).toEqual({ kind: 'mask', layerId: 'a' });
   });
 
   it('uses canonical top-down uploads when the live bridge provides them', () => {

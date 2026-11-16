@@ -1,4 +1,6 @@
 export const MASK_PROPERTIES_COPY = {
+  properties: 'Mask Properties',
+  close: 'Close mask properties',
   maskTarget: 'Paint goes to the mask',
   pixelTarget: 'Paint goes to the pixels',
   invert: 'Invert Mask',

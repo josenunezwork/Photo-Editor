@@ -1,3 +1,4 @@
+import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { translateLayerQuad } from './layerQuad';
 
@@ -34,4 +35,10 @@ export function normalizeMaskProperties(value: unknown): MaskProperties | undefi
 export function maskCompositeGeometry(layer: Layer): Layer {
   return layer.type === 'raster' ? layer : { ...layer, offset: { x: 0, y: 0 }, rotation: 0,
     size: { ...layer.sourceSize }, quad: undefined };
+}
+
+/** Rubylith keeps hidden image detail visible underneath the red coverage tint. */
+export function documentForMaskOverlay(document: Document, layerId: string | null): Document {
+  const layer = document.layers.find(layer => layer.id === layerId && layer.hasMask && layer.maskEnabled);
+  return layer ? { ...document, layers: document.layers.map(candidate => candidate === layer ? { ...candidate, maskEnabled: false } : candidate) } : document;
 }

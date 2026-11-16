@@ -2397,8 +2397,6 @@ export function LayersPanel() {
               phase={clippingWorkflow.presentation.phase} review={clippingWorkflow.presentation.review} />
           ) : null}
 
-          {activeLayer?.hasMask && document ? <MaskProperties layer={activeLayer} documentId={document.id}
-            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} /> : null}
           {activeLayer?.hasMask ? (
             <Tooltip content={selectedLayerIds.length === 1 ? MASK_REUSE_LAUNCH_COPY.tooltip : MASK_REUSE_LAUNCH_COPY.unavailable}>
               <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
@@ -2423,6 +2421,8 @@ export function LayersPanel() {
           ) : null}
         </div>
       </details>
+          {activeLayer?.hasMask && document ? <MaskProperties layer={activeLayer} documentId={document.id}
+            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} /> : null}
       </div>
 
       <ScrollArea.Root

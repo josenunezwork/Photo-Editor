@@ -1,3 +1,4 @@
+import * as Popover from '@radix-ui/react-popover';
 import { useState } from 'react';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -23,8 +24,20 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   const destinations = document?.layers.filter(candidate => candidate.id !== layer.id && !candidate.locked) ?? [];
   const destinationId = destinations.some(candidate => candidate.id === copyTarget) ? copyTarget : destinations[0]?.id ?? '';
   const button = 'focus-ring rounded border border-control bg-input px-2 py-1 text-[12px] text-primary hover:bg-hover';
-  return <section aria-label="Mask properties" className="space-y-2 rounded border border-border p-2">
-    <p role="status" className="text-[12px] font-semibold text-primary">{maskActive ? COPY.maskTarget : COPY.pixelTarget}</p>
+  return <Popover.Root>
+    <Popover.Trigger asChild>
+    <button type="button" className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-left text-[12px] text-primary hover:bg-hover">
+      <span className="font-semibold">{COPY.properties}</span>
+      <span role="status" className="block text-[11px] text-secondary">{maskActive ? COPY.maskTarget : COPY.pixelTarget}</span>
+    </button>
+    </Popover.Trigger>
+    <Popover.Portal>
+    <Popover.Content aria-label={COPY.properties} side="left" align="start" sideOffset={8} collisionPadding={12}
+      className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[272px] space-y-2 overflow-y-auto rounded border border-border bg-panel p-2 shadow-xl">
+    <div className="flex items-center justify-between gap-2 text-[12px] text-primary">
+      <span className="font-semibold">{COPY.properties}</span>
+      <Popover.Close className={button} aria-label={COPY.close}>{COPY.close}</Popover.Close>
+    </div>
     <div className="flex flex-wrap gap-1">
       <button className={button} type="button" aria-pressed={layer.maskProperties?.inverted ?? false}
         onClick={() => setProperties(layer.id, { inverted: !layer.maskProperties?.inverted })}>{COPY.invert}</button>
@@ -49,5 +62,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
     </details> : null}
     <p className="text-[11px] text-secondary">{COPY.hint}</p>
     <p className="text-[11px] text-secondary">{COPY.selectionHint}</p>
-  </section>;
+    </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
 }

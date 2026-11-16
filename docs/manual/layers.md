@@ -563,7 +563,7 @@ With the mask targeted, `\` toggles a red rubylith overlay over the hidden cover
 pixels targeted the same key retains the before-effects hold-to-peek behavior. Both mask views
 are inspection only and write no History.
 
-The **Mask properties** controls name the current paint target explicitly. **Invert Mask**,
+The **Mask Properties** button names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
 **Mask feather (px)** and **Mask density (%)** stay live and leave painted coverage intact.
 Commit a numeric field with Enter or by leaving it; Escape cancels an uncommitted number.
 Each committed property change has one Undo step. Density 0% reveals everything and 100%
@@ -582,7 +582,7 @@ controls offer the same action without dragging, with keyboard-accessible destin
 - **Layer ▸ Masks ▸ Disable Layer Mask / Enable Layer Mask** (context menu: **Disable mask** /
   **Enable mask**).
 - **Layer ▸ Masks ▸ Apply Layer Mask** makes the masked areas part of the layer’s transparency and removes
-  the editable mask. It is available for raster layers only. A disabled mask’s stored coverage is
+  the editable mask. It includes live inversion, feather, density and mask placement. It is available for raster layers only. A disabled mask’s stored coverage is
   still applied; enabled effects can look different when coverage becomes part of their source.
 - **Layer ▸ Masks ▸ Delete Layer Mask** discards the editable mask and keeps the layer.
 

@@ -1,5 +1,5 @@
 import { maskPropertiesFragmentShader } from './shaders/maskProperties';
-import { maskCompositeGeometry, maskGeometry } from '@/lib/layer/maskProperties';
+import { documentForMaskOverlay, maskCompositeGeometry, maskGeometry } from '@/lib/layer/maskProperties';
 import { documentToSourcePoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { CreativePartnerCaptureRegistryV1, CreativePartnerNativeCaptureV1 } from './gl/creativePartnerCaptureLease';
 import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV1 } from './gl/creativePartnerGpuProof';
@@ -1053,11 +1053,13 @@ export class Compositor {
     if (this.askDraftDocument) this.releaseAskDraftResources();
     this.releaseComparisonSnapshot();
     this.syncSelection(document);
-    const direct = this.directSingleLayerSampleTexture(document);
+    const compositeDocument = this.maskView?.documentId === document.id && this.maskView.mode === 'overlay'
+      ? documentForMaskOverlay(document, this.maskView.layerId) : document;
+    const direct = this.directSingleLayerSampleTexture(compositeDocument);
     if (direct) {
       this.presentTexture(direct, viewport, canvasSize, document);
     } else {
-      const accumulator = this.composite(document);
+      const accumulator = this.composite(compositeDocument);
       this.present(accumulator, viewport, canvasSize, document);
     }
     // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads

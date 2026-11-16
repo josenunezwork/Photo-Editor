@@ -15,6 +15,7 @@ it('commits a numeric property once on Enter, cancels Escape, and names the pain
   const layer = document.layers[0]!;
   render(<MaskProperties layer={layer} documentId={document.id} maskActive />);
   expect(screen.getByRole('status').textContent).toBe(COPY.maskTarget);
+  fireEvent.click(screen.getByText(COPY.properties));
   const feather = screen.getByRole('spinbutton', { name: COPY.feather });
   feather.focus(); fireEvent.change(feather, { target: { value: '15' } });
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
@@ -39,6 +40,7 @@ it('offers the mask-copy operation without a drag gesture', () => {
   const copy = vi.fn(); useEditorStore.setState({ copyLayerMask: copy });
   try {
     render(<MaskProperties layer={source} documentId={document.id} maskActive />);
+    fireEvent.click(screen.getByText(COPY.properties));
     fireEvent.click(screen.getByText(COPY.copyOpen));
     expect(screen.getByRole('combobox', { name: COPY.copyTo })).toHaveProperty('value', destination.id);
     fireEvent.click(screen.getByRole('button', { name: COPY.copy }));

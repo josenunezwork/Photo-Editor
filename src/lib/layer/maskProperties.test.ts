@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
-import { maskCompositeGeometry, maskGeometry, normalizeMaskProperties } from './maskProperties';
+import { documentForMaskOverlay, maskCompositeGeometry, maskGeometry, normalizeMaskProperties } from './maskProperties';
 import { moveTargetOffsets, updateMovedLayerOffsets } from '@/ui/canvas/hooks/gestureGeometry';
 
 it('normalizes partial native mask metadata without requiring a position', () => {
@@ -21,4 +21,15 @@ it('keeps mask placement separate from the pixels and maps non-raster coverage t
   expect(moved.layers[1]).toBe(child);
   expect(maskGeometry(moved.layers[0]!).offset).toEqual({ x: 2, y: 1 });
   expect(maskCompositeGeometry(moved.layers[0]!).offset).toEqual({ x: 0, y: 0 });
+});
+
+it('shows hidden detail for rubylith without changing the original document or other masks', () => {
+  const layers = ['a', 'b'].map(id => ({ ...createRasterLayer({ id, name: id, width: 4, height: 4 }), hasMask: true }));
+  const document = createDocument({ name: 'Overlay', width: 4, height: 4, layers });
+  const view = documentForMaskOverlay(document, 'a');
+  expect(view.layers[0]!.maskEnabled).toBe(false);
+  expect(view.layers[1]).toBe(document.layers[1]);
+  expect(document.layers[0]!.maskEnabled).toBe(true);
+  expect(view.revision).toBe(document.revision);
+  expect(documentForMaskOverlay(document, 'missing')).toBe(document);
 });
