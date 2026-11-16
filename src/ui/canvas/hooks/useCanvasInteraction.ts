@@ -112,7 +112,8 @@ import {
   type WandSelectOptions,
 } from '@/tools/select/fuzzy';
 import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
-import { computeReducedWandPreview, type WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
+import { computeReducedWandPreview } from '@/tools/select/wandReducedPreview';
+import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
   buildCostMap,

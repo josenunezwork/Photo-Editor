@@ -9,6 +9,7 @@ import {
   EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
   EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES,
   EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS,
+  WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
@@ -242,6 +243,7 @@ function hostedArtifactPostBuild() {
         editorCoach: emittedFiles(resolve(dist, 'editor-coach-lazy')),
         contentAwareScale: emittedFiles(resolve(dist, 'content-aware-scale-lazy')),
         exportDialog: emittedFiles(resolve(dist, 'export-dialog-lazy')),
+        wandSelectHost: emittedFiles(resolve(dist, 'wand-select-host-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -369,6 +371,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/lib/seamCarving.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
+  ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
@@ -547,6 +550,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // keeps it out of install precache without coupling it to Agent Run.
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
+  // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
+  // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
+  { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
   { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
   { chunk: 'selection-refinement-host', match: 'exact', path: 'src/ui/canvas/SelectionRefinementMount.tsx' },
