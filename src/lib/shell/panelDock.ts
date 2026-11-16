@@ -309,7 +309,9 @@ export interface ProPanelDockStackInput {
 export function proPanelDockStackHeight(input: ProPanelDockStackInput): number | null {
   if (input.userSplit) return null;
   const { height, handle, chrome, row, layerCount, floor } = input;
-  const rowsFirst = defaultProPanelDockStackHeight(height, handle, chrome, row, layerCount);
+  // Whole pixels, rounded up: the Layers viewport reports an integer height, so a fractional
+  // stack under fractional chrome would come up a hair short of its last row.
+  const rowsFirst = Math.ceil(defaultProPanelDockStackHeight(height, handle, chrome, row, layerCount));
   if (!input.adjustmentSelected || height < 600) return Math.max(floor, rowsFirst);
   const available = Math.max(0, height - handle);
   const { ceiling, rows, rowsWithin } = desktopProPanelDockRows(available, chrome, row, layerCount);
@@ -317,7 +319,7 @@ export function proPanelDockStackHeight(input: ProPanelDockStackInput): number |
     height >= PRO_PANEL_DOCK_TALL_HEIGHT_PX ? 3 : 2,
     rowsWithin(available - PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX),
   );
-  return Math.max(floor, Math.min(ceiling, chrome + Math.min(rows, kept) * row));
+  return Math.max(floor, Math.ceil(Math.min(ceiling, chrome + Math.min(rows, kept) * row)));
 }
 
 export function hasSavedProPanelDockSplit(): boolean {

@@ -235,6 +235,15 @@ describe('adaptive panel dock geometry', () => {
         .toBe(proPanelDockStackHeight({ ...base, height: 452, chrome: 208 }));
     });
 
+    it('rounds fractional chrome up so the last promised row stays whole', () => {
+      // A masked layer's Mask Properties button measures 356.03125 px of chrome with guidance.
+      for (const adjustmentSelected of [false, true]) {
+        const stack = proPanelDockStackHeight({ ...base, height: 792, chrome: 356.03125, adjustmentSelected })!;
+        expect(Number.isInteger(stack)).toBe(true);
+        expect(Math.floor((stack - 356.03125) / 53)).toBe(adjustmentSelected ? 3 : 5);
+      }
+    });
+
     it('leaves a divider the person placed alone in every state', () => {
       for (const height of [612, 792]) {
         for (const adjustmentSelected of [false, true]) {
