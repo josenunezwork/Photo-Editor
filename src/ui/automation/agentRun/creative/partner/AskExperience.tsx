@@ -8,7 +8,7 @@ import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePart
 import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/assignmentInterruption';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
-import { AskStartingPoints, type AskStarterTileRoom } from './AskStartingPoints';
+import { AskStartingPoints, type AskBackgroundStarterRenderOptions, type AskStarterTileRoom } from './AskStartingPoints';
 import { AskComposer } from './AskComposer';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
 import { setAskAreaToolMode } from './area/askAreaState';
@@ -238,9 +238,10 @@ export function AskExperience(props: AskExperienceProps) {
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported;
+  const specificLocalHint = view.reply?.kind === 'hint' && view.reply.reason !== 'not-understood';
   // UX10 A4: the on-device route has said it cannot make this change as asked. With an engine offered or connected the
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
-  const onDeviceCannot = subjectBackgroundFailure !== null || refusedUnsupported || currentFailure === ASK_REFUSAL_COPY['needs-clarification'];
+  const onDeviceCannot = !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported || currentFailure === ASK_REFUSAL_COPY['needs-clarification']);
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
   const latestWords = latestMessage?.text ?? '';
   const engineWords = draft.text.trim().length > 0 ? draft.text : latestWords;
@@ -252,7 +253,9 @@ export function AskExperience(props: AskExperienceProps) {
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(toolWords.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
   const hasTools = !taskWorkspaceActive && toolCommands.length > 0;
   const engineReply = !taskWorkspaceActive && onOpenEngine !== undefined && (onDeviceCannot || hasTools) && engineWords.trim().length > 0;
-  const disconnectedEngineReply = subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined && (onDeviceCannot || latestMessage?.reply === ASK_COPY.engineDisconnected || view.reply?.kind === 'draft' && (view.reply.skipped?.length ?? 0) > 0) && engineWords.trim().length > 0;
+  const disconnectedEngineReply = subjectBackgroundFailure === null && !taskWorkspaceActive && onConnectEngine !== undefined
+    && (!hasTools && (onDeviceCannot || latestMessage?.reply === ASK_COPY.engineDisconnected) || view.reply?.kind === 'draft' && (view.reply.skipped?.length ?? 0) > 0)
+    && engineWords.trim().length > 0;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -351,6 +354,28 @@ export function AskExperience(props: AskExperienceProps) {
       <span className="flex w-full flex-1 items-center justify-center whitespace-normal px-0.5 py-0.5 text-center text-[11px] leading-3.5 tracking-tight text-primary">{starter.label}</span>
     </button>;
   };
+  const backgroundStarterButton = (starter: AskStarter, { ariaDisabled, describedBy, onExplainChange }: AskBackgroundStarterRenderOptions) => {
+    const lookUrl = ariaDisabled ? null : starterThumbnails?.looks[starter.text] ?? null;
+    const frameHeight = `h-[68px] ${ASK_SHORT_CHROME.starterMoodThumb}`;
+    return <button type="button" key={starter.id}
+      aria-disabled={ariaDisabled || undefined}
+      aria-describedby={describedBy}
+      className={`focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch justify-center rounded border border-border bg-panel p-0 text-left transition-colors duration-150 ${ariaDisabled ? 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50' : 'hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted'}`}
+      data-ask-starter="on-device"
+      data-ask-starter-tile="background"
+      onPointerEnter={() => { if (ariaDisabled) onExplainChange(true); }}
+      onPointerLeave={() => { if (ariaDisabled) onExplainChange(false); }}
+      onFocus={() => { if (ariaDisabled) onExplainChange(true); }}
+      onBlur={() => { if (ariaDisabled) onExplainChange(false); }}
+      onClick={() => { if (!ariaDisabled) chooseStarter(starter); }}>
+      {lookUrl ? <span aria-hidden="true" data-ask-starter-thumb="ready"
+        className={`relative w-full overflow-hidden rounded-t bg-canvas ${frameHeight}`}>
+        <img src={lookUrl} alt="" decoding="async" className="h-full w-full object-cover opacity-100" />
+        <span data-ask-starter-split="true" className="absolute inset-y-0 left-1/2 w-px bg-graph-neutral" />
+      </span> : null}
+      <span className="flex min-h-8 w-full flex-1 items-center justify-center whitespace-normal px-1 py-1 text-center text-[11px] leading-3.5 tracking-tight text-primary">{starter.label}</span>
+    </button>;
+  };
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
@@ -388,7 +413,7 @@ export function AskExperience(props: AskExperienceProps) {
   const kept = !taskWorkspaceActive && view.publication === 'committed' && view.sourceStatus === 'current' && (view.decision === null || view.decision.kind === 'partial')
     && !showProgressive;
   const undone = keptUndo?.undone === true && !draftOnPhoto;
-  const replySettled = view.successor === null && !['interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
+  const replySettled = view.successor === null && !['observing', 'interpreting', 'proposing', 'rendering', 'evaluating'].includes(view.execution);
   // Source admission can fail before a conversation exists; the visible status owns that refusal.
   const replyLine = subjectBackgroundFailure !== null ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : disconnectedEngineReply && (latestMessage?.replyDrafted === false || view.reply?.kind !== 'draft') ? ASK_COPY.engineDisconnected
@@ -544,8 +569,10 @@ export function AskExperience(props: AskExperienceProps) {
         {hasTools && engineReply && onSendToEngine ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!taskWorkspaceActive && hasOpenPhoto && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
           ranked={starterThumbnails?.ranked} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
-          subjectBackground={props.subjectBackgroundEligible} engineStarters={engineStarters} engineEstimate={slots?.engineEstimate}
-          measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} /> : null}
+          subjectBackground={props.subjectBackgroundEligible} subjectStatus={starterThumbnails?.subjectStatus}
+          engineStarters={engineStarters} engineEstimate={slots?.engineEstimate}
+          measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
+          renderBackgroundStarter={backgroundStarterButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           reply={replyLine} replyKind={replyKind} replyDetail={kept && !undone ? draftName.current : null} replyAction={replyAction} followUps={<>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{props.getEditorCommands ? <AskEditorTools commands={hasTools ? toolCommands : []} getCommands={props.getEditorCommands} composerRef={inputRef} alternative={Boolean(onSendToEngine)} /> : null}</>} /> : null}
         {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
@@ -609,7 +636,9 @@ export function AskExperience(props: AskExperienceProps) {
       {hasOpenPhoto && simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
         <AskStartingPoints area={areaStarters} introduced={false} ranked={starterThumbnails?.ranked}
           onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange} subjectBackground={props.subjectBackgroundEligible}
-          engineStarters={engineStarters} engineEstimate={slots?.engineEstimate} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton} />
+          subjectStatus={starterThumbnails?.subjectStatus}
+          engineStarters={engineStarters} engineEstimate={slots?.engineEstimate} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
+          renderBackgroundStarter={backgroundStarterButton} />
       </div> : null}
       {hasOpenPhoto ? slots?.engineStatus : null}
       <AskComposer hasPhoto={hasOpenPhoto} estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null} text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}

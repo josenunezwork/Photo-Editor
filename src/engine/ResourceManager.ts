@@ -84,6 +84,37 @@ export interface ResourceManagerSnapshot {
   selection: RawTextureSnapshot | null;
 }
 
+/**
+ * Converts mask tiles read from an RGBA16F working-precision stroke backup back
+ * to the RGBA8 storage used by live mask attachments. Every 8-bit mask value
+ * (`u / 255`) stored in IEEE-754 binary16 round-trips bit-exactly via rounding.
+ */
+export function normalizeMaskHistoryTiles(tiles: readonly RawTextureTileSnapshot[]): RawTextureTileSnapshot[] {
+  if (tiles.every((tile) => tile.storage === 'rgba8')) {
+    return tiles as RawTextureTileSnapshot[];
+  }
+
+  return tiles.map((tile) => {
+    if (tile.storage === 'rgba8') {
+      return tile;
+    }
+
+    const src = tile.data;
+    const dst = new Uint8Array(src.length);
+
+    for (let index = 0; index < src.length; index += 1) {
+      const value = src[index]!;
+      dst[index] = !(value > 0) ? 0 : value >= 1 ? 255 : Math.round(value * 255);
+    }
+
+    return {
+      ...tile,
+      storage: 'rgba8',
+      data: dst,
+    };
+  });
+}
+
 class RasterTileRollbackError extends Error {
   readonly causes: readonly unknown[];
 
@@ -315,12 +346,15 @@ export class ResourceManager {
     options?: CaptureRawTextureTilesOptions,
   ): RawTextureTileSnapshot[] {
     // Stroke backups (including mask backups) are stored as ordinary transient
-    // resources, while the restore target may be a mask attachment.
+    // resources at working precision, while the live mask attachment is RGBA8.
+    // Normalizing mask readbacks from float backups back to RGBA8 keeps before
+    // and after tiles storage-compatible without retaining full-layer textures.
     const texture = kind === 'mask' && sourceId === layerId
       ? this.getMask(layerId)
       : this.getTexture(sourceId);
     if (!texture) throw new Error('Cannot capture raster history tiles from a missing drawable.');
-    return captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects, options);
+    const captured = captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects, options);
+    return kind === 'mask' ? normalizeMaskHistoryTiles(captured) : captured;
   }
 
   captureDrawableTilePair(
@@ -340,7 +374,7 @@ export class ResourceManager {
     if (!beforeTex || !afterTex) {
       throw new Error('Cannot capture raster history tiles from a missing drawable.');
     }
-    return captureRawTextureTilePair(
+    const pair = captureRawTextureTilePair(
       this.gl,
       beforeTex,
       afterTex,
@@ -348,6 +382,9 @@ export class ResourceManager {
       rects,
       options,
     );
+    return kind === 'mask'
+      ? { before: normalizeMaskHistoryTiles(pair.before), after: normalizeMaskHistoryTiles(pair.after) }
+      : pair;
   }
 
   restoreDrawableTiles(layerId: string, kind: 'layer' | 'mask', tiles: readonly RawTextureTileSnapshot[]): void {

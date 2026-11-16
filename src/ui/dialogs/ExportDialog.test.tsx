@@ -62,7 +62,10 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 
 import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
+import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
+import { formatExportBytes } from '@/lib/export/workspace';
 import { ExportDialog } from './ExportDialog';
+import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
 import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
@@ -333,6 +336,45 @@ afterEach(() => {
 });
 
 describe('ExportDialog', () => {
+  it('shows the encoded native region and approximate size before the full encode replaces them', async () => {
+    const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:region'), revokeObjectURL: vi.fn() });
+    class PreviewWorker {
+      onmessage: ((event: { data: { id: number; blob: Blob; estimate?: number } }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage(request: { id: number; sample?: unknown }) {
+        queueMicrotask(() => this.onmessage?.({ data: { id: request.id,
+          blob: new Blob([new Uint8Array(request.sample ? 1000 : 2000)], { type: 'image/png' }),
+          ...(request.sample ? { estimate: 800_000 } : {}) } }));
+      }
+    }
+    vi.stubGlobal('Worker', PreviewWorker);
+    let finishRead!: (pixels: PixelBuffer) => void;
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(async (request: ExportPreviewPixelsRequest): Promise<PixelBuffer | null> => request.rects
+      ? { width: 1536, height: 1536, data: new Uint8Array(4) } : request.rect
+      ? { width: request.rect.w, height: request.rect.h, data: new Uint8Array(request.rect.w * request.rect.h * 4) }
+      : new Promise<PixelBuffer>(resolve => { finishRead = resolve; }));
+    try {
+      renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+      const region = await screen.findByRole('img', { name: EXPORT_FLOW_COPY.samplePreview });
+      expect(region.style.width).toBe('640px');
+      expect(screen.getByText(EXPORT_FLOW_COPY.regionEstimate)).toBeTruthy();
+      expect(screen.getByText('≈ ' + formatExportBytes(800_000))).toBeTruthy();
+      expect(actions.snapshotComposite).not.toHaveBeenCalled();
+      await waitFor(() => expect(finishRead).toBeTypeOf('function'));
+      await act(async () => finishRead({ width: 6000, height: 4000, data: new Uint8Array(4) }));
+      await waitFor(() => expect(screen.queryByText(EXPORT_FLOW_COPY.regionEstimate)).toBeNull());
+      expect(screen.getByText(formatExportBytes(2000))).toBeTruthy();
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+      expect(region.style.width).toBe('640px');
+    } finally {
+      cleanup(); vi.unstubAllGlobals();
+      Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
+    }
+  });
+
   it('labels a pending capture as loading and offers retry only after a terminal failure', async () => {
     const user = userEvent.setup();
     let rejectCapture!: (reason: Error) => void;

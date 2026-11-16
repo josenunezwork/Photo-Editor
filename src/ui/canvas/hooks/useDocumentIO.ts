@@ -1,3 +1,5 @@
+import { forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { namedLayeredExportWarnings } from '@/lib/project/layeredExportWorkflow';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
@@ -39,7 +41,6 @@ import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import {
   clearHubOpenTransitionFrame,
-  getHubOpenTransitionFrame,
   registerPendingFullResolutionUpgrade,
   setHubOpenTransitionFrame,
   warmEditorEntry,
@@ -351,6 +352,7 @@ export interface DocumentLifecyclePorts {
   readonly liquifyRef: MutableRefObject<LiquifySession | null>;
   readonly moveRef: MutableRefObject<MoveSession | null>;
   readonly normalizeProjectFileName: (name: string) => string;
+  readonly onSampleLayersHydrated?: () => void;
   readonly remapImportedProjectIds: (document: EditorDocument) => {
     document: EditorDocument;
     sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
@@ -404,6 +406,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     inlineTextEditRef,
     isPhotoshop: isPhotoshopFileCandidate,
     normalizeProjectFileName,
+    onSampleLayersHydrated,
     remapImportedProjectIds,
     setCloseDocumentRequest,
     showToast,
@@ -509,78 +512,31 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           && options.preserveHubOnOpen !== true
           && !options.executionGateAlreadyOwned
         ) || options.interactiveOpenFromHub === true;
-        let createdTransitionFrame = false;
 
         if (interactiveHubOpen) {
           warmEditorEntry();
-          if (getHubOpenTransitionFrame() === null && typeof URL.createObjectURL === 'function') {
-            const fastDimensions = await (await import('@/lib/image/fastHeaderProbe')).probeImageDimensionsFast(file);
-            if (fastDimensions && getHubOpenTransitionFrame() === null) {
-              const previewUrl = URL.createObjectURL(file);
-              if (typeof Image === 'function') {
-                const warmElement = new Image();
-                warmElement.decoding = 'async';
-                warmElement.src = previewUrl;
-                void warmElement.decode?.().catch(() => undefined);
-              }
-              setHubOpenTransitionFrame({
-                src: previewUrl,
-                width: fastDimensions.width,
-                height: fastDimensions.height,
-                revokeOnClear: true,
-              });
-              createdTransitionFrame = true;
-            }
-          }
         }
 
-        let decoded: Awaited<ReturnType<typeof decodeToDocument>>;
-        try {
-          decoded = await (await import('@/lib/image/open')).decodeToDocument(
-            file,
-            compositor.resources,
-            (layerId, source) => {
-              compositor.uploadImageToLayer(layerId, source);
-            },
-            {
-              maxTextureSize: compositor.caps.maxTextureSize,
-              preserveExistingResources: tabTransitionRef.current,
-              progressive: interactiveHubOpen && typeof compositor.uploadScaledImageToLayer === 'function',
-              uploadPreviewToLayer: typeof compositor.uploadScaledImageToLayer === 'function'
-                ? (layerId, source, targetWidth, targetHeight) => {
-                    compositor.uploadScaledImageToLayer(layerId, source, targetWidth, targetHeight);
-                  }
-                : undefined,
-            },
-          );
-        } catch (error) {
-          if (createdTransitionFrame) {
-            clearHubOpenTransitionFrame();
-          }
-          throw error;
-        }
+        const decoded: Awaited<ReturnType<typeof decodeToDocument>> = await (await import('@/lib/image/open')).decodeToDocument(
+          file,
+          compositor.resources,
+          (layerId, source) => {
+            compositor.uploadImageToLayer(layerId, source);
+          },
+          {
+            maxTextureSize: compositor.caps.maxTextureSize,
+            preserveExistingResources: tabTransitionRef.current,
+            progressive: !options.executionGateAlreadyOwned && typeof compositor.uploadScaledImageToLayer === 'function',
+            uploadPreviewToLayer: typeof compositor.uploadScaledImageToLayer === 'function'
+              ? (layerId, source, targetWidth, targetHeight) => {
+                  compositor.uploadScaledImageToLayer(layerId, source, targetWidth, targetHeight);
+                }
+              : undefined,
+          },
+        );
 
         const { document: nextDocument, warning, fullResolutionReady } = decoded;
-        try {
-          await options.beforeRepairPublication?.();
-          if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error('The document tab could not be opened.');
-          flushSync(() => announceAskPhotoOpened(nextDocument.id));
-          setLoadedDocument(nextDocument, {
-            dirty: false,
-            savedProjectName: null,
-            transitionToken,
-          });
-        } catch (error) {
-          if (createdTransitionFrame) {
-            clearHubOpenTransitionFrame();
-          }
-          for (const layer of nextDocument.layers) {
-            compositor.disposeLayerResource(layer.id);
-          }
-          fullResolutionReady?.then((full) => full?.close(), () => undefined);
-          throw error;
-        }
-
+        let publicationFailed = false;
         if (fullResolutionReady) {
           const primaryLayer = nextDocument.layers[0];
           const residentPreview = primaryLayer ? compositor.resources.getTexture?.(primaryLayer.id) : null;
@@ -592,18 +548,22 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               )
             : null;
           const upgrade = fullResolutionReady.then((full) => {
-            if (!full) return;
+            if (!full) {
+              if (publicationFailed) return;
+              throw new Error(FULL_RESOLUTION_COPY.failed);
+            }
             try {
+              if (publicationFailed) return;
               const liveCompositor = compositorRef.current;
               if (!liveCompositor || liveCompositor !== compositor || liveCompositor.isContextLost()) {
-                return;
+                throw new Error(FULL_RESOLUTION_COPY.failed);
               }
               if (
                 previewWitness
                 && typeof liveCompositor.layerResourceWitnessMatches === 'function'
                 && !liveCompositor.layerResourceWitnessMatches(previewWitness)
               ) {
-                return;
+                throw new Error(FULL_RESOLUTION_COPY.failed);
               }
               const documentStillPresent = useEditorStore.getState().document?.id === nextDocument.id
                 || documentTabsRef.current.some((tab) => tab.session?.document?.id === nextDocument.id);
@@ -617,7 +577,26 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             }
           });
           registerPendingFullResolutionUpgrade(nextDocument.id, upgrade);
+          void upgrade.catch(() => showToast(FULL_RESOLUTION_COPY.failed, 'error'));
         }
+        try {
+          await options.beforeRepairPublication?.();
+          if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error('The document tab could not be opened.');
+          flushSync(() => announceAskPhotoOpened(nextDocument.id));
+          setLoadedDocument(nextDocument, {
+            dirty: false,
+            savedProjectName: null,
+            transitionToken,
+          });
+        } catch (error) {
+          publicationFailed = true;
+          forgetFullResolutionUpgrade(nextDocument.id);
+          for (const layer of nextDocument.layers) {
+            compositor.disposeLayerResource(layer.id);
+          }
+          throw error;
+        }
+
         deferOpenPublication(options, () => {
           if (options.recordRecent !== false) {
             rememberRecentFile(file.name, 'image');
@@ -1188,7 +1167,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef],
   );
 
-  const createSample = useCallback(async (transitionToken?: DocumentTransitionToken) => {
+  const createSample = useCallback(async (
+    transitionToken?: DocumentTransitionToken,
+    options?: { awaitFullHydration?: boolean },
+  ) => {
     const compositor = compositorRef.current;
 
     if (!compositor) {
@@ -1204,13 +1186,132 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!tabTransitionRef.current) {
       compositor.resources.disposeAll();
     }
-    const nextDocument = await (await import('@/lib/image/sample')).createSampleDocument(compositor.resources, (layerId, source) => {
+    const sampleModule = await import('@/lib/image/sample');
+    const sample = sampleModule.createSampleDocumentModel();
+    const uploadToLayer = (layerId: string, source: TexImageSource) => {
       compositor.uploadImageToLayer(layerId, source);
-    });
-    setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
+    };
+    const baseRaster = sample.rasterLayers[0];
+    if (baseRaster) {
+      sampleModule.uploadSampleLayer(compositor.resources, uploadToLayer, baseRaster);
+    }
+
+    const remainingRasters = sample.rasterLayers.slice(1);
+    const remainingMasks = sample.maskLayers;
+    const baseLayer = sample.document.layers[0];
+    const hasRemainder = baseLayer !== undefined && (remainingRasters.length > 0 || remainingMasks.length > 0);
+    const initialDocument: EditorDocument = hasRemainder
+      ? {
+          ...sample.document,
+          layers: [{ ...baseLayer, effects: [] }],
+          activeLayerId: baseLayer.id,
+        }
+      : sample.document;
+
+    setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken });
     showToast('Opened layered sample project', 'success');
+
+    if (hasRemainder) {
+      const hydrateRemainder = () => {
+        if (compositorRef.current !== compositor || compositor.isContextLost()) {
+          return;
+        }
+        const liveState = useEditorStore.getState();
+        const liveDocument = liveState.document;
+        if (!liveDocument || liveDocument.id !== sample.document.id) {
+          return;
+        }
+        for (const raster of remainingRasters) {
+          sampleModule.uploadSampleLayer(compositor.resources, uploadToLayer, raster);
+        }
+        for (const mask of remainingMasks) {
+          sampleModule.uploadSampleMask(compositor.resources, mask);
+        }
+
+        const mergeSampleIntoDocument = (doc: EditorDocument): EditorDocument => {
+          const baseIndex = doc.layers.findIndex((layer) => layer.id === baseLayer.id);
+          const existingIds = new Set(doc.layers.map((layer) => layer.id));
+          const extraLayers = sample.document.layers.slice(1).filter((layer) => !existingIds.has(layer.id));
+          const mergedLayers = doc.layers.map((layer) => {
+            if (layer.id !== baseLayer.id) return layer;
+            const existingEffectIds = new Set(layer.effects.map((effect) => effect.id));
+            const missingEffects = baseLayer.effects.filter((effect) => !existingEffectIds.has(effect.id));
+            return missingEffects.length > 0
+              ? { ...layer, effects: [...missingEffects, ...layer.effects] }
+              : layer;
+          });
+          if (extraLayers.length > 0) {
+            const insertAt = baseIndex >= 0 ? baseIndex + 1 : mergedLayers.length;
+            mergedLayers.splice(insertAt, 0, ...extraLayers);
+          }
+          const keepUserSelection = doc.activeLayerId !== baseLayer.id;
+          return {
+            ...doc,
+            layers: mergedLayers,
+            activeLayerId: keepUserSelection ? doc.activeLayerId : sample.document.activeLayerId,
+          };
+        };
+
+        useEditorStore.setState((state) => {
+          if (!state.document || state.document.id !== sample.document.id) {
+            return {};
+          }
+          const nextDoc = mergeSampleIntoDocument(state.document);
+          const nextActiveId = nextDoc.activeLayerId;
+          const keepSelection = state.document.activeLayerId !== baseLayer.id;
+          const wrapHistoryCommand = (cmd: typeof state.history.undoStack[number]) => ({
+            ...cmd,
+            do: () => {
+              cmd.do();
+              useEditorStore.setState((s) => (
+                s.document && s.document.id === sample.document.id
+                  ? { document: mergeSampleIntoDocument(s.document) }
+                  : {}
+              ));
+            },
+            undo: () => {
+              cmd.undo();
+              useEditorStore.setState((s) => (
+                s.document && s.document.id === sample.document.id
+                  ? { document: mergeSampleIntoDocument(s.document) }
+                  : {}
+              ));
+            },
+          });
+          const hasCommands = state.history.undoStack.length > 0 || state.history.redoStack.length > 0;
+          return {
+            document: nextDoc,
+            activeLayerId: nextActiveId,
+            selectedLayerIds: keepSelection ? state.selectedLayerIds : (nextActiveId ? [nextActiveId] : []),
+            activeEditTarget: keepSelection ? state.activeEditTarget : (nextActiveId ? { kind: 'layer', layerId: nextActiveId } : null),
+            ...(hasCommands
+              ? {
+                  history: {
+                    ...state.history,
+                    undoStack: state.history.undoStack.map(wrapHistoryCommand),
+                    redoStack: state.history.redoStack.map(wrapHistoryCommand),
+                  },
+                }
+              : {}),
+          };
+        });
+
+        compositor.invalidate();
+        dirtyRef.current = true;
+        onSampleLayersHydrated?.();
+      };
+      if (!options?.awaitFullHydration && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            window.setTimeout(hydrateRemainder, 50);
+          });
+        });
+      } else {
+        hydrateRemainder();
+      }
+    }
     return true;
-  }, [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, showToast, tabTransitionRef]);
+  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showToast, tabTransitionRef]);
 
   const setPagingEnabled = useRef(false);
   const refreshPagedTabBytes = useCallback(async () => {
@@ -1962,9 +2063,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     });
   }, [createNewDocument, runAsNewDocumentTab]);
 
-  const createSampleInTab = useCallback(async (): Promise<boolean> => (
+  const createSampleInTab = useCallback(async (options?: { awaitFullHydration?: boolean }): Promise<boolean> => (
     runAsNewDocumentTab('Layered sample', async (transitionToken) => {
-      await createSample(transitionToken);
+      await createSample(transitionToken, options);
     })
   ), [createSample, runAsNewDocumentTab]);
 

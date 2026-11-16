@@ -539,7 +539,17 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'export-dialog'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'export-dialog', 'wand-select-host'] as const);
+
+/**
+ * The main-thread host of the Magic Wand worker. The worker it starts already ships in
+ * `worker-lazy/`, so precaching the host alone bought nothing offline: both are fetched by the
+ * first large-photo wand click, and that click falls back to the in-page wand when either is absent.
+ */
+export const WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS = Object.freeze([
+  'src/tools/select/wandSelectWorkerFactory.ts',
+  'src/tools/select/wandSelectWorkerHost.ts',
+] as const);
 
 export const TEXT_FORMAT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['text-format'] as const);
 

@@ -508,7 +508,7 @@ describe('Levels inline number fields', () => {
     const editor = levelsFixture();
     const user = userEvent.setup();
     await user.click(screen.getByRole('combobox', { name: 'Levels channel' }));
-    await user.click(screen.getByRole('option', { name: 'Alpha', exact: true }));
+    await user.click(screen.getByRole('option', { name: 'Alpha' }));
     const original = editor.levels();
     const input = screen.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields.lowInput + ' value' });
     fireEvent.change(input, { target: { value: '0.25' } });

@@ -94,8 +94,8 @@ function mappedStage(operations: readonly CreativeAssignmentOperationV1[], ids: 
   for (let index = 0; index < operations.length; index++) {
     const operation = operations[index]!, id = ids[index]!;
     if (regional && !(CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 as readonly string[]).includes(operation.kind)
-      && !(subjectBackground && ['brightness-contrast', 'vibrance', 'gaussian-blur'].includes(operation.kind))) return null;
-    if (regional && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
+      && !(subjectBackground && operation.kind !== 'vignette' && (CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 as readonly string[]).includes(operation.kind))) return null;
+    if (regional && !subjectBackground && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
     const order = CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.indexOf(operation.kind);
     if (order <= previous || id.instanceId !== operation.instanceId) return null;
     const { instanceId: _instance, scope: _scope, ...value } = operation;

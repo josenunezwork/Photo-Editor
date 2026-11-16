@@ -172,6 +172,9 @@ export interface AutosaveProtectionMeta {
   readonly tooltip: string;
 }
 
+/** Action label offered on the one-time error toast when crash recovery cannot continue. */
+export const AUTOSAVE_SAVE_PROJECT_ACTION_LABEL = 'Save Project';
+
 /**
  * Status-bar copy for an unprotected session, or `null` while everything is
  * healthy. Every string names the consequence ("unsaved work may not survive a

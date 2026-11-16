@@ -45,3 +45,22 @@ it('never reports successful publication when the document disappears during the
   expect(useEditorStore.getState().document).toBeNull();
   service.dispose();
 });
+
+it('prepares only a working mask during idle, leaving synchronous full-size shader compilation for invocation', async () => {
+  useEditorStore.getState().newDocument(2001, 1500, 'white');
+  useEditorStore.getState().clearHistory();
+  const before = useEditorStore.getState().document;
+  const warmSubjectCutoutGpuRefiner = vi.fn();
+  const renderer = {
+    getSourceRevision: () => 1,
+    resources: { getTexture: () => true, getMaskGeneration: () => 0 },
+    captureCompositeSample: () => ({ width: 300, height: 200, data: new Uint8Array(240_000).fill(255) }),
+    warmSubjectCutoutGpuRefiner,
+  } as unknown as Compositor;
+  const service = createCanvasSubjectSelection(() => renderer, () => false, vi.fn(), vi.fn());
+  await service.warmPhoto(new AbortController().signal);
+  expect(warmSubjectCutoutGpuRefiner).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  service.dispose();
+});

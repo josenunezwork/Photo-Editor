@@ -14,6 +14,7 @@ ai-treatment-runs/
 # artifact is the platform baseline under scripts/, never a run's output.
 /.artifacts/ui-census/
 # The unit gate's machine-readable evidence; CI uploads it, git never carries it.
+/.artifacts/gate/
 /.artifacts/vitest-report.json
 /.artifacts/vitest-run.log
 .tmp/

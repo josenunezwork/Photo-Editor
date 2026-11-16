@@ -11,7 +11,7 @@ const notificationCenter = readFileSync(new URL('./overlay/NotificationCenter.ts
 describe('Content-Aware Scale cancellation accessibility contract', () => {
   it('keeps its control outside the atomic status and exposes the named Escape shortcut', () => {
     expect(canvasView).toContain('<span aria-atomic="true" aria-live="polite" className="sr-only" role="status">');
-    expect(canvasView).toContain('aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel ? \'Escape\' : undefined}');
+    expect(canvasView).toContain('aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? \'Escape\' : undefined}');
     expect(canvasView).toContain('aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}');
     expect(canvasView).toContain('focus-ring pointer-events-auto h-8 rounded');
     expect(canvasView).toContain('motion-reduce:animate-none');

@@ -60,6 +60,7 @@ const historySize = () => useEditorStore.getState().history.undoStack.length;
 describe('Colour Balance track appearance', () => {
   it('paints opposing endpoints and a neutral centre without changing the value', () => {
     const control = fixture('color-balance');
+    expect(screen.getByText(control.spec.label).closest('.bg-inset')).not.toBeNull();
     const tracks = document.querySelectorAll<HTMLElement>('[data-color-balance-axis="cyanRed"]');
     expect(tracks).toHaveLength(3);
     for (const track of tracks) {

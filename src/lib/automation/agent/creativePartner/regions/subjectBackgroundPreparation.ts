@@ -181,15 +181,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       seed = cached.seed;
       seedGrid = cached.seedGrid;
       fullMask = cached.fullSubjectMask;
-      mask = cached.fullSubjectMask
-        ?? cached.expandedSubjectMask
-        ?? expandWorkingMask(cached.workingAlpha, cached.workingWidth, cached.workingHeight, current.width, current.height);
-      if (!cached.fullSubjectMask && !cached.expandedSubjectMask) {
-        for (const prior of versionCacheByScope.get(scope)?.values() ?? []) {
-          if (prior.kind === 'ready') prior.expandedSubjectMask = null;
-        }
-        cached.expandedSubjectMask = mask;
-      }
+      mask = cached.fullSubjectMask ?? cached.expandedSubjectMask;
       status = 'ready';
       pending = Promise.resolve();
       return;
@@ -258,7 +250,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
               seed[y * seedGrid.width + x] = rawSeed?.length === seed.length ? rawSeed[y * seedGrid.width + x]! : result[py * workingSource.width + px]!;
             }
           }
-          mask = expandWorkingMask(alpha, workingSource.width, workingSource.height, held.width, held.height);
+          // Working-only idle preparation never allocates a document-sized mask.
+          mask = null;
         } else {
           mask = alpha;
           fullMask = alpha;
@@ -324,7 +317,18 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const cancelled = new Promise<void>(resolve => { cancel = resolve; signal.addEventListener('abort', cancel, { once: true }); });
       try { await Promise.race([held, cancelled]); }
       finally { signal.removeEventListener('abort', cancel); }
-      if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read()) || status !== 'ready' || !mask) return null;
+      if (signal.aborted || disposed || !matches(expected, source) || !matches(source, ports.read()) || status !== 'ready' || !working || !source) return null;
+      if (!mask) {
+        mask = expandWorkingMask(working.alpha, working.width, working.height, source.width, source.height);
+        if (source.versionKey !== undefined) {
+          const scope = source.cacheScope ?? instanceScope;
+          for (const prior of versionCacheByScope.get(scope)?.values() ?? []) {
+            if (prior.kind === 'ready') prior.expandedSubjectMask = null;
+          }
+          const cached = readVersionCache(scope, source.versionKey);
+          if (cached?.kind === 'ready' && !cached.fullSubjectMask) cached.expandedSubjectMask = mask;
+        }
+      }
       return target === 'subject' ? mask.slice() : regionComplementMaskV1(mask);
     },
     async forKeep(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
@@ -382,8 +386,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       return target === 'subject' ? fullMask.slice() : regionComplementMaskV1(fullMask);
     },
     async getRefined(target: SubjectBackgroundTarget, signal: AbortSignal): Promise<Uint8Array | null> {
-      prepare();
-      await pending;
+      await preparation.getWorking(signal);
       if (signal.aborted || disposed) return null;
       return preparation.forKeep(target, 'local', signal);
     },

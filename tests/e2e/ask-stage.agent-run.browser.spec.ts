@@ -73,7 +73,10 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }])
 }
 
 
-test('draft review recedes operable chrome and restores it for pointer, keyboard and contrast preferences', async ({ page }) => {
+for (const appearance of ['dark', 'light'] as const) {
+test(`draft review preserves ${appearance} control contrast for pointer, keyboard and contrast preferences`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme: appearance });
+  const fadedOpacity = appearance === 'dark' ? '0.6' : '1';
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -88,7 +91,7 @@ test('draft review recedes operable chrome and restores it for pointer, keyboard
   const bar = page.locator('[data-ask-draft-bar]');
   await expect(bar).toBeVisible();
   await canvas.hover({ position: { x: 100, y: 300 } });
-  for (const region of regions) await expect(region).toHaveCSS('opacity', '0.6');
+  for (const region of regions) await expect(region).toHaveCSS('opacity', fadedOpacity);
   await expect(host).toHaveCSS('opacity', '1');
   await expect(bar).toHaveCSS('opacity', '1');
   await expect(canvas).toHaveCSS('opacity', '1');
@@ -100,14 +103,14 @@ test('draft review recedes operable chrome and restores it for pointer, keyboard
     await page.keyboard.press('Tab');
     await expect(region).toHaveCSS('opacity', '1');
     await host.locator('[data-ask-composer]').focus();
-    await expect(region).toHaveCSS('opacity', '0.6');
+    await expect(region).toHaveCSS('opacity', fadedOpacity);
   }
   const before = bar.getByRole('button', { name: ASK_COPY.holdBefore, exact: true });
   await expect(before).toBeEnabled();
   await before.focus();
   await page.keyboard.down('Space');
   await expect(page.locator('[data-ask-before-layer="hold"]')).toBeVisible();
-  for (const region of regions) await expect(region).toHaveCSS('opacity', '0.6');
+  for (const region of regions) await expect(region).toHaveCSS('opacity', fadedOpacity);
   await page.keyboard.up('Space');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const region of regions) await expect(region).toHaveCSS('transition-property', 'none');
@@ -120,14 +123,15 @@ test('draft review recedes operable chrome and restores it for pointer, keyboard
   await expect(rail).toHaveCSS('opacity', '1');
   await host.locator('[data-ask-composer]').focus();
   await canvas.hover({ position: { x: 100, y: 300 } });
-  await expect(rail).toHaveCSS('opacity', '0.6');
+  await expect(rail).toHaveCSS('opacity', fadedOpacity);
   await bar.getByRole('button', { name: ASK_COPY.discard, exact: true }).click();
   await expect(bar).toBeHidden();
   for (const region of regions) await expect(region).toHaveCSS('opacity', '1');
   await canvas.focus();
   await page.keyboard.down('Backslash');
   await expect(canvas).toHaveAttribute('data-effect-comparison-mode', 'peek');
-  for (const region of regions) await expect(region).toHaveCSS('opacity', '0.6');
+  for (const region of regions) await expect(region).toHaveCSS('opacity', fadedOpacity);
   await page.keyboard.up('Backslash');
   for (const region of regions) await expect(region).toHaveCSS('opacity', '1');
 });
+}
