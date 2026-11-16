@@ -1,4 +1,4 @@
-import { requestProjectCreation } from '@/ui/projects/projectCreationRequest';
+import { cancelProjectCreationRequest, requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { ProjectsLoading } from './ProjectsLoading';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import {
@@ -230,6 +230,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const projects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined && project.archivedAt === undefined), [allProjects]);
   const projectCount = projects.length;
   const hubSection = useLibraryStore((state) => state.hubSection);
+  useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const { selectHubProject, setHubSearchHit, setHubSection } =
     useLibraryStore.getState();
