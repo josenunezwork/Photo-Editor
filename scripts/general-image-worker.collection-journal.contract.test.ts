@@ -4,6 +4,12 @@ import { describe, expect, it } from 'vitest';
 const source = readFileSync(new URL('./general-image-worker.ts', import.meta.url), 'utf8');
 
 describe('General Image launcher collection journal lifecycle', () => {
+  it('isolates alternate ports from the default worker containers and journal', () => {
+    expect(source).not.toContain("if (port !== 48732) throw");
+    expect(source).toContain("namespace: `engine-${port}`");
+    expect(source).toContain('const collectionJournal = port === 48732 ?');
+    expect(source).toContain("port < 1 || port > 65535");
+  });
   it('opens a separate fixed operator app-state journal before injecting service options', () => {
     expect(source).toContain("import { openCollectionJournal } from './generalImageWorker/collectionJournal'");
     expect(source).toContain("openCollectionJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'collection-journal', 'journal.jsonl'))");
