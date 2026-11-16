@@ -593,7 +593,49 @@ export interface GpuBrushDabInput {
   readonly pencil: boolean;
 }
 
-const gpuBrushDabFragmentShader = [
+const gpuBrushDabBlendFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'uniform vec2 uTexSize;',
+  'uniform vec2 uOrigin;',
+  'uniform float uScale;',
+  'uniform int uDabCount;',
+  `uniform vec4 uDabCentersRadii[${GPU_DAB_CHUNK_SIZE}];`,
+  `uniform vec4 uDabParams[${GPU_DAB_CHUNK_SIZE}];`,
+  'out vec4 outColor;',
+  'void main() {',
+  '  vec2 coarsePos = vec2(uOrigin.x + gl_FragCoord.x, uOrigin.y + (uTexSize.y - gl_FragCoord.y));',
+  '  vec2 srcPos = coarsePos * uScale;',
+  '  float batchMask = 0.0;',
+  '  float flow = uDabParams[0].x;',
+  `  for (int i = 0; i < ${GPU_DAB_CHUNK_SIZE}; i++) {`,
+  '    if (i >= uDabCount) break;',
+  '    vec4 cr = uDabCentersRadii[i];',
+  '    vec2 delta = srcPos - cr.xy;',
+  '    if (abs(delta.x) > cr.z || abs(delta.y) > cr.w) continue;',
+  '    vec2 normD = delta / cr.zw;',
+  '    float distSq = dot(normD, normD);',
+  '    vec4 params = uDabParams[i];',
+  '    float mask = 0.0;',
+  '    if (params.z > 0.5) {',
+  '      if (distSq <= 1.0) mask = 1.0;',
+  '    } else if (distSq < 1.0) {',
+  '      if (distSq <= 1e-12 || (params.y >= 1e5 && distSq < 0.9998)) {',
+  '        mask = 1.0;',
+  '      } else {',
+  '        float f = clamp(pow(sqrt(distSq), params.y), 0.0, 1.0);',
+  '        mask = f < 0.5 ? 1.0 - 2.0 * f * f : 2.0 * (1.0 - f) * (1.0 - f);',
+  '      }',
+  '    }',
+  '    if (mask > 0.0) {',
+  '      batchMask = batchMask + (1.0 - batchMask) * mask;',
+  '    }',
+  '  }',
+  '  outColor = vec4(flow * batchMask, 0.0, 0.0, batchMask);',
+  '}',
+].join('\n');
+
+const gpuBrushDabSeqFragmentShader = [
   '#version 300 es',
   'precision highp float;',
   'precision highp sampler2D;',
@@ -603,42 +645,12 @@ const gpuBrushDabFragmentShader = [
   'uniform float uScale;',
   'uniform ivec2 uScratchOffset;',
   'uniform int uDabCount;',
-  'uniform int uReadPrev;',
   `uniform vec4 uDabCentersRadii[${GPU_DAB_CHUNK_SIZE}];`,
   `uniform vec4 uDabParams[${GPU_DAB_CHUNK_SIZE}];`,
   'out vec4 outColor;',
   'void main() {',
   '  vec2 coarsePos = vec2(uOrigin.x + gl_FragCoord.x, uOrigin.y + (uTexSize.y - gl_FragCoord.y));',
   '  vec2 srcPos = coarsePos * uScale;',
-  '  if (uReadPrev == 0) {',
-  '    float batchMask = 0.0;',
-  '    float flow = uDabParams[0].x;',
-  `    for (int i = 0; i < ${GPU_DAB_CHUNK_SIZE}; i++) {`,
-  '      if (i >= uDabCount) break;',
-  '      vec4 cr = uDabCentersRadii[i];',
-  '      vec2 delta = srcPos - cr.xy;',
-  '      if (abs(delta.x) > cr.z || abs(delta.y) > cr.w) continue;',
-  '      vec2 normD = delta / cr.zw;',
-  '      float distSq = dot(normD, normD);',
-  '      vec4 params = uDabParams[i];',
-  '      float mask = 0.0;',
-  '      if (params.z > 0.5) {',
-  '        if (distSq <= 1.0) mask = 1.0;',
-  '      } else if (distSq < 1.0) {',
-  '        if (distSq <= 1e-12 || (params.y >= 1e5 && distSq < 0.9998)) {',
-  '          mask = 1.0;',
-  '        } else {',
-  '          float f = clamp(pow(sqrt(distSq), params.y), 0.0, 1.0);',
-  '          mask = f < 0.5 ? 1.0 - 2.0 * f * f : 2.0 * (1.0 - f) * (1.0 - f);',
-  '        }',
-  '      }',
-  '      if (mask > 0.0) {',
-  '        batchMask = batchMask + (1.0 - batchMask) * mask;',
-  '      }',
-  '    }',
-  '    outColor = vec4(flow * batchMask, 0.0, 0.0, batchMask);',
-  '    return;',
-  '  }',
   '  float cov = texelFetch(uPrevCoverage, ivec2(gl_FragCoord.xy) - uScratchOffset, 0).r;',
   `  for (int i = 0; i < ${GPU_DAB_CHUNK_SIZE}; i++) {`,
   '    if (i >= uDabCount) break;',
@@ -1088,6 +1100,7 @@ export class Compositor {
   /** Single-slot recycled GPU backup texture to avoid per-stroke 48 MP allocation and zero-fill. */
   private recycledBackupTexture: Texture | null = null;
   private gpuBrushDabProgram: Program | null = null;
+  private gpuBrushDabSeqProgram: Program | null = null;
   private gpuPaintCoverageProgram: Program | null = null;
   private paintCloneCoverageProgram: Program | null = null;
   private readonly gpuDabCentersScratch = new Float32Array(GPU_DAB_CHUNK_SIZE * 4);
@@ -2489,6 +2502,7 @@ export class Compositor {
     this.histogramProgram.destroy();
     this.paintCoverageProgram.destroy();
     this.gpuBrushDabProgram?.destroy();
+    this.gpuBrushDabSeqProgram?.destroy();
     this.gpuPaintCoverageProgram?.destroy();
     this.paintCloneCoverageProgram?.destroy();
     this.paintImageProgram.destroy();
@@ -4192,7 +4206,7 @@ export class Compositor {
     paint: Program;
     clone: Program;
   } {
-    this.gpuBrushDabProgram ??= new Program(this.gl, fullscreenVertexShader, gpuBrushDabFragmentShader);
+    this.gpuBrushDabProgram ??= new Program(this.gl, fullscreenVertexShader, gpuBrushDabBlendFragmentShader);
     this.gpuPaintCoverageProgram ??= new Program(this.gl, fullscreenVertexShader, gpuPaintCoverageFragmentShader);
     this.paintCloneCoverageProgram ??= new Program(this.gl, fullscreenVertexShader, paintCloneCoverageFragmentShader);
     return {
@@ -4435,7 +4449,6 @@ export class Compositor {
                 dabProgram.setUniform('uOrigin', [activeState.originX, activeState.originY]);
                 dabProgram.setUniform('uScale', activeState.scale);
                 dabProgram.setUniform('uDabCount', { kind: 'int', value: chunkLen });
-                dabProgram.setUniform('uReadPrev', { kind: 'int', value: 0 });
                 dabProgram.setUniform('uDabCentersRadii[0]', {
                   kind: 'vec4Array',
                   value: this.gpuDabCentersScratch.subarray(0, chunkLen * 4),
@@ -4449,6 +4462,7 @@ export class Compositor {
                 gl.disable(gl.BLEND);
               }
             } else {
+              const seqProgram = (this.gpuBrushDabSeqProgram ??= new Program(gl, fullscreenVertexShader, gpuBrushDabSeqFragmentShader));
               let scratch = this.gpuCoverageScratchTexture;
               if (!scratch || scratch.width < lw || scratch.height < lh) {
                 const sw = Math.max(scratch?.width ?? 0, (lw + 255) & ~255);
@@ -4475,27 +4489,26 @@ export class Compositor {
               targetFbo.bind();
               gl.enable(gl.SCISSOR_TEST);
               gl.scissor(lx0, glScissorY, lw, lh);
-              dabProgram.use();
+              seqProgram.use();
               scratch.bind(0);
-              dabProgram.setUniform('uPrevCoverage', { kind: 'sampler2D', value: 0 });
-              dabProgram.setUniform('uTexSize', [coverageTexture.width, coverageTexture.height]);
-              dabProgram.setUniform('uOrigin', [activeState.originX, activeState.originY]);
-              dabProgram.setUniform('uScale', activeState.scale);
-              const scratchOffsetLoc = gl.getUniformLocation(dabProgram.handle, 'uScratchOffset');
+              seqProgram.setUniform('uPrevCoverage', { kind: 'sampler2D', value: 0 });
+              seqProgram.setUniform('uTexSize', [coverageTexture.width, coverageTexture.height]);
+              seqProgram.setUniform('uOrigin', [activeState.originX, activeState.originY]);
+              seqProgram.setUniform('uScale', activeState.scale);
+              const scratchOffsetLoc = gl.getUniformLocation(seqProgram.handle, 'uScratchOffset');
               if (scratchOffsetLoc !== null) {
                 gl.uniform2i(scratchOffsetLoc, lx0, glScissorY);
               }
-              dabProgram.setUniform('uDabCount', { kind: 'int', value: chunkLen });
-              dabProgram.setUniform('uReadPrev', { kind: 'int', value: 1 });
-              dabProgram.setUniform('uDabCentersRadii[0]', {
+              seqProgram.setUniform('uDabCount', { kind: 'int', value: chunkLen });
+              seqProgram.setUniform('uDabCentersRadii[0]', {
                 kind: 'vec4Array',
                 value: this.gpuDabCentersScratch.subarray(0, chunkLen * 4),
               });
-              dabProgram.setUniform('uDabParams[0]', {
+              seqProgram.setUniform('uDabParams[0]', {
                 kind: 'vec4Array',
                 value: this.gpuDabParamsScratch.subarray(0, chunkLen * 4),
               });
-              this.quad.drawFullscreen(dabProgram);
+              this.quad.drawFullscreen(seqProgram);
             }
           }
         } finally {
